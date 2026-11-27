@@ -390,7 +390,11 @@ pub fn run() {
         .setup(|app| {
             let data_dir = harness_core::host::default_data_dir(app.path().home_dir()?, std::env::var_os("HARNESS_HOME"), cfg!(debug_assertions));
             let exe = std::env::current_exe()?.display().to_string();
-            let options = harness_core::host::Options { mcp_shim: Some((exe, vec!["mcp-shim".to_owned()])), ..Default::default() };
+            let options = harness_core::host::Options {
+                mcp_shim: Some((exe.clone(), vec!["mcp-shim".to_owned()])),
+                app_runner: Some((exe, vec!["app-run".to_owned()])),
+                ..Default::default()
+            };
             let harness = Harness::with_options(data_dir.clone(), Vec::new(), options)?;
             for manifest in harness_core::host::builtin_frontends() {
                 harness.register_frontend(manifest);

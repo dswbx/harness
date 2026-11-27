@@ -10,6 +10,10 @@ fn main() {
         }
         return;
     }
+    // `harness app-run --parent <pid> -- <command>`: runs an App and ends it when the Harness dies (ADR 0033).
+    if std::env::args().nth(1).as_deref() == Some("app-run") {
+        harness_core::apps::supervisor::run(std::env::args().skip(2));
+    }
     // `harness diff|new [dir]`, `--help`, `--version`; with no command, a running instance of this
     // data dir comes to the front instead of a second app starting (ADR 0030).
     let args: Vec<_> = std::env::args_os().skip(1).collect();
