@@ -20,7 +20,7 @@ describe("persisted ids", () => {
          "subagents",
          "tasks",
       ]);
-      expect(FAMILIES.map((f) => f.prefix)).toEqual(["slot"]);
+      expect(FAMILIES.map((f) => f.prefix)).toEqual(["slot", "app"]);
    });
 });
 

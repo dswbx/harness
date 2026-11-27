@@ -1,3 +1,4 @@
+import { appPanels } from "../features/apps/panel";
 import { artifactsPanel } from "../features/artifacts/panel";
 import { changesPanel } from "../features/changes/panel";
 import { eventsPanel } from "../features/events/panel";
@@ -29,7 +30,7 @@ export const PANELS: readonly PanelDef<any, any>[] = [
 
 /** The panel families: panels the Agent creates at runtime. */
 // biome-ignore lint/suspicious/noExplicitAny: the registry holds families of different model types
-export const FAMILIES: readonly PanelFamily<any>[] = [slotPanels];
+export const FAMILIES: readonly PanelFamily<any>[] = [slotPanels, appPanels];
 
 /** The dock zone a placement hint starts in. */
 export function zoneOfHint(h: PlacementHint): Zone {

@@ -1,4 +1,4 @@
-import { applyStatePatch, type Event, stepLineComments, stepThreads } from "@harness/api";
+import { applyStatePatch, type Event, stepApps, stepLineComments, stepThreads } from "@harness/api";
 import { type Ctx, notice } from "../draft";
 
 /**
@@ -47,6 +47,10 @@ export function sessionLevel(c: Ctx, e: Event): boolean {
       k.type === "CommentResolved"
    ) {
       d.lineComments = stepLineComments(d.lineComments, e);
+      return true;
+   }
+   if (k.type === "AppDefined" || k.type === "AppRemoved") {
+      d.apps = stepApps(d.apps, e);
       return true;
    }
    return k.type === "ArtifactStateChanged";

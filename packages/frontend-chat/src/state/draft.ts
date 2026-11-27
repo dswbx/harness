@@ -28,6 +28,7 @@ export const initialState = (): ChatState => ({
    sharedAttached: [],
    panelEdits: { overrides: {}, deleted: {} },
    lineComments: [],
+   apps: [],
    threads: {},
    threadList: [],
    forkedFrom: null,

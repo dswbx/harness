@@ -10,11 +10,17 @@ export type PanelRef<T = void> = { readonly id: string; readonly _target?: (t: T
 /** Where a panel starts. The dock maps it to a Zone; another layout maps it to its own first place. */
 export type PlacementHint = { edge: "left" | "right" | "bottom"; end?: boolean };
 
+/**
+ * A dot on a panel's icon. `true`: changed while closed (the accent color). A tone shows a state:
+ * `ok` green (running), `busy` amber (starting), `error` red (failed or ended).
+ */
+export type PanelDot = boolean | "ok" | "busy" | "error";
+
 /** `absent`: no icon, the panel keeps its place. `icon`: an icon, but nothing to show. `ready`: can show. */
 export type PanelStatus = {
    presence: "absent" | "icon" | "ready";
    badge?: number;
-   dot?: boolean;
+   dot?: PanelDot;
    tip?: string;
 };
 
