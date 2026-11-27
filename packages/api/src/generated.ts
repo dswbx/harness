@@ -17,6 +17,20 @@ export type AgentInfo = {
 
 export type AgentSource = { type: "registry"; registry_id: string } | { type: "custom" };
 
+/**  An App: a process the Harness runs for the Session, bound to a port (ADR 0033). */
+export type AppDef = {
+	/**  Slug of `name`, unique in the Session. */
+	id: string,
+	name: string,
+	/**  Shell command (`sh -c`). `None`: a port-only App, a server the Harness does not run. */
+	command?: string | null,
+	folder: AppFolder,
+	/**  The port the App listens on; `None`: the Harness picks one and passes it as `$PORT`. */
+	port?: number | null,
+	/**  Extra environment variables. */
+	env?: { [key in string]: string },
+};
+
 /**  Harness-wide notifications (session list, attention), separate from Session Logs. */
 export type AppEvent = 
 /**  Sessions were created, deleted, archived or unarchived: reload the list. */
@@ -42,6 +56,10 @@ title_explicit: boolean } |
  *  it. Live only and not logged: Views still render only from the Session Log.
  */
 { type: "FrontendRequest"; session_id: string; request_id: string; tool: string; input: unknown; last_seq: number } | 
+/**  A Session's Apps started, stopped, changed state, or were defined or removed: re-list them. */
+{ type: "AppsChanged"; session_id: string } | 
+/**  An App has new log lines: read from the last cursor. At most one per 200 ms; live only. */
+{ type: "AppLogChanged"; session_id: string; app_id: string } | 
 /**
  *  A file in the Session's `panels/` folder changed (ADR 0023): windows showing a panel with
  *  this `source` re-read it. Sent once per burst of writes; live only and not logged.
@@ -71,10 +89,44 @@ title_explicit: boolean } |
 /**  A settings file did not load and was reset (see `Command::TakeNotices`). */
 { type: "NoticesChanged" };
 
+/**  Where an App runs: a folder below the Session's `apps/` folder, or below its primary Workspace Folder. */
+export type AppFolder = { type: "session"; path: string } | { type: "workspace"; path: string };
+
+/**  A running or stopped App of a Session (ADR 0033); its definition is the `AppDefined` Event. */
+export type AppInfo = {
+	id: string,
+	state: AppState,
+	/**  Where a View shows it: the Harness proxy (`http://localhost:<proxy_port>/`), while it runs. */
+	url: string | null,
+	app_port: number | null,
+	proxy_port: number | null,
+};
+
+/**  One line an App printed, or its page logged in the browser, or the Harness wrote about it. */
+export type AppLogLine = {
+	seq: number,
+	source: AppLogSource,
+	text: string,
+};
+
+export type AppLogSource = "stdout" | "stderr" | 
+/**  The page's browser console (errors, warnings, logs), sent by the bridge script. */
+"console" | 
+/**  What the Harness did (start, stop, the port it found). */
+"harness";
+
 /**  App settings kept as JSON files in the data dir (`app_settings.rs`). */
 export type AppSettingKey = "appearance" | "themes" | 
 /**  `OverlaySettings`: the Quick overlay's global shortcut and where it opens. */
 "overlay";
+
+export type AppState = { type: "stopped" } | 
+/**  The process runs; nothing listens on its port yet. */
+{ type: "starting" } | { type: "running" } | 
+/**  The process ended on its own. `code`: its exit code, `None` when a signal ended it. */
+{ type: "exited"; code: number | null } | 
+/**  It could not start, or nothing listened in time (the process may still run). */
+{ type: "failed"; reason: string };
 
 /**  An attachment as sent with a Turn. */
 export type Attachment = {
@@ -415,6 +467,19 @@ mcp_servers?: string[] } | { type: "ListMcpServers" } |
 { type: "TerminalAck"; session_id: string; terminal_id: number; bytes: number } | 
 /**  Ends the tab's shell; the tab stays and the next attach starts a new one. */
 { type: "TerminalKill"; session_id: string; terminal_id: number } | 
+/**  The Session's Apps with their state (ADR 0033); definitions come from `AppDefined` Events. */
+{ type: "ListApps"; session_id: string } | 
+/**
+ *  Starts an App (the user's click: never asks). Returns at once; its state moves on with
+ *  `AppsChanged`. A port-only App checks its port.
+ */
+{ type: "AppStart"; session_id: string; app_id: string } | 
+/**  Stops an App's process group (SIGTERM, then SIGKILL after 3 s). */
+{ type: "AppStop"; session_id: string; app_id: string } | { type: "AppRestart"; session_id: string; app_id: string } | 
+/**  Stops the App and logs `AppRemoved`. Its files stay. */
+{ type: "AppRemove"; session_id: string; app_id: string } | 
+/**  The App's log lines with `seq >= from` (kept while the Harness runs, 256 KB per App). */
+{ type: "AppLogRead"; session_id: string; app_id: string; from: number } | 
 /**
  *  Start a Turn in a Thread (Main Thread when `thread_id` is absent). Returns immediately;
  *  progress arrives as Events.
@@ -558,7 +623,9 @@ export type CommandResult = { type: "Ok" } |
  */
 { type: "ThreadStarted"; thread_id: string; forked: boolean } | { type: "Branches"; branches: Branches } | { type: "PullRequests"; prs: PullRequest[] } | 
 /**  `me`: the `gh` user, None when `gh` is not signed in. */
-{ type: "PrContext"; session_repo: RepoId | null; known_repos: KnownRepo[]; me: string | null } | { type: "PrLookup"; prs: (PrInfo | null)[] } | { type: "PrSearch"; prs: PrInfo[] } | { type: "BranchPr"; repo: RepoId | null; pr: PrInfo | null; base: string | null } | { type: "GitStatus"; status: GitStatus } | { type: "GitLog"; commits: Commit[] } | { type: "Terminals"; terminals: TerminalInfo[] } | { type: "TerminalOpened"; terminal_id: number } | { type: "Diff"; diff: Diff } | { type: "Committed"; commit: string } | { type: "McpServers"; servers: McpServerDef[] } | { type: "McpServerSaved"; server: McpServerDef } | { type: "FileContent"; content: string } | 
+{ type: "PrContext"; session_repo: RepoId | null; known_repos: KnownRepo[]; me: string | null } | { type: "PrLookup"; prs: (PrInfo | null)[] } | { type: "PrSearch"; prs: PrInfo[] } | { type: "BranchPr"; repo: RepoId | null; pr: PrInfo | null; base: string | null } | { type: "GitStatus"; status: GitStatus } | { type: "GitLog"; commits: Commit[] } | { type: "Terminals"; terminals: TerminalInfo[] } | { type: "TerminalOpened"; terminal_id: number } | { type: "Apps"; apps: AppInfo[] } | 
+/**  `AppLogRead`: `next` is the `from` of the next read. */
+{ type: "AppLog"; lines: AppLogLine[]; next: number } | { type: "Diff"; diff: Diff } | { type: "Committed"; commit: string } | { type: "McpServers"; servers: McpServerDef[] } | { type: "McpServerSaved"; server: McpServerDef } | { type: "FileContent"; content: string } | 
 /**
  *  A panel source file; `hash`: sha256 of `content` (hex), to skip re-renders when unchanged;
  *  `mtime_ms`: when the file was last written (ms epoch, 0 when unknown); `path`: the file,
@@ -869,6 +936,13 @@ files?: { [key in string]: string } } |
 { type: "CommentDeleted"; id: string } | 
 /**  These pending comments went out with a prompt: they are open from now on. */
 { type: "CommentsSent"; ids: string[] } | { type: "CommentResolved"; id: string; by: StateWriter; note?: string | null } | { type: "GitCommitted"; commit: string; message: string; by?: GitActor } | { type: "GitPushed"; branch: string; by?: GitActor } | { type: "SessionArchived"; archived: boolean } | 
+/**
+ *  The Agent defined an App (`app_create`, ADR 0033) or changed it; the newest one per `id`
+ *  wins. `created`: a new App, so a View opens its panel.
+ */
+{ type: "AppDefined"; app: AppDef; created?: boolean } | 
+/**  An App was removed (`AppRemove`, `app_remove`). */
+{ type: "AppRemoved"; id: string } | 
 /**
  *  An ACP session notice: information for the user outside the Agent's reply (e.g. hook
  *  output). `severity` is `info`, `warning`, `error` or a custom value.

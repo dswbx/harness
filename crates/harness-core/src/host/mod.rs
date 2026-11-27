@@ -26,6 +26,9 @@ pub const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(10)
 pub const RESTORE_RETRIES: [std::time::Duration; 3] =
     [std::time::Duration::from_secs(2), std::time::Duration::from_secs(5), std::time::Duration::from_secs(15)];
 
+/// Default for `Options::app_ready_timeout`.
+pub const APP_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Default for `Options::shutdown_timeout`.
 pub const SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -40,6 +43,10 @@ pub struct Options {
     pub secrets: Box<dyn crate::library::Secrets>,
     /// Command and args that run the stdio MCP shim (see `Shared::mcp_shim`).
     pub mcp_shim: Option<(String, Vec<String>)>,
+    /// Command and args of the App supervisor (`harness app-run`); `None` runs Apps without one.
+    pub app_runner: Option<(String, Vec<String>)>,
+    /// How long an App may take to listen on its port before it is `Failed`.
+    pub app_ready_timeout: std::time::Duration,
 }
 
 impl Default for Options {
@@ -52,6 +59,8 @@ impl Default for Options {
             registry_url: crate::agents::REGISTRY_URL.to_owned(),
             secrets: Box::new(crate::library::Keychain),
             mcp_shim: None,
+            app_runner: None,
+            app_ready_timeout: APP_READY_TIMEOUT,
         }
     }
 }
@@ -61,6 +70,8 @@ pub struct Harness {
     shared: Arc<Shared>,
     sessions: RwLock<HashMap<SessionId, Arc<Session>>>,
     terminals: crate::terminal::Terminals,
+    /// The Sessions' running Apps (ADR 0033).
+    apps: crate::apps::Apps,
     /// When the PR states of the Session list were last refreshed.
     prs_refreshed: parking_lot::Mutex<Option<std::time::Instant>>,
     /// Background fetches that refresh a Worktree's base; stopped by `shutdown`.
@@ -173,12 +184,18 @@ impl Harness {
         let terminals = crate::terminal::Terminals::new(move |session_id| {
             app_events.app_events.emit(AppEvent::TerminalsChanged { session_id: session_id.to_owned() });
         });
+        let app_events = shared.clone();
+        let apps = crate::apps::Apps::new(
+            crate::apps::Config { run_dir: data_dir.join("run").join("apps"), runner: options.app_runner, ready_timeout: options.app_ready_timeout },
+            move |e| app_events.app_events.emit(e),
+        );
         let shutdown_timeout = options.shutdown_timeout;
         let host = Arc::new(Self {
             data_dir,
             shared,
             sessions: RwLock::new(sessions),
             terminals,
+            apps,
             prs_refreshed: Default::default(),
             base_fetches: Default::default(),
             shut_down: Default::default(),
@@ -222,6 +239,7 @@ impl Harness {
         }
         let session = self.session(session_id)?;
         self.terminals.kill_all(session_id);
+        self.apps.stop_session(session_id).await;
         session.delete_workspace(force).await?;
         self.sessions.write().remove(session_id);
         session.remove_files()?;
@@ -238,7 +256,7 @@ impl Harness {
     /// Stops everything the Harness runs, then returns; at most `Options::shutdown_timeout`. Commands
     /// fail from the first call on. Per Session: its job watchers stop, its Agent process (group)
     /// is stopped and a Turn that was running ends in the log as `cancelled`, the Session Log is
-    /// written to disk and closed. Terminals and the Harness MCP stop too. Safe to call again:
+    /// written to disk and closed. Terminals, Apps and the Harness MCP stop too. Safe to call again:
     /// later calls wait for the first and return.
     pub async fn shutdown(&self) {
         self.shared.closing.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -266,7 +284,9 @@ impl Harness {
         // The Agent's process group goes with its connection (the ACP crate kills it on drop).
         let grace = self.shutdown_timeout * 3 / 5;
         let stopping = futures_util::future::join_all(sessions.iter().map(|s| s.shutdown_stop(grace)));
-        if tokio::time::timeout(grace, stopping).await.is_err() {
+        // Apps get SIGKILL before the grace ends.
+        let apps = self.apps.stop_everything(grace * 4 / 5);
+        if tokio::time::timeout(grace, futures_util::future::join(stopping, apps)).await.is_err() {
             tracing::warn!("shutdown: an Agent did not stop within {grace:?}");
         }
         let left = self.shutdown_timeout.saturating_sub(started.elapsed()).max(std::time::Duration::from_millis(500));
@@ -484,6 +504,12 @@ impl Harness {
             Command::TerminalResize { session_id, terminal_id, cols, rows } => self.cmd_terminal_resize(session_id, terminal_id, cols, rows),
             Command::TerminalAck { session_id, terminal_id, bytes } => self.cmd_terminal_ack(session_id, terminal_id, bytes),
             Command::TerminalKill { session_id, terminal_id } => self.cmd_terminal_kill(session_id, terminal_id),
+            Command::ListApps { session_id } => self.cmd_list_apps(session_id),
+            Command::AppStart { session_id, app_id } => self.cmd_app_start(session_id, app_id).await,
+            Command::AppStop { session_id, app_id } => self.cmd_app_stop(session_id, app_id).await,
+            Command::AppRestart { session_id, app_id } => self.cmd_app_restart(session_id, app_id).await,
+            Command::AppRemove { session_id, app_id } => self.cmd_app_remove(session_id, app_id).await,
+            Command::AppLogRead { session_id, app_id, from } => self.cmd_app_log_read(session_id, app_id, from),
             Command::GitShowFile { session_id, rev, path } => self.cmd_git_show_file(session_id, rev, path).await,
             Command::GitCommit { session_id, message } => self.cmd_git_commit(session_id, message).await,
             Command::GitPush { session_id } => self.cmd_git_push(session_id).await,

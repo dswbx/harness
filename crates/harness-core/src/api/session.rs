@@ -36,6 +36,54 @@ pub struct TerminalInfo {
     pub busy: bool,
 }
 
+/// A running or stopped App of a Session (ADR 0033); its definition is the `AppDefined` Event.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AppInfo {
+    pub id: String,
+    pub state: AppState,
+    /// Where a View shows it: the Harness proxy (`http://localhost:<proxy_port>/`), while it runs.
+    pub url: Option<String>,
+    pub app_port: Option<u16>,
+    pub proxy_port: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AppState {
+    Stopped,
+    /// The process runs; nothing listens on its port yet.
+    Starting,
+    Running,
+    /// The process ended on its own. `code`: its exit code, `None` when a signal ended it.
+    Exited {
+        code: Option<i32>,
+    },
+    /// It could not start, or nothing listened in time (the process may still run).
+    Failed {
+        reason: String,
+    },
+}
+
+/// One line an App printed, or its page logged in the browser, or the Harness wrote about it.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AppLogLine {
+    #[specta(type = specta_typescript::Number)]
+    pub seq: u64,
+    pub source: AppLogSource,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AppLogSource {
+    Stdout,
+    Stderr,
+    /// The page's browser console (errors, warnings, logs), sent by the bridge script.
+    Console,
+    /// What the Harness did (start, stop, the port it found).
+    Harness,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct SessionSummary {
     pub id: SessionId,

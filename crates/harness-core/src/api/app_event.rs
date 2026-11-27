@@ -41,6 +41,10 @@ pub enum AppEvent {
         #[specta(type = specta_typescript::Number)]
         last_seq: u64,
     },
+    /// A Session's Apps started, stopped, changed state, or were defined or removed: re-list them.
+    AppsChanged { session_id: SessionId },
+    /// An App has new log lines: read from the last cursor. At most one per 200 ms; live only.
+    AppLogChanged { session_id: SessionId, app_id: String },
     /// A file in the Session's `panels/` folder changed (ADR 0023): windows showing a panel with
     /// this `source` re-read it. Sent once per burst of writes; live only and not logged.
     PanelSourceChanged { session_id: SessionId, name: String },

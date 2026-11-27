@@ -13,7 +13,7 @@
 //! **Memory.** Events load into memory on first need (`events`, `subscribe`, a projection, the first append), not
 //! on open. After that reads never touch the file. `events` hands out shared `Arc<Event>` handles
 //! (cold paths: export, replay, transcripts). Hot paths read projections kept up to date on append and
-//! rebuilt on load: mode, title, attached Shared Artifacts, Frontend items and errors, open Turn,
+//! rebuilt on load: mode, title, attached Shared Artifacts, Apps, Frontend items and errors, open Turn,
 //! newest config options. `tests/projections.rs` pins each to a scan of all Events. The first
 //! append of a run also loads (so every Event reaches memory and the projections); loading closes
 //! what an earlier run left open (see `close_dangling`).
@@ -106,6 +106,8 @@ struct Projections {
     titles: HashMap<Option<ThreadId>, (u64, String)>,
     /// Attached Shared Artifact ids, in order of attaching (`ArtifactAttached` / `ArtifactDetached`).
     attached: Vec<String>,
+    /// App definitions in order first defined (`AppDefined`: the newest per id wins; `AppRemoved`).
+    apps: Vec<crate::api::AppDef>,
     /// Review Comments in the order added, with their state (ADR 0027).
     comments: Vec<crate::api::CommentState>,
     /// `CommentAdded` events seen, deleted comments included.
@@ -272,6 +274,11 @@ impl Projections {
             }
             EventKind::ArtifactAttached { id, .. } if !self.attached.contains(id) => self.attached.push(id.clone()),
             EventKind::ArtifactDetached { id, .. } => self.attached.retain(|x| x != id),
+            EventKind::AppDefined { app, .. } => match self.apps.iter_mut().find(|a| a.id == app.id) {
+                Some(a) => *a = app.clone(),
+                None => self.apps.push(app.clone()),
+            },
+            EventKind::AppRemoved { id } => self.apps.retain(|a| a.id != *id),
             EventKind::CommentAdded { comment } => {
                 use crate::api::{CommentState, CommentStatus};
                 let status = if comment.by == crate::api::StateWriter::User { CommentStatus::Pending } else { CommentStatus::Open };
@@ -1364,6 +1371,11 @@ impl SessionLog {
     /// Attached Shared Artifact ids, in order of attaching. Projection, no scan.
     pub fn attached_shared(&self) -> anyhow::Result<Vec<String>> {
         self.project(|i| i.proj.attached.clone())
+    }
+
+    /// The Session's App definitions, in order first defined.
+    pub fn apps(&self) -> anyhow::Result<Vec<crate::api::AppDef>> {
+        self.project(|i| i.proj.apps.clone())
     }
 
     /// Review Comments in the order added, with their state. Projection, no scan.

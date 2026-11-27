@@ -393,6 +393,17 @@ pub enum EventKind {
     SessionArchived {
         archived: bool,
     },
+    /// The Agent defined an App (`app_create`, ADR 0033) or changed it; the newest one per `id`
+    /// wins. `created`: a new App, so a View opens its panel.
+    AppDefined {
+        app: AppDef,
+        #[serde(default)]
+        created: bool,
+    },
+    /// An App was removed (`AppRemove`, `app_remove`).
+    AppRemoved {
+        id: String,
+    },
     /// An ACP session notice: information for the user outside the Agent's reply (e.g. hook
     /// output). `severity` is `info`, `warning`, `error` or a custom value.
     AgentNotice {
@@ -698,6 +709,32 @@ pub struct TextAnchor {
     pub quote: String,
     pub prefix: String,
     pub suffix: String,
+}
+
+/// An App: a process the Harness runs for the Session, bound to a port (ADR 0033).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AppDef {
+    /// Slug of `name`, unique in the Session.
+    pub id: String,
+    pub name: String,
+    /// Shell command (`sh -c`). `None`: a port-only App, a server the Harness does not run.
+    #[serde(default)]
+    pub command: Option<String>,
+    pub folder: AppFolder,
+    /// The port the App listens on; `None`: the Harness picks one and passes it as `$PORT`.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Extra environment variables.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+/// Where an App runs: a folder below the Session's `apps/` folder, or below its primary Workspace Folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AppFolder {
+    Session { path: String },
+    Workspace { path: String },
 }
 
 /// How a terminal sign-in ended.

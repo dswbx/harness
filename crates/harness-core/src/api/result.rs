@@ -75,6 +75,15 @@ pub enum CommandResult {
     TerminalOpened {
         terminal_id: u32,
     },
+    Apps {
+        apps: Vec<AppInfo>,
+    },
+    /// `AppLogRead`: `next` is the `from` of the next read.
+    AppLog {
+        lines: Vec<AppLogLine>,
+        #[specta(type = specta_typescript::Number)]
+        next: u64,
+    },
     Diff {
         diff: Diff,
     },

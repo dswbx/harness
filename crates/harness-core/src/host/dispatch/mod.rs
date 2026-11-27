@@ -1,6 +1,7 @@
 //! The bodies of `Harness::execute_inner`'s arms, one method per Command, grouped by domain.
 
 mod agents;
+mod apps;
 mod artifacts;
 mod frontend;
 mod git;

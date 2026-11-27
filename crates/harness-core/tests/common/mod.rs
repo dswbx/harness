@@ -8,19 +8,34 @@ use std::sync::OnceLock;
 /// test raced, and Agents started while the binary was being written. Cargo reports where it put
 /// the binary, so a custom `CARGO_TARGET_DIR` works too.
 pub fn fake_agent_bin() -> PathBuf {
-    static BIN: OnceLock<PathBuf> = OnceLock::new();
-    BIN.get_or_init(|| {
+    fake_bins()[0].clone()
+}
+
+/// The `fake-app` binary of the same package (the App tests' server).
+#[allow(dead_code, reason = "only the App tests run it")]
+pub fn fake_app_bin() -> PathBuf {
+    fake_bins()[1].clone()
+}
+
+fn fake_bins() -> &'static [PathBuf; 2] {
+    static BINS: OnceLock<[PathBuf; 2]> = OnceLock::new();
+    BINS.get_or_init(|| {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let out =
-            std::process::Command::new(env!("CARGO")).args(["build", "-q", "-p", "fake-agent", "--message-format=json"]).current_dir(&root).output().unwrap();
+        let out = std::process::Command::new(env!("CARGO"))
+            .args(["build", "-q", "-p", "fake-agent", "--bins", "--message-format=json"])
+            .current_dir(&root)
+            .output()
+            .unwrap();
         assert!(out.status.success(), "building fake-agent failed: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-            .find_map(|m| m["executable"].as_str().filter(|_| m["target"]["name"] == "fake-agent").map(PathBuf::from))
-            .expect("cargo did not report the fake-agent binary")
+        let messages: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        let bin = |name: &str| {
+            messages
+                .iter()
+                .find_map(|m| m["executable"].as_str().filter(|_| m["target"]["name"] == name).map(PathBuf::from))
+                .unwrap_or_else(|| panic!("cargo did not report the {name} binary"))
+        };
+        [bin("fake-agent"), bin("fake-app")]
     })
-    .clone()
 }
 
 /// Polls `f` every 10 ms until it holds; panics with `what` after `timeout`. Use it instead of a
