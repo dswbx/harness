@@ -1,6 +1,6 @@
 # Apps and Web panels plan
 
-Status: proposed. Design: ADR 0033 (to write). Built-in browser: later, but this plan fixes the shared parts now.
+Status: built. Design: [ADR 0033](../adr/0033-apps-and-web-panels.md). Built-in browser: later, but this plan fixes the shared parts now. Final decisions: the reverse proxy is in v1; `app_create` and `app_start` follow the permission mode (tool kind `execute`); see "Decisions" at the end.
 
 **Directories:** `crates/harness-core` (new `apps/`, `api/`, `host/`, `session/`, `mcp/`, `permissions.rs`, `prompts/harness.md`, tests), `crates/harness-tauri` (`tauri.conf.json` CSP, `main.rs`/`cli.rs` for the `app-run` subcommand, shutdown), `packages/api` (client, generated, mock, `STORAGE_KEYS`), `packages/frontend-chat` (new `features/apps/`, new `features/web/`, `shell/panels.ts`), `docs/` (ADR, GLOSSARY).
 
@@ -31,11 +31,11 @@ Avoid: "server", "preview", "dev server" as type names.
 
 **Definition in the Session Log, live status outside it** (same split as Terminals; Views render from the log, ADR 0003; additive, ADR 0021).
 
-- Events: `AppDefined { app: AppDef }` (create or change; last one wins), `AppRemoved { id }`.
+- Events: `AppDefined { app: AppDef, created }` (create or change; last one wins; `created` true for a new App), `AppRemoved { id }`.
 - `AppDef { id, name, command: Option<String>, folder: AppFolder, port: Option<u16>, env: BTreeMap }`.
-   - `AppFolder::Session { path }` → `<session dir>/apps/<path>` (default `path` = id). `AppFolder::Workspace { path }` → inside the primary Workspace Folder.
-   - `port: None` = Harness picks one. `Some(p)` = fixed (needed for port-only Apps).
-- Live: `AppInfo { id, state: Stopped | Starting | Running | Exited { code } | Failed { reason }, port, pid }`. Command `ListApps { session_id }`, `AppEvent::AppsChanged { session_id }`.
+  - `AppFolder::Session { path }` → `<session dir>/apps/<path>` (default `path` = id). `AppFolder::Workspace { path }` → inside the primary Workspace Folder.
+  - `port: None` = Harness picks one. `Some(p)` = fixed (needed for port-only Apps).
+- Live: `AppInfo { id, state: Stopped | Starting | Running | Exited { code } | Failed { reason }, url, app_port, proxy_port }`. Command `ListApps { session_id }`, `AppEvent::AppsChanged { session_id }`.
 - Commands: `AppStart`, `AppStop`, `AppRestart`, `AppRemove`, `AppLogRead { app, from }` (cursor into a 256 KB ring buffer, ANSI stripped). `AppEvent::AppLogChanged` (debounced 200 ms, live only).
 
 **Run.**
@@ -53,8 +53,8 @@ Avoid: "server", "preview", "dev server" as type names.
 - `Harness::shutdown_once`: `apps.stop_everything()` next to `terminals.kill_everything()`.
 - `Session::stop_processes` (archive, delete): stop that Session's Apps.
 - Crash or `kill -9` of the Harness: shutdown never runs. Two nets:
-   1. **Supervisor.** Spawn through `harness app-run --parent <pid> -- sh -c <command>` (a subcommand of the Harness binary, like `mcp-shim`). It becomes the group leader, starts the child, and watches the parent: kqueue `EVFILT_PROC NOTE_EXIT` on macOS, `prctl(PR_SET_PDEATHSIG)` on Linux. When the Harness dies, it kills its group.
-   2. **Pid sweep on launch.** Write `<session dir>/apps/.run/<id>.json { pgid, started_at, command }`. On launch, kill a group only when its leader's start time and command still match (pid reuse is real).
+  1. **Supervisor.** Spawn through `harness app-run --parent <pid> -- sh -c <command>` (a subcommand of the Harness binary, like `mcp-shim`). It becomes the group leader, starts the child, and polls `getppid()` every 200 ms (built: one code path for macOS and Linux, instead of kqueue or `PR_SET_PDEATHSIG`). When the Harness dies, it kills its group.
+  2. **Pid sweep on launch.** Write `<data dir>/run/apps/<session>-<id>.json { pgid, started, command }`. On launch, kill a group only when its leader's start time and command still match (pid reuse is real).
 - No auto-start on launch. Panels show **Start** after a relaunch.
 
 **Tests** (`tests/apps.rs`, a tiny test binary that listens on `$PORT`): start → Running; stop kills the grandchild too; shutdown stops all; archive stops the Session's Apps; ignores `$PORT` → port found by lsof; never listens → Failed after a short test timeout; supervisor kills group when parent dies; old log without App Events loads (no-op, but pin it).
@@ -63,51 +63,52 @@ Avoid: "server", "preview", "dev server" as type names.
 
 Primitives (Rust, ADR 0002), in `mcp/app_tools.rs`, registered in `tools.rs primitives()`:
 
-| Tool | What it does |
-| --- | --- |
-| `app_create { name, command?, folder?: "session"\|"workspace", path?, port?, env?, open? = true }` | Logs `AppDefined`. Returns id, absolute folder, port. Opens the Panel when `open`. |
-| `app_start { id }` | Starts, **waits until Running or Failed**, returns url or the reason + last 40 log lines. |
-| `app_stop`, `app_restart`, `app_remove` | As named. |
-| `app_logs { id, tail? }` | Last lines, ANSI stripped. |
-| `app_list` | Defs + live state. |
+| Tool                                                                                               | What it does                                                                                                |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `app_create { name, command?, folder?: "session"\|"workspace", path?, port?, env?, open? = true }` | Logs `AppDefined`. An existing name changes that App (`created: false`). Returns id, absolute folder, port. |
+| `app_start { id }`                                                                                 | Starts, **waits until Running or Failed**, returns url or the reason + last 40 log lines.                   |
+| `app_stop`, `app_restart`, `app_remove`                                                            | As named.                                                                                                   |
+| `app_logs { id, tail?, source? }`                                                                  | Last lines, ANSI stripped, browser console included.                                                        |
+| `app_list`                                                                                         | Defs + live state.                                                                                          |
 
-- Permission: `app_create` and `app_start` run a shell command, so they **always ask** (not in `trusted_harness_call`). A click on **Start** by the user is its own consent.
+- Permission: `app_create`, `app_start` and `app_restart` run a shell command: tool kind `execute`, so they **follow the permission mode**. The others do not ask. A click on **Start** by the user is a Command and never asks.
 - Edits inside `<session dir>/apps/` need no permission (extend the `panels/` default in `permissions.rs`). `execute` (e.g. `bun install`) still asks.
-- `harness_info` returns `apps_dir`.
+- `harness_info` returns `apps_dir` and the Apps.
 - `prompts/harness.md` (keep short): "To run a web app for the user, use `app_create` + `app_start`. Make it listen on `$PORT`. Do not start dev servers with your shell: they outlive the Harness. Build new apps in `apps_dir` unless the user asks for the Workspace."
 
 ## 3. Rendering and CSP
 
-- Body: `<iframe src="http://localhost:<port>/" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads">`. The app origin (`http://localhost:<port>`) differs from the Harness origin, so `allow-same-origin` gives the app its own storage and cookies, not ours.
+- Body: `<iframe src="<AppInfo.url>" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads">`. The proxy origin (`http://localhost:<proxy_port>`) differs from the Harness origin, so `allow-same-origin` gives the app its own storage and cookies, not ours.
 - CSP: add `http://localhost:* http://127.0.0.1:*` to `frame-src`. Nothing else.
 - Links that leave the app (`target=_blank`) go through `links.rs` to the default browser.
 - To check in a spike (release build, WKWebView), before any code:
-   1. `tauri://localhost` parent with an `http://localhost` frame: no mixed-content block.
-   2. The frame cannot call Tauri IPC (`webkit.messageHandlers.ipc` is visible in any frame, see `docs/explorations/2026-11-04-html-frame-csp.md`). Tauri 2 must reject the frame's origin.
-   3. Vite HMR WebSocket works inside the frame.
-   4. An app that sends `X-Frame-Options: DENY` → we show "This app refuses frames" + "Open in browser".
+  1. `tauri://localhost` parent with an `http://localhost` frame: no mixed-content block.
+  2. The frame cannot call Tauri IPC (`webkit.messageHandlers.ipc` is visible in any frame, see `docs/explorations/2026-11-04-html-frame-csp.md`). Tauri 2 must reject the frame's origin.
+  3. Vite HMR WebSocket works inside the frame.
+  4. An app that sends `X-Frame-Options: DENY`: the proxy drops that header (and CSP `frame-ancestors`), so it shows.
 
 ## 4. Frontend: App panels
 
 - Panel family `app` in `features/apps/panel.tsx` (`definePanelFamily`, ids `app:<id>`, placement right). Ids are persisted: never rename. Instances come from `AppDefined`/`AppRemoved` in the fold; live state from `ListApps` + `AppsChanged`.
 - Status: dot green Running, amber Starting, red Failed/Exited, none Stopped.
-- Header (`PanelHeader`): name, `localhost:<port>`, actions: Reload, Open in browser, Restart, Stop, Logs toggle. ⋮ menu: Remove app, Copy URL.
+- Header (`PanelHeader`): state dot, name, `localhost:<port>` (or the page's path from the bridge), actions: Reload, Open in browser, Restart, Stop, Logs toggle. ⋮ menu: Remove app, Copy URL.
 - Body by state:
-   - **Stopped** (also after relaunch): centered button "Start <name>", command in small mono text under it. Port-only: "Nothing on :<port>" + Retry.
-   - **Starting**: centered spinner "Waiting for localhost:<port>…", Logs open below.
-   - **Running**: `WebSurface`.
-   - **Exited / Failed**: exit code or reason, last log lines, **Restart** button.
-- Logs: a bottom drawer in the panel, plain text in `ScrollArea`, follows `AppLogChanged`.
-- Auto-open on `app_create { open: true }`, like `slotToAutoOpen`.
+  - **Stopped** (also after relaunch): centered button "Start <name>", command in small mono text under it.
+  - **Port-only, nothing listens**: "Nothing listens on localhost:<port>" + Retry.
+  - **Starting**: centered spinner "Waiting for localhost:<port>…", Logs open below.
+  - **Running**: `WebSurface`.
+  - **Exited / Failed**: exit code or reason, last log lines, **Restart** button.
+- Logs: a bottom drawer in the panel, plain text in `ScrollArea`, follows `AppLogChanged`; browser console lines are tagged. Open state: `harness.apps.logs.{session}#{name}`.
+- Auto-open on `AppDefined { created: true }` newer than the View, once, like `slotToAutoOpen`.
 - Panel windows: no extra work (ADR 0032).
-- Mock: `@harness/api/mock` handlers for the App commands; a fake App whose frame shows a static fixture page, so Start / Running / Failed states can be previewed.
+- Mock: `@harness/api/mock` handlers for the App commands; the fixture Session has three Apps (running page `app/public/mock/app-todo.html`, one that exits with code 1, one port-only), and the `/app` magic prompt creates one, so every state can be previewed.
 
 ## 5. Built-in browser alignment (decide now, build later)
 
-- `features/web/WebSurface.tsx`: `{ url, reloadKey, onState? }`. App panels use it now. Browser tabs use it later. Only this component knows how the page is drawn.
+- `features/web/WebSurface.tsx`: `{ url, title, reloadKey, onLocation? }`. App panels use it now. Browser tabs use it later. Only this component knows how the page is drawn.
 - Backend v1: iframe. Browser later will likely need a **native child webview** (Tauri multi-webview), because many sites refuse frames and Agent automation (screenshot, click, read DOM) needs real access. Its cost: a native view sits above all HTML, so menus and dialogs over it need care. `WebSurface` keeps that swap local.
 - Same lifecycle rules: Browser tabs are a family `web:<id>`, stored ids, Panel windows, popout. Agent tools later (`browser_open`, `browser_screenshot`) take an App id or a URL, so the Agent can test its own App with the same tools.
-- Option to keep open: a Harness reverse proxy in front of each App (one origin we control, inject a bridge script for URL tracking, console capture, screenshots). Not in v1. The `url` the Panel gets comes from the core (`AppInfo.url`), so a proxy can be added without Frontend changes.
+- Built in v1: a Harness reverse proxy in front of each App (one origin we control). It injects a bridge script for URL tracking and console capture (screenshots later). The `url` the Panel gets comes from the core (`AppInfo.url`).
 
 ## Order
 
@@ -118,12 +119,12 @@ Primitives (Rust, ADR 0002), in `mcp/app_tools.rs`, registered in `tools.rs prim
 5. App panel family + `WebSurface` + preview in mock.
 6. ADR 0033, GLOSSARY, AGENTS.md (Apps in the shutdown rule).
 
-## Unresolved questions
+## Decisions
 
-1. Agent edits in `apps/` without asking? Suggest: yes, like `panels/`.
-2. `app_create`/`app_start` always ask? Suggest: yes; user Start click = consent.
-3. Port: random per run, or persist one port per App across launches? Suggest: random, reuse while running (fewer port clashes).
-4. Apps on archive: stop. On unarchive: stay stopped? Suggest: stopped.
-5. Shared Artifacts: can an App be shared across Sessions? Suggest: not in v1.
-6. Logs as plain text or reuse xterm (colors)? Suggest: plain text v1.
-7. Reverse proxy now or with the browser? Suggest: with the browser.
+1. Agent edits in `apps/` without asking: yes, like `panels/`.
+2. `app_create`/`app_start`: follow the permission mode (tool kind `execute`); the user's Start click never asks.
+3. Port: random, reused while the Harness runs.
+4. Apps on archive: stop. On unarchive: they stay stopped.
+5. Shared Artifacts: an App is not shared across Sessions in v1.
+6. Logs: plain text in v1.
+7. Reverse proxy: in v1 (also for port-only Apps; HTML over 8 MB passes through without the bridge).
