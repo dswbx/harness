@@ -24,6 +24,8 @@ pub struct Context<'a> {
     pub folder: &'a Path,
     /// The Session's `panels/` folder (ADR 0023), where the Agent may write without asking.
     pub panels: Option<&'a Path>,
+    /// The Session's `apps/` folder (ADR 0033), where the Agent builds Apps without asking.
+    pub apps: Option<&'a Path>,
     /// Folders of the Shared Artifacts attached to the Session (ADR 0024): writable without asking,
     /// except their `meta.json`.
     pub shared: &'a [PathBuf],
@@ -247,14 +249,14 @@ fn pattern_matches(pattern: &str, folder: &Folder, facts: &ToolFacts, forms: &[F
 }
 
 /// Built-in defaults: reading inside the Workspace, committing, Frontend Tools and Session State
-/// changes are allowed, and so are edits of files inside the Session's `panels/` folder (ADR 0023)
+/// changes are allowed, and so are edits of files inside the Session's `panels/` folder (ADR 0023) or `apps/` folder (ADR 0033)
 /// or inside the folder of an attached Shared Artifact, but not its `meta.json` (ADR 0024); paths
 /// are resolved (symlinks followed, `..` refused), and a read counts as inside the Workspace by
 /// its resolved location (a recursive tool is judged by the root it names, not by what it finds below). A read or search that names no path asks. Everything else (edits,
 /// commands, fetches, pushes) asks.
 fn default_decision(cx: &Context, folder: &Folder, facts: &ToolFacts, forms: &[Forms]) -> Decision {
     let writable = |p: &Path| {
-        cx.panels.is_some_and(|panels| crate::fsutil::resolve_below_via_ancestor(panels, p).is_some())
+        [cx.panels, cx.apps].into_iter().flatten().any(|dir| crate::fsutil::resolve_below_via_ancestor(dir, p).is_some())
             || cx.shared.iter().any(|dir| {
                 let Some(real) = crate::fsutil::resolve_below_via_ancestor(dir, p) else { return false };
                 // `resolve_below_via_ancestor` resolved `dir` the same way: compare against its real path.
@@ -448,7 +450,7 @@ mod tests {
     }
 
     fn cx() -> Context<'static> {
-        Context { session_id: "s1", agent_id: "claude", folder: work(), panels: None, shared: &[] }
+        Context { session_id: "s1", agent_id: "claude", folder: work(), panels: None, apps: None, shared: &[] }
     }
 
     fn rule(scope: RuleScope, kind: Option<&str>, pattern: Option<&str>, decision: Decision) -> NewPermissionRule {
@@ -504,6 +506,19 @@ mod tests {
         // A user rule still wins over the built-in default.
         p.add(rule(RuleScope::Global, Some("edit"), None, Decision::Deny)).unwrap();
         assert_eq!(p.evaluate(&cx, &at("a.md")).decision, Decision::Deny);
+    }
+
+    #[test]
+    fn edits_inside_the_apps_folder_are_allowed_but_commands_ask() {
+        let (p, _d) = policy();
+        let d = tempfile::tempdir().unwrap();
+        let apps = d.path().join("session/apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let cx = Context { apps: Some(&apps), ..cx() };
+        let write = |path: &Path| facts_of(&json!({"kind": "edit", "rawInput": {"file_path": path}}), work());
+        assert_eq!(p.evaluate(&cx, &write(&apps.join("todo/src/main.ts"))).decision, Decision::Allow);
+        assert_eq!(p.evaluate(&cx, &write(&apps.join("../state.json"))).decision, Decision::Ask);
+        assert_eq!(p.evaluate(&cx, &exec("npm install")).decision, Decision::Ask);
     }
 
     #[test]
@@ -578,7 +593,7 @@ mod tests {
     fn a_link_that_leaves_the_folder_is_outside() {
         let (p, _d) = policy();
         let l = linked();
-        let cx = Context { session_id: "s1", agent_id: "claude", folder: &l.folder, panels: None, shared: &[] };
+        let cx = Context { session_id: "s1", agent_id: "claude", folder: &l.folder, panels: None, apps: None, shared: &[] };
         for ok in ["a.rs", "pkg/real.rs", "inner/real.rs", "inner/new.rs", "new/deeper.rs", ""] {
             assert_eq!(p.evaluate(&cx, &read_at(&l, ok)).decision, Decision::Allow, "{ok}");
         }
@@ -593,7 +608,7 @@ mod tests {
     fn an_allow_rule_matches_by_the_resolved_location() {
         let (p, _d) = policy();
         let l = linked();
-        let cx = Context { session_id: "s1", agent_id: "claude", folder: &l.folder, panels: None, shared: &[] };
+        let cx = Context { session_id: "s1", agent_id: "claude", folder: &l.folder, panels: None, apps: None, shared: &[] };
         p.add(rule(RuleScope::Global, Some("edit"), Some("**"), Decision::Allow)).unwrap();
         let edit_at = |rel: &str| facts_of(&json!({"kind": "edit", "locations": [{"path": l.folder.join(rel)}]}), &l.folder);
         for ok in ["a.rs", "inner/real.rs", "inner/new.rs", "new.rs"] {
@@ -613,7 +628,7 @@ mod tests {
     fn a_deny_rule_matches_the_written_and_the_resolved_form() {
         let (p, _d) = policy();
         let l = linked();
-        let cx = Context { session_id: "s1", agent_id: "claude", folder: &l.folder, panels: None, shared: &[] };
+        let cx = Context { session_id: "s1", agent_id: "claude", folder: &l.folder, panels: None, apps: None, shared: &[] };
         let edit_at = |rel: &str| facts_of(&json!({"kind": "edit", "locations": [{"path": l.folder.join(rel)}]}), &l.folder);
         p.add(rule(RuleScope::Global, Some("edit"), Some("pkg/**"), Decision::Deny)).unwrap();
         assert_eq!(p.evaluate(&cx, &edit_at("pkg/real.rs")).decision, Decision::Deny, "written form");
@@ -693,7 +708,7 @@ mod tests {
     }
 
     fn ctx<'a>(folder: &'a Path) -> Context<'a> {
-        Context { session_id: "s1", agent_id: "claude", folder, panels: None, shared: &[] }
+        Context { session_id: "s1", agent_id: "claude", folder, panels: None, apps: None, shared: &[] }
     }
 
     fn call(kind: &str, folder: &Path, path: Option<&Path>) -> ToolFacts {

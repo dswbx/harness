@@ -72,7 +72,15 @@ pub(super) fn on_permission(session: &Arc<Session>, req: acp::RequestPermissionR
     let facts = crate::permissions::facts_of(&tool_call, &folder);
     let panels = session.panels_dir();
     let shared = session.attached_shared_dirs();
-    let cx = crate::permissions::Context { session_id: &meta.id, agent_id: &meta.agent.id, folder: &folder, panels: Some(&panels), shared: &shared };
+    let apps = session.apps_dir();
+    let cx = crate::permissions::Context {
+        session_id: &meta.id,
+        agent_id: &meta.agent.id,
+        folder: &folder,
+        panels: Some(&panels),
+        apps: Some(&apps),
+        shared: &shared,
+    };
     // Calls to the Harness MCP pass the Policy inside the Harness MCP itself; don't ask twice. The
     // title is the Agent's own text: it skips the Policy only for a tool the Harness MCP really
     // serves for this Session and a call that is not a command, edit or fetch.
@@ -153,7 +161,15 @@ pub async fn authorize_at(
     }
     let panels = session.panels_dir();
     let shared = session.attached_shared_dirs();
-    let cx = crate::permissions::Context { session_id: &meta.id, agent_id: &meta.agent.id, folder: &folder, panels: Some(&panels), shared: &shared };
+    let apps = session.apps_dir();
+    let cx = crate::permissions::Context {
+        session_id: &meta.id,
+        agent_id: &meta.agent.id,
+        folder: &folder,
+        panels: Some(&panels),
+        apps: Some(&apps),
+        shared: &shared,
+    };
     let verdict = session.policy().evaluate(&cx, &facts);
     let request_id = uuid::Uuid::now_v7().to_string();
     let mut options = vec![
