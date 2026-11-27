@@ -89,6 +89,7 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    session("harness.panelWindow.{session}#{name}", "api/platform/panelWindows"),
    session("harness.panelWindowFrame.{session}#{name}", "api/platform/panelWindows"),
    session("harness.panelOpen.{session}#{name}", "api/platform/panelWindows"),
+   session("harness.apps.logs.{session}#{name}", "frontend-chat/apps"),
 ];
 
 export type KeyMatch = { def: KeyDef; session: string | null };

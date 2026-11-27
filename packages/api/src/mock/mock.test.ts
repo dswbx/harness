@@ -869,3 +869,49 @@ describe("MockTransport.readLogPage like the core", () => {
       );
    });
 });
+
+describe("MockTransport Apps", () => {
+   it("starts an App: starting, then running at the mock page; stop and remove", async () => {
+      vi.useFakeTimers();
+      try {
+         const mock = new MockTransport([], []);
+         mock.addSession("a1", "Apps", "chat", false);
+         mock.emit(
+            "a1",
+            {
+               type: "AppDefined",
+               app: {
+                  id: "todo",
+                  name: "Todo",
+                  command: "npm run dev",
+                  folder: { type: "session", path: "todo" },
+                  port: null,
+                  env: {},
+               },
+               created: true,
+            },
+            null,
+         );
+         const api = createSessionApi(mock, "a1");
+         const changed = vi.fn();
+         await api.appsChanged(changed);
+         await api.appStart("todo");
+         expect((await api.listApps())[0]!.state).toEqual({ type: "starting" });
+         await vi.advanceTimersByTimeAsync(1000);
+         const [app] = await api.listApps();
+         expect(app!.state).toEqual({ type: "running" });
+         expect(app!.url).toBe("/mock/app-todo.html");
+         expect(changed).toHaveBeenCalled();
+         const log = await api.appLogRead("todo", 0);
+         expect(log.lines.some((l) => l.source === "console")).toBe(true);
+         expect((await api.appLogRead("todo", log.next)).lines).toEqual([]);
+         await api.appStop("todo");
+         expect((await api.listApps())[0]!.state).toEqual({ type: "stopped" });
+         await api.appRemove("todo");
+         expect(await api.listApps()).toEqual([]);
+         expect(mock.logs.get("a1")!.at(-1)!.kind).toEqual({ type: "AppRemoved", id: "todo" });
+      } finally {
+         vi.useRealTimers();
+      }
+   });
+});

@@ -48,6 +48,8 @@ const FAMILY: Record<EventKind["type"], string> = {
    WorkspaceChanged: "Session",
    GitCommitted: "Session",
    GitPushed: "Session",
+   AppDefined: "Session",
+   AppRemoved: "Session",
    Error: "Errors",
    Unknown: "Other",
 };

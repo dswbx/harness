@@ -1,4 +1,5 @@
 import { agentsHandlers } from "./agents";
+import { appsHandlers } from "./apps";
 import { commentsHandlers } from "./comments";
 import { frontendFilesHandlers } from "./frontendFiles";
 import { gitHandlers } from "./git";
@@ -24,6 +25,7 @@ export const handlers: Handlers = {
    ...noteHandlers,
    ...commentsHandlers,
    ...terminalHandlers,
+   ...appsHandlers,
    ...frontendFilesHandlers,
    ...threadsHandlers,
    ...promptHandlers,

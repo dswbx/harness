@@ -1,3 +1,4 @@
+import { appsOf } from "../../derive/apps";
 import { baseName } from "../../derive/paths";
 import { applyStatePatch } from "../../derive/state";
 import { CommandError } from "../../errors";
@@ -6,6 +7,7 @@ import { MOCK_FILES } from "../fixtures/git";
 import { mockImage, mockRenderUi } from "../fixtures/renderUi";
 import type { MockTransport } from "../mock";
 import { stressLiveTurn } from "../stressLive";
+import { startMockApp } from "./apps";
 import { markCommentsSent } from "./comments";
 import type { Handler, Handlers } from "./types";
 
@@ -424,6 +426,33 @@ const promptMain: Handler<"Prompt"> = async (mock, cmd) => {
                },
             },
          },
+      });
+      return { type: "Ok" };
+   }
+   // Typing "/app" simulates the Agent creating an App (`app_create`) and starting it: its panel opens.
+   if (cmd.text.trim() === "/app") {
+      const known = appsOf(mock.logs.get(sid) ?? []).some((a) => a.def.id === "notes-app");
+      mock.emit(
+         sid,
+         {
+            type: "AppDefined",
+            app: {
+               id: "notes-app",
+               name: "Notes app",
+               command: "bun run dev",
+               folder: { type: "session", path: "notes-app" },
+               port: null,
+               env: {},
+            },
+            created: !known,
+         },
+         null,
+      );
+      mock.emitApp({ type: "AppsChanged", session_id: sid });
+      startMockApp(mock, sid, "notes-app");
+      mock.emit(sid, {
+         type: "AgentMessageChunk",
+         text: "I built the notes app and started it. It shows in the **Notes app** panel.",
       });
       return { type: "Ok" };
    }

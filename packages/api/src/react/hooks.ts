@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SessionApi } from "../client/client";
 import { type GitStatusSnapshot, gitStatusStore } from "../client/gitStatusStore";
-import type { Event, Note, PrRefKey, SharedArtifactEntry, TaskSummary } from "../generated";
+import type {
+   AppInfo,
+   Event,
+   Note,
+   PrRefKey,
+   SharedArtifactEntry,
+   TaskSummary,
+} from "../generated";
 import { prKey } from "../github/prRefs";
 import type { PrEntry, PrStore } from "../github/prStore";
 import { withRetry } from "../transport/retry";
@@ -187,6 +194,38 @@ export function useSharedArtifacts(source: SharedListSource): SharedArtifactEntr
       };
    }, [source]);
    return list;
+}
+
+/**
+ * The Session's Apps with their state (ADR 0033), null while loading. Listed once and again on each
+ * `AppsChanged`; a list that started before a newer one is dropped. `api` must be stable. `active`
+ * false (a Session without Apps): nothing is listed.
+ */
+export function useApps(
+   api: Pick<SessionApi, "listApps" | "appsChanged">,
+   active = true,
+): AppInfo[] | null {
+   const [apps, setApps] = useState<AppInfo[] | null>(null);
+   const seq = useRef(0);
+   useEffect(() => {
+      let live = true;
+      setApps(null);
+      if (!active) return;
+      const load = () => {
+         const mine = ++seq.current;
+         api.listApps().then(
+            (l) => live && mine === seq.current && setApps(l),
+            (e) => console.error("list apps failed", e),
+         );
+      };
+      load();
+      const off = api.appsChanged(load);
+      return () => {
+         live = false;
+         void off.then((f) => f());
+      };
+   }, [api, active]);
+   return apps;
 }
 
 /** Where `useTasks` reads from: a `SessionApi` or a `HarnessClient` (both hold the window's one `taskStore`). */
