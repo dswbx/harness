@@ -134,3 +134,77 @@ bunx tauri build --bundles app
 ```
 
 To get run 1, set `src/assets.ts` to `export const assetUrls = undefined;`.
+
+## tldraw 3.x
+
+Tested 2026-11-30: tldraw 3.15.6 and @tldraw/assets 3.15.6 (highest stable 3.x on npm; pinned exact). Same release Tauri build, same CSP, self-hosted assets. Log: `spikes/tldraw-tauri/runs/run-4-v3.log`. The spike is back on 5.6.2. `src/main.tsx` now works for both versions: it reads the license state defensively and also reports the 3.x watermark element.
+
+### Observed output (run-4-v3, trimmed)
+
+```
+[js] +0ms location.href=tauri://localhost
+[js] +11ms assets=self-hosted
+[js] +176ms csp: connect-src blocked data (disposition enforce)
+[js] +183ms unhandledrejection: TypeError: Load failed
+[js] +202ms onMount licenseManager=unreachable
+[js] +284ms csp: img-src blocked blob (x8)
+[js] +1016ms [t=1s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +1016ms [t=1s] watermark=["div.tl-watermark_SEE-LICENSE"] licenseGate=absent
+[js] +4117ms [t=4s] watermarkEl=div.tl-watermark_SEE-LICENSE child=button title=made with tldraw text="" href=none rect=1096,728 100x36 visibility=visible display=flex opacity=1 pointerEvents=all btnOpacity=0.38 btnPointerEvents=none
+[js] +4111ms [t=4s] shapes=1 editor.isDisposed=false
+[js] +12016ms [t=12s] (same: canvas 1200x768, watermark present and visible, licenseGate=absent, isDisposed=false)
+[js] +13017ms t=13s quit
+```
+
+The editor stays alive and visible at 1s, 4s, 7s and 12s. No `tl-license-expired` element. A watermark is shown. There is no "No tldraw license key provided!" log (see below).
+
+### License code (node_modules/@tldraw/editor/src/lib/license)
+
+`LicenseManager.ts` `getIsDevelopment`: any protocol other than `https:` or `vscode-webview:` counts as development. `tauri:` is development.
+
+```ts
+return (
+	!['https:', 'vscode-webview:'].includes(window.location.protocol) ||
+	window.location.hostname === 'localhost'
+)
+```
+
+States (`LicenseManager.ts:37-42`): `pending | licensed | licensed-with-watermark | unlicensed | internal-expired`. There is no `unlicensed-production` state, no `LICENSE_TIMEOUT` and no timer. No key gives `getLicenseState` = `'unlicensed'`.
+
+`LicenseProvider.tsx` hides the editor only for `internal-expired` (an expired internal tldraw license with a valid domain):
+
+```tsx
+if (licenseState === 'internal-expired') {
+	return <div data-testid="tl-license-expired" style={{ display: 'none' }} />
+}
+```
+
+An unlicensed build is never hidden. `Watermark.tsx` shows the watermark for `licensed-with-watermark` and `unlicensed`:
+
+```tsx
+if (!['licensed-with-watermark', 'unlicensed'].includes(licenseManagerState)) return null
+```
+
+In production (`!isDevelopment`) with state `unlicensed`, the constructor also calls `fetch(WATERMARK_TRACK_SRC)`. That does not happen here because `tauri:` is development.
+
+### Watermark
+
+- Rendered by `<Watermark />` inside the editor container (`TldrawEditor.tsx:636`).
+- Element: `div.tl-watermark_SEE-LICENSE` with a child `button` (title "made with tldraw", no text, no href). The image is a CSS mask from a data URI.
+- Position: bottom right, 96x32 plus padding (measured 100x36 at x=1096, y=728 in a 1200x768 window). Opacity 0.38.
+- It is clickable. `onClick` calls `runtime.openWindow('https://tldraw.dev/?utm_source=dotcom&utm_medium=organic&utm_campaign=watermark', '_blank')`. With a hover device the button gets `pointer-events: all` after a 0.32s hover delay. Not tested: clicking it, and what `window.open` does in Tauri.
+- The injected CSS says the watermark must stay visible and unobscured (license term).
+
+### Other notes
+
+- Install: `bun add` shows no peer warnings. `@tldraw/editor` 3.15.6 peers are `react ^18.2.0 || ^19.0.0` and `react-dom` the same, so React 19.3.1 is accepted.
+- `bunx tsc -p .` passes with 3.15.6 and with 5.6.2.
+- `editor.licenseManager` does not exist in 3.x (the manager is only in React context). The spike shows `licenseManager=unreachable`. The state is inferred from the DOM instead.
+- `@tldraw/assets/imports.vite` and `getAssetUrlsByImport` work in 3.15.6 without changes.
+- CSP: 3.x logs `connect-src blocked data` plus `unhandledrejection: Load failed` twice at startup (a `fetch` of a `data:` URL; not traced to a source line; the editor still works). `img-src blocked blob` appears 8 times, as in 5.6.2. Not tested with `blob:` or `data:` added to the CSP.
+- Run note: when the app was not frontmost, WebKit throttled the page after about 7s, and the 12s check never ran. The valid run brought the app to the front. This happened with 3.15.6 only; the cause was not checked.
+- Screenshot: not saved. The full-screen `screencapture` ran, but it showed the desktop and not the app window, and it contained unrelated private content, so it was deleted. The DOM measurements are the evidence.
+
+### Conclusion
+
+tldraw 3.15.6 with no license key keeps working in a release Tauri build. It shows a clickable "made with tldraw" watermark and never removes the editor. The 5s cutoff exists only in later versions (5.6.2 observed; the first version with it was not checked). Not tested: Windows, a valid key, the watermark click.

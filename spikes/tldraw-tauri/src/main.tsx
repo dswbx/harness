@@ -22,6 +22,17 @@ function el(sel: string): string {
    return `${sel}=${node.offsetWidth}x${node.offsetHeight} display=${cs.display} visibility=${cs.visibility}`;
 }
 
+// Watermark (tldraw 3.x unlicensed/dev): div.tl-watermark_SEE-LICENSE > button.
+function watermarkInfo(): string {
+   const node = document.querySelector<HTMLElement>(".tl-watermark_SEE-LICENSE");
+   if (!node) return "watermarkEl=missing";
+   const btn = node.querySelector("button");
+   const r = node.getBoundingClientRect();
+   const cs = getComputedStyle(node);
+   const bcs = btn ? getComputedStyle(btn) : null;
+   return `watermarkEl=${node.tagName.toLowerCase()}.${node.className} child=${btn?.tagName.toLowerCase()} title=${btn?.title} text=${JSON.stringify(node.innerText)} href=${node.closest("a")?.getAttribute("href") ?? btn?.getAttribute("href") ?? "none"} rect=${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} visibility=${cs.visibility} display=${cs.display} opacity=${cs.opacity} pointerEvents=${cs.pointerEvents} btnOpacity=${bcs?.opacity} btnPointerEvents=${bcs?.pointerEvents}`;
+}
+
 function check(label: string) {
    const watermarks = [...document.querySelectorAll("[class*='watermark']")].map(
       (n) => `${n.tagName.toLowerCase()}.${n.className}`,
@@ -32,6 +43,7 @@ function check(label: string) {
    report(`[${label}] ${el(".tl-container")}`);
    report(`[${label}] ${el(".tl-canvas")}`);
    report(`[${label}] watermark=${JSON.stringify(watermarks)} licenseGate=${gate}`);
+   report(`[${label}] ${watermarkInfo()}`);
    report(
       `[${label}] shapes=${shapes} editor.isDisposed=${editor?.isDisposed} ${licenseInfo()} root.children=${document.getElementById("root")?.childElementCount}`,
    );
