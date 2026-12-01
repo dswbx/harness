@@ -129,3 +129,112 @@ pub enum McpTransport {
         headers: std::collections::BTreeMap<String, String>,
     },
 }
+
+/// How often the Harness looks for Agent updates.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckEvery {
+    Hourly,
+    #[default]
+    #[serde(rename = "every_6h")]
+    Every6h,
+    Daily,
+    /// Only when asked (`CheckAgentUpdates`).
+    Manual,
+}
+
+/// How found Agent updates are announced.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateNotify {
+    /// A count on the Agents settings only.
+    Badge,
+    /// The count and a toast in the app.
+    #[default]
+    BadgeToast,
+    /// The count, the toast and a system notification.
+    System,
+}
+
+/// Which Agent updates install on their own after a check. Held Agents never update.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoInstall {
+    #[default]
+    Off,
+    /// Only updates with the same major.minor version.
+    Patch,
+    All,
+}
+
+/// The user's choices for Agent updates (`agent-settings.json`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct UpdatePrefs {
+    #[serde(default)]
+    pub check_every: CheckEvery,
+    #[serde(default)]
+    pub notify: UpdateNotify,
+    #[serde(default)]
+    pub auto_install: AutoInstall,
+}
+
+/// Where one Agent's update stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AgentUpdateState {
+    Available,
+    /// Queued until no Session of the Agent works (`sessions` still do).
+    Waiting {
+        sessions: u32,
+    },
+    /// `percent` is `None` when the size is not known (npx, uvx).
+    Downloading {
+        percent: Option<u8>,
+    },
+    /// The conformance check of the new version runs.
+    Checking,
+    /// Switched to `latest`. Running Sessions keep `current` until their Agent restarts.
+    Updated,
+    /// `latest` was not installed; the Agent stays on `current`. Not tried again on its own.
+    Failed {
+        error: String,
+    },
+}
+
+/// An installed registry Agent with a newer version in the ACP Registry, or one just updated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AgentUpdate {
+    pub agent_id: String,
+    pub name: String,
+    pub icon: Option<String>,
+    /// The registry entry's website (or repository): where to read what changed.
+    pub website: Option<String>,
+    /// The installed version (for `Updated`: the version updated from).
+    pub current: String,
+    pub latest: String,
+    /// Same major.minor as `current`.
+    pub patch: bool,
+    /// Held at `current`: never updated.
+    pub held: bool,
+    /// The user skipped `latest`.
+    pub skipped: bool,
+    /// The user chose "Later" for `latest`: no toast or dot until a newer version.
+    pub later: bool,
+    pub state: AgentUpdateState,
+}
+
+/// What the Harness knows about Agent updates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AgentUpdates {
+    pub prefs: UpdatePrefs,
+    /// When the ACP Registry was last checked; `None` before the first check.
+    #[specta(type = Option<specta_typescript::Number>)]
+    pub checked_ms: Option<i64>,
+    /// A check runs now.
+    pub checking: bool,
+    /// Why the last check failed.
+    pub error: Option<String>,
+    pub updates: Vec<AgentUpdate>,
+    /// Skipped versions per Agent id.
+    pub skipped: std::collections::BTreeMap<String, Vec<String>>,
+}

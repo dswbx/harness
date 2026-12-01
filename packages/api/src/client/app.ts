@@ -1,5 +1,6 @@
 import type {
    AgentInfo,
+   AgentUpdates,
    AppEvent,
    AppSettingKey,
    AttachmentInput,
@@ -25,6 +26,7 @@ import type {
    TaskStart,
    TaskSummary,
    TranscriptSize,
+   UpdatePrefs,
 } from "../generated";
 import type { Transport, Unsubscribe } from "../transport/transport";
 import {
@@ -116,6 +118,55 @@ export class HarnessClient {
          "AgentInstalled",
       );
       return r.agent;
+   }
+   /** What is known about Agent updates, from the cached ACP Registry. */
+   async getAgentUpdates(): Promise<AgentUpdates> {
+      return (await expectResult(this.transport, { type: "GetAgentUpdates" }, "AgentUpdates"))
+         .updates;
+   }
+   /** Refreshes the ACP Registry and compares it with the installed Agents now (also emits `AgentUpdatesChanged`). */
+   async checkAgentUpdates(): Promise<AgentUpdates> {
+      return (await expectResult(this.transport, { type: "CheckAgentUpdates" }, "AgentUpdates"))
+         .updates;
+   }
+   /**
+    * Queues updates of these Agents, one at a time. Each waits while a Session of that Agent works,
+    * unless `now` (also for one already waiting). Progress comes as `AgentUpdatesChanged`.
+    */
+   async updateAgents(agentIds: string[], now = false): Promise<AgentUpdates> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "UpdateAgents", agent_ids: agentIds, now },
+            "AgentUpdates",
+         )
+      ).updates;
+   }
+   /** "Later": no toast or dot for these Agents' current updates until a newer version. */
+   async dismissAgentUpdates(agentIds: string[]): Promise<AgentUpdates> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "DismissAgentUpdates", agent_ids: agentIds },
+            "AgentUpdates",
+         )
+      ).updates;
+   }
+   /** Skips a version of an Agent (never offered or installed on its own), or unskips it. */
+   async skipAgentVersion(agentId: string, version: string, skip: boolean): Promise<AgentUpdates> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SkipAgentVersion", agent_id: agentId, version, skip },
+            "AgentUpdates",
+         )
+      ).updates;
+   }
+   /** How often to check, how to announce and what installs on its own. */
+   async setAgentUpdatePrefs(prefs: UpdatePrefs): Promise<AgentUpdates> {
+      return (
+         await expectResult(this.transport, { type: "SetAgentUpdatePrefs", prefs }, "AgentUpdates")
+      ).updates;
    }
    async addCustomAgent(args: {
       name: string;

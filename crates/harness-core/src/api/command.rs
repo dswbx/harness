@@ -37,6 +37,34 @@ pub enum Command {
         agent_id: String,
         hold: bool,
     },
+    /// What is known about Agent updates (from the cached ACP Registry). Answers `AgentUpdates`.
+    GetAgentUpdates,
+    /// Refreshes the ACP Registry and compares it with the installed Agents now. Answers
+    /// `AgentUpdates`; also emits `AgentUpdatesChanged`. Updates set to install on their own are queued.
+    CheckAgentUpdates,
+    /// Queues updates of these Agents to the registry's version, one at a time. Each waits while a
+    /// Session of that Agent works, unless `now` (also for one already waiting). Held Agents are
+    /// left out. Progress comes as `AgentUpdatesChanged`. Answers `AgentUpdates`.
+    UpdateAgents {
+        agent_ids: Vec<String>,
+        #[serde(default)]
+        now: bool,
+    },
+    /// "Later": no toast or dot for these Agents' current updates until a newer version. Answers `AgentUpdates`.
+    DismissAgentUpdates {
+        agent_ids: Vec<String>,
+    },
+    /// Skips a version of an Agent (never offered or installed on its own), or unskips it (`skip` false).
+    /// Answers `AgentUpdates`.
+    SkipAgentVersion {
+        agent_id: String,
+        version: String,
+        skip: bool,
+    },
+    /// How often to check, how to announce and what installs on its own. Answers `AgentUpdates`.
+    SetAgentUpdatePrefs {
+        prefs: UpdatePrefs,
+    },
     AddCustomAgent {
         name: String,
         command: String,

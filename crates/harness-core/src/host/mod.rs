@@ -40,6 +40,8 @@ pub struct Options {
     pub secrets: Box<dyn crate::library::Secrets>,
     /// Command and args that run the stdio MCP shim (see `Shared::mcp_shim`).
     pub mcp_shim: Option<(String, Vec<String>)>,
+    /// How often an Agent update that waits for working Sessions looks again.
+    pub agent_update_poll: std::time::Duration,
 }
 
 impl Default for Options {
@@ -52,6 +54,7 @@ impl Default for Options {
             registry_url: crate::agents::REGISTRY_URL.to_owned(),
             secrets: Box::new(crate::library::Keychain),
             mcp_shim: None,
+            agent_update_poll: crate::agent_updates::WAIT_POLL,
         }
     }
 }
@@ -127,6 +130,8 @@ impl Harness {
             restore_retries: options.restore_retries,
             cancel_grace: options.cancel_grace,
             agents: crate::agents::Agents::open(&data_dir, options.registry_url, agents)?,
+            agent_prefs: crate::agent_prefs::Prefs::open(&data_dir)?,
+            updates: crate::agent_updates::AgentUpdater::new(options.agent_update_poll),
             frontends: RwLock::new(Vec::new()),
             mcp: Default::default(),
             library: crate::library::Library::open(data_dir.join("mcp.json"), options.secrets)?,
@@ -242,12 +247,23 @@ impl Harness {
     /// later calls wait for the first and return.
     pub async fn shutdown(&self) {
         self.shared.closing.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.shared.updates.wake();
         self.shut_down.get_or_init(|| self.shutdown_once()).await;
     }
 
     /// How many Sessions have a Turn in flight now (working, or waiting on the user mid-Turn).
     pub fn busy_sessions(&self) -> usize {
         self.sessions.read().values().filter(|s| s.agent_slot().status() != SessionStatus::Idle).count()
+    }
+
+    /// How many unarchived Sessions of Agent `agent_id` have a Turn in flight now.
+    pub(crate) fn working_sessions(&self, agent_id: &str) -> u32 {
+        let working = self.sessions.read().values().filter(|s| s.meta().agent.id == agent_id && s.agent_slot().status() != SessionStatus::Idle).count();
+        u32::try_from(working).unwrap_or(u32::MAX)
+    }
+
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.shared
     }
 
     /// The most `shutdown` takes.
@@ -395,6 +411,12 @@ impl Harness {
             Command::InstallAgent { registry_id, allow_unverified } => self.cmd_install_agent(registry_id, allow_unverified).await,
             Command::RollbackAgent { agent_id } => self.cmd_rollback_agent(agent_id).await,
             Command::HoldAgentVersion { agent_id, hold } => self.cmd_hold_agent_version(agent_id, hold),
+            Command::GetAgentUpdates => self.cmd_get_agent_updates(),
+            Command::CheckAgentUpdates => self.cmd_check_agent_updates().await,
+            Command::UpdateAgents { agent_ids, now } => self.cmd_update_agents(agent_ids, now),
+            Command::DismissAgentUpdates { agent_ids } => self.cmd_dismiss_agent_updates(agent_ids),
+            Command::SkipAgentVersion { agent_id, version, skip } => self.cmd_skip_agent_version(agent_id, version, skip),
+            Command::SetAgentUpdatePrefs { prefs } => self.cmd_set_agent_update_prefs(prefs),
             Command::AddCustomAgent { name, command, args, env } => self.cmd_add_custom_agent(name, command, args, env),
             Command::RemoveAgent { agent_id } => self.cmd_remove_agent(agent_id),
             Command::Authenticate { session_id, method_id } => self.cmd_authenticate(session_id, method_id).await,

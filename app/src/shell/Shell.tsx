@@ -31,6 +31,7 @@ import { useMarkSeen } from "../sessions/useMarkSeen";
 import { useSessions } from "../sessions/useSessions";
 import { useTurnNotices } from "../sessions/useTurnNotices";
 import type { AgentsTarget } from "../settings/AgentsPanel";
+import { useAgentUpdates } from "../settings/agents/useAgentUpdates";
 import { SettingsDialog, type SettingsSection } from "../settings/SettingsDialog";
 import { sectionStore } from "../settings/settingsStore";
 import { AttachDialog } from "../shared-artifacts/AttachDialog";
@@ -131,6 +132,12 @@ export function Shell({ transport }: { transport: Transport }) {
    const [instructionsScope, setInstructionsScope] = useState<InstructionsScope | null>(null);
    /** Settings › Agents: the Agent (and tab) to open on, for deep links. */
    const [agentsTarget, setAgentsTarget] = useState<AgentsTarget | null>(null);
+   /** Settings › Agents, on the overview (its updates banner). */
+   const openAgentUpdates = useCallback(() => {
+      setAgentsTarget({});
+      setSettingsSection("agents");
+   }, []);
+   const agentUpdates = useAgentUpdates(client, openAgentUpdates);
    // The next open lands on the last section shown, also after a restart.
    useEffect(() => {
       if (settingsSection) sectionStore.set(settingsSection);
@@ -411,6 +418,8 @@ export function Shell({ transport }: { transport: Transport }) {
                      indicatorRef={setIndicator}
                      menuRef={setMenu}
                      onOpenSettings={() => setSettingsSection(sectionStore.get())}
+                     agentUpdates={agentUpdates.fresh}
+                     onOpenAgentUpdates={openAgentUpdates}
                      onOpenWindow={() =>
                         openViewWindow(current.id, current.title).catch((e) =>
                            report("Could not open window", e),
@@ -500,6 +509,7 @@ export function Shell({ transport }: { transport: Transport }) {
             agentsVersion={agentsVersion}
             onAgentsChanged={() => setAgentsVersion((v) => v + 1)}
             onMcpChanged={() => setMcpVersion((v) => v + 1)}
+            agentUpdates={agentUpdates}
          />
          <ComposerDialog
             client={client}

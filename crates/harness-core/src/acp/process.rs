@@ -506,6 +506,8 @@ pub(super) async fn spawn_agent(session: Arc<Session>) -> anyhow::Result<Arc<Age
     // The current install wins over the launch spec the Session was created with (updates).
     let spec = session.agents().get(&meta.agent.id).unwrap_or(meta.agent.clone());
     let args = launch_args(&spec, &session.agents().toolchain.path(), &[]);
+    // An update does not remove this version's files while the process runs.
+    let in_use = spec.version.as_deref().map(|v| session.agents().use_version(&spec.id, v));
     let agent = AcpAgent::new(agent_client_protocol::AcpAgentConfig::new("/usr/bin/env").args(args)).with_debug({
         let tail = stderr.clone();
         move |line, dir| {
@@ -584,6 +586,7 @@ pub(super) async fn spawn_agent(session: Arc<Session>) -> anyhow::Result<Arc<Age
         let stopped = stop_reason_exit.lock().clone();
         let error = result.err().map(|e| with_tail(e.to_string(), &stderr_exit));
         on_exit(&s_exit, generation, stopped, error);
+        drop(in_use);
     });
     session.agent_slot().state.lock().task = Some(connection.abort_handle());
 

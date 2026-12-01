@@ -1,4 +1,4 @@
-import type { AgentInfo } from "../../generated";
+import type { AgentInfo, RegistryAgent } from "../../generated";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -54,5 +54,61 @@ export function demoAgents(now = Date.now()): AgentInfo[] {
             },
          },
       },
+   ];
+}
+
+/** A made-up ACP Registry Agent for `?agents=updating`, one version ahead of the installed one. */
+export const KESTREL_REGISTRY: Omit<RegistryAgent, "installed_version"> = {
+   id: "kestrel-acp",
+   name: "Kestrel",
+   version: "2.4.0",
+   description: "A made-up coding agent for previews",
+   icon: null,
+   website: "https://example.com/kestrel",
+   install_method: "binary",
+};
+
+/** An installed registry Agent at `version`, its conformance check passed at `at_ms`. */
+function registryAgent(
+   id: string,
+   name: string,
+   version: string,
+   command: string,
+   at_ms: number,
+): AgentInfo {
+   return {
+      id,
+      name,
+      command,
+      args: command === "npx" ? [`${id}@${version}`] : [],
+      env: {},
+      source: { type: "registry", registry_id: id },
+      version,
+      icon: null,
+      install: {
+         sha256: null,
+         unverified: false,
+         previous: null,
+         held: false,
+         check: { version, passed: true, auth_required: false, error: null, at_ms },
+      },
+   };
+}
+
+/**
+ * `?agents=updating`: the demo Agents plus OpenCode 0.4.2 (registry 0.5.0) and the made-up Kestrel 2.3.0
+ * (registry 2.4.0), so several updates are listed at once.
+ */
+export function updatingAgents(now = Date.now()): AgentInfo[] {
+   return [
+      ...demoAgents(now),
+      registryAgent("opencode", "OpenCode", "0.4.2", "npx", now - 2 * DAY),
+      registryAgent(
+         "kestrel-acp",
+         "Kestrel",
+         "2.3.0",
+         "/Users/me/.harness/agents/kestrel-acp/2.3.0/kestrel",
+         now - 5 * DAY,
+      ),
    ];
 }

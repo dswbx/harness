@@ -38,6 +38,24 @@ pub struct Opts {
     /// Allow `http://` and `file://`.
     pub insecure: bool,
     pub accept: Option<&'static str>,
+    /// Called with the bytes so far and the total size when the server says it.
+    pub on_progress: Option<Progress>,
+}
+
+/// A download's progress callback: bytes so far, total when known.
+#[derive(Clone)]
+pub struct Progress(std::sync::Arc<dyn Fn(u64, Option<u64>) + Send + Sync>);
+
+impl Progress {
+    pub fn new(f: impl Fn(u64, Option<u64>) + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(f))
+    }
+}
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Progress")
+    }
 }
 
 impl Opts {
@@ -54,6 +72,7 @@ impl Opts {
             sha256: None,
             insecure: false,
             accept: None,
+            on_progress: None,
         }
     }
 
@@ -87,6 +106,11 @@ impl Opts {
     #[cfg_attr(not(test), expect(dead_code, reason = "only tests lower the cap"))]
     pub fn max_bytes(mut self, n: u64) -> Self {
         self.max_bytes = n;
+        self
+    }
+
+    pub fn on_progress(mut self, p: Progress) -> Self {
+        self.on_progress = Some(p);
         self
     }
 
@@ -222,11 +246,15 @@ async fn pump(url: &str, o: &Opts, mut sink: impl FnMut(&[u8]) -> std::io::Resul
         }
         hasher.update(&bytes);
         sink(&bytes).map_err(io)?;
+        if let Some(p) = &o.on_progress {
+            (p.0)(bytes.len() as u64, Some(bytes.len() as u64));
+        }
         return Ok(hash(hasher));
     }
     let work = async {
         let secs = o.stall_timeout.as_secs();
         let resp = tokio::time::timeout(o.stall_timeout, open(url, o)).await.map_err(|_| Error::NoResponse(secs))??;
+        let size = resp.content_length();
         let mut stream = resp.bytes_stream();
         let (mut window_start, mut window_bytes) = (tokio::time::Instant::now(), 0u64);
         loop {
@@ -248,6 +276,9 @@ async fn pump(url: &str, o: &Opts, mut sink: impl FnMut(&[u8]) -> std::io::Resul
             }
             hasher.update(&chunk);
             sink(&chunk).map_err(io)?;
+            if let Some(p) = &o.on_progress {
+                (p.0)(total, size);
+            }
         }
         Ok(())
     };

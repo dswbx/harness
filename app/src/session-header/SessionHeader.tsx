@@ -13,6 +13,7 @@ import {
 } from "@harness/ui";
 import {
    AppWindow,
+   CircleArrowUp,
    Code,
    Copy,
    FolderOpen,
@@ -58,6 +59,8 @@ export function SessionHeader({
    onOpenSettings,
    parent,
    onOpenParent,
+   agentUpdates = 0,
+   onOpenAgentUpdates,
 }: {
    client: HarnessClient;
    session: SessionSummary;
@@ -78,7 +81,12 @@ export function SessionHeader({
    menuRef?: (el: HTMLDivElement | null) => void;
    /** Opens Settings; without it the gear menu has no Settings entry. */
    onOpenSettings?: () => void;
+   /** Agent updates nobody acted on yet: a dot on the gear and a menu item. */
+   agentUpdates?: number;
+   /** Opens Settings › Agents. */
+   onOpenAgentUpdates?: () => void;
 }) {
+   const updatesItem = agentUpdates > 0 && !!onOpenAgentUpdates;
    const report = useReportError();
    const reveal = () =>
       revealPath(session.folder).catch((e) => report("Could not reveal folder", e));
@@ -237,10 +245,17 @@ export function SessionHeader({
                   <Button
                      size="icon"
                      variant="ghost"
-                     className={iconBtn}
+                     className={cn(iconBtn, "relative")}
                      aria-label="Layout and settings"
                   >
                      <Settings />
+                     {updatesItem && (
+                        <span
+                           aria-hidden
+                           data-agent-updates-dot
+                           className="absolute right-1 top-1 size-1.5 rounded-full bg-sky-500"
+                        />
+                     )}
                   </Button>
                </Tooltip>
             </DropdownMenuTrigger>
@@ -250,12 +265,19 @@ export function SessionHeader({
                onCloseAutoFocus={(e) => e.preventDefault()}
             >
                <div ref={gearItemsRef} className="peer flex flex-col empty:hidden" />
-               {onOpenSettings && (
+               {(onOpenSettings || updatesItem) && (
                   <>
                      <DropdownMenuSeparator className="hidden peer-[:not(:empty)]:block" />
-                     <DropdownMenuItem onSelect={onOpenSettings}>
-                        <Settings /> Settings… <DropdownMenuShortcut>⌘,</DropdownMenuShortcut>
-                     </DropdownMenuItem>
+                     {updatesItem && (
+                        <DropdownMenuItem onSelect={onOpenAgentUpdates}>
+                           <CircleArrowUp className="text-sky-500" /> Agent updates · {agentUpdates}
+                        </DropdownMenuItem>
+                     )}
+                     {onOpenSettings && (
+                        <DropdownMenuItem onSelect={onOpenSettings}>
+                           <Settings /> Settings… <DropdownMenuShortcut>⌘,</DropdownMenuShortcut>
+                        </DropdownMenuItem>
+                     )}
                   </>
                )}
             </DropdownMenuContent>

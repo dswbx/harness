@@ -13,6 +13,8 @@ import {
 import { ArrowUp, ChevronRight } from "lucide-react";
 import { AgentIcon } from "./AgentIcon";
 import { type AgentStatusKind, agentStatus, registryEntry, registryId, updateFor } from "./status";
+import { UpdateProgress } from "./UpdateProgress";
+import type { AgentUpdatesApi } from "./useAgentUpdates";
 
 const dot: Record<AgentStatusKind, string> = {
    ready: "bg-emerald-500",
@@ -30,6 +32,7 @@ export function InstalledTable({
    installing,
    errors,
    onOpen,
+   updates,
 }: {
    agents: AgentInfo[];
    /** A filter is set: an empty table says "No Agents match". */
@@ -38,6 +41,8 @@ export function InstalledTable({
    installing: Set<string>;
    errors: Record<string, string>;
    onOpen: (agentId: string) => void;
+   /** Update states (waiting, downloading, ...); without them only the available update shows. */
+   updates?: AgentUpdatesApi;
 }) {
    return (
       <Table>
@@ -66,6 +71,10 @@ export function InstalledTable({
                const key = registryId(a) ?? a.id;
                const status = agentStatus(a);
                const held = !!a.install?.held;
+               const listed = updates?.of(a.id);
+               // A skipped version shows nothing; an available one keeps the badge below.
+               const job =
+                  listed && !listed.skipped && listed.state.type !== "available" ? listed : null;
                return (
                   <TableRow key={a.id} className="cursor-pointer" onClick={() => onOpen(a.id)}>
                      <TableCell>
@@ -113,14 +122,17 @@ export function InstalledTable({
                            <span className="font-mono text-xs">
                               {a.version ? `v${a.version}` : "–"}
                            </span>
-                           {installing.has(key) ? (
+                           {job && updates ? (
+                              <UpdateProgress update={job} api={updates} />
+                           ) : installing.has(key) ? (
                               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                                  <Spinner /> Updating
                               </span>
                            ) : held ? (
                               <Badge variant="outline">Held</Badge>
                            ) : (
-                              update && (
+                              update &&
+                              !listed?.skipped && (
                                  <Badge variant="secondary">
                                     <ArrowUp className="size-3" />v{update.version}
                                  </Badge>

@@ -3,9 +3,10 @@
 //! `agents/<id>/<version>/`. The config option values last picked per Agent are in
 //! `agent-config.json` and given to each new Session's Agent.
 
-use parking_lot::RwLock;
-use std::collections::BTreeMap;
+use parking_lot::{Mutex, RwLock};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -87,6 +88,51 @@ pub struct Agents {
     config: RwLock<BTreeMap<String, BTreeMap<String, String>>>,
     pub toolchain: Toolchain,
     install_lock: tokio::sync::Mutex<()>,
+    /// One registry download at a time: two would write the same `.tmp` file.
+    refresh_lock: tokio::sync::Mutex<()>,
+    /// Versions running Agent processes use: not removed until the last one exits.
+    in_use: Arc<InUse>,
+}
+
+/// A step of `Agents::install_with`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallStep {
+    /// `percent` is `None` when the size is unknown (npx, uvx).
+    Download { percent: Option<u8> },
+    /// The conformance check of the new version runs.
+    Check,
+}
+
+pub type OnStep = Arc<dyn Fn(InstallStep) + Send + Sync>;
+
+/// Use counts of Agent versions, and the versions pruned while in use.
+#[derive(Default)]
+struct InUse {
+    counts: Mutex<HashMap<(String, String), usize>>,
+    /// Version dirs to remove when their last process exits.
+    orphans: Mutex<HashMap<(String, String), PathBuf>>,
+}
+
+/// Keeps an Agent version's files while it lives (see `Agents::use_version`).
+pub struct VersionGuard {
+    in_use: Arc<InUse>,
+    key: (String, String),
+}
+
+impl Drop for VersionGuard {
+    fn drop(&mut self) {
+        let mut counts = self.in_use.counts.lock();
+        let last = counts.get_mut(&self.key).is_some_and(|n| {
+            *n -= 1;
+            *n == 0
+        });
+        if last {
+            counts.remove(&self.key);
+            if let Some(dir) = self.in_use.orphans.lock().remove(&self.key) {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
 }
 
 impl Agents {
@@ -101,6 +147,8 @@ impl Agents {
             config: RwLock::new(config),
             toolchain: Toolchain::new(data_dir),
             install_lock: Default::default(),
+            refresh_lock: Default::default(),
+            in_use: Default::default(),
         })
     }
 
@@ -175,8 +223,23 @@ impl Agents {
             .collect())
     }
 
+    /// Marks `version` of Agent `id` as used until the guard drops: an update does not remove its files.
+    pub fn use_version(&self, id: &str, version: &str) -> VersionGuard {
+        let key = (id.to_owned(), version.to_owned());
+        *self.in_use.counts.lock().entry(key.clone()).or_default() += 1;
+        VersionGuard { in_use: self.in_use.clone(), key }
+    }
+
+    /// Registry entries from the cache only; `None` before the first download.
+    pub fn cached_entries(&self) -> Option<Vec<Entry>> {
+        let bytes = std::fs::read(self.data_dir.join("registry-cache.json")).ok()?;
+        let index: Index = serde_json::from_slice(&bytes).ok()?;
+        Some(index.agents.into_iter().filter_map(|a| serde_json::from_value(a).ok()).collect())
+    }
+
     async fn entries(&self, refresh: bool) -> anyhow::Result<Vec<Entry>> {
         let cache = self.data_dir.join("registry-cache.json");
+        let _refreshing = self.refresh_lock.lock().await;
         if refresh || !cache.exists() {
             let tmp = cache.with_extension("json.tmp");
             let url = &self.registry_url;
@@ -195,8 +258,21 @@ impl Agents {
         crate::http::Opts::download().insecure(!self.registry_url.starts_with("https://"))
     }
 
-    async fn fetch(&self, url: &str, dest: &Path, sha256: Option<&str>) -> anyhow::Result<String> {
-        crate::http::download(url, dest, &self.http_opts().sha256(sha256)).await.map_err(|e| crate::error::from_http(&e, format!("download {url}: {e}")))
+    async fn fetch(&self, url: &str, dest: &Path, sha256: Option<&str>, on_step: &OnStep) -> anyhow::Result<String> {
+        let step = on_step.clone();
+        let last = Arc::new(Mutex::new(None::<u8>));
+        let progress = crate::http::Progress::new(move |got, total| {
+            let percent = total.filter(|t| *t > 0).map(|t| (got.min(t) * 100 / t) as u8);
+            // Once per percent, not per chunk.
+            let mut l = last.lock();
+            if percent.is_some() && *l != percent {
+                *l = percent;
+                step(InstallStep::Download { percent });
+            }
+        });
+        crate::http::download(url, dest, &self.http_opts().sha256(sha256).on_progress(progress))
+            .await
+            .map_err(|e| crate::error::from_http(&e, format!("download {url}: {e}")))
     }
 
     /// The installed (not fixed) record of `id`.
@@ -209,6 +285,11 @@ impl Agents {
     /// current version stays as the rollback target. A binary without a sha256 in the registry
     /// is refused unless `allow_unverified`.
     pub async fn install(&self, registry_id: &str, allow_unverified: bool) -> anyhow::Result<AgentInfo> {
+        self.install_with(registry_id, allow_unverified, Arc::new(|_| {})).await
+    }
+
+    /// `install`, reporting its steps to `on_step`.
+    pub async fn install_with(&self, registry_id: &str, allow_unverified: bool, on_step: OnStep) -> anyhow::Result<AgentInfo> {
         let entry = self
             .entries(false)
             .await?
@@ -235,8 +316,10 @@ impl Agents {
         }
         // The directory held the rollback target (after a rollback): that target is gone now.
         let dir_was_previous = existing.as_ref().is_some_and(|c| c.install.previous.as_ref().is_some_and(|p| p.version == entry.version));
+        self.in_use.orphans.lock().remove(&(entry.id.clone(), entry.version.clone()));
         std::fs::create_dir_all(&dir)?;
-        let result = self.install_into(&entry, &dir, allow_unverified).await;
+        on_step(InstallStep::Download { percent: None });
+        let result = self.install_into(&entry, &dir, allow_unverified, &on_step).await;
         let installed = match result {
             Ok(r) => r,
             Err(e) => {
@@ -258,6 +341,7 @@ impl Agents {
             icon: entry.icon.clone(),
             install: InstallInfo { sha256: installed.sha256, unverified: installed.unverified, ..Default::default() },
         };
+        on_step(InstallStep::Check);
         let check = crate::conformance::check(&agent, &self.toolchain.path(), crate::conformance::CHECK_TIMEOUT).await;
         if !check.passed {
             let _ = std::fs::remove_dir_all(&dir);
@@ -279,7 +363,7 @@ impl Agents {
         agent.install.previous = existing.and_then(|c| previous_of(&c));
         let keep: Vec<String> = [Some(entry.version.clone()), agent.install.previous.as_ref().map(|p| p.version.clone())].into_iter().flatten().collect();
         self.upsert(agent.clone())?;
-        // Versions older than the previous one go; running Agents keep their files until they exit.
+        // Versions older than the previous one go; versions running Agents use go when they exit.
         self.prune(&entry.id, &keep);
         Ok(agent)
     }
@@ -295,11 +379,20 @@ impl Agents {
         }
     }
 
-    /// Removes the version directories of `id` that are not in `keep`.
+    /// Removes the version directories of `id` that are not in `keep`; one a running Agent uses
+    /// goes when its last process exits.
     fn prune(&self, id: &str, keep: &[String]) {
         let Ok(entries) = std::fs::read_dir(self.data_dir.join("agents").join(id)) else { return };
+        let counts = self.in_use.counts.lock();
         for e in entries.flatten() {
-            if !keep.iter().any(|k| e.file_name() == k.as_str()) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if keep.contains(&name) {
+                continue;
+            }
+            let key = (id.to_owned(), name);
+            if counts.contains_key(&key) {
+                self.in_use.orphans.lock().insert(key, e.path());
+            } else {
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
@@ -338,7 +431,7 @@ impl Agents {
         Ok(agent)
     }
 
-    async fn install_into(&self, entry: &Entry, dir: &Path, allow_unverified: bool) -> anyhow::Result<Installed> {
+    async fn install_into(&self, entry: &Entry, dir: &Path, allow_unverified: bool, on_step: &OnStep) -> anyhow::Result<Installed> {
         let d = &entry.distribution;
         match entry.method() {
             Some("binary") => {
@@ -350,12 +443,12 @@ impl Agents {
                 if crate::toolchain::is_archive(&b.archive) {
                     let name = b.archive.rsplit('/').next().unwrap_or("archive").split('?').next().unwrap_or("archive");
                     let archive = dir.join(format!(".download-{name}"));
-                    sha256 = self.fetch(&b.archive, &archive, b.sha256.as_deref()).await?;
+                    sha256 = self.fetch(&b.archive, &archive, b.sha256.as_deref(), on_step).await?;
                     crate::toolchain::unpack(&archive, dir).await?;
                     std::fs::remove_file(&archive)?;
                 } else {
                     let target = dir.join(b.cmd.trim_start_matches("./"));
-                    sha256 = self.fetch(&b.archive, &target, b.sha256.as_deref()).await?;
+                    sha256 = self.fetch(&b.archive, &target, b.sha256.as_deref(), on_step).await?;
                 }
                 let cmd = dir.join(b.cmd.trim_start_matches("./"));
                 if !cmd.exists() {
@@ -440,6 +533,49 @@ impl Agents {
         let _ = std::fs::remove_dir_all(self.data_dir.join("agents").join(id));
         Ok(())
     }
+}
+
+/// Whether version `a` is newer than `b`: dotted numbers compared in order (`1.10.0` > `1.9.2`); a
+/// pre-release suffix (`-beta.1`) is older than the plain version. Versions that do not parse count
+/// as newer when they differ.
+pub fn newer(a: &str, b: &str) -> bool {
+    match (parse_version(a), parse_version(b)) {
+        (Some(x), Some(y)) => x.key(y.nums.len()) > y.key(x.nums.len()),
+        _ => a != b,
+    }
+}
+
+/// `true` when `a` and `b` have the same major.minor (`1.2.3` and `1.2.9`).
+pub fn same_minor(a: &str, b: &str) -> bool {
+    match (parse_version(a), parse_version(b)) {
+        (Some(x), Some(y)) => x.key(2).0[..2] == y.key(2).0[..2],
+        _ => false,
+    }
+}
+
+/// `1.2.3` (a leading `v` allowed) and whether it has a pre-release suffix.
+struct Version {
+    nums: Vec<u64>,
+    pre: bool,
+}
+
+impl Version {
+    /// The numbers padded with zeros to at least `len`, then "is a release".
+    fn key(&self, len: usize) -> (Vec<u64>, bool) {
+        let mut n = self.nums.clone();
+        n.resize(n.len().max(len), 0);
+        (n, !self.pre)
+    }
+}
+
+fn parse_version(v: &str) -> Option<Version> {
+    let v = v.trim().trim_start_matches('v');
+    let (core, pre) = match v.find(['-', '+']) {
+        Some(i) => (&v[..i], v.as_bytes()[i] == b'-'),
+        None => (v, false),
+    };
+    let nums = core.split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<_>>>()?;
+    Some(Version { nums, pre })
 }
 
 /// What an install produced.
@@ -590,6 +726,20 @@ mod tests {
         assert_eq!((moved("agents.json.corrupt-"), moved("agent-config.json.corrupt-")), (1, 1));
     }
     use super::*;
+
+    #[test]
+    fn versions() {
+        assert!(newer("1.10.0", "1.9.2"));
+        assert!(newer("2.0.0", "1.99"));
+        assert!(!newer("1.2.0", "1.2"), "trailing zeros do not count");
+        assert!(!newer("1.2.3", "1.2.4"));
+        assert!(newer("1.2.3", "1.2.3-beta.1"));
+        assert!(!newer("1.2.3-beta.1", "1.2.3"));
+        assert!(newer("v1.3", "1.2.9"));
+        assert!(newer("nightly-2", "nightly-1"), "unparsable and different");
+        assert!(!newer("x", "x"));
+        assert!(same_minor("1.2.3", "1.2.4") && !same_minor("1.2.3", "1.3.0") && same_minor("1.0", "1.0.1"));
+    }
 
     #[test]
     fn names() {

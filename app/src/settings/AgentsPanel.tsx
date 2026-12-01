@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { AgentDetail, type DetailTab } from "./agents/AgentDetail";
 import { AgentsOverview } from "./agents/AgentsOverview";
 import { type AgentsData, useAgentsData } from "./agents/useAgentsData";
+import type { AgentUpdatesApi } from "./agents/useAgentUpdates";
 
 /** Where Settings › Agents opens: an Agent's detail page (and tab), else the overview. */
 export type AgentsTarget = { agentId?: string; tab?: DetailTab };
@@ -22,6 +23,7 @@ export function AgentsPanel({
    onChanged,
    version = 0,
    target,
+   updates,
 }: {
    client: HarnessClient;
    /** Called after the installed list changed. */
@@ -30,6 +32,8 @@ export function AgentsPanel({
    version?: number;
    /** A deep link: open this Agent (and tab). */
    target?: AgentsTarget | null;
+   /** Agent updates (from `Shell`): banner, update states, prefs. */
+   updates?: AgentUpdatesApi;
 }) {
    const data = useAgentsData({ client, onChanged, version });
    const [selected, setSelected] = useState<string | null>(target?.agentId ?? null);
@@ -58,9 +62,10 @@ export function AgentsPanel({
                tab={tab}
                onTab={setTab}
                onBack={() => open(null)}
+               updates={updates}
             />
          ) : (
-            <AgentsOverview client={client} data={data} onOpen={open} />
+            <AgentsOverview client={client} data={data} onOpen={open} updates={updates} />
          )}
          <AgentDialogs data={data} onRemoved={() => open(null)} />
       </>

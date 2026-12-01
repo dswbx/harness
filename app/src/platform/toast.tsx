@@ -1,5 +1,5 @@
 import { errText, onStorageFailure } from "@harness/api";
-import { ScrollArea } from "@harness/ui";
+import { Button, cn, ScrollArea } from "@harness/ui";
 import { AlertTriangle, CircleCheck, X } from "lucide-react";
 import {
    createContext,
@@ -17,14 +17,27 @@ type Toast = {
    text: string;
    sticky?: boolean;
    action?: NoticeAction;
+   /** Buttons under the text (an announcement with them is not one click target). */
+   actions?: NoticeAction[];
    /** An announcement (not an error): `title` over `text`, replaced or withdrawn by `key`. */
    info?: { key: string; title: string };
 };
 export type NoticeAction = { label: string; run: () => void };
 type Notify = (text: string, action?: NoticeAction) => void;
 type Report = (what: string, err: unknown) => void;
-/** Something happened elsewhere (a Session finished): shown a while, replaced by the next with the same `key`. */
-export type Announcement = { key: string; title: string; text: string; action?: NoticeAction };
+/**
+ * Something happened elsewhere (a Session finished): shown a while, replaced by the next with the same `key`.
+ * `action` makes the whole card its click target; `actions` are buttons in a row under the text instead.
+ * `sticky` keeps it until dismissed, an action is taken, or it is withdrawn.
+ */
+export type Announcement = {
+   key: string;
+   title: string;
+   text: string;
+   action?: NoticeAction;
+   actions?: NoticeAction[];
+   sticky?: boolean;
+};
 type Announce = { announce: (a: Announcement) => void; withdraw: (key: string) => void };
 
 const Ctx = createContext<Report>((what, err) => console.error(what, err));
@@ -98,10 +111,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             const drop = new Set(infos.slice(0, Math.max(0, infos.length - MAX + 1)));
             return [
                ...rest.filter((x) => !drop.has(x)),
-               { id, text: a.text, action: a.action, info: { key: a.key, title: a.title } },
+               {
+                  id,
+                  text: a.text,
+                  action: a.action,
+                  actions: a.actions,
+                  sticky: a.sticky,
+                  info: { key: a.key, title: a.title },
+               },
             ];
          });
-         setTimeout(() => dismiss(id), INFO_TTL_MS);
+         if (!a.sticky) setTimeout(() => dismiss(id), INFO_TTL_MS);
       },
       [dismiss],
    );
@@ -117,13 +137,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       </button>
    );
    // An announcement is one target: a click anywhere runs its action (the X still only dismisses).
+   // With `actions`, only its buttons act.
    const notice = (t: Toast, info: NonNullable<Toast["info"]>) => (
       <div
          key={t.id}
          role="status"
-         className="pointer-events-auto relative flex items-start gap-2 rounded-lg border bg-popover p-3 text-sm shadow-lg hover:bg-accent motion-safe:animate-toast-in"
+         className={cn(
+            "pointer-events-auto relative flex items-start gap-2 rounded-lg border bg-popover p-3 text-sm shadow-lg motion-safe:animate-toast-in",
+            !t.actions && "hover:bg-accent",
+         )}
       >
-         {t.action && (
+         {t.action && !t.actions && (
             <button
                aria-label={`${t.action.label} ${info.title}`}
                className="absolute inset-0 rounded-lg"
@@ -137,6 +161,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
          <div className="pointer-events-none min-w-0 flex-1">
             <p className="truncate font-medium">{info.title}</p>
             <p className="text-xs text-muted-foreground">{t.text}</p>
+            {t.actions && (
+               <div className="pointer-events-auto mt-2 flex flex-wrap gap-1.5">
+                  {t.actions.map((a, i) => (
+                     <Button
+                        key={a.label}
+                        size="sm"
+                        variant={i === 0 ? "default" : "outline"}
+                        className="h-7"
+                        onClick={() => {
+                           a.run();
+                           dismiss(t.id);
+                        }}
+                     >
+                        {a.label}
+                     </Button>
+                  ))}
+               </div>
+            )}
          </div>
          {close(t)}
       </div>

@@ -3,12 +3,15 @@
 #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
 
 mod common;
-use common::fake_agent_bin;
+use common::{fake_agent_bin, wait_until};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use harness_core::Harness;
-use harness_core::api::{AgentInfo, Command, CommandResult};
+use harness_core::api::{
+    AgentInfo, AgentUpdate, AgentUpdateState, AgentUpdates, AppEvent, AutoInstall, Command, CommandResult, FrontendManifest, UpdateNotify, UpdatePrefs,
+};
 use harness_core::host::Options;
 use sha2::{Digest, Sha256};
 
@@ -22,8 +25,13 @@ struct Env {
 impl Env {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let options = Options { registry_url: format!("file://{}", dir.path().join("registry.json").display()), ..Default::default() };
+        let options = Options {
+            registry_url: format!("file://{}", dir.path().join("registry.json").display()),
+            agent_update_poll: Duration::from_millis(100),
+            ..Default::default()
+        };
         let h = Harness::with_options(dir.path().join("data"), vec![], options).unwrap();
+        h.register_frontend(FrontendManifest { id: "chat".into(), name: "C".into(), version: "0".into(), instructions: None, frontend_tools: vec![] });
         Self { dir, h }
     }
 
@@ -221,4 +229,215 @@ async fn hold_blocks_updates() {
     assert_eq!(env.agent().await.version.as_deref(), Some("1.0.0"));
     assert_eq!(env.installed_dirs(), vec!["1.0.0"]);
     assert!(env.h.execute(Command::HoldAgentVersion { agent_id: "nope".into(), hold: true }).await.is_err());
+}
+
+type Seen = Arc<parking_lot::Mutex<Vec<(AgentUpdates, Option<UpdateNotify>)>>>;
+
+impl Env {
+    /// Every `AgentUpdatesChanged` from now on.
+    fn watch(&self) -> Seen {
+        let seen: Seen = Default::default();
+        let log = seen.clone();
+        self.h.subscribe_app(Box::new(move |e| {
+            if let AppEvent::AgentUpdatesChanged { updates, announce } = e {
+                log.lock().push((updates.clone(), *announce));
+            }
+            true
+        }));
+        seen
+    }
+
+    async fn updates(&self, cmd: Command) -> AgentUpdates {
+        let CommandResult::AgentUpdates { updates } = self.h.execute(cmd).await.unwrap() else { panic!() };
+        updates
+    }
+
+    async fn check(&self) -> AgentUpdates {
+        self.updates(Command::CheckAgentUpdates).await
+    }
+
+    async fn update(&self) -> Option<AgentUpdate> {
+        self.updates(Command::GetAgentUpdates).await.updates.into_iter().find(|u| u.agent_id == "fake-acp")
+    }
+
+    async fn prefs(&self, auto_install: AutoInstall) {
+        self.updates(Command::SetAgentUpdatePrefs { prefs: UpdatePrefs { auto_install, ..Default::default() } }).await;
+    }
+
+    /// Waits until the update state of `fake-acp` matches.
+    async fn wait_state(&self, what: &str, f: impl Fn(&AgentUpdateState) -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            if self.update().await.is_some_and(|u| f(&u.state)) {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for {what}: {:?}", self.update().await);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    async fn session(&self) -> String {
+        let folder = self.dir.path().join("work");
+        std::fs::create_dir_all(&folder).unwrap();
+        let cmd = Command::CreateSession {
+            folder: folder.display().to_string(),
+            agent_id: "fake-acp".into(),
+            frontend_id: "chat".into(),
+            title: None,
+            branch: None,
+            worktree: false,
+            new_branch: None,
+            pr: None,
+            mcp_servers: vec![],
+            task: None,
+        };
+        let CommandResult::SessionCreated { session_id } = self.h.execute(cmd).await.unwrap() else { panic!() };
+        session_id
+    }
+
+    /// Starts a Turn that works until `gate` exists.
+    async fn work(&self, sid: &str, gate: &Path) {
+        let text = format!("gated {}", gate.display());
+        self.h.execute(Command::Prompt { session_id: sid.into(), thread_id: None, text, attachments: vec![], comment_ids: vec![] }).await.unwrap();
+        wait_until("the session works", Duration::from_secs(20), || self.h.busy_sessions() == 1).await;
+    }
+}
+
+fn announces(seen: &Seen) -> Vec<UpdateNotify> {
+    seen.lock().iter().filter_map(|(_, a)| *a).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_finds_a_newer_version_and_announces_it_once() {
+    let env = Env::new();
+    env.publish("1.0.0", "", true).await;
+    env.install(false).await.unwrap();
+    let seen = env.watch();
+    let none = env.check().await;
+    assert!(none.updates.is_empty() && none.checked_ms.is_some() && none.error.is_none(), "{none:?}");
+
+    env.publish("2.0.0", "", true).await;
+    let found = env.check().await;
+    let u = &found.updates[0];
+    assert_eq!((u.current.as_str(), u.latest.as_str(), &u.state, u.patch), ("1.0.0", "2.0.0", &AgentUpdateState::Available, false));
+    assert_eq!(announces(&seen), vec![UpdateNotify::BadgeToast]);
+    env.check().await;
+    assert_eq!(announces(&seen).len(), 1, "the same update is announced once");
+    assert!(env.data().join("agent-state.json").exists());
+
+    env.publish("3.0.0", "", true).await;
+    env.check().await;
+    assert_eq!(announces(&seen).len(), 2, "a newer version is announced again");
+    assert_eq!(env.agent().await.version.as_deref(), Some("1.0.0"), "nothing installs on its own by default");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn held_skipped_and_later_updates_are_not_announced() {
+    let env = Env::new();
+    env.publish("1.0.0", "", true).await;
+    env.install(false).await.unwrap();
+    env.h.execute(Command::HoldAgentVersion { agent_id: "fake-acp".into(), hold: true }).await.unwrap();
+    let seen = env.watch();
+    env.publish("2.0.0", "", true).await;
+    assert!(env.check().await.updates[0].held);
+    assert!(announces(&seen).is_empty(), "held");
+
+    env.h.execute(Command::HoldAgentVersion { agent_id: "fake-acp".into(), hold: false }).await.unwrap();
+    let skipped = env.updates(Command::SkipAgentVersion { agent_id: "fake-acp".into(), version: "2.0.0".into(), skip: true }).await;
+    assert!(skipped.updates[0].skipped);
+    assert_eq!(skipped.skipped["fake-acp"], vec!["2.0.0"]);
+    env.check().await;
+    assert!(announces(&seen).is_empty(), "skipped");
+
+    env.updates(Command::SkipAgentVersion { agent_id: "fake-acp".into(), version: "2.0.0".into(), skip: false }).await;
+    env.check().await;
+    assert_eq!(announces(&seen).len(), 1, "unskipped");
+
+    let later = env.updates(Command::DismissAgentUpdates { agent_ids: vec!["fake-acp".into()] }).await;
+    assert!(later.updates[0].later);
+    env.check().await;
+    assert_eq!(announces(&seen).len(), 1, "put off");
+
+    env.publish("3.0.0", "", true).await;
+    let newer = env.check().await;
+    assert!(!newer.updates[0].later, "Later holds for 2.0.0 only");
+    assert_eq!(announces(&seen).len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_update_keeps_the_version_and_is_not_tried_again_on_its_own() {
+    let env = Env::new();
+    env.publish("1.0.0", "", true).await;
+    env.install(false).await.unwrap();
+    env.prefs(AutoInstall::All).await;
+    env.publish("2.0.0", BAD_PROTOCOL, true).await;
+    env.check().await;
+    env.wait_state("failed", |s| matches!(s, AgentUpdateState::Failed { .. })).await;
+    let Some(AgentUpdate { state: AgentUpdateState::Failed { error }, .. }) = env.update().await else { panic!() };
+    assert!(error.contains("protocol version"), "{error}");
+    assert_eq!(env.agent().await.version.as_deref(), Some("1.0.0"));
+
+    let seen = env.watch();
+    let again = env.check().await;
+    assert!(matches!(again.updates[0].state, AgentUpdateState::Failed { .. }), "{again:?}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!seen.lock().iter().any(|(u, _)| u.updates.iter().any(|u| matches!(u.state, AgentUpdateState::Downloading { .. }))), "not tried again");
+    let state: serde_json::Value = serde_json::from_slice(&std::fs::read(env.data().join("agent-state.json")).unwrap()).unwrap();
+    assert_eq!(state["failed"]["fake-acp"], "2.0.0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_install_of_patches_skips_a_minor_update() {
+    let env = Env::new();
+    env.publish("1.2.3", "", true).await;
+    env.install(false).await.unwrap();
+    env.prefs(AutoInstall::Patch).await;
+    env.publish("1.2.4", "", true).await;
+    env.check().await;
+    env.wait_state("updated", |s| *s == AgentUpdateState::Updated).await;
+    let u = env.update().await.unwrap();
+    assert_eq!((u.current.as_str(), u.latest.as_str()), ("1.2.3", "1.2.4"));
+    assert_eq!(env.agent().await.version.as_deref(), Some("1.2.4"));
+
+    env.publish("1.3.0", "", true).await;
+    env.check().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(env.update().await.unwrap().state, AgentUpdateState::Available);
+    assert_eq!(env.agent().await.version.as_deref(), Some("1.2.4"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn update_waits_for_working_sessions_unless_now_and_keeps_files_in_use() {
+    let env = Env::new();
+    env.publish("1.0.0", "", true).await;
+    env.install(false).await.unwrap();
+    let sid = env.session().await;
+    let gate = env.dir.path().join("gate");
+    env.work(&sid, &gate).await;
+
+    env.publish("2.0.0", "", true).await;
+    let queued = env.updates(Command::UpdateAgents { agent_ids: vec!["fake-acp".into()], now: false }).await;
+    assert_eq!(queued.updates[0].state, AgentUpdateState::Waiting { sessions: 1 });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(env.update().await.unwrap().state, AgentUpdateState::Waiting { sessions: 1 });
+    assert_eq!(env.agent().await.version.as_deref(), Some("1.0.0"));
+    std::fs::write(&gate, b"").unwrap();
+    env.wait_state("updated after the turn", |s| *s == AgentUpdateState::Updated).await;
+    assert_eq!(env.agent().await.version.as_deref(), Some("2.0.0"));
+
+    // The Agent process still runs v1.0.0; `now` does not wait for its Turn.
+    let gate2 = env.dir.path().join("gate2");
+    env.work(&sid, &gate2).await;
+    env.publish("3.0.0", "", true).await;
+    env.updates(Command::UpdateAgents { agent_ids: vec!["fake-acp".into()], now: true }).await;
+    wait_until("3.0.0 installed", Duration::from_secs(30), || {
+        std::fs::read_to_string(env.data().join("agents.json")).unwrap_or_default().contains("\"3.0.0\"")
+    })
+    .await;
+    assert_eq!(env.h.busy_sessions(), 1, "installed while the Session works");
+    assert_eq!(env.installed_dirs(), vec!["1.0.0", "2.0.0", "3.0.0"], "the running version is kept");
+
+    std::fs::write(&gate2, b"").unwrap();
+    env.h.execute(Command::DeleteSession { session_id: sid, force: true }).await.unwrap();
+    wait_until("the unused version is removed", Duration::from_secs(20), || env.installed_dirs() == vec!["2.0.0", "3.0.0"]).await;
 }

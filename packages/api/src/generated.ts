@@ -17,6 +17,54 @@ export type AgentInfo = {
 
 export type AgentSource = { type: "registry"; registry_id: string } | { type: "custom" };
 
+/**  An installed registry Agent with a newer version in the ACP Registry, or one just updated. */
+export type AgentUpdate = {
+	agent_id: string,
+	name: string,
+	icon: string | null,
+	/**  The registry entry's website (or repository): where to read what changed. */
+	website: string | null,
+	/**  The installed version (for `Updated`: the version updated from). */
+	current: string,
+	latest: string,
+	/**  Same major.minor as `current`. */
+	patch: boolean,
+	/**  Held at `current`: never updated. */
+	held: boolean,
+	/**  The user skipped `latest`. */
+	skipped: boolean,
+	/**  The user chose "Later" for `latest`: no toast or dot until a newer version. */
+	later: boolean,
+	state: AgentUpdateState,
+};
+
+/**  Where one Agent's update stands. */
+export type AgentUpdateState = { type: "available" } | 
+/**  Queued until no Session of the Agent works (`sessions` still do). */
+{ type: "waiting"; sessions: number } | 
+/**  `percent` is `None` when the size is not known (npx, uvx). */
+{ type: "downloading"; percent: number | null } | 
+/**  The conformance check of the new version runs. */
+{ type: "checking" } | 
+/**  Switched to `latest`. Running Sessions keep `current` until their Agent restarts. */
+{ type: "updated" } | 
+/**  `latest` was not installed; the Agent stays on `current`. Not tried again on its own. */
+{ type: "failed"; error: string };
+
+/**  What the Harness knows about Agent updates. */
+export type AgentUpdates = {
+	prefs: UpdatePrefs,
+	/**  When the ACP Registry was last checked; `None` before the first check. */
+	checked_ms: number | null,
+	/**  A check runs now. */
+	checking: boolean,
+	/**  Why the last check failed. */
+	error: string | null,
+	updates: AgentUpdate[],
+	/**  Skipped versions per Agent id. */
+	skipped: { [key in string]: string[] },
+};
+
 /**  Harness-wide notifications (session list, attention), separate from Session Logs. */
 export type AppEvent = 
 /**  Sessions were created, deleted, archived or unarchived: reload the list. */
@@ -31,6 +79,12 @@ title_explicit: boolean } |
 { type: "TurnFinished"; session_id: string; thread_id: string; title: string; stop_reason: string; main: boolean } | 
 /**  Agents were installed, updated or removed. */
 { type: "AgentsChanged" } | 
+/**
+ *  Agent updates changed: a check ran, an update moved on, or a choice was saved. `announce`
+ *  is set once per check that found new updates the user did not hold, skip or put off
+ *  ("Later"): how to tell the user (the preference at that time).
+ */
+{ type: "AgentUpdatesChanged"; updates: AgentUpdates; announce: UpdateNotify | null } | 
 /**
  *  A Session's Terminal tabs opened, closed, or a shell started or ended: re-list them.
  *  Titles and `busy` change silently: poll while a Terminal is shown.
@@ -111,6 +165,11 @@ export type AuthOutcome =
 /**  The user closed or killed its Terminal tab. */
 "cancelled";
 
+/**  Which Agent updates install on their own after a check. Held Agents never update. */
+export type AutoInstall = "off" | 
+/**  Only updates with the same major.minor version. */
+"patch" | "all";
+
 /**  A shell command an Agent runs in the background after its tool call finished. */
 export type BackgroundJob = {
 	/**  The Agent's id for the job. */
@@ -158,6 +217,11 @@ export type Branches = {
 	remote: BranchInfo[],
 };
 
+/**  How often the Harness looks for Agent updates. */
+export type CheckEvery = "hourly" | "every_6h" | "daily" | 
+/**  Only when asked (`CheckAgentUpdates`). */
+"manual";
+
 export type Command = 
 /**
  *  Settings files that did not load, once each: reset to defaults, the file kept. Call after
@@ -178,7 +242,29 @@ export type Command =
 /**  Switches an Agent back to its previous version (and holds it there). */
 { type: "RollbackAgent"; agent_id: string } | 
 /**  Holds an Agent at its current version (`hold`) or releases it. */
-{ type: "HoldAgentVersion"; agent_id: string; hold: boolean } | { type: "AddCustomAgent"; name: string; command: string; args?: string[]; env?: { [key in string]: string } } | 
+{ type: "HoldAgentVersion"; agent_id: string; hold: boolean } | 
+/**  What is known about Agent updates (from the cached ACP Registry). Answers `AgentUpdates`. */
+{ type: "GetAgentUpdates" } | 
+/**
+ *  Refreshes the ACP Registry and compares it with the installed Agents now. Answers
+ *  `AgentUpdates`; also emits `AgentUpdatesChanged`. Updates set to install on their own are queued.
+ */
+{ type: "CheckAgentUpdates" } | 
+/**
+ *  Queues updates of these Agents to the registry's version, one at a time. Each waits while a
+ *  Session of that Agent works, unless `now` (also for one already waiting). Held Agents are
+ *  left out. Progress comes as `AgentUpdatesChanged`. Answers `AgentUpdates`.
+ */
+{ type: "UpdateAgents"; agent_ids: string[]; now?: boolean } | 
+/**  "Later": no toast or dot for these Agents' current updates until a newer version. Answers `AgentUpdates`. */
+{ type: "DismissAgentUpdates"; agent_ids: string[] } | 
+/**
+ *  Skips a version of an Agent (never offered or installed on its own), or unskips it (`skip` false).
+ *  Answers `AgentUpdates`.
+ */
+{ type: "SkipAgentVersion"; agent_id: string; version: string; skip: boolean } | 
+/**  How often to check, how to announce and what installs on its own. Answers `AgentUpdates`. */
+{ type: "SetAgentUpdatePrefs"; prefs: UpdatePrefs } | { type: "AddCustomAgent"; name: string; command: string; args?: string[]; env?: { [key in string]: string } } | 
 /**
  *  Removes an installed or Custom Agent. Sessions using it keep their own copy of its launch
  *  spec until next started.
@@ -551,7 +637,7 @@ due?: string | null; upstream?: TaskUpstream | null; deps?: TaskDep[]; props?: {
 
 export type CommandResult = { type: "Ok" } | 
 /**  `AddComment`. */
-{ type: "Comment"; comment: LineComment } | { type: "Notices"; notices: StartupNotice[] } | { type: "Agents"; agents: AgentInfo[] } | { type: "Registry"; agents: RegistryAgent[] } | { type: "AgentInstalled"; agent: AgentInfo } | { type: "Frontends"; frontends: FrontendManifest[] } | { type: "Sessions"; sessions: SessionSummary[] } | { type: "SessionCreated"; session_id: string } | 
+{ type: "Comment"; comment: LineComment } | { type: "Notices"; notices: StartupNotice[] } | { type: "Agents"; agents: AgentInfo[] } | { type: "Registry"; agents: RegistryAgent[] } | { type: "AgentInstalled"; agent: AgentInfo } | { type: "AgentUpdates"; updates: AgentUpdates } | { type: "Frontends"; frontends: FrontendManifest[] } | { type: "Sessions"; sessions: SessionSummary[] } | { type: "SessionCreated"; session_id: string } | 
 /**
  *  `forked`: the Agent Session will be a fork of the Main Thread's. The Thread's
  *  `AgentSessionStarted` boundary tells how it started (a fork can fall back to a seed).
@@ -1660,6 +1746,22 @@ export type ToolRef = {
 export type TranscriptSize = {
 	kept_turns: number,
 	total_turns: number,
+};
+
+/**  How found Agent updates are announced. */
+export type UpdateNotify = 
+/**  A count on the Agents settings only. */
+"badge" | 
+/**  The count and a toast in the app. */
+"badge_toast" | 
+/**  The count, the toast and a system notification. */
+"system";
+
+/**  The user's choices for Agent updates (`agent-settings.json`). */
+export type UpdatePrefs = {
+	check_every?: CheckEvery,
+	notify?: UpdateNotify,
+	auto_install?: AutoInstall,
 };
 
 export type WorkspaceInfo = {

@@ -25,6 +25,9 @@ pub enum CommandResult {
     AgentInstalled {
         agent: AgentInfo,
     },
+    AgentUpdates {
+        updates: AgentUpdates,
+    },
     Frontends {
         frontends: Vec<FrontendManifest>,
     },

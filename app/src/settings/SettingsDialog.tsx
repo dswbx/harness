@@ -1,5 +1,6 @@
 import type { HarnessClient, InstructionsScope } from "@harness/api";
 import {
+   Badge,
    cn,
    Dialog,
    DialogContent,
@@ -26,6 +27,7 @@ import { AppearancePanel } from "../appearance/AppearancePanel";
 import { gallery } from "../platform/frontends";
 import { AboutPanel } from "./AboutPanel";
 import { AgentsPanel, type AgentsTarget } from "./AgentsPanel";
+import type { AgentUpdatesApi } from "./agents/useAgentUpdates";
 import { EditorPanel } from "./EditorPanel";
 import { GitPanel } from "./GitPanel";
 import { InstructionsPanel } from "./InstructionsPanel";
@@ -71,6 +73,7 @@ export function SettingsDialog({
    agentsVersion,
    onAgentsChanged,
    onMcpChanged,
+   agentUpdates,
 }: {
    client: HarnessClient;
    open: boolean;
@@ -88,6 +91,8 @@ export function SettingsDialog({
    agentsVersion: number;
    onAgentsChanged: () => void;
    onMcpChanged: () => void;
+   /** Agent updates: their count badges the Agents nav item. */
+   agentUpdates?: AgentUpdatesApi;
 }) {
    const nav = useRef<HTMLElement>(null);
    const Gallery = gallery();
@@ -146,6 +151,11 @@ export function SettingsDialog({
                                  )}
                               >
                                  <Icon className="size-4" /> {label}
+                                 {id === "agents" && !!agentUpdates?.count && (
+                                    <Badge variant="secondary" className="ml-auto px-1.5">
+                                       {agentUpdates.count}
+                                    </Badge>
+                                 )}
                               </button>
                            ),
                         )}
@@ -177,6 +187,7 @@ export function SettingsDialog({
                                  version={agentsVersion}
                                  onChanged={onAgentsChanged}
                                  target={agentsTarget}
+                                 updates={agentUpdates}
                               />
                            )}
                            {section === "mcp" && (

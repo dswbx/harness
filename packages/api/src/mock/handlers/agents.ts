@@ -1,6 +1,6 @@
 import { CommandError } from "../../errors";
 import type { AgentInfo, CommandResult, InstallInfo } from "../../generated";
-import { MOCK_REGISTRY } from "../fixtures/registry";
+import { announceNew, emitUpdates, queueUpdate, runUpdate, updatesSnapshot } from "../agentUpdates";
 import type { Handlers } from "./types";
 
 const signIn = async (): Promise<CommandResult> => {
@@ -15,18 +15,23 @@ export const agentsHandlers = {
    ListRegistry: (mock) => {
       return {
          type: "Registry",
-         agents: MOCK_REGISTRY.map((a) => ({
+         agents: mock.registry.map((a) => ({
             ...a,
             installed_version: mock.installedVersions.get(a.id) ?? null,
          })),
       };
    },
    InstallAgent: async (mock, cmd) => {
-      const entry = MOCK_REGISTRY.find((a) => a.id === cmd.registry_id);
+      const entry = mock.registry.find((a) => a.id === cmd.registry_id);
       if (!entry)
          throw new CommandError("not_found", `${cmd.registry_id} is not in the ACP Registry`);
       if (!entry.install_method)
          throw new CommandError("agent_unavailable", "Agent is not installable on this machine");
+      // An update of an installed Agent runs now and reports its states as the updater's would.
+      if (updatesSnapshot(mock).updates.some((u) => u.agent_id === entry.id && !u.held)) {
+         const updated = await runUpdate(mock, entry.id);
+         if (updated) return { type: "AgentInstalled", agent: updated };
+      }
       await new Promise((r) => setTimeout(r, 1500));
       const agent: AgentInfo = {
          id: entry.id,
@@ -55,6 +60,62 @@ export const agentsHandlers = {
       mock.installedVersions.set(entry.id, entry.version);
       mock.emitApp({ type: "AgentsChanged" });
       return { type: "AgentInstalled", agent };
+   },
+   GetAgentUpdates: (mock) => ({ type: "AgentUpdates", updates: updatesSnapshot(mock) }),
+   CheckAgentUpdates: async (mock) => {
+      const u = mock.updates;
+      u.checking = true;
+      emitUpdates(mock);
+      await new Promise((r) => setTimeout(r, 600));
+      // `updated` entries stay listed until the next check.
+      for (const [id, s] of u.states)
+         if (s.type === "updated") {
+            u.states.delete(id);
+            u.from.delete(id);
+         }
+      u.checking = false;
+      u.error = null;
+      u.checked_ms = Date.now();
+      emitUpdates(mock, announceNew(mock));
+      return { type: "AgentUpdates", updates: updatesSnapshot(mock) };
+   },
+   UpdateAgents: (mock, cmd) => {
+      const u = mock.updates;
+      const listed = updatesSnapshot(mock).updates;
+      for (const id of cmd.agent_ids) {
+         const x = listed.find((l) => l.agent_id === id);
+         if (!x || x.held || x.state.type === "updated") continue;
+         const s = x.state;
+         // Already queued or running: only "Install now" moves a waiting one on.
+         if (s.type === "downloading" || s.type === "checking") continue;
+         if (s.type === "waiting" && (s.sessions === 0 || !cmd.now)) continue;
+         const busy = u.busy.get(id) ?? 0;
+         if (busy > 0 && !cmd.now) u.states.set(id, { type: "waiting", sessions: busy });
+         else queueUpdate(mock, id);
+      }
+      emitUpdates(mock);
+      return { type: "AgentUpdates", updates: updatesSnapshot(mock) };
+   },
+   DismissAgentUpdates: (mock, cmd) => {
+      for (const x of updatesSnapshot(mock).updates)
+         if (cmd.agent_ids.includes(x.agent_id)) mock.updates.later.set(x.agent_id, x.latest);
+      emitUpdates(mock);
+      return { type: "AgentUpdates", updates: updatesSnapshot(mock) };
+   },
+   SkipAgentVersion: (mock, cmd) => {
+      const sk = mock.updates.skipped;
+      const rest = (sk[cmd.agent_id] ?? []).filter((v) => v !== cmd.version);
+      if (cmd.skip) rest.push(cmd.version);
+      if (rest.length) sk[cmd.agent_id] = rest;
+      else delete sk[cmd.agent_id];
+      emitUpdates(mock);
+      return { type: "AgentUpdates", updates: updatesSnapshot(mock) };
+   },
+   SetAgentUpdatePrefs: (mock, cmd) => {
+      const set = Object.entries(cmd.prefs).filter(([, v]) => v !== undefined);
+      mock.updates.prefs = { ...mock.updates.prefs, ...Object.fromEntries(set) };
+      emitUpdates(mock);
+      return { type: "AgentUpdates", updates: updatesSnapshot(mock) };
    },
    AddCustomAgent: (mock, cmd) => {
       const slug = cmd.name

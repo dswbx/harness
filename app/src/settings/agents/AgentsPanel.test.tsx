@@ -4,6 +4,7 @@ import { TooltipProvider } from "@harness/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentsPanel, type AgentsTarget } from "../AgentsPanel";
+import { useAgentUpdates } from "./useAgentUpdates";
 
 afterEach(cleanup);
 
@@ -103,5 +104,49 @@ describe("AgentsPanel", () => {
       await screen.findByText("Sessions using it");
       pickTab("Versions");
       expect(await screen.findByText("Current version")).toBeTruthy();
+   });
+});
+
+function WithUpdates({ client }: { client: HarnessClient }) {
+   const updates = useAgentUpdates(client, () => {});
+   return <AgentsPanel client={client} updates={updates} />;
+}
+
+describe("AgentsPanel with Agent updates", () => {
+   it("a failed update keeps the old version and offers to skip; prefs list the skipped one", async () => {
+      const transport = new MockTransport([], []);
+      transport.seedAgents("failed");
+      const client = new HarnessClient(transport);
+      const skip = vi.spyOn(client, "skipAgentVersion");
+      render(
+         <TooltipProvider>
+            <WithUpdates client={client} />
+         </TooltipProvider>,
+      );
+      const row = (await screen.findByText("Kept v1.1.0 · check failed")).closest("tr")!;
+      expect(screen.getByText("1 update available")).toBeTruthy();
+      // Codex 0.10.0 is skipped: no update badge, listed under Skipped versions.
+      const codex = screen.getByRole("button", { name: "Codex" }).closest("tr")!;
+      expect(within(codex).queryByText("v0.10.0")).toBeNull();
+      expect(screen.getByText("Not offered and never installed on their own.")).toBeTruthy();
+      fireEvent.click(within(row).getByRole("button", { name: "Skip this version" }));
+      await waitFor(() => expect(skip).toHaveBeenCalledWith("claude-acp", "1.2.0", true));
+      await waitFor(() => expect(screen.queryByText("1 update available")).toBeNull());
+      expect(screen.getAllByRole("button", { name: "Unskip" })).toHaveLength(2);
+   });
+
+   it("updating: the version cells show downloading, waiting and the banner counts all", async () => {
+      const transport = new MockTransport([], []);
+      transport.seedAgents("updating");
+      const client = new HarnessClient(transport);
+      render(
+         <TooltipProvider>
+            <WithUpdates client={client} />
+         </TooltipProvider>,
+      );
+      expect(await screen.findByText("4 updates available")).toBeTruthy();
+      expect(screen.getByText("Downloading v1.2.0 · 40%")).toBeTruthy();
+      expect(screen.getByText("Waiting for 2 sessions")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Install now" })).toBeTruthy();
    });
 });

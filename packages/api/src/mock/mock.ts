@@ -18,7 +18,9 @@ import type {
    WorkspaceInfo,
 } from "../generated";
 import type { TerminalOutput, Transport, Unsubscribe } from "../transport/transport";
-import { demoAgents } from "./fixtures/agents";
+import { mockUpdates, updatesSnapshot } from "./agentUpdates";
+import { demoAgents, KESTREL_REGISTRY, updatingAgents } from "./fixtures/agents";
+import { MOCK_REGISTRY } from "./fixtures/registry";
 import { seedSessions } from "./fixtures/sessions";
 import { mockShared } from "./fixtures/shared";
 import { mockNotes, mockTasks } from "./fixtures/tasks";
@@ -108,6 +110,10 @@ export class MockTransport implements Transport {
    attachments = new Map<string, { mime: string; data: string }>();
    /** Registry id -> installed version. @internal */
    installedVersions = new Map<string, string>();
+   /** The ACP Registry the mock lists (`?agents=updating` adds entries). @internal */
+   registry = [...MOCK_REGISTRY];
+   /** Agent update checks, prefs and jobs. @internal */
+   updates = mockUpdates();
    /** @internal */
    commitN = 0;
    /** @internal */
@@ -170,12 +176,46 @@ export class MockTransport implements Transport {
       seedSessions(this);
    }
 
-   /** Installed Agents for previews (`?agents=demo`): see `fixtures/agents.ts`. */
-   seedAgents(_kind: "demo") {
-      this.installed = demoAgents();
+   /**
+    * Installed Agents for previews (`?agents=demo|updating|failed`): see `fixtures/agents.ts`.
+    * - `demo`: Claude one version behind the registry, Codex current.
+    * - `updating`: four updates at once: Claude downloading (40%), Codex waiting for 2 working
+    *   Sessions, OpenCode and Kestrel available; a check announces them 2 s after load (the toast).
+    * - `failed`: Claude's update failed its check (kept the old version); Codex 0.10.0 is skipped.
+    */
+   seedAgents(kind: "demo" | "updating" | "failed") {
+      const now = Date.now();
+      this.installed = kind === "updating" ? updatingAgents(now) : demoAgents(now);
       for (const a of this.installed)
          if (a.source?.type === "registry" && a.version)
             this.installedVersions.set(a.source.registry_id, a.version);
+      if (kind === "demo") return;
+      const u = this.updates;
+      u.checked_ms = now - 12 * 60_000;
+      this.registry = [
+         ...this.registry.map((r) => (r.id === "codex-acp" ? { ...r, version: "0.10.0" } : r)),
+         ...(kind === "updating" ? [KESTREL_REGISTRY] : []),
+      ];
+      if (kind === "failed") {
+         u.states.set("claude-acp", {
+            type: "failed",
+            error: "The conformance check of v1.2.0 failed: the Agent did not answer `initialize`.",
+         });
+         u.skipped = { "codex-acp": ["0.10.0"] };
+         return;
+      }
+      u.states.set("claude-acp", { type: "downloading", percent: 40 });
+      u.states.set("codex-acp", { type: "waiting", sessions: 2 });
+      u.busy.set("codex-acp", 2);
+      setTimeout(() => {
+         for (const x of updatesSnapshot(this).updates)
+            u.announced.add(`${x.agent_id}@${x.latest}`);
+         this.emitApp({
+            type: "AgentUpdatesChanged",
+            updates: updatesSnapshot(this),
+            announce: u.prefs.notify,
+         });
+      }, 2000);
    }
 
    /** @internal */

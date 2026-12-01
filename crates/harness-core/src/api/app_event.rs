@@ -26,6 +26,10 @@ pub enum AppEvent {
     TurnFinished { session_id: SessionId, thread_id: ThreadId, title: String, stop_reason: String, main: bool },
     /// Agents were installed, updated or removed.
     AgentsChanged,
+    /// Agent updates changed: a check ran, an update moved on, or a choice was saved. `announce`
+    /// is set once per check that found new updates the user did not hold, skip or put off
+    /// ("Later"): how to tell the user (the preference at that time).
+    AgentUpdatesChanged { updates: AgentUpdates, announce: Option<UpdateNotify> },
     /// A Session's Terminal tabs opened, closed, or a shell started or ended: re-list them.
     /// Titles and `busy` change silently: poll while a Terminal is shown.
     TerminalsChanged { session_id: SessionId },

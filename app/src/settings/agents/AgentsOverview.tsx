@@ -7,7 +7,10 @@ import { CustomAgentForm } from "./CustomAgentForm";
 import { InstalledTable } from "./InstalledTable";
 import { RegistryList } from "./RegistryList";
 import { filterInstalled } from "./status";
+import { UpdatePrefsSection } from "./UpdatePrefsSection";
+import { UpdatesBanner } from "./UpdatesBanner";
 import type { AgentsData } from "./useAgentsData";
+import type { AgentUpdatesApi } from "./useAgentUpdates";
 
 type OverviewTab = "installed" | "registry" | "custom";
 
@@ -16,11 +19,14 @@ export function AgentsOverview({
    client,
    data,
    onOpen,
+   updates,
 }: {
    client: HarnessClient;
    data: AgentsData;
    /** Opens an installed Agent's detail page. */
    onOpen: (agentId: string) => void;
+   /** Agent updates: the banner, update states and the update prefs. */
+   updates?: AgentUpdatesApi;
 }) {
    const [tab, setTab] = useState<OverviewTab>("installed");
    const [filter, setFilter] = useState("");
@@ -31,6 +37,11 @@ export function AgentsOverview({
             title="Agents"
             description="The coding Agents the Harness can run. Install them from the ACP Registry or add your own."
          />
+         {updates && (
+            <div className="mb-4 empty:hidden">
+               <UpdatesBanner api={updates} />
+            </div>
+         )}
          <Tabs
             value={tab}
             onValueChange={(v) => setTab(v as OverviewTab)}
@@ -71,6 +82,7 @@ export function AgentsOverview({
                   installing={data.installing}
                   errors={data.errors}
                   onOpen={onOpen}
+                  updates={updates}
                />
             </TabsContent>
             <TabsContent value="registry">
@@ -88,6 +100,7 @@ export function AgentsOverview({
                <CustomAgentForm client={client} onAdded={data.added} />
             </TabsContent>
          </Tabs>
+         {updates && <UpdatePrefsSection api={updates} agents={data.agents} />}
       </>
    );
 }

@@ -23,7 +23,9 @@ import { AgentIcon } from "./AgentIcon";
 import { OverviewTab } from "./detail/OverviewTab";
 import { VersionsTab } from "./detail/VersionsTab";
 import { registryEntry, registryId, updateFor } from "./status";
+import { UpdateProgress } from "./UpdateProgress";
 import type { AgentsData } from "./useAgentsData";
+import type { AgentUpdatesApi } from "./useAgentUpdates";
 
 /** The tabs of an Agent's detail page. */
 export type DetailTab = "overview" | "versions";
@@ -36,6 +38,7 @@ export function AgentDetail({
    tab,
    onTab,
    onBack,
+   updates,
 }: {
    client: HarnessClient;
    agent: AgentInfo;
@@ -43,6 +46,8 @@ export function AgentDetail({
    tab: DetailTab;
    onTab: (t: DetailTab) => void;
    onBack: () => void;
+   /** Update states and skipped versions; without them only the registry's version is offered. */
+   updates?: AgentUpdatesApi;
 }) {
    const reg = registryEntry(a, data.registry);
    const update = updateFor(a, data.registry);
@@ -51,6 +56,8 @@ export function AgentDetail({
    const held = !!a.install?.held;
    const previous = a.install?.previous;
    const busy = data.installing.has(key);
+   const listed = updates?.of(a.id);
+   const job = listed && !listed.skipped && listed.state.type !== "available" ? listed : null;
    const hold = (on: boolean) => void data.act(key, () => client.holdAgentVersion(a.id, on));
    const rollback = () => void data.act(key, () => client.rollbackAgent(a.id));
    const source =
@@ -86,10 +93,16 @@ export function AgentDetail({
                   {held && " · held"}
                </p>
             </div>
-            {update && !held && (
-               <Button disabled={busy} onClick={() => void data.install(update.id)}>
-                  {busy ? <Spinner /> : <CircleArrowUp />} Update to v{update.version}
-               </Button>
+            {job && updates ? (
+               <UpdateProgress update={job} api={updates} />
+            ) : (
+               update &&
+               !held &&
+               !listed?.skipped && (
+                  <Button disabled={busy} onClick={() => void data.install(update.id)}>
+                     {busy ? <Spinner /> : <CircleArrowUp />} Update to v{update.version}
+                  </Button>
+               )
             )}
             <DropdownMenu>
                <DropdownMenuTrigger asChild>
@@ -135,7 +148,13 @@ export function AgentDetail({
                <OverviewTab client={client} agent={a} registry={reg} />
             </TabsContent>
             <TabsContent value="versions">
-               <VersionsTab agent={a} onHold={regId ? hold : undefined} onRollback={rollback} />
+               <VersionsTab
+                  agent={a}
+                  onHold={regId ? hold : undefined}
+                  onRollback={rollback}
+                  skipped={regId ? (updates?.updates?.skipped[a.id] ?? []) : undefined}
+                  onUnskip={(v) => void updates?.skip(a.id, v, false)}
+               />
             </TabsContent>
          </Tabs>
       </div>

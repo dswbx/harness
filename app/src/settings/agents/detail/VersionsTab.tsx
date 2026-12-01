@@ -8,11 +8,16 @@ export function VersionsTab({
    agent: a,
    onHold,
    onRollback,
+   skipped,
+   onUnskip,
 }: {
    agent: AgentInfo;
    /** Holds or releases the version; missing for a Custom Agent (nothing updates it). */
    onHold?: (hold: boolean) => void;
    onRollback: () => void;
+   /** Versions the user skipped; missing for a Custom Agent. */
+   skipped?: string[];
+   onUnskip: (version: string) => void;
 }) {
    const holdId = useId();
    const line = checkLine(a);
@@ -67,6 +72,30 @@ export function VersionsTab({
                   </>
                )}
             </div>
+            {skipped && (
+               <div className="flex items-start gap-3 px-3 py-2.5">
+                  <div className="flex-1">
+                     <div className="font-medium">Skipped versions</div>
+                     <p className="text-xs text-muted-foreground">
+                        {skipped.length
+                           ? "Not offered and never installed on their own."
+                           : "None skipped."}
+                     </p>
+                  </div>
+                  {skipped.length > 0 && (
+                     <ul className="grid gap-1.5">
+                        {skipped.map((v) => (
+                           <li key={v} className="flex items-center justify-end gap-3">
+                              <span className="font-mono text-xs">v{v}</span>
+                              <Button size="sm" variant="outline" onClick={() => onUnskip(v)}>
+                                 Unskip
+                              </Button>
+                           </li>
+                        ))}
+                     </ul>
+                  )}
+               </div>
+            )}
          </div>
       </div>
    );

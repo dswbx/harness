@@ -13,7 +13,44 @@ impl Harness {
     }
 
     pub(in crate::host) async fn cmd_install_agent(&self, registry_id: String, allow_unverified: bool) -> anyhow::Result<CommandResult> {
-        Ok(CommandResult::AgentInstalled { agent: self.shared.agents.install(&registry_id, allow_unverified).await? })
+        // An update reports its steps as the Agent's update state.
+        Ok(CommandResult::AgentInstalled { agent: self.shared.updates.install(&self.shared, &registry_id, allow_unverified).await? })
+    }
+
+    pub(in crate::host) fn cmd_get_agent_updates(&self) -> anyhow::Result<CommandResult> {
+        Ok(CommandResult::AgentUpdates { updates: self.shared.updates.snapshot(&self.shared) })
+    }
+
+    pub(in crate::host) async fn cmd_check_agent_updates(&self) -> anyhow::Result<CommandResult> {
+        Ok(CommandResult::AgentUpdates { updates: self.shared.updates.check(&self.shared).await })
+    }
+
+    pub(in crate::host) fn cmd_update_agents(&self, agent_ids: Vec<String>, now: bool) -> anyhow::Result<CommandResult> {
+        Ok(CommandResult::AgentUpdates { updates: self.shared.updates.enqueue(&self.shared, &agent_ids, now) })
+    }
+
+    pub(in crate::host) fn cmd_dismiss_agent_updates(&self, agent_ids: Vec<String>) -> anyhow::Result<CommandResult> {
+        let known = self.shared.updates.snapshot(&self.shared);
+        self.shared.agent_prefs.edit_state(|st| {
+            for u in known.updates.iter().filter(|u| agent_ids.contains(&u.agent_id)) {
+                st.later.insert(u.agent_id.clone(), u.latest.clone());
+            }
+        })?;
+        Ok(CommandResult::AgentUpdates { updates: self.shared.updates.changed(&self.shared) })
+    }
+
+    pub(in crate::host) fn cmd_skip_agent_version(&self, agent_id: String, version: String, skip: bool) -> anyhow::Result<CommandResult> {
+        if version.trim().is_empty() {
+            return Err(crate::error::invalid("no version to skip"));
+        }
+        self.shared.agent_prefs.skip(&agent_id, &version, skip)?;
+        Ok(CommandResult::AgentUpdates { updates: self.shared.updates.changed(&self.shared) })
+    }
+
+    pub(in crate::host) fn cmd_set_agent_update_prefs(&self, prefs: UpdatePrefs) -> anyhow::Result<CommandResult> {
+        self.shared.agent_prefs.set_update_prefs(prefs)?;
+        self.shared.updates.wake();
+        Ok(CommandResult::AgentUpdates { updates: self.shared.updates.changed(&self.shared) })
     }
 
     pub(in crate::host) async fn cmd_rollback_agent(&self, agent_id: String) -> anyhow::Result<CommandResult> {
