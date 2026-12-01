@@ -3,7 +3,7 @@
 @import "./code-theme.css";
 /* Dark mode is class-based: the app sets `.dark` on <html> (light / dark / system). Theme presets override these tokens inline. */
 @custom-variant dark (&:where(.dark, .dark *));
-/* Islands layout (Appearance: layout): the app sets `.islands` on <html>; areas are rounded cards on a darker ground.
+/* Islands layout (Appearance: layout): the app sets `.islands` on <html>; areas are rounded cards on a ground color.
    Never in the Quick overlay (`.overlay`): its window is transparent and keeps its own card. */
 @custom-variant islands (&:where(.islands:not(.overlay), .islands:not(.overlay) *));
 
@@ -44,11 +44,11 @@
    --chart-3: oklch(0.72 0.15 75);
    --chart-4: oklch(0.6 0.18 300);
    --chart-5: oklch(0.63 0.2 25);
-   /* Islands layout: gap between islands and to the window edge, their radius, and the ground behind them.
+   /* Islands layout: gap between islands, their radius, and the ground behind them.
       --ground resolves on <html>, where presets set --background inline, so it follows the theme. */
    --island-gap: 8px;
    --island-radius: 10px;
-   --ground: var(--muted);
+   --ground: color-mix(in oklab, var(--card), black 5%);
    /* Islands layout: an active stripe button, one step off --accent so it shows on the ground. */
    --island-active: color-mix(in oklab, var(--accent), black 7%);
 }
@@ -79,7 +79,7 @@
    --chart-4: oklch(0.72 0.15 300);
    --chart-5: oklch(0.72 0.17 25);
    --ground: var(--card);
-   --island-active: color-mix(in oklab, var(--accent), white 10%);
+   --island-active: color-mix(in oklab, var(--accent), white 9%);
 }
 
 @theme inline {
