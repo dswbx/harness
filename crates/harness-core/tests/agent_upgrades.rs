@@ -439,6 +439,8 @@ async fn update_waits_for_working_sessions_unless_now_and_keeps_files_in_use() {
     assert_eq!(env.installed_dirs(), vec!["1.0.0", "2.0.0", "3.0.0"], "the running version is kept");
 
     std::fs::write(&gate2, b"").unwrap();
+    // Delete only after the Turn ends: a Turn still writing into the Session dir races `remove_dir_all`.
+    wait_until("the Turn ends", Duration::from_secs(20), || env.h.busy_sessions() == 0).await;
     env.h.execute(Command::DeleteSession { session_id: sid, force: true }).await.unwrap();
     wait_until("the unused version is removed", Duration::from_secs(20), || env.installed_dirs() == vec!["2.0.0", "3.0.0"]).await;
 }
