@@ -332,7 +332,7 @@ export function Shell({ transport }: { transport: Transport }) {
                   {controls}
                </div>
                {/* Islands layout: the header stays on the ground, the rest is one island (the stripes divide it from the chat). */}
-               <div className="flex min-h-0 flex-1 flex-col islands:mt-[var(--island-gap)] islands:overflow-hidden islands:rounded-island islands:bg-background islands:pt-2">
+               <div className="flex min-h-0 flex-1 flex-col islands:overflow-hidden islands:rounded-island islands:bg-background">
                   <SessionList
                      sessions={listed}
                      selected={selected}
