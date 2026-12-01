@@ -147,6 +147,8 @@ export function Stripe({
             "flex w-10 shrink-0 flex-col items-center bg-background py-0.5",
             side === "left" ? "border-r" : "border-l",
             overlay && "absolute inset-y-0 left-0 z-40",
+            // Islands layout: the stripe sits on the ground (the drag-only overlay stripe keeps its fill).
+            !overlay && "islands:border-0 islands:bg-transparent",
          )}
       >
          {group(groups[0])}

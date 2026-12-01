@@ -12,6 +12,11 @@ export function sideWidths(l: Layout): { left: number; right: number } {
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
+/** `r` shrunk by `by` px on every side (islands layout), never below 0 wide or high. */
+export function insetRect(r: Rect, by: number): Rect {
+   return { x: r.x + by, y: r.y + by, w: Math.max(0, r.w - 2 * by), h: Math.max(0, r.h - 2 * by) };
+}
+
 export const MIN_CHAT = 360;
 const MIN_LEFT = 180;
 const MIN_RIGHT = 220;

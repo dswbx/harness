@@ -393,7 +393,7 @@ function ChatBody({
    const chat = (
       <>
          {!toolbar && !overlay && (
-            <div className="flex h-13 shrink-0 items-center gap-2 border-b px-5">
+            <div className="flex h-13 shrink-0 items-center gap-2 border-b px-5 islands:border-b-0">
                <span className="truncate text-sm font-semibold">
                   {state.title ?? "New Session"}
                </span>
@@ -521,7 +521,8 @@ function ChatBody({
                               ghost={ghost}
                            />
                         ) : (
-                           <div className="relative flex h-full">
+                           // Islands layout: half a gap here, half from DockLayout's insets: one gap to the edge.
+                           <div className="relative flex h-full islands:p-[calc(var(--island-gap)/2)]">
                               {(!leftEmpty || drag) && (
                                  <Stripe
                                     side="left"
