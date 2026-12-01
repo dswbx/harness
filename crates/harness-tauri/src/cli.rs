@@ -170,8 +170,14 @@ pub enum SendError {
 /// Sends one request and waits for the app's `ok`. Anything else but a clear error is `NotRunning`.
 pub fn send(socket: &Path, req: &CliRequest) -> Result<(), SendError> {
     let mut stream = UnixStream::connect(socket).map_err(|_| SendError::NotRunning)?;
-    let failed = |e: io::Error| SendError::Failed(e.to_string());
-    stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(failed)?;
+    // An app that closes the connection before the write or read ends (it died or quit
+    // mid-request) gives a broken pipe, reset or not-connected error, depending on timing: not running, like "".
+    let failed = |e: io::Error| match e.kind() {
+        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::NotConnected => SendError::NotRunning,
+        _ => SendError::Failed(e.to_string()),
+    };
+    // macOS fails setsockopt with EINVAL once the peer has closed: the app is gone.
+    stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|_| SendError::NotRunning)?;
     let mut line = serde_json::to_string(req).map_err(|e| SendError::Failed(e.to_string()))?;
     line.push('\n');
     stream.write_all(line.as_bytes()).map_err(failed)?;
