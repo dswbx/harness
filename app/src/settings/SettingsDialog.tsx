@@ -25,7 +25,7 @@ import { useRef } from "react";
 import { AppearancePanel } from "../appearance/AppearancePanel";
 import { gallery } from "../platform/frontends";
 import { AboutPanel } from "./AboutPanel";
-import { AgentsPanel } from "./AgentsPanel";
+import { AgentsPanel, type AgentsTarget } from "./AgentsPanel";
 import { EditorPanel } from "./EditorPanel";
 import { GitPanel } from "./GitPanel";
 import { InstructionsPanel } from "./InstructionsPanel";
@@ -65,6 +65,7 @@ export function SettingsDialog({
    section: wanted,
    onSectionChange,
    instructionsScope,
+   agentsTarget,
    sessionId,
    busy,
    agentsVersion,
@@ -78,6 +79,8 @@ export function SettingsDialog({
    onSectionChange: (s: SettingsSection) => void;
    /** Instructions: the scope to show first (else Global). */
    instructionsScope?: InstructionsScope | null;
+   /** Agents: the Agent (and tab) to show first (else the overview). */
+   agentsTarget?: AgentsTarget | null;
    /** Currently selected Session, if any (enables the "this session" rule scope). */
    sessionId: string | null;
    /** An Agent is working: restarting to update is blocked. */
@@ -173,6 +176,7 @@ export function SettingsDialog({
                                  client={client}
                                  version={agentsVersion}
                                  onChanged={onAgentsChanged}
+                                 target={agentsTarget}
                               />
                            )}
                            {section === "mcp" && (

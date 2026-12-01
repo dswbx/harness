@@ -1,6 +1,13 @@
-import type { AgentInfo } from "@harness/api";
+import type { AgentInfo, RegistryAgent } from "@harness/api";
 import { describe, expect, it } from "vitest";
-import { checkLine, parseEnvLines } from "./agents";
+import { parseEnvLines } from "./agents";
+import {
+   agentStatus,
+   checkLine,
+   filterInstalled,
+   filterRegistry,
+   updateFor,
+} from "./agents/status";
 
 const agent = (check: unknown): AgentInfo =>
    ({ id: "a", install: check === undefined ? null : { check } }) as unknown as AgentInfo;
@@ -63,5 +70,101 @@ describe("parseEnvLines", () => {
          'Invalid env line "nope", expected KEY=VALUE',
       );
       expect(() => parseEnvLines("=x")).toThrow('Invalid env line "=x"');
+   });
+});
+
+const installed = (over: Partial<AgentInfo> = {}): AgentInfo => ({
+   id: "fake-acp",
+   name: "Fake Agent",
+   command: "npx",
+   args: [],
+   source: { type: "registry", registry_id: "fake-acp" },
+   version: "1.0.0",
+   icon: null,
+   ...over,
+});
+const entry = (over: Partial<RegistryAgent> = {}): RegistryAgent => ({
+   id: "fake-acp",
+   name: "Fake Agent",
+   version: "1.1.0",
+   description: "A made-up Agent for tests",
+   icon: null,
+   website: null,
+   install_method: "npx",
+   installed_version: "1.0.0",
+   ...over,
+});
+const check = (passed: boolean, version = "1.0.0", auth_required = false) => ({
+   install: { check: { version, passed, auth_required, error: passed ? null : "boom", at_ms: 1 } },
+});
+
+describe("agentStatus", () => {
+   it("no check: not checked", () => {
+      expect(agentStatus(installed())).toEqual({ kind: "unchecked", label: "Not checked" });
+   });
+   it("a passed check of the current version", () => {
+      expect(agentStatus(installed(check(true))).kind).toBe("check_passed");
+   });
+   it("never shows sign-in from the conformance check (throwaway HOME)", () => {
+      expect(agentStatus(installed(check(true, "1.0.0", true))).kind).toBe("check_passed");
+   });
+   it("a failed check of the current version", () => {
+      expect(agentStatus(installed(check(false)))).toEqual({
+         kind: "check_failed",
+         label: "Check failed",
+      });
+   });
+   it("a refused update: the check of another version failed", () => {
+      expect(agentStatus(installed(check(false, "2.0.0")))).toEqual({
+         kind: "check_failed",
+         label: "Update refused",
+      });
+   });
+   it("accounts decide over the check: any needs sign-in, else all ready", () => {
+      const a = installed(check(true));
+      expect(agentStatus(a, [{ auth: "ready" }, { auth: "needs_sign_in" }]).kind).toBe(
+         "needs_sign_in",
+      );
+      expect(agentStatus(a, [{ auth: "ready" }]).kind).toBe("ready");
+      expect(agentStatus(a, [{ auth: "unknown" }]).kind).toBe("check_passed");
+      expect(agentStatus(a, []).kind).toBe("check_passed");
+   });
+});
+
+describe("updateFor", () => {
+   it("the registry lists another version: an update", () => {
+      expect(updateFor(installed(), [entry()])?.version).toBe("1.1.0");
+   });
+   it("same version: none", () => {
+      expect(updateFor(installed(), [entry({ version: "1.0.0" })])).toBeUndefined();
+   });
+   it("not installable on this machine: none", () => {
+      expect(updateFor(installed(), [entry({ install_method: null })])).toBeUndefined();
+   });
+   it("a Custom Agent, or one the registry no longer lists: none", () => {
+      expect(updateFor(installed({ source: { type: "custom" } }), [entry()])).toBeUndefined();
+      expect(updateFor(installed(), [entry({ id: "other" })])).toBeUndefined();
+   });
+   it("no installed version: none", () => {
+      expect(updateFor(installed({ version: null }), [entry()])).toBeUndefined();
+   });
+});
+
+describe("filter", () => {
+   const agents = [
+      installed(),
+      installed({ id: "custom-tool", name: "Shell Tool", source: { type: "custom" } }),
+   ];
+   it("empty filter keeps everything", () => {
+      expect(filterInstalled(agents, "  ")).toHaveLength(2);
+   });
+   it("every word must match the name or id, case-insensitive", () => {
+      expect(filterInstalled(agents, "fake").map((a) => a.id)).toEqual(["fake-acp"]);
+      expect(filterInstalled(agents, "SHELL custom").map((a) => a.id)).toEqual(["custom-tool"]);
+      expect(filterInstalled(agents, "fake shell")).toEqual([]);
+   });
+   it("registry entries also match the description", () => {
+      const reg = [entry(), entry({ id: "other", name: "Other", description: "Writes poems" })];
+      expect(filterRegistry(reg, "poems").map((r) => r.id)).toEqual(["other"]);
    });
 });

@@ -163,13 +163,13 @@ function DropdownMenuSwitchItem({
    return (
       <P.CheckboxItem checked={checked} className={cn(itemBase, className)} {...props}>
          {children}
-         <Switch checked={on} className="ml-auto" />
+         <SwitchMark checked={on} className="ml-auto" />
       </P.CheckboxItem>
    );
 }
 
-/** Visual-only switch (no input). Use inside an element that handles the toggle. */
-function Switch({ checked, className }: { checked: boolean; className?: string }) {
+/** Visual-only switch (no input) of `DropdownMenuSwitchItem`. The real control is `Switch` (`./switch`). */
+function SwitchMark({ checked, className }: { checked: boolean; className?: string }) {
    return (
       <span
          aria-hidden
@@ -279,5 +279,4 @@ export {
    DropdownMenuSwitchItem,
    DropdownMenuTrigger,
    MenuButton,
-   Switch,
 };

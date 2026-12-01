@@ -30,6 +30,7 @@ import { hideUnusedQuick } from "../sessions/sessionGroups";
 import { useMarkSeen } from "../sessions/useMarkSeen";
 import { useSessions } from "../sessions/useSessions";
 import { useTurnNotices } from "../sessions/useTurnNotices";
+import type { AgentsTarget } from "../settings/AgentsPanel";
 import { SettingsDialog, type SettingsSection } from "../settings/SettingsDialog";
 import { sectionStore } from "../settings/settingsStore";
 import { AttachDialog } from "../shared-artifacts/AttachDialog";
@@ -128,6 +129,8 @@ export function Shell({ transport }: { transport: Transport }) {
    const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
    // Settings > Instructions opened from a Session's Harness context: that scope first.
    const [instructionsScope, setInstructionsScope] = useState<InstructionsScope | null>(null);
+   /** Settings › Agents: the Agent (and tab) to open on, for deep links. */
+   const [agentsTarget, setAgentsTarget] = useState<AgentsTarget | null>(null);
    // The next open lands on the last section shown, also after a restart.
    useEffect(() => {
       if (settingsSection) sectionStore.set(settingsSection);
@@ -486,10 +489,12 @@ export function Shell({ transport }: { transport: Transport }) {
                if (o) return;
                setSettingsSection(null);
                setInstructionsScope(null);
+               setAgentsTarget(null);
             }}
             section={settingsSection ?? "appearance"}
             onSectionChange={setSettingsSection}
             instructionsScope={instructionsScope}
+            agentsTarget={agentsTarget}
             sessionId={selected}
             busy={busy}
             agentsVersion={agentsVersion}

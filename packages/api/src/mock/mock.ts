@@ -18,6 +18,7 @@ import type {
    WorkspaceInfo,
 } from "../generated";
 import type { TerminalOutput, Transport, Unsubscribe } from "../transport/transport";
+import { demoAgents } from "./fixtures/agents";
 import { seedSessions } from "./fixtures/sessions";
 import { mockShared } from "./fixtures/shared";
 import { mockNotes, mockTasks } from "./fixtures/tasks";
@@ -167,6 +168,14 @@ export class MockTransport implements Transport {
          };
       }
       seedSessions(this);
+   }
+
+   /** Installed Agents for previews (`?agents=demo`): see `fixtures/agents.ts`. */
+   seedAgents(_kind: "demo") {
+      this.installed = demoAgents();
+      for (const a of this.installed)
+         if (a.source?.type === "registry" && a.version)
+            this.installedVersions.set(a.source.registry_id, a.version);
    }
 
    /** @internal */
