@@ -331,8 +331,8 @@ export function Shell({ transport }: { transport: Transport }) {
                   <DevBadge />
                   {controls}
                </div>
-               {/* Islands layout: the header stays on the ground, the rest is one island (its top lines up with a Session's chat island). */}
-               <div className="flex min-h-0 flex-1 flex-col islands:my-[var(--island-gap)] islands:ml-[var(--island-gap)] islands:overflow-hidden islands:rounded-island islands:bg-card islands:pt-2">
+               {/* Islands layout: the header stays on the ground, the rest is one island, one gap from the main area. */}
+               <div className="flex min-h-0 flex-1 flex-col islands:mr-[var(--island-gap)] islands:overflow-hidden islands:rounded-island islands:bg-background islands:pt-2">
                   <SessionList
                      sessions={listed}
                      selected={selected}
@@ -375,7 +375,7 @@ export function Shell({ transport }: { transport: Transport }) {
                "flex min-w-0 flex-1 flex-col",
                // Islands layout: a Session's dock makes its own islands; any other view is one island.
                !showsSession &&
-                  "islands:m-[var(--island-gap)] islands:overflow-hidden islands:rounded-island islands:bg-background",
+                  "islands:overflow-hidden islands:rounded-island islands:bg-background",
             )}
          >
             {inTasks && TasksView ? (

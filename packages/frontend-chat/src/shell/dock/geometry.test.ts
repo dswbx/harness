@@ -170,9 +170,31 @@ describe("sideWidths", () => {
 });
 
 describe("insetRect", () => {
-   it("shrinks on every side and never goes below 0", () => {
-      expect(insetRect({ x: 10, y: 20, w: 100, h: 50 }, 4)).toEqual({ x: 14, y: 24, w: 92, h: 42 });
-      expect(insetRect({ x: 0, y: 0, w: 6, h: 2 }, 4)).toEqual({ x: 4, y: 4, w: 0, h: 0 });
-      expect(insetRect({ x: 1, y: 2, w: 3, h: 4 }, 0)).toEqual({ x: 1, y: 2, w: 3, h: 4 });
+   it("shrinks only the sides inside the dock and never goes below 0", () => {
+      expect(insetRect({ x: 10, y: 20, w: 100, h: 50 }, 4, 200, 200)).toEqual({
+         x: 14,
+         y: 24,
+         w: 92,
+         h: 42,
+      });
+      // Touching the dock's left, top and right edges: only the bottom moves in.
+      expect(insetRect({ x: 0, y: 0, w: 200, h: 100 }, 4, 200, 200)).toEqual({
+         x: 0,
+         y: 0,
+         w: 200,
+         h: 96,
+      });
+      expect(insetRect({ x: 1, y: 2, w: 3, h: 4 }, 4, 200, 200)).toEqual({
+         x: 5,
+         y: 6,
+         w: 0,
+         h: 0,
+      });
+      expect(insetRect({ x: 1, y: 2, w: 3, h: 4 }, 0, 200, 200)).toEqual({
+         x: 1,
+         y: 2,
+         w: 3,
+         h: 4,
+      });
    });
 });

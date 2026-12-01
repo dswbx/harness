@@ -184,11 +184,11 @@ export function DockLayout({
    const h = size?.h ?? 0;
    const g: Geometry = computeRects(layout, w, h);
    const o = layout.open;
-   // Islands layout: the chat and each docked panel are cards, half a gap in from their zone (the View
-   // pads the dock by the other half), so islands sit one gap apart and one gap from the edge.
+   // Islands layout: the chat and each docked panel are cards, half a gap in from each side they share
+   // with another zone, so islands sit one gap apart; sides on the dock's edge get no gap.
    const gap = useIslandGap();
    const islands = gap > 0 && !floating;
-   const island = (r: Rect) => (islands ? insetRect(r, gap / 2) : r);
+   const island = (r: Rect) => (islands ? insetRect(r, gap / 2, w, h) : r);
 
    const handles: {
       kind: ResizeKind;

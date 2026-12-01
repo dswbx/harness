@@ -48,7 +48,7 @@
       --ground resolves on <html>, where presets set --background inline, so it follows the theme. */
    --island-gap: 8px;
    --island-radius: 10px;
-   --ground: color-mix(in oklab, var(--background), black 5%);
+   --ground: var(--muted);
 }
 
 :root.dark {
@@ -76,7 +76,7 @@
    --chart-3: oklch(0.8 0.14 75);
    --chart-4: oklch(0.72 0.15 300);
    --chart-5: oklch(0.72 0.17 25);
-   --ground: color-mix(in oklab, var(--background), black 40%);
+   --ground: var(--card);
 }
 
 @theme inline {
