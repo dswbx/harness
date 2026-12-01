@@ -78,7 +78,8 @@ export function Stripe({
             data-drop-index={it.index}
             className={cn(
                "relative size-7 touch-none text-muted-foreground hover:text-accent-foreground",
-               it.on && "bg-accent text-accent-foreground",
+               it.on &&
+                  "bg-accent text-accent-foreground islands:bg-island-active islands:hover:bg-island-active",
                drag?.id === it.id && "opacity-35",
             )}
             aria-label={it.label}
