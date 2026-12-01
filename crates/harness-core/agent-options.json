@@ -1,0 +1,51 @@
+{
+   "claude-acp": [
+      {
+         "id": "agent_teams",
+         "label": "Agent teams",
+         "description": "Let one session start helper agents and coordinate their work. May change or break.",
+         "group": "Experimental",
+         "env": "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS",
+         "kind": { "type": "switch", "on": "1" }
+      },
+      {
+         "id": "max_output_tokens",
+         "label": "Max output tokens",
+         "description": "Upper limit for one reply.",
+         "group": "Model and limits",
+         "env": "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+         "kind": { "type": "number", "unit": "tokens" }
+      },
+      {
+         "id": "thinking_budget",
+         "label": "Thinking budget",
+         "description": "Tokens the model can use to think before it answers. Models with adaptive thinking ignore it.",
+         "group": "Model and limits",
+         "env": "MAX_THINKING_TOKENS",
+         "kind": { "type": "number", "unit": "tokens" }
+      },
+      {
+         "id": "shell_timeout",
+         "label": "Shell command timeout",
+         "description": "Stop a shell command after this time.",
+         "group": "Model and limits",
+         "env": "BASH_DEFAULT_TIMEOUT_MS",
+         "kind": { "type": "number", "unit": "ms" }
+      },
+      {
+         "id": "no_telemetry",
+         "label": "Turn off telemetry",
+         "group": "Privacy",
+         "env": "DISABLE_TELEMETRY",
+         "kind": { "type": "switch", "on": "1" }
+      },
+      {
+         "id": "no_nonessential_traffic",
+         "label": "Turn off non-essential traffic",
+         "description": "No auto-updates, telemetry or error reports.",
+         "group": "Privacy",
+         "env": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+         "kind": { "type": "switch", "on": "1" }
+      }
+   ]
+}

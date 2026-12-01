@@ -65,6 +65,35 @@ pub enum Command {
     SetAgentUpdatePrefs {
         prefs: UpdatePrefs,
     },
+    /// An Agent's option catalog, option values and env rows, and its running processes. Answers `AgentSettings`.
+    GetAgentSettings {
+        agent_id: String,
+    },
+    /// Sets catalog options of an Agent; `None` goes back to the Agent's default. New Agent processes
+    /// use them; running ones keep their values until restarted. Answers `AgentSettings`.
+    SetAgentOptions {
+        agent_id: String,
+        values: std::collections::BTreeMap<String, Option<String>>,
+    },
+    /// Replaces an Agent's env rows. `secrets` holds values of secret rows, keyed
+    /// `"<account id or *>/<NAME>"`; they go to the Keychain, never to disk. A missing secret keeps the
+    /// stored one. Names must be `[A-Za-z_][A-Za-z0-9_]*`; `PATH` is refused. Answers `AgentSettings`.
+    SetAgentEnv {
+        agent_id: String,
+        env: Vec<EnvVar>,
+        #[serde(default)]
+        secrets: std::collections::BTreeMap<String, String>,
+    },
+    /// Running Agent processes, of one Agent or all. Answers `AgentProcesses`.
+    ListAgentProcesses {
+        #[serde(default)]
+        agent_id: Option<String>,
+    },
+    /// Restarts the Agent processes of these Sessions that are idle, so the next prompt starts them
+    /// with the current version and settings. Working ones are skipped. Answers `AgentsRestarted`.
+    RestartAgentProcesses {
+        session_ids: Vec<SessionId>,
+    },
     AddCustomAgent {
         name: String,
         command: String,

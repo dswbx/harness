@@ -1,5 +1,12 @@
 import { CommandError } from "../../errors";
 import type { AgentInfo, CommandResult, InstallInfo } from "../../generated";
+import {
+   mockProcesses,
+   restartProcesses,
+   setEnv,
+   setOptions,
+   settingsSnapshot,
+} from "../agentSettings";
 import { announceNew, emitUpdates, queueUpdate, runUpdate, updatesSnapshot } from "../agentUpdates";
 import type { Handlers } from "./types";
 
@@ -117,6 +124,26 @@ export const agentsHandlers = {
       emitUpdates(mock);
       return { type: "AgentUpdates", updates: updatesSnapshot(mock) };
    },
+   GetAgentSettings: (mock, cmd) => ({
+      type: "AgentSettings",
+      settings: settingsSnapshot(mock, cmd.agent_id),
+   }),
+   SetAgentOptions: (mock, cmd) => {
+      setOptions(mock, cmd.agent_id, cmd.values);
+      return { type: "AgentSettings", settings: settingsSnapshot(mock, cmd.agent_id) };
+   },
+   SetAgentEnv: (mock, cmd) => {
+      setEnv(mock, cmd.agent_id, cmd.env, cmd.secrets ?? {});
+      return { type: "AgentSettings", settings: settingsSnapshot(mock, cmd.agent_id) };
+   },
+   ListAgentProcesses: (mock, cmd) => ({
+      type: "AgentProcesses",
+      processes: mockProcesses(mock, cmd.agent_id),
+   }),
+   RestartAgentProcesses: (mock, cmd) => ({
+      type: "AgentsRestarted",
+      ...restartProcesses(mock, cmd.session_ids),
+   }),
    AddCustomAgent: (mock, cmd) => {
       const slug = cmd.name
          .toLowerCase()

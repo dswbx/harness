@@ -63,6 +63,7 @@ export function AgentsPanel({
                onTab={setTab}
                onBack={() => open(null)}
                updates={updates}
+               version={version}
             />
          ) : (
             <AgentsOverview client={client} data={data} onOpen={open} updates={updates} />

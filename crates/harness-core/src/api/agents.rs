@@ -238,3 +238,85 @@ pub struct AgentUpdates {
     /// Skipped versions per Agent id.
     pub skipped: std::collections::BTreeMap<String, Vec<String>>,
 }
+
+/// A setting from an Agent's option catalog (`agent-options.json`): one env var with a known meaning.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AgentOptionDef {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Heading the setting is shown under.
+    pub group: String,
+    /// The env var the value is set in.
+    pub env: String,
+    pub kind: AgentOptionKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AgentOptionKind {
+    /// On sets the env var to `on`; off leaves it unset (the Agent's default).
+    Switch { on: String },
+    /// A whole number; `unit` labels it (e.g. `ms`).
+    Number {
+        #[serde(default)]
+        unit: Option<String>,
+    },
+}
+
+/// An env var the user set for an Agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct EnvVar {
+    pub name: String,
+    /// Empty for a secret: its value is in the Keychain.
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub secret: bool,
+    /// The Agent Account it applies to; `None`: all accounts.
+    #[serde(default)]
+    pub account: Option<String>,
+}
+
+/// An env row as the settings show it: secrets without their value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct EnvVarView {
+    pub name: String,
+    /// Empty for a secret.
+    pub value: String,
+    pub secret: bool,
+    /// A secret has a value in the Keychain (always true for other rows).
+    pub has_value: bool,
+    pub account: Option<String>,
+}
+
+/// A running Agent process.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AgentProcessInfo {
+    pub session_id: String,
+    pub title: String,
+    pub agent_id: String,
+    /// A Turn runs or a permission request waits.
+    pub working: bool,
+    /// Started with another version, settings or env than a new start would get.
+    pub stale: bool,
+    /// The Agent version it runs.
+    pub version: Option<String>,
+}
+
+/// One Agent's settings: its option catalog and values, and its env rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AgentSettingsInfo {
+    pub agent_id: String,
+    pub catalog: Vec<AgentOptionDef>,
+    /// Option id -> value. A missing option uses the Agent's default.
+    pub options: std::collections::BTreeMap<String, String>,
+    pub env: Vec<EnvVarView>,
+    /// Env of the Agent's launch spec (registry recipe or Custom Agent definition); user rows override it.
+    pub spec_env: std::collections::BTreeMap<String, String>,
+    /// Env the Harness sets for every Agent; a user row with the same name overrides it.
+    pub harness_env: std::collections::BTreeMap<String, String>,
+    /// This Agent's running processes.
+    pub processes: Vec<AgentProcessInfo>,
+}

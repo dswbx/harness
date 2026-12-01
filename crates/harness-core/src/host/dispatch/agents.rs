@@ -1,5 +1,7 @@
 //! Commands: agents.
 
+use std::collections::{BTreeMap, HashMap};
+
 use crate::api::*;
 use crate::host::Harness;
 
@@ -53,6 +55,96 @@ impl Harness {
         Ok(CommandResult::AgentUpdates { updates: self.shared.updates.changed(&self.shared) })
     }
 
+    fn installed(&self, agent_id: &str) -> anyhow::Result<AgentInfo> {
+        self.shared.agents.get(agent_id).ok_or_else(|| crate::error::not_found(format!("no Agent {agent_id}")))
+    }
+
+    pub(in crate::host) async fn cmd_get_agent_settings(&self, agent_id: String) -> anyhow::Result<CommandResult> {
+        let spec = self.installed(&agent_id)?;
+        Ok(CommandResult::AgentSettings { settings: self.agent_settings(spec).await? })
+    }
+
+    pub(in crate::host) async fn cmd_set_agent_options(&self, agent_id: String, values: BTreeMap<String, Option<String>>) -> anyhow::Result<CommandResult> {
+        let spec = self.installed(&agent_id)?;
+        self.shared.agent_prefs.set_options(&spec, values)?;
+        Ok(CommandResult::AgentSettings { settings: self.agent_settings(spec).await? })
+    }
+
+    pub(in crate::host) async fn cmd_set_agent_env(
+        &self,
+        agent_id: String,
+        env: Vec<EnvVar>,
+        secrets: BTreeMap<String, String>,
+    ) -> anyhow::Result<CommandResult> {
+        let spec = self.installed(&agent_id)?;
+        let shared = self.shared.clone();
+        tokio::task::spawn_blocking(move || shared.agent_prefs.set_env(&agent_id, env, secrets)).await??;
+        Ok(CommandResult::AgentSettings { settings: self.agent_settings(spec).await? })
+    }
+
+    pub(in crate::host) async fn cmd_list_agent_processes(&self, agent_id: Option<String>) -> anyhow::Result<CommandResult> {
+        Ok(CommandResult::AgentProcesses { processes: self.agent_processes(agent_id.as_deref()).await })
+    }
+
+    pub(in crate::host) async fn cmd_restart_agent_processes(&self, session_ids: Vec<SessionId>) -> anyhow::Result<CommandResult> {
+        let (mut restarted, mut skipped) = (Vec::new(), Vec::new());
+        for id in session_ids {
+            let slot = self.session(&id)?;
+            let slot = slot.agent_slot();
+            if slot.stamp().is_none() {
+                continue;
+            }
+            if slot.status() == SessionStatus::Idle {
+                slot.restart("restarted for new Agent settings").await;
+                restarted.push(id);
+            } else {
+                skipped.push(id);
+            }
+        }
+        Ok(CommandResult::AgentsRestarted { restarted, skipped })
+    }
+
+    async fn agent_settings(&self, spec: AgentInfo) -> anyhow::Result<AgentSettingsInfo> {
+        let (shared, id) = (self.shared.clone(), spec.id.clone());
+        let (options, env) = tokio::task::spawn_blocking(move || shared.agent_prefs.view(&id)).await?;
+        Ok(AgentSettingsInfo {
+            catalog: crate::agent_prefs::catalog_of(&spec),
+            options,
+            env,
+            harness_env: crate::agent_quirks::extra_env().into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
+            processes: self.agent_processes(Some(&spec.id)).await,
+            agent_id: spec.id,
+            spec_env: spec.env,
+        })
+    }
+
+    /// Running Agent processes (of `agent_id`, or all), each marked stale when a new start would
+    /// get another version or env.
+    pub(crate) async fn agent_processes(&self, agent_id: Option<&str>) -> Vec<AgentProcessInfo> {
+        let sessions: Vec<_> = self.sessions.read().values().filter(|s| agent_id.is_none_or(|a| s.meta().agent.id == a)).cloned().collect();
+        let mut expected: HashMap<String, crate::acp::LaunchStamp> = HashMap::new();
+        let mut out = Vec::new();
+        for s in sessions {
+            let Some(stamp) = s.agent_slot().stamp() else { continue };
+            let meta = s.meta();
+            let spec = self.shared.agents.get(&meta.agent.id).unwrap_or(meta.agent.clone());
+            if !expected.contains_key(&spec.id) {
+                let (launch, _) = crate::acp::user_launch(&self.shared, &spec, Vec::new()).await;
+                expected.insert(spec.id.clone(), launch.stamp(spec.version.clone()));
+            }
+            out.push(AgentProcessInfo {
+                stale: expected.get(&spec.id) != Some(&stamp),
+                working: s.agent_slot().status() != SessionStatus::Idle,
+                session_id: meta.id,
+                title: meta.title,
+                agent_id: meta.agent.id,
+                version: stamp.version,
+            });
+        }
+        out.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.session_id.cmp(&b.session_id)));
+        out
+    }
+
     pub(in crate::host) async fn cmd_rollback_agent(&self, agent_id: String) -> anyhow::Result<CommandResult> {
         Ok(CommandResult::AgentInstalled { agent: self.shared.agents.rollback(&agent_id).await? })
     }
@@ -86,8 +178,13 @@ impl Harness {
         Ok(CommandResult::Ok)
     }
 
-    pub(in crate::host) fn cmd_auth_in_terminal(&self, session_id: SessionId, thread_id: Option<ThreadId>, method_id: String) -> anyhow::Result<CommandResult> {
-        let terminal_id = self.session(&session_id)?.auth_in_terminal(&self.terminals, &method_id, thread_id)?;
+    pub(in crate::host) async fn cmd_auth_in_terminal(
+        &self,
+        session_id: SessionId,
+        thread_id: Option<ThreadId>,
+        method_id: String,
+    ) -> anyhow::Result<CommandResult> {
+        let terminal_id = self.session(&session_id)?.auth_in_terminal(&self.terminals, &method_id, thread_id).await?;
         Ok(CommandResult::TerminalOpened { terminal_id })
     }
 

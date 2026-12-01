@@ -342,11 +342,15 @@ fn shell(folder: &Path) -> CommandBuilder {
     with_env(CommandBuilder::new_default_prog(), folder)
 }
 
-/// `program args` in `folder`, with the same environment as the shell (for `run`).
-pub fn command(folder: &Path, program: &str, args: &[String]) -> CommandBuilder {
+/// `program args` in `folder`, with the same environment as the shell plus `env` (for `run`).
+pub fn command(folder: &Path, program: &str, args: &[String], env: &std::collections::BTreeMap<String, String>) -> CommandBuilder {
     let mut cmd = CommandBuilder::new(program);
     cmd.args(args);
-    with_env(cmd, folder)
+    let mut cmd = with_env(cmd, folder);
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    cmd
 }
 
 fn with_env(mut cmd: CommandBuilder, folder: &Path) -> CommandBuilder {

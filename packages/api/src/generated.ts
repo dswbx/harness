@@ -15,6 +15,52 @@ export type AgentInfo = {
 	install?: InstallInfo,
 };
 
+/**  A setting from an Agent's option catalog (`agent-options.json`): one env var with a known meaning. */
+export type AgentOptionDef = {
+	id: string,
+	label: string,
+	description?: string | null,
+	/**  Heading the setting is shown under. */
+	group: string,
+	/**  The env var the value is set in. */
+	env: string,
+	kind: AgentOptionKind,
+};
+
+export type AgentOptionKind = 
+/**  On sets the env var to `on`; off leaves it unset (the Agent's default). */
+{ type: "switch"; on: string } | 
+/**  A whole number; `unit` labels it (e.g. `ms`). */
+{ type: "number"; unit?: string | null };
+
+/**  A running Agent process. */
+export type AgentProcessInfo = {
+	session_id: string,
+	title: string,
+	agent_id: string,
+	/**  A Turn runs or a permission request waits. */
+	working: boolean,
+	/**  Started with another version, settings or env than a new start would get. */
+	stale: boolean,
+	/**  The Agent version it runs. */
+	version: string | null,
+};
+
+/**  One Agent's settings: its option catalog and values, and its env rows. */
+export type AgentSettingsInfo = {
+	agent_id: string,
+	catalog: AgentOptionDef[],
+	/**  Option id -> value. A missing option uses the Agent's default. */
+	options: { [key in string]: string },
+	env: EnvVarView[],
+	/**  Env of the Agent's launch spec (registry recipe or Custom Agent definition); user rows override it. */
+	spec_env: { [key in string]: string },
+	/**  Env the Harness sets for every Agent; a user row with the same name overrides it. */
+	harness_env: { [key in string]: string },
+	/**  This Agent's running processes. */
+	processes: AgentProcessInfo[],
+};
+
 export type AgentSource = { type: "registry"; registry_id: string } | { type: "custom" };
 
 /**  An installed registry Agent with a newer version in the ACP Registry, or one just updated. */
@@ -264,7 +310,27 @@ export type Command =
  */
 { type: "SkipAgentVersion"; agent_id: string; version: string; skip: boolean } | 
 /**  How often to check, how to announce and what installs on its own. Answers `AgentUpdates`. */
-{ type: "SetAgentUpdatePrefs"; prefs: UpdatePrefs } | { type: "AddCustomAgent"; name: string; command: string; args?: string[]; env?: { [key in string]: string } } | 
+{ type: "SetAgentUpdatePrefs"; prefs: UpdatePrefs } | 
+/**  An Agent's option catalog, option values and env rows, and its running processes. Answers `AgentSettings`. */
+{ type: "GetAgentSettings"; agent_id: string } | 
+/**
+ *  Sets catalog options of an Agent; `None` goes back to the Agent's default. New Agent processes
+ *  use them; running ones keep their values until restarted. Answers `AgentSettings`.
+ */
+{ type: "SetAgentOptions"; agent_id: string; values: { [key in string]: string | null } } | 
+/**
+ *  Replaces an Agent's env rows. `secrets` holds values of secret rows, keyed
+ *  `"<account id or *>/<NAME>"`; they go to the Keychain, never to disk. A missing secret keeps the
+ *  stored one. Names must be `[A-Za-z_][A-Za-z0-9_]*`; `PATH` is refused. Answers `AgentSettings`.
+ */
+{ type: "SetAgentEnv"; agent_id: string; env: EnvVar[]; secrets?: { [key in string]: string } } | 
+/**  Running Agent processes, of one Agent or all. Answers `AgentProcesses`. */
+{ type: "ListAgentProcesses"; agent_id?: string | null } | 
+/**
+ *  Restarts the Agent processes of these Sessions that are idle, so the next prompt starts them
+ *  with the current version and settings. Working ones are skipped. Answers `AgentsRestarted`.
+ */
+{ type: "RestartAgentProcesses"; session_ids: string[] } | { type: "AddCustomAgent"; name: string; command: string; args?: string[]; env?: { [key in string]: string } } | 
 /**
  *  Removes an installed or Custom Agent. Sessions using it keep their own copy of its launch
  *  spec until next started.
@@ -637,7 +703,9 @@ due?: string | null; upstream?: TaskUpstream | null; deps?: TaskDep[]; props?: {
 
 export type CommandResult = { type: "Ok" } | 
 /**  `AddComment`. */
-{ type: "Comment"; comment: LineComment } | { type: "Notices"; notices: StartupNotice[] } | { type: "Agents"; agents: AgentInfo[] } | { type: "Registry"; agents: RegistryAgent[] } | { type: "AgentInstalled"; agent: AgentInfo } | { type: "AgentUpdates"; updates: AgentUpdates } | { type: "Frontends"; frontends: FrontendManifest[] } | { type: "Sessions"; sessions: SessionSummary[] } | { type: "SessionCreated"; session_id: string } | 
+{ type: "Comment"; comment: LineComment } | { type: "Notices"; notices: StartupNotice[] } | { type: "Agents"; agents: AgentInfo[] } | { type: "Registry"; agents: RegistryAgent[] } | { type: "AgentInstalled"; agent: AgentInfo } | { type: "AgentUpdates"; updates: AgentUpdates } | { type: "AgentSettings"; settings: AgentSettingsInfo } | { type: "AgentProcesses"; processes: AgentProcessInfo[] } | 
+/**  `restarted`: Sessions whose Agent process was stopped; `skipped`: working ones left running. */
+{ type: "AgentsRestarted"; restarted: string[]; skipped: string[] } | { type: "Frontends"; frontends: FrontendManifest[] } | { type: "Sessions"; sessions: SessionSummary[] } | { type: "SessionCreated"; session_id: string } | 
 /**
  *  `forked`: the Agent Session will be a fork of the Main Thread's. The Thread's
  *  `AgentSessionStarted` boundary tells how it started (a fork can fall back to a seed).
@@ -728,6 +796,27 @@ export type Diff = {
  *  (`{path}`, `{line}`), or the system default app (no line).
  */
 export type Editor = { type: "vscode" } | { type: "cursor" } | { type: "windsurf" } | { type: "zed" } | { type: "custom"; template: string } | { type: "system" };
+
+/**  An env var the user set for an Agent. */
+export type EnvVar = {
+	name: string,
+	/**  Empty for a secret: its value is in the Keychain. */
+	value?: string,
+	secret?: boolean,
+	/**  The Agent Account it applies to; `None`: all accounts. */
+	account?: string | null,
+};
+
+/**  An env row as the settings show it: secrets without their value. */
+export type EnvVarView = {
+	name: string,
+	/**  Empty for a secret. */
+	value: string,
+	secret: boolean,
+	/**  A secret has a value in the Keychain (always true for other rows). */
+	has_value: boolean,
+	account: string | null,
+};
 
 /**  Why a Command failed, so Frontends branch on a code and never on the message text. */
 export type ErrorCode = 

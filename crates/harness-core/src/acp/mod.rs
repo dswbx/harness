@@ -26,7 +26,7 @@ pub use restore::{continue_with_summary, set_config_option, set_mode, warm_up};
 #[cfg(test)]
 pub(crate) use normalize::normalize;
 use process::ensure_conn;
-pub(crate) use process::{launch_args, with_tail};
+pub(crate) use process::{Launch, LaunchStamp, launch, user_launch, with_tail};
 use restore::{ensure_agent_session, follow_main_config};
 
 /// Why a Thread's Agent Session is not available; see `ThreadReadOnly`.

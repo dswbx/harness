@@ -18,6 +18,7 @@ import type {
    WorkspaceInfo,
 } from "../generated";
 import type { TerminalOutput, Transport, Unsubscribe } from "../transport/transport";
+import { mockAgentSettings, seedAgentSettings } from "./agentSettings";
 import { mockUpdates, updatesSnapshot } from "./agentUpdates";
 import { demoAgents, KESTREL_REGISTRY, updatingAgents } from "./fixtures/agents";
 import { MOCK_REGISTRY } from "./fixtures/registry";
@@ -114,6 +115,8 @@ export class MockTransport implements Transport {
    registry = [...MOCK_REGISTRY];
    /** Agent update checks, prefs and jobs. @internal */
    updates = mockUpdates();
+   /** Per-Agent options, env rows, secrets and running processes. @internal */
+   agentSettings = mockAgentSettings();
    /** @internal */
    commitN = 0;
    /** @internal */
@@ -189,6 +192,7 @@ export class MockTransport implements Transport {
       for (const a of this.installed)
          if (a.source?.type === "registry" && a.version)
             this.installedVersions.set(a.source.registry_id, a.version);
+      seedAgentSettings(this, kind);
       if (kind === "demo") return;
       const u = this.updates;
       u.checked_ms = now - 12 * 60_000;

@@ -1,6 +1,6 @@
 import type { AgentUpdate } from "@harness/api";
 import { Badge, Button, Progress, Spinner } from "@harness/ui";
-import type { MouseEvent } from "react";
+import { type MouseEvent, useCallback, useEffect, useState } from "react";
 import type { AgentUpdatesApi } from "./useAgentUpdates";
 
 /** Buttons inside a clickable table row must not open the row. */
@@ -54,12 +54,7 @@ export function UpdateProgress({ update: u, api }: { update: AgentUpdate; api: A
             </span>
          );
       case "updated":
-         return (
-            <div className="flex flex-col items-start gap-1">
-               <Badge variant="success">Updated</Badge>
-               <span className={note}>Running sessions keep v{u.current} until restart</span>
-            </div>
-         );
+         return <Updated update={u} api={api} />;
       case "failed":
          return (
             <div className="flex flex-col items-start gap-1">
@@ -77,4 +72,39 @@ export function UpdateProgress({ update: u, api }: { update: AgentUpdate; api: A
             </div>
          );
    }
+}
+
+/** "Updated", and while Sessions still run the old version: "N sessions keep vOld · Restart". */
+function Updated({ update: u, api }: { update: AgentUpdate; api: AgentUpdatesApi }) {
+   const [stale, setStale] = useState<string[]>([]);
+   const { staleSessions, restartSessions } = api;
+   const load = useCallback(
+      () =>
+         staleSessions(u.agent_id).then(
+            (ps) => setStale(ps.map((p) => p.session_id)),
+            () => setStale([]),
+         ),
+      [staleSessions, u.agent_id],
+   );
+   useEffect(() => {
+      void load();
+   }, [load]);
+   return (
+      <div className="flex flex-col items-start gap-1">
+         <Badge variant="success">Updated</Badge>
+         {stale.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+               {stale.length} {stale.length === 1 ? "session keeps" : "sessions keep"} v{u.current}{" "}
+               ·{" "}
+               <button
+                  type="button"
+                  className="text-primary underline-offset-4 hover:underline"
+                  onClick={own(() => void restartSessions(stale).then(load, load))}
+               >
+                  Restart
+               </button>
+            </span>
+         )}
+      </div>
+   );
 }

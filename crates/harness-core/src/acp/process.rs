@@ -1,7 +1,7 @@
 //! Agent process lifecycle: the per-Session slot, spawn, watchdog, exit and shutdown.
 
 use parking_lot::Mutex;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -130,6 +130,8 @@ pub(super) struct AgentConn {
     /// Why the Harness stopped the process, when it did so on purpose.
     pub(super) stop_reason: Arc<Mutex<Option<String>>>,
     pub(super) shutdown: Mutex<Option<oneshot::Sender<()>>>,
+    /// The version and settings it was started with.
+    pub(super) stamp: LaunchStamp,
 }
 
 /// Agent Sessions whose `session/load` is replaying history. Their notifications are dropped: the
@@ -236,6 +238,11 @@ impl AgentSlot {
 
     pub(super) fn conn(&self) -> Option<Arc<AgentConn>> {
         self.state.lock().conn.clone()
+    }
+
+    /// The version and settings the running Agent process started with; `None` when none runs.
+    pub(crate) fn stamp(&self) -> Option<LaunchStamp> {
+        self.conn().map(|c| c.stamp.clone())
     }
 
     pub async fn cancel(&self, session: &Arc<Session>, thread: &ThreadId) -> anyhow::Result<()> {
@@ -470,28 +477,96 @@ pub(super) fn spawn_watchdog(session: Weak<Session>, generation: u64) {
     });
 }
 
-/// `env` arguments that launch `spec` the way the Harness runs Agents: `env -u` strips leaked
-/// host vars; PATH puts the managed toolchain before the login-shell PATH; `overrides` go last.
-pub(crate) fn launch_args(spec: &crate::api::AgentInfo, path: &str, overrides: &[(String, String)]) -> Vec<String> {
-    let mut args: Vec<String> = Vec::new();
-    for var in crate::agent_quirks::stripped_env() {
-        args.push("-u".into());
-        args.push(var);
+/// How to start an Agent process: `/usr/bin/env` with `-u` for each leaked host var, then the
+/// program and its args. Values are set on the child process (`env`), never in argv, so `ps` does
+/// not show them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Launch {
+    /// Host vars stripped (`agent_quirks::stripped_env`), minus names set in `env`.
+    pub unset: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+impl Launch {
+    /// The args for `/usr/bin/env`: `-u NAME` pairs, then the program and its args.
+    pub fn env_args(&self) -> Vec<String> {
+        let mut args: Vec<String> = self.unset.iter().flat_map(|k| ["-u".to_owned(), k.clone()]).collect();
+        args.push(self.program.clone());
+        args.extend(self.args.iter().cloned());
+        args
     }
-    args.push(format!("PATH={path}"));
-    // Quirk env goes before `spec.env` so a Custom Agent can override it.
+
+    /// The config that spawns it over ACP.
+    pub(crate) fn acp_config(&self) -> agent_client_protocol::AcpAgentConfig {
+        agent_client_protocol::AcpAgentConfig::new("/usr/bin/env").args(self.env_args()).envs(self.env.clone())
+    }
+
+    /// What tells this launch apart from another of the same Agent: its version and a digest of
+    /// what it runs with (secret values are only in the hash).
+    pub fn stamp(&self, version: Option<String>) -> LaunchStamp {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        for part in std::iter::once(&self.program).chain(&self.args) {
+            h.update(part.as_bytes());
+            h.update([0]);
+        }
+        for (k, v) in &self.env {
+            h.update(k.as_bytes());
+            h.update([1]);
+            h.update(v.as_bytes());
+            h.update([0]);
+        }
+        LaunchStamp { version, digest: format!("{:x}", h.finalize()) }
+    }
+}
+
+/// The version and settings an Agent process was started with, to tell when it is stale.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchStamp {
+    pub version: Option<String>,
+    pub digest: String,
+}
+
+/// Builds the launch of `spec`. Env precedence, later wins: `PATH` (managed toolchain first), quirk
+/// env, the launch spec's env, the user's Agent layer, the account layer, the caller's overrides.
+/// A name set in any layer is not stripped, so a value the user sets passes through.
+pub fn launch(spec: &crate::api::AgentInfo, path: &str, layers: &crate::agent_prefs::Layers) -> Launch {
+    launch_stripping(spec, path, layers, crate::agent_quirks::stripped_env())
+}
+
+fn launch_stripping(spec: &crate::api::AgentInfo, path: &str, layers: &crate::agent_prefs::Layers, stripped: Vec<String>) -> Launch {
+    let mut env = BTreeMap::new();
+    env.insert("PATH".to_owned(), path.to_owned());
     for (k, v) in crate::agent_quirks::extra_env() {
-        args.push(format!("{k}={v}"));
+        env.insert(k.to_owned(), v.to_owned());
     }
-    for (k, v) in &spec.env {
-        args.push(format!("{k}={v}"));
+    let user = layers.agent.iter().chain(&layers.account).chain(&layers.overrides);
+    for (k, v) in spec.env.iter().chain(user.map(|(k, v)| (k, v))) {
+        env.insert(k.clone(), v.clone());
     }
-    for (k, v) in overrides {
-        args.push(format!("{k}={v}"));
+    let unset = stripped.into_iter().filter(|k| !env.contains_key(k)).collect();
+    Launch { unset, env, program: spec.command.clone(), args: spec.args.clone() }
+}
+
+/// The launch a new process of `spec` would get now, with the user's settings (reads the Keychain
+/// on the blocking pool).
+pub(crate) async fn user_launch(
+    shared: &Arc<crate::session::Shared>,
+    spec: &crate::api::AgentInfo,
+    overrides: Vec<(String, String)>,
+) -> (Launch, crate::agent_prefs::Layers) {
+    let (s, sp) = (shared.clone(), spec.clone());
+    let mut layers = tokio::task::spawn_blocking(move || s.agent_prefs.layers(&sp, None)).await.unwrap_or_else(|e| {
+        tracing::warn!("agent env: {e}");
+        Default::default()
+    });
+    for (k, _) in &overrides {
+        layers.secrets.remove(k);
     }
-    args.push(spec.command.clone());
-    args.extend(spec.args.iter().cloned());
-    args
+    layers.overrides = overrides;
+    (launch(spec, &shared.agents.toolchain.path(), &layers), layers)
 }
 
 pub(super) async fn spawn_agent(session: Arc<Session>) -> anyhow::Result<Arc<AgentConn>> {
@@ -505,10 +580,11 @@ pub(super) async fn spawn_agent(session: Arc<Session>) -> anyhow::Result<Arc<Age
     let stderr: Arc<Mutex<std::collections::VecDeque<String>>> = Default::default();
     // The current install wins over the launch spec the Session was created with (updates).
     let spec = session.agents().get(&meta.agent.id).unwrap_or(meta.agent.clone());
-    let args = launch_args(&spec, &session.agents().toolchain.path(), &[]);
+    let (launch, _) = user_launch(session.shared(), &spec, Vec::new()).await;
+    let stamp = launch.stamp(spec.version.clone());
     // An update does not remove this version's files while the process runs.
     let in_use = spec.version.as_deref().map(|v| session.agents().use_version(&spec.id, v));
-    let agent = AcpAgent::new(agent_client_protocol::AcpAgentConfig::new("/usr/bin/env").args(args)).with_debug({
+    let agent = AcpAgent::new(launch.acp_config()).with_debug({
         let tail = stderr.clone();
         move |line, dir| {
             if matches!(dir, LineDirection::Stderr) {
@@ -619,6 +695,7 @@ pub(super) async fn spawn_agent(session: Arc<Session>) -> anyhow::Result<Arc<Age
         forking,
         stop_reason,
         shutdown: Mutex::new(Some(shutdown_tx)),
+        stamp,
     }))
 }
 
@@ -665,6 +742,69 @@ pub(super) fn on_exit(session: &Arc<Session>, generation: u64, stopped: Option<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn spec(env: &[(&str, &str)]) -> crate::api::AgentInfo {
+        crate::api::AgentInfo {
+            id: "a".into(),
+            name: "A".into(),
+            command: "/bin/agent".into(),
+            args: vec!["--acp".into()],
+            env: env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+            source: Default::default(),
+            version: Some("1.0.0".into()),
+            icon: None,
+            install: Default::default(),
+        }
+    }
+
+    fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
+        p.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    #[test]
+    fn launch_layers_override_in_order_and_values_stay_out_of_argv() {
+        let (quirk, _) = crate::agent_quirks::extra_env()[0];
+        let layers = crate::agent_prefs::Layers {
+            agent: pairs(&[(quirk, "user"), ("SPEC", "agent"), ("SECRET", "s3cret"), ("X", "agent")]),
+            account: pairs(&[("X", "account")]),
+            overrides: pairs(&[("HOME", "/check")]),
+            ..Default::default()
+        };
+        let l = launch(&spec(&[("SPEC", "spec"), ("ONLY_SPEC", "1")]), "/tool:/bin", &layers);
+        assert_eq!(l.env["PATH"], "/tool:/bin");
+        assert_eq!(l.env[quirk], "user", "a user row overrides a quirk");
+        assert_eq!((l.env["SPEC"].as_str(), l.env["ONLY_SPEC"].as_str()), ("agent", "1"), "a user row overrides the launch spec");
+        assert_eq!((l.env["X"].as_str(), l.env["HOME"].as_str()), ("account", "/check"));
+        let argv = l.env_args();
+        assert!(argv.iter().all(|a| !a.contains("s3cret") && !a.contains('=')), "{argv:?}");
+        assert_eq!(&argv[argv.len() - 2..], ["/bin/agent", "--acp"]);
+        let config = l.acp_config();
+        assert_eq!(config.environment().get("SECRET").map(String::as_str), Some("s3cret"));
+    }
+
+    #[test]
+    fn launch_does_not_strip_a_name_the_user_sets() {
+        let var = "ANTHROPIC_BASE_URL";
+        let stripped = || vec![var.to_owned(), "CLAUDE_X".to_owned()];
+        let none = launch_stripping(&spec(&[]), "/p", &Default::default(), stripped());
+        assert!(none.unset.iter().any(|k| k == var) && !none.env.contains_key(var));
+        let layers = crate::agent_prefs::Layers { agent: pairs(&[(var, "http://mine")]), ..Default::default() };
+        let mine = launch_stripping(&spec(&[]), "/p", &layers, stripped());
+        assert_eq!(mine.unset, ["CLAUDE_X"]);
+        assert!(!mine.unset.iter().any(|k| k == var), "{:?}", mine.unset);
+        assert_eq!(mine.env[var], "http://mine");
+        assert_eq!(mine.env_args().iter().filter(|a| *a == "-u").count(), mine.unset.len());
+    }
+
+    #[test]
+    fn the_stamp_changes_with_env_and_version() {
+        let a = launch(&spec(&[]), "/p", &Default::default());
+        let layers = crate::agent_prefs::Layers { agent: pairs(&[("X", "1")]), ..Default::default() };
+        let b = launch(&spec(&[]), "/p", &layers);
+        assert_eq!(a.stamp(Some("1".into())), a.stamp(Some("1".into())));
+        assert_ne!(a.stamp(Some("1".into())), b.stamp(Some("1".into())));
+        assert_ne!(a.stamp(Some("1".into())), a.stamp(Some("2".into())));
+    }
 
     #[test]
     fn initialize_offers_terminal_auth() {

@@ -38,6 +38,8 @@ pub struct Options {
     pub registry_url: String,
     /// Where MCP Library secrets live; the Keychain by default.
     pub secrets: Box<dyn crate::library::Secrets>,
+    /// Where secret Agent env values live; the Keychain by default.
+    pub agent_secrets: Box<dyn crate::library::Secrets>,
     /// Command and args that run the stdio MCP shim (see `Shared::mcp_shim`).
     pub mcp_shim: Option<(String, Vec<String>)>,
     /// How often an Agent update that waits for working Sessions looks again.
@@ -52,7 +54,8 @@ impl Default for Options {
             restore_retries: RESTORE_RETRIES.to_vec(),
             cancel_grace: CANCEL_GRACE,
             registry_url: crate::agents::REGISTRY_URL.to_owned(),
-            secrets: Box::new(crate::library::Keychain),
+            secrets: Box::new(crate::library::Keychain::new(crate::library::Keychain::MCP)),
+            agent_secrets: Box::new(crate::library::Keychain::new(crate::library::Keychain::AGENT_ENV)),
             mcp_shim: None,
             agent_update_poll: crate::agent_updates::WAIT_POLL,
         }
@@ -130,7 +133,7 @@ impl Harness {
             restore_retries: options.restore_retries,
             cancel_grace: options.cancel_grace,
             agents: crate::agents::Agents::open(&data_dir, options.registry_url, agents)?,
-            agent_prefs: crate::agent_prefs::Prefs::open(&data_dir)?,
+            agent_prefs: crate::agent_prefs::Prefs::open(&data_dir, options.agent_secrets)?,
             updates: crate::agent_updates::AgentUpdater::new(options.agent_update_poll),
             frontends: RwLock::new(Vec::new()),
             mcp: Default::default(),
@@ -323,7 +326,10 @@ impl Harness {
             | Command::AddCustomAgent { .. }
             | Command::RemoveAgent { .. }
             | Command::RollbackAgent { .. }
-            | Command::HoldAgentVersion { .. } => Some(AppEvent::AgentsChanged),
+            | Command::HoldAgentVersion { .. }
+            | Command::SetAgentOptions { .. }
+            | Command::SetAgentEnv { .. }
+            | Command::RestartAgentProcesses { .. } => Some(AppEvent::AgentsChanged),
             Command::ShareArtifact { .. }
             | Command::ShareMarkdown { .. }
             | Command::AttachSharedArtifact { .. }
@@ -417,11 +423,16 @@ impl Harness {
             Command::DismissAgentUpdates { agent_ids } => self.cmd_dismiss_agent_updates(agent_ids),
             Command::SkipAgentVersion { agent_id, version, skip } => self.cmd_skip_agent_version(agent_id, version, skip),
             Command::SetAgentUpdatePrefs { prefs } => self.cmd_set_agent_update_prefs(prefs),
+            Command::GetAgentSettings { agent_id } => self.cmd_get_agent_settings(agent_id).await,
+            Command::SetAgentOptions { agent_id, values } => self.cmd_set_agent_options(agent_id, values).await,
+            Command::SetAgentEnv { agent_id, env, secrets } => self.cmd_set_agent_env(agent_id, env, secrets).await,
+            Command::ListAgentProcesses { agent_id } => self.cmd_list_agent_processes(agent_id).await,
+            Command::RestartAgentProcesses { session_ids } => self.cmd_restart_agent_processes(session_ids).await,
             Command::AddCustomAgent { name, command, args, env } => self.cmd_add_custom_agent(name, command, args, env),
             Command::RemoveAgent { agent_id } => self.cmd_remove_agent(agent_id),
             Command::Authenticate { session_id, method_id } => self.cmd_authenticate(session_id, method_id).await,
             Command::OpenAuthTerminal { session_id, method_id } => self.cmd_open_auth_terminal(session_id, method_id).await,
-            Command::AuthInTerminal { session_id, thread_id, method_id } => self.cmd_auth_in_terminal(session_id, thread_id, method_id),
+            Command::AuthInTerminal { session_id, thread_id, method_id } => self.cmd_auth_in_terminal(session_id, thread_id, method_id).await,
             Command::ListFrontends => self.cmd_list_frontends(),
             Command::ListSessions => self.cmd_list_sessions(),
             Command::CreateSession { folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task } => {

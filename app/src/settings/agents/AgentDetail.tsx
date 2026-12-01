@@ -21,6 +21,7 @@ import {
 import { CircleArrowUp, Ellipsis, Lock, LockOpen, RotateCcw, Trash2 } from "lucide-react";
 import { AgentIcon } from "./AgentIcon";
 import { OverviewTab } from "./detail/OverviewTab";
+import { SettingsTab } from "./detail/SettingsTab";
 import { VersionsTab } from "./detail/VersionsTab";
 import { registryEntry, registryId, updateFor } from "./status";
 import { UpdateProgress } from "./UpdateProgress";
@@ -28,7 +29,7 @@ import type { AgentsData } from "./useAgentsData";
 import type { AgentUpdatesApi } from "./useAgentUpdates";
 
 /** The tabs of an Agent's detail page. */
-export type DetailTab = "overview" | "versions";
+export type DetailTab = "overview" | "settings" | "versions";
 
 /** One installed Agent: breadcrumb back to the overview, header with update and more actions, tabs. */
 export function AgentDetail({
@@ -39,6 +40,7 @@ export function AgentDetail({
    onTab,
    onBack,
    updates,
+   version,
 }: {
    client: HarnessClient;
    agent: AgentInfo;
@@ -48,6 +50,8 @@ export function AgentDetail({
    onBack: () => void;
    /** Update states and skipped versions; without them only the registry's version is offered. */
    updates?: AgentUpdatesApi;
+   /** Bumps on AgentsChanged: the Settings tab reloads. */
+   version?: number;
 }) {
    const reg = registryEntry(a, data.registry);
    const update = updateFor(a, data.registry);
@@ -142,10 +146,14 @@ export function AgentDetail({
          <Tabs value={tab} onValueChange={(v) => onTab(v as DetailTab)} className="grid gap-5">
             <TabsList variant="line" aria-label={`${a.name} details`}>
                <TabsTrigger value="overview">Overview</TabsTrigger>
+               <TabsTrigger value="settings">Settings</TabsTrigger>
                <TabsTrigger value="versions">Versions</TabsTrigger>
             </TabsList>
             <TabsContent value="overview">
                <OverviewTab client={client} agent={a} registry={reg} />
+            </TabsContent>
+            <TabsContent value="settings">
+               <SettingsTab client={client} agent={a} version={version} />
             </TabsContent>
             <TabsContent value="versions">
                <VersionsTab

@@ -113,6 +113,17 @@ export function useAgentUpdates(
       };
    }, [client, announce, updateAll, later]);
 
+   /** Running Sessions of an Agent that keep an older version or settings until restarted. */
+   const staleSessions = useCallback(
+      async (agentId: string) => (await client.listAgentProcesses(agentId)).filter((p) => p.stale),
+      [client],
+   );
+   /** Restarts the idle Agent processes of these Sessions; working ones are skipped. */
+   const restartSessions = useCallback(
+      (ids: string[]) => client.restartAgentProcesses(ids),
+      [client],
+   );
+
    const counted = useMemo(() => countedUpdates(updates), [updates]);
    const fresh = useMemo(() => freshUpdates(updates).length, [updates]);
 
@@ -178,6 +189,8 @@ export function useAgentUpdates(
       later,
       skip,
       setPrefs,
+      staleSessions,
+      restartSessions,
    };
 }
 

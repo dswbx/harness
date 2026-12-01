@@ -28,6 +28,17 @@ pub enum CommandResult {
     AgentUpdates {
         updates: AgentUpdates,
     },
+    AgentSettings {
+        settings: AgentSettingsInfo,
+    },
+    AgentProcesses {
+        processes: Vec<AgentProcessInfo>,
+    },
+    /// `restarted`: Sessions whose Agent process was stopped; `skipped`: working ones left running.
+    AgentsRestarted {
+        restarted: Vec<SessionId>,
+        skipped: Vec<SessionId>,
+    },
     Frontends {
         frontends: Vec<FrontendManifest>,
     },

@@ -63,6 +63,7 @@ describe("AgentsPanel", () => {
       expect(screen.getByRole("button", { name: /Update to v1\.2\.0/ })).toBeTruthy();
       expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
          "Overview",
+         "Settings",
          "Versions",
       ]);
       fireEvent.click(screen.getByRole("button", { name: "Agents" }));

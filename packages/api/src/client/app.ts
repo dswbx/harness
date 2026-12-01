@@ -1,5 +1,7 @@
 import type {
    AgentInfo,
+   AgentProcessInfo,
+   AgentSettingsInfo,
    AgentUpdates,
    AppEvent,
    AppSettingKey,
@@ -7,6 +9,7 @@ import type {
    Branches,
    BranchPrefix,
    Editor,
+   EnvVar,
    FrontendManifest,
    InstructionsEntry,
    InstructionsScope,
@@ -167,6 +170,67 @@ export class HarnessClient {
       return (
          await expectResult(this.transport, { type: "SetAgentUpdatePrefs", prefs }, "AgentUpdates")
       ).updates;
+   }
+   /** An Agent's option catalog and values, its env rows (secrets without values) and running processes. */
+   async getAgentSettings(agentId: string): Promise<AgentSettingsInfo> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "GetAgentSettings", agent_id: agentId },
+            "AgentSettings",
+         )
+      ).settings;
+   }
+   /** Sets catalog options; `null` goes back to the Agent's default. New Agent processes use them. */
+   async setAgentOptions(
+      agentId: string,
+      values: Record<string, string | null>,
+   ): Promise<AgentSettingsInfo> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SetAgentOptions", agent_id: agentId, values },
+            "AgentSettings",
+         )
+      ).settings;
+   }
+   /**
+    * Replaces an Agent's env rows. `secrets` holds new values of secret rows, keyed
+    * `"<account id or *>/<NAME>"`; they go to the Keychain. A secret row without one keeps its value.
+    */
+   async setAgentEnv(
+      agentId: string,
+      env: EnvVar[],
+      secrets: Record<string, string> = {},
+   ): Promise<AgentSettingsInfo> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SetAgentEnv", agent_id: agentId, env, secrets },
+            "AgentSettings",
+         )
+      ).settings;
+   }
+   /** Running Agent processes, of one Agent or all; `stale` ones run an older version or settings. */
+   async listAgentProcesses(agentId?: string): Promise<AgentProcessInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "ListAgentProcesses", agent_id: agentId ?? null },
+            "AgentProcesses",
+         )
+      ).processes;
+   }
+   /** Restarts the idle Agent processes of these Sessions; working ones are skipped. */
+   async restartAgentProcesses(
+      sessionIds: string[],
+   ): Promise<{ restarted: string[]; skipped: string[] }> {
+      const r = await expectResult(
+         this.transport,
+         { type: "RestartAgentProcesses", session_ids: sessionIds },
+         "AgentsRestarted",
+      );
+      return { restarted: r.restarted, skipped: r.skipped };
    }
    async addCustomAgent(args: {
       name: string;

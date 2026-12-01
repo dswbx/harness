@@ -19,6 +19,14 @@ pub fn extra_env() -> Vec<(&'static str, &'static str)> {
     [claude::extra_env(), codex::extra_env()].concat()
 }
 
+/// The option catalog of a registry Agent: settings with a known env var (`agent-options.json`).
+/// Custom Agents have none. ACP has no standard for Agent settings outside a Session.
+pub fn catalog(registry_id: &str) -> Vec<crate::api::AgentOptionDef> {
+    static CATALOG: std::sync::LazyLock<std::collections::BTreeMap<String, Vec<crate::api::AgentOptionDef>>> =
+        std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../agent-options.json")).unwrap_or_default());
+    CATALOG.get(registry_id).cloned().unwrap_or_default()
+}
+
 /// Fills generic event fields from an Agent's own signals in the raw ACP `session/update`.
 pub fn adjust(update: &Value, kind: &mut EventKind) {
     claude::adjust(update, kind);
@@ -450,6 +458,23 @@ mod tests {
 
     fn plan_of(kind: Option<&str>, i: &Value) -> Option<String> {
         plan(kind, Some(i))
+    }
+
+    #[test]
+    fn option_catalog_parses_with_unique_ids_and_env_names() {
+        let raw: std::collections::BTreeMap<String, Vec<Value>> = serde_json::from_str(include_str!("../agent-options.json")).unwrap();
+        assert!(raw.contains_key("claude-acp"));
+        for (agent, entries) in raw {
+            let defs = catalog(&agent);
+            assert_eq!(defs.len(), entries.len(), "every entry of {agent} parses");
+            let ids: std::collections::BTreeSet<_> = defs.iter().map(|d| d.id.as_str()).collect();
+            let envs: std::collections::BTreeSet<_> = defs.iter().map(|d| d.env.as_str()).collect();
+            assert_eq!((ids.len(), envs.len()), (defs.len(), defs.len()), "{agent}: ids and env names are unique");
+            for d in &defs {
+                assert!(crate::agent_prefs::valid_env_name(&d.env) && d.env != "PATH", "{}", d.env);
+            }
+        }
+        assert!(catalog("custom-x").is_empty());
     }
 
     #[test]
