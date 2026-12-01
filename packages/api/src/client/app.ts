@@ -1,4 +1,7 @@
 import type {
+   AccountRule,
+   AgentAccount,
+   AgentAccountsInfo,
    AgentInfo,
    AgentProcessInfo,
    AgentSettingsInfo,
@@ -232,6 +235,61 @@ export class HarnessClient {
       );
       return { restarted: r.restarted, skipped: r.skipped };
    }
+   /** Every installed Agent's accounts (never empty: the implicit `default`) and Folder Rules. */
+   async listAgentAccounts(): Promise<AgentAccountsInfo[]> {
+      return (await expectResult(this.transport, { type: "ListAgentAccounts" }, "AgentAccounts"))
+         .agents;
+   }
+   /** Adds (empty `id`) or changes an Agent Account. */
+   async saveAgentAccount(agentId: string, account: AgentAccount): Promise<AgentAccountsInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SaveAgentAccount", agent_id: agentId, account },
+            "AgentAccounts",
+         )
+      ).agents;
+   }
+   /** Refused while unarchived Sessions use it. */
+   async removeAgentAccount(agentId: string, accountId: string): Promise<AgentAccountsInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "RemoveAgentAccount", agent_id: agentId, account_id: accountId },
+            "AgentAccounts",
+         )
+      ).agents;
+   }
+   /** The account picked when no Folder Rule matches. */
+   async setDefaultAgentAccount(agentId: string, accountId: string): Promise<AgentAccountsInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SetDefaultAgentAccount", agent_id: agentId, account_id: accountId },
+            "AgentAccounts",
+         )
+      ).agents;
+   }
+   /** Replaces an Agent's Folder Rules; the first match wins. */
+   async setAccountRules(agentId: string, rules: AccountRule[]): Promise<AgentAccountsInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SetAccountRules", agent_id: agentId, rules },
+            "AgentAccounts",
+         )
+      ).agents;
+   }
+   /** The account a new Session of `agentId` in `folder` gets (first matching rule, else the default). */
+   async resolveAgentAccount(agentId: string, folder?: string | null): Promise<string> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "ResolveAgentAccount", agent_id: agentId, folder: folder ?? null },
+            "Account",
+         )
+      ).account_id;
+   }
    async addCustomAgent(args: {
       name: string;
       command: string;
@@ -332,6 +390,8 @@ export class HarnessClient {
       mcpServers?: string[];
       /** Start from this task: the core links the Session to it and seeds the first prompt (ADR 0028). */
       task?: TaskStart | null;
+      /** The Agent Account; null: the first Folder Rule matching `folder`, else the default. */
+      accountId?: string | null;
    }): Promise<string> {
       const r = await expectResult(
          this.transport,
@@ -347,6 +407,7 @@ export class HarnessClient {
             pr: args.pr ?? null,
             mcp_servers: args.mcpServers ?? [],
             task: args.task ?? null,
+            account_id: args.accountId ?? null,
          },
          "SessionCreated",
       );
@@ -358,6 +419,8 @@ export class HarnessClient {
       frontendId: string;
       title?: string | null;
       mcpServers?: string[];
+      /** The Agent Account; null: the quick default's when it names this Agent, else the default. */
+      accountId?: string | null;
    }): Promise<string> {
       const r = await expectResult(
          this.transport,
@@ -367,6 +430,7 @@ export class HarnessClient {
             frontend_id: args.frontendId,
             title: args.title || null,
             mcp_servers: args.mcpServers ?? [],
+            account_id: args.accountId ?? null,
          },
          "SessionCreated",
       );

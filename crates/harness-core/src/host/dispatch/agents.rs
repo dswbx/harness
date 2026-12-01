@@ -104,6 +104,58 @@ impl Harness {
         Ok(CommandResult::AgentsRestarted { restarted, skipped })
     }
 
+    pub(in crate::host) fn cmd_list_agent_accounts(&self) -> anyhow::Result<CommandResult> {
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+    }
+
+    /// Every installed Agent's accounts, with how many unarchived Sessions use each.
+    fn agent_accounts(&self) -> Vec<AgentAccountsInfo> {
+        let mut used: HashMap<String, BTreeMap<String, u32>> = HashMap::new();
+        for s in self.sessions.read().values() {
+            let m = s.meta();
+            if let (false, Some(a)) = (m.archived, m.account) {
+                *used.entry(m.agent.id).or_default().entry(a).or_default() += 1;
+            }
+        }
+        self.shared.agents.list().iter().map(|spec| self.shared.agent_prefs.accounts_info(spec, used.get(&spec.id).unwrap_or(&BTreeMap::new()))).collect()
+    }
+
+    pub(in crate::host) fn cmd_save_agent_account(&self, agent_id: String, account: AgentAccount) -> anyhow::Result<CommandResult> {
+        let spec = self.installed(&agent_id)?;
+        self.shared.agent_prefs.save_account(&spec, account)?;
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+    }
+
+    pub(in crate::host) async fn cmd_remove_agent_account(&self, agent_id: String, account_id: String) -> anyhow::Result<CommandResult> {
+        let used = self
+            .sessions
+            .read()
+            .values()
+            .filter(|s| s.meta().agent.id == agent_id && s.meta().account.as_deref() == Some(account_id.as_str()) && !s.meta().archived)
+            .count();
+        if used > 0 {
+            return Err(crate::error::conflict(format!("{used} Session(s) use this account; archive or delete them first")));
+        }
+        let shared = self.shared.clone();
+        tokio::task::spawn_blocking(move || shared.agent_prefs.remove_account(&agent_id, &account_id)).await??;
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+    }
+
+    pub(in crate::host) fn cmd_set_default_agent_account(&self, agent_id: String, account_id: String) -> anyhow::Result<CommandResult> {
+        self.shared.agent_prefs.set_default_account(&agent_id, &account_id)?;
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+    }
+
+    pub(in crate::host) fn cmd_set_account_rules(&self, agent_id: String, rules: Vec<AccountRule>) -> anyhow::Result<CommandResult> {
+        self.shared.agent_prefs.set_rules(&agent_id, rules)?;
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+    }
+
+    pub(in crate::host) fn cmd_resolve_agent_account(&self, agent_id: String, folder: Option<String>) -> anyhow::Result<CommandResult> {
+        let account_id = self.shared.agent_prefs.resolve(&agent_id, folder.as_deref().filter(|f| !f.trim().is_empty()).map(std::path::Path::new));
+        Ok(CommandResult::Account { account_id })
+    }
+
     async fn agent_settings(&self, spec: AgentInfo) -> anyhow::Result<AgentSettingsInfo> {
         let (shared, id) = (self.shared.clone(), spec.id.clone());
         let (options, env) = tokio::task::spawn_blocking(move || shared.agent_prefs.view(&id)).await?;
@@ -122,18 +174,20 @@ impl Harness {
     /// get another version or env.
     pub(crate) async fn agent_processes(&self, agent_id: Option<&str>) -> Vec<AgentProcessInfo> {
         let sessions: Vec<_> = self.sessions.read().values().filter(|s| agent_id.is_none_or(|a| s.meta().agent.id == a)).cloned().collect();
-        let mut expected: HashMap<String, crate::acp::LaunchStamp> = HashMap::new();
+        let mut expected: HashMap<(String, Option<String>), Option<crate::acp::LaunchStamp>> = HashMap::new();
         let mut out = Vec::new();
         for s in sessions {
             let Some(stamp) = s.agent_slot().stamp() else { continue };
             let meta = s.meta();
             let spec = self.shared.agents.get(&meta.agent.id).unwrap_or(meta.agent.clone());
-            if !expected.contains_key(&spec.id) {
-                let (launch, _) = crate::acp::user_launch(&self.shared, &spec, Vec::new()).await;
-                expected.insert(spec.id.clone(), launch.stamp(spec.version.clone()));
+            let key = (spec.id.clone(), meta.account.clone());
+            if !expected.contains_key(&key) {
+                // A removed account: no new start would match.
+                let launch = crate::acp::user_launch(&self.shared, &spec, meta.account.as_deref(), Vec::new()).await.ok();
+                expected.insert(key.clone(), launch.map(|(l, _)| l.stamp(spec.version.clone())));
             }
             out.push(AgentProcessInfo {
-                stale: expected.get(&spec.id) != Some(&stamp),
+                stale: expected.get(&key).and_then(Option::as_ref) != Some(&stamp),
                 working: s.agent_slot().status() != SessionStatus::Idle,
                 session_id: meta.id,
                 title: meta.title,

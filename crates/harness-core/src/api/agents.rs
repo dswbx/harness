@@ -320,3 +320,79 @@ pub struct AgentSettingsInfo {
     /// This Agent's running processes.
     pub processes: Vec<AgentProcessInfo>,
 }
+
+/// Where an Agent Account keeps its config folder (sign-in, history, settings).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AccountHome {
+    /// Nothing set: the Agent uses its own default folder (shared with its terminal CLI).
+    #[default]
+    Inherit,
+    /// A folder the Harness makes: `<data dir>/agent-homes/<agent id>/<account id>/`.
+    Managed,
+    /// A folder the user chose (`~` is home).
+    Folder { path: String },
+}
+
+/// One named sign-in of an Agent with its own config folder and env (Agent Account).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AgentAccount {
+    /// Empty when adding: the core makes one from the name. `default` is the implicit account.
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub home: AccountHome,
+}
+
+/// A Folder Rule: a glob on a Session's source folder (`~` is home) that picks an Agent Account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AccountRule {
+    pub glob: String,
+    pub account_id: String,
+}
+
+/// What the Harness last saw of an account's sign-in, in its Sessions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountAuth {
+    #[default]
+    Unknown,
+    Ready,
+    NeedsSignIn,
+}
+
+/// An Agent Account as the settings show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AccountInfo {
+    pub id: String,
+    pub name: String,
+    pub home: AccountHome,
+    /// The config folder it uses: the managed or chosen one, or the Agent's own default (`Inherit`).
+    pub home_path: Option<String>,
+    /// Picked when no Folder Rule matches.
+    pub is_default: bool,
+    /// Not stored: the account an Agent has before the user adds one.
+    pub implicit: bool,
+    pub auth: AccountAuth,
+    /// When `auth` was seen.
+    #[specta(type = Option<specta_typescript::Number>)]
+    pub auth_ms: Option<i64>,
+    /// Unarchived Sessions on it.
+    pub sessions: u32,
+    /// Env rows set for this account only.
+    pub env_rows: u32,
+}
+
+/// One Agent's accounts and Folder Rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AgentAccountsInfo {
+    pub agent_id: String,
+    /// The env var that holds the Agent's config folder; `None`: accounts are env-only.
+    pub home_env: Option<String>,
+    /// The Agent's own config folder (`~/...`), used by `Inherit`.
+    pub default_home: Option<String>,
+    /// Never empty: with none stored, the implicit `default` account.
+    pub accounts: Vec<AccountInfo>,
+    pub rules: Vec<AccountRule>,
+}

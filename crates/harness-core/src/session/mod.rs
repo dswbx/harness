@@ -92,6 +92,7 @@ impl Session {
             parent: None,
             initial_config: Default::default(),
             allowed_files: Vec::new(),
+            account: None,
         };
         write_meta(dir, &meta)?;
         let log = SessionLog::open(id, &dir.join("log.jsonl"))?;
@@ -263,7 +264,8 @@ impl Session {
     /// written into it.
     pub async fn open_auth_terminal(&self, method_id: &str) -> anyhow::Result<()> {
         let crate::acp::TerminalAuth { agent, args: extra_args, env: extra_env, .. } = self.agent.terminal_auth(self, method_id)?;
-        let (launch, layers) = crate::acp::user_launch(&self.shared, &agent, extra_env.into_iter().collect()).await;
+        let account = self.meta().account;
+        let (launch, layers) = crate::acp::user_launch(&self.shared, &agent, account.as_deref(), extra_env.into_iter().collect()).await?;
         let script = auth_script(&launch, &layers.secrets, &self.meta().folder, &extra_args);
         let path = std::env::temp_dir().join(format!("harness-auth-{}.command", uuid::Uuid::now_v7()));
         std::fs::write(&path, script)?;
@@ -280,7 +282,8 @@ impl Session {
     /// `AuthFinished` is logged in `thread`. Returns the tab's id.
     pub async fn auth_in_terminal(self: &Arc<Self>, terminals: &crate::terminal::Terminals, method_id: &str, thread: Option<ThreadId>) -> anyhow::Result<u32> {
         let crate::acp::TerminalAuth { agent, args: extra_args, env: extra_env, name } = self.agent.terminal_auth(self, method_id)?;
-        let (launch, _) = crate::acp::user_launch(&self.shared, &agent, extra_env.into_iter().collect()).await;
+        let account = self.meta().account;
+        let (launch, _) = crate::acp::user_launch(&self.shared, &agent, account.as_deref(), extra_env.into_iter().collect()).await?;
         let mut args = launch.env_args();
         args.extend(extra_args);
         let cmd = crate::terminal::command(Path::new(&self.meta().folder), "/usr/bin/env", &args, &launch.env);
@@ -308,9 +311,21 @@ impl Session {
         if outcome == crate::api::AuthOutcome::SignedIn {
             // The running process signed in before; a new one reads the new credentials.
             self.agent.restart("signed_in").await;
+            self.note_auth(crate::api::AccountAuth::Ready);
         }
         self.log.append_or_report(thread, EventKind::AuthFinished { method_id, method_name, outcome, exit_code });
         self.sync_log().await;
+    }
+
+    /// Notes the sign-in of this Session's Agent Account as seen now; a change tells the windows
+    /// (`AgentsChanged`).
+    pub(crate) fn note_auth(&self, state: crate::api::AccountAuth) {
+        let meta = self.meta();
+        match self.shared.agent_prefs.note_auth(&meta.agent.id, meta.account.as_deref(), state) {
+            Ok(true) => self.shared.app_events.emit(crate::api::AppEvent::AgentsChanged),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("noting an account's sign-in: {e:#}"),
+        }
     }
 
     pub fn idle_timeout(&self) -> Duration {
@@ -412,6 +427,7 @@ impl Session {
             },
             parent: m.parent.clone(),
             log_error: self.log.degraded(),
+            account_id: m.account.clone(),
         }
     }
 

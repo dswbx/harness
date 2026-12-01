@@ -120,14 +120,22 @@ describe("agentStatus", () => {
          label: "Update refused",
       });
    });
-   it("accounts decide over the check: any needs sign-in, else all ready", () => {
+   it("accounts decide over the check: any needs sign-in, else any ready", () => {
       const a = installed(check(true));
-      expect(agentStatus(a, [{ auth: "ready" }, { auth: "needs_sign_in" }]).kind).toBe(
+      expect(agentStatus(a, [{ auth: "ready" }, { auth: "needs_sign_in" }])).toEqual({
+         kind: "needs_sign_in",
+         label: "Needs sign-in",
+      });
+      expect(agentStatus(a, [{ auth: "unknown" }, { auth: "needs_sign_in" }]).kind).toBe(
          "needs_sign_in",
       );
-      expect(agentStatus(a, [{ auth: "ready" }]).kind).toBe("ready");
-      expect(agentStatus(a, [{ auth: "unknown" }]).kind).toBe("check_passed");
-      expect(agentStatus(a, []).kind).toBe("check_passed");
+      expect(agentStatus(a, [{ auth: "ready" }])).toEqual({ kind: "ready", label: "Ready" });
+      expect(agentStatus(a, [{ auth: "unknown" }, { auth: "ready" }]).kind).toBe("ready");
+   });
+   it("no account seen yet: the check decides", () => {
+      expect(agentStatus(installed(check(true)), [{ auth: "unknown" }]).kind).toBe("check_passed");
+      expect(agentStatus(installed(check(true)), []).kind).toBe("check_passed");
+      expect(agentStatus(installed(check(false)), [{ auth: "unknown" }]).kind).toBe("check_failed");
    });
 });
 

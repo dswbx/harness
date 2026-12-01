@@ -37,6 +37,7 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    app("harness.recentFolders", "app/composer"),
    app("harness.composer.worktree", "app/composer"),
    app("harness.overlay.agent", "app/quick"),
+   app("harness.overlay.account", "app/quick"),
    app("harness.sessionList.sort", "app/sessions"),
    app("harness.sessionList.display", "app/sessions"),
    app("harness.sessionList.group", "app/sessions"),

@@ -510,6 +510,15 @@ export function Shell({ transport }: { transport: Transport }) {
             onAgentsChanged={() => setAgentsVersion((v) => v + 1)}
             onMcpChanged={() => setMcpVersion((v) => v + 1)}
             agentUpdates={agentUpdates}
+            onOpenSession={(id) => {
+               setSettingsSection(null);
+               setInstructionsScope(null);
+               setAgentsTarget(null);
+               refresh().then(
+                  () => setSelected(id),
+                  (e) => report("Could not load sessions", e),
+               );
+            }}
          />
          <ComposerDialog
             client={client}

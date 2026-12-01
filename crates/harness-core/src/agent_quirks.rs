@@ -27,6 +27,27 @@ pub fn catalog(registry_id: &str) -> Vec<crate::api::AgentOptionDef> {
     CATALOG.get(registry_id).cloned().unwrap_or_default()
 }
 
+/// The env var that moves a registry Agent's config folder (sign-in, history, settings), so each
+/// Agent Account can have its own. `None`: accounts of this Agent are env-only. ACP has no
+/// standard for it. Claude Code reads `CLAUDE_CONFIG_DIR`; codex-acp loads its config through
+/// codex-core, whose `find_codex_home` reads `CODEX_HOME` (it must be an existing folder).
+pub fn home_env(registry_id: &str) -> Option<&'static str> {
+    match registry_id {
+        "claude-acp" => Some("CLAUDE_CONFIG_DIR"),
+        "codex-acp" => Some("CODEX_HOME"),
+        _ => None,
+    }
+}
+
+/// The config folder a registry Agent uses when `home_env` is not set (`~` is home).
+pub fn default_home(registry_id: &str) -> Option<&'static str> {
+    match registry_id {
+        "claude-acp" => Some("~/.claude"),
+        "codex-acp" => Some("~/.codex"),
+        _ => None,
+    }
+}
+
 /// Fills generic event fields from an Agent's own signals in the raw ACP `session/update`.
 pub fn adjust(update: &Value, kind: &mut EventKind) {
     claude::adjust(update, kind);

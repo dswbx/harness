@@ -37,9 +37,14 @@ describe("AgentsPanel", () => {
       const row = (await screen.findByRole("button", { name: "Claude" })).closest("tr")!;
       expect(within(row).getByText("v1.1.0")).toBeTruthy();
       expect(within(row).getByText("v1.2.0")).toBeTruthy();
-      expect(within(row).getByText("Check passed")).toBeTruthy();
+      // Accounts decide the status: Personal needs a sign-in.
+      expect(await within(row).findByText("Needs sign-in")).toBeTruthy();
+      expect(within(row).getByText("2")).toBeTruthy();
       const codex = screen.getByRole("button", { name: "Codex" }).closest("tr")!;
       expect(within(codex).queryByText(/v1\.2\.0|↑/)).toBeNull();
+      // Only the implicit account, never seen: the check decides.
+      expect(within(codex).getByText("1")).toBeTruthy();
+      expect(within(codex).getByText("Check passed")).toBeTruthy();
    });
 
    it("the filter narrows the table", async () => {
@@ -63,6 +68,7 @@ describe("AgentsPanel", () => {
       expect(screen.getByRole("button", { name: /Update to v1\.2\.0/ })).toBeTruthy();
       expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
          "Overview",
+         "Accounts2",
          "Settings",
          "Versions",
       ]);

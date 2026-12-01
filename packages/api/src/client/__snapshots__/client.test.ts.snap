@@ -33,6 +33,7 @@ exports[`HarnessClient wire shape > sends these Commands 1`] = `
     "type": "ListSharedArtifacts",
   },
   {
+    "account_id": null,
     "agent_id": "a",
     "branch": null,
     "folder": "/f",
@@ -46,6 +47,7 @@ exports[`HarnessClient wire shape > sends these Commands 1`] = `
     "worktree": false,
   },
   {
+    "account_id": null,
     "agent_id": "a",
     "frontend_id": "f",
     "mcp_servers": [],

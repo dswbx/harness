@@ -79,6 +79,7 @@ export function AgentsOverview({
                   agents={filterInstalled(data.agents, filter)}
                   filtered={!!filter.trim()}
                   registry={data.registry}
+                  accounts={data.accounts.all}
                   installing={data.installing}
                   errors={data.errors}
                   onOpen={onOpen}

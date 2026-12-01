@@ -106,11 +106,20 @@ export function ComposerDialog({
    const [agentOpen, setAgentOpen] = useState(false);
    const [agentQuery, setAgentQuery] = useState("");
 
+   const { recent, folder, setFolder, noFolder, setNoFolder, recentBranch } = useRecentFolders({
+      client,
+      isOpen,
+      presetFolder,
+      folderOpen,
+   });
    const {
       agents,
-      frontends,
+      accounts,
       agentId,
-      setAgentId,
+      accountId,
+      accountByHand,
+      pickAgent,
+      frontends,
       frontendId,
       setFrontendId,
       mcpServers,
@@ -122,13 +131,8 @@ export function ComposerDialog({
       agentsVersion,
       mcpVersion,
       sessions,
+      folder: noFolder ? null : folder.trim(),
       setError,
-   });
-   const { recent, folder, setFolder, noFolder, setNoFolder, recentBranch } = useRecentFolders({
-      client,
-      isOpen,
-      presetFolder,
-      folderOpen,
    });
    const { branches, updating, updateBranch } = useBranches({
       client,
@@ -182,7 +186,14 @@ export function ComposerDialog({
             worktree,
             prWorktree,
          });
-         const common = { agentId, frontendId, title: title.trim() || null, mcpServers: mcpIds };
+         // A null account: the core resolves it as the Composer would (rules, else the default).
+         const common = {
+            agentId,
+            accountId,
+            frontendId,
+            title: title.trim() || null,
+            mcpServers: mcpIds,
+         };
          const fromTask =
             task && parts
                ? startFromTaskArgs({ task, include: parts, setStatus, title, prompt })
@@ -303,8 +314,11 @@ export function ComposerDialog({
 
                   <AgentField
                      agents={agents}
+                     accounts={accounts}
                      agentId={agentId}
-                     setAgentId={setAgentId}
+                     accountId={accountId}
+                     accountByHand={accountByHand}
+                     onPick={pickAgent}
                      agentOpen={agentOpen}
                      setAgentOpen={setAgentOpen}
                      agentQuery={agentQuery}

@@ -19,7 +19,9 @@ import {
    TabsTrigger,
 } from "@harness/ui";
 import { CircleArrowUp, Ellipsis, Lock, LockOpen, RotateCcw, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { AgentIcon } from "./AgentIcon";
+import { AccountsTab } from "./detail/AccountsTab";
 import { OverviewTab } from "./detail/OverviewTab";
 import { SettingsTab } from "./detail/SettingsTab";
 import { VersionsTab } from "./detail/VersionsTab";
@@ -29,7 +31,7 @@ import type { AgentsData } from "./useAgentsData";
 import type { AgentUpdatesApi } from "./useAgentUpdates";
 
 /** The tabs of an Agent's detail page. */
-export type DetailTab = "overview" | "settings" | "versions";
+export type DetailTab = "overview" | "accounts" | "settings" | "versions";
 
 /** One installed Agent: breadcrumb back to the overview, header with update and more actions, tabs. */
 export function AgentDetail({
@@ -41,6 +43,7 @@ export function AgentDetail({
    onBack,
    updates,
    version,
+   onOpenSession,
 }: {
    client: HarnessClient;
    agent: AgentInfo;
@@ -52,7 +55,12 @@ export function AgentDetail({
    updates?: AgentUpdatesApi;
    /** Bumps on AgentsChanged: the Settings tab reloads. */
    version?: number;
+   /** Opens a Session (Settings closes): the Accounts tab's "Sign in". */
+   onOpenSession?: (sessionId: string) => void;
 }) {
+   /** The account whose env rows the Settings tab shows first ("Edit in Settings" on a card). */
+   const [envAccount, setEnvAccount] = useState<string | null>(null);
+   const accounts = data.accounts.of(a.id);
    const reg = registryEntry(a, data.registry);
    const update = updateFor(a, data.registry);
    const regId = registryId(a);
@@ -146,14 +154,41 @@ export function AgentDetail({
          <Tabs value={tab} onValueChange={(v) => onTab(v as DetailTab)} className="grid gap-5">
             <TabsList variant="line" aria-label={`${a.name} details`}>
                <TabsTrigger value="overview">Overview</TabsTrigger>
+               <TabsTrigger value="accounts">
+                  Accounts
+                  {accounts && (
+                     <span className="text-xs text-muted-foreground tabular-nums">
+                        {accounts.accounts.length}
+                     </span>
+                  )}
+               </TabsTrigger>
                <TabsTrigger value="settings">Settings</TabsTrigger>
                <TabsTrigger value="versions">Versions</TabsTrigger>
             </TabsList>
             <TabsContent value="overview">
                <OverviewTab client={client} agent={a} registry={reg} />
             </TabsContent>
+            <TabsContent value="accounts">
+               <AccountsTab
+                  client={client}
+                  agent={a}
+                  info={accounts}
+                  onApply={data.accounts.apply}
+                  onEditValues={(id) => {
+                     setEnvAccount(id);
+                     onTab("settings");
+                  }}
+                  onOpenSession={onOpenSession}
+               />
+            </TabsContent>
             <TabsContent value="settings">
-               <SettingsTab client={client} agent={a} version={version} />
+               <SettingsTab
+                  client={client}
+                  agent={a}
+                  version={version}
+                  accounts={accounts?.accounts}
+                  envAccount={envAccount}
+               />
             </TabsContent>
             <TabsContent value="versions">
                <VersionsTab

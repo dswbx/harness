@@ -26,12 +26,18 @@ export type FrontendRequestProps = {
  * replaced); after it the overlay keeps the menu but `locked`, the main window drops it.
  */
 export type AgentSwitch = {
-   agents: { id: string; name: string }[];
+   /**
+    * The choices, in order. `id` is an opaque key the host builds (an Agent, or an Agent and one of its
+    * accounts). Entries with the same `group` (e.g. the accounts of one Agent) follow each other and show
+    * under a heading; the chip then reads "group · name".
+    */
+   agents: { id: string; name: string; group?: string }[];
+   /** The `id` of the current entry. */
    current: string;
    /** The Session has started: other Agents show disabled (close the overlay to switch). */
    locked?: boolean;
-   /** The host replaces the draft Session with one of this Agent. */
-   onPick: (agentId: string) => void;
+   /** The host replaces the draft Session with one of this entry (its `id`). */
+   onPick: (id: string) => void;
 };
 
 /**

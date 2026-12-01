@@ -94,6 +94,38 @@ pub enum Command {
     RestartAgentProcesses {
         session_ids: Vec<SessionId>,
     },
+    /// Every installed Agent's accounts and Folder Rules. Answers `AgentAccounts`.
+    ListAgentAccounts,
+    /// Adds or changes an Agent Account. An empty id makes one from the name; `default` is the
+    /// implicit account (it can be renamed). A folder equal to the Agent's own default is stored as
+    /// `Inherit`. Answers `AgentAccounts`.
+    SaveAgentAccount {
+        agent_id: String,
+        account: AgentAccount,
+    },
+    /// Removes an Agent Account, its Folder Rules and its env rows. Refused while unarchived
+    /// Sessions use it. A managed folder stays on disk. Answers `AgentAccounts`.
+    RemoveAgentAccount {
+        agent_id: String,
+        account_id: String,
+    },
+    /// The account picked when no Folder Rule matches. Answers `AgentAccounts`.
+    SetDefaultAgentAccount {
+        agent_id: String,
+        account_id: String,
+    },
+    /// Replaces an Agent's Folder Rules (first match wins). Answers `AgentAccounts`.
+    SetAccountRules {
+        agent_id: String,
+        rules: Vec<AccountRule>,
+    },
+    /// The account a new Session in `folder` gets: the first matching Folder Rule, else the
+    /// default. Answers `Account`.
+    ResolveAgentAccount {
+        agent_id: String,
+        #[serde(default)]
+        folder: Option<String>,
+    },
     AddCustomAgent {
         name: String,
         command: String,
@@ -158,6 +190,10 @@ pub enum Command {
         /// Start from this task: link the Session to it and seed its first prompt (ADR 0028).
         #[serde(default)]
         task: Option<TaskStart>,
+        /// The Agent Account to run on; `None`: the first Folder Rule matching `folder`, else the
+        /// Agent's default account.
+        #[serde(default)]
+        account_id: Option<String>,
     },
     /// Creates a Quick Session: a Session with no folder from the user. The core makes an empty
     /// folder for it in `<data_dir>/quick/<id>/`, because an Agent needs a folder to start.
@@ -168,6 +204,10 @@ pub enum Command {
         /// MCP Library servers (ids) to give the Agent, besides the Harness MCP.
         #[serde(default)]
         mcp_servers: Vec<String>,
+        /// The Agent Account to run on; `None`: the quick default's account when it names this
+        /// Agent (`quick_agent`), else the Agent's default account.
+        #[serde(default)]
+        account_id: Option<String>,
     },
     ListMcpServers,
     /// Adds or replaces an MCP Library server. `secrets` holds values for `secret_keys`; they go

@@ -23,11 +23,13 @@ import {
    RotateCcw,
    Settings,
    Split,
+   UserRound,
    Zap,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useReportError } from "../platform/toast";
 import { SessionDetails } from "../sessions/SessionDetails";
+import { useAgentAccounts } from "../settings/agents/useAgentAccounts";
 import { editorName } from "../settings/editorName";
 import { type GitRef, GitRefButton } from "./GitRefButton";
 
@@ -87,6 +89,7 @@ export function SessionHeader({
    onOpenAgentUpdates?: () => void;
 }) {
    const updatesItem = agentUpdates > 0 && !!onOpenAgentUpdates;
+   const account = useAccountName(client, session);
    const report = useReportError();
    const reveal = () =>
       revealPath(session.folder).catch((e) => report("Could not reveal folder", e));
@@ -232,6 +235,15 @@ export function SessionHeader({
                Quick Session
             </span>
          )}
+         {account && (
+            <span
+               aria-label={`Account: ${account}`}
+               className="flex min-w-0 max-w-40 shrink items-center gap-1.5 px-1.5 text-xs text-muted-foreground"
+            >
+               <UserRound className="size-3 shrink-0" />
+               <span className="truncate">{account}</span>
+            </span>
+         )}
          {session.parent && (
             <span className="flex shrink-0 items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
                <Split className="size-3" />
@@ -284,4 +296,12 @@ export function SessionHeader({
          </DropdownMenu>
       </header>
    );
+}
+
+/** The Session's account name, only when its Agent has 2+ accounts (else there is nothing to tell apart). */
+function useAccountName(client: HarnessClient, session: SessionSummary): string | null {
+   const accounts = useAgentAccounts(client);
+   const own = accounts.of(session.agent_id)?.accounts;
+   if (!own || own.length < 2 || !session.account_id) return null;
+   return own.find((a) => a.id === session.account_id)?.name ?? null;
 }

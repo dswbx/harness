@@ -550,23 +550,21 @@ fn launch_stripping(spec: &crate::api::AgentInfo, path: &str, layers: &crate::ag
     Launch { unset, env, program: spec.command.clone(), args: spec.args.clone() }
 }
 
-/// The launch a new process of `spec` would get now, with the user's settings (reads the Keychain
-/// on the blocking pool).
+/// The launch a new process of `spec` on `account` would get now, with the user's settings (reads
+/// the Keychain on the blocking pool). Errors when the account was removed.
 pub(crate) async fn user_launch(
     shared: &Arc<crate::session::Shared>,
     spec: &crate::api::AgentInfo,
+    account: Option<&str>,
     overrides: Vec<(String, String)>,
-) -> (Launch, crate::agent_prefs::Layers) {
-    let (s, sp) = (shared.clone(), spec.clone());
-    let mut layers = tokio::task::spawn_blocking(move || s.agent_prefs.layers(&sp, None)).await.unwrap_or_else(|e| {
-        tracing::warn!("agent env: {e}");
-        Default::default()
-    });
+) -> anyhow::Result<(Launch, crate::agent_prefs::Layers)> {
+    let (s, sp, acc) = (shared.clone(), spec.clone(), account.map(str::to_owned));
+    let mut layers = tokio::task::spawn_blocking(move || s.agent_prefs.layers(&sp, acc.as_deref())).await??;
     for (k, _) in &overrides {
         layers.secrets.remove(k);
     }
     layers.overrides = overrides;
-    (launch(spec, &shared.agents.toolchain.path(), &layers), layers)
+    Ok((launch(spec, &shared.agents.toolchain.path(), &layers), layers))
 }
 
 pub(super) async fn spawn_agent(session: Arc<Session>) -> anyhow::Result<Arc<AgentConn>> {
@@ -580,7 +578,13 @@ pub(super) async fn spawn_agent(session: Arc<Session>) -> anyhow::Result<Arc<Age
     let stderr: Arc<Mutex<std::collections::VecDeque<String>>> = Default::default();
     // The current install wins over the launch spec the Session was created with (updates).
     let spec = session.agents().get(&meta.agent.id).unwrap_or(meta.agent.clone());
-    let (launch, _) = user_launch(session.shared(), &spec, Vec::new()).await;
+    let (launch, _) = match user_launch(session.shared(), &spec, meta.account.as_deref(), Vec::new()).await {
+        Ok(l) => l,
+        Err(e) => {
+            log(EventKind::AgentProcessState { state: ProcessState::Failed, message: Some(format!("{e:#}")) });
+            return Err(e);
+        }
+    };
     let stamp = launch.stamp(spec.version.clone());
     // An update does not remove this version's files while the process runs.
     let in_use = spec.version.as_deref().map(|v| session.agents().use_version(&spec.id, v));

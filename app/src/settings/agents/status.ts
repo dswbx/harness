@@ -9,13 +9,14 @@ export type AgentStatusKind =
    | "check_failed"
    | "unchecked";
 
-/** Sign-in state of one account of an Agent, as seen in its Sessions (phase 4). */
+/** Sign-in state of one account of an Agent, as seen in its Sessions. */
 type AccountAuth = { auth: "unknown" | "ready" | "needs_sign_in" };
 
 /**
  * The Status column of an installed Agent. Sign-in comes only from accounts (seen in real Sessions), never
  * from the conformance check: that runs in a throwaway HOME, so its `auth_required` says nothing about the
- * user's sign-in. Without account data, the last conformance check decides.
+ * user's sign-in. Any account that needs a sign-in wins; else any signed-in account makes it ready.
+ * With no account seen yet (or no account data), the last conformance check decides.
  */
 export function agentStatus(
    a: AgentInfo,
@@ -23,8 +24,7 @@ export function agentStatus(
 ): { kind: AgentStatusKind; label: string } {
    if (accounts?.some((x) => x.auth === "needs_sign_in"))
       return { kind: "needs_sign_in", label: "Needs sign-in" };
-   if (accounts?.length && accounts.every((x) => x.auth === "ready"))
-      return { kind: "ready", label: "Ready" };
+   if (accounts?.some((x) => x.auth === "ready")) return { kind: "ready", label: "Ready" };
    const c = a.install?.check;
    if (!c) return { kind: "unchecked", label: "Not checked" };
    if (c.passed) return { kind: "check_passed", label: "Check passed" };

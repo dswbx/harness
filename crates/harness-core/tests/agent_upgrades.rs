@@ -290,6 +290,7 @@ impl Env {
             pr: None,
             mcp_servers: vec![],
             task: None,
+            account_id: None,
         };
         let CommandResult::SessionCreated { session_id } = self.h.execute(cmd).await.unwrap() else { panic!() };
         session_id

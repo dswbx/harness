@@ -1,6 +1,14 @@
 import { CommandError } from "../../errors";
 import type { AgentInfo, CommandResult, InstallInfo } from "../../generated";
 import {
+   accountsSnapshot,
+   removeAccount,
+   resolveAccount,
+   saveAccount,
+   setDefaultAccount,
+   setRules,
+} from "../agentAccounts";
+import {
    mockProcesses,
    restartProcesses,
    setEnv,
@@ -143,6 +151,27 @@ export const agentsHandlers = {
    RestartAgentProcesses: (mock, cmd) => ({
       type: "AgentsRestarted",
       ...restartProcesses(mock, cmd.session_ids),
+   }),
+   ListAgentAccounts: (mock) => ({ type: "AgentAccounts", agents: accountsSnapshot(mock) }),
+   SaveAgentAccount: (mock, cmd) => {
+      saveAccount(mock, cmd.agent_id, cmd.account);
+      return { type: "AgentAccounts", agents: accountsSnapshot(mock) };
+   },
+   RemoveAgentAccount: (mock, cmd) => {
+      removeAccount(mock, cmd.agent_id, cmd.account_id);
+      return { type: "AgentAccounts", agents: accountsSnapshot(mock) };
+   },
+   SetDefaultAgentAccount: (mock, cmd) => {
+      setDefaultAccount(mock, cmd.agent_id, cmd.account_id);
+      return { type: "AgentAccounts", agents: accountsSnapshot(mock) };
+   },
+   SetAccountRules: (mock, cmd) => {
+      setRules(mock, cmd.agent_id, cmd.rules);
+      return { type: "AgentAccounts", agents: accountsSnapshot(mock) };
+   },
+   ResolveAgentAccount: (mock, cmd) => ({
+      type: "Account",
+      account_id: resolveAccount(mock, cmd.agent_id, cmd.folder),
    }),
    AddCustomAgent: (mock, cmd) => {
       const slug = cmd.name

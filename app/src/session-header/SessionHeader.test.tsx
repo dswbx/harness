@@ -77,3 +77,32 @@ describe("SessionHeader Agent updates", () => {
       expect(screen.getByRole("menuitem", { name: /Settings…/ })).toBeTruthy();
    });
 });
+
+describe("SessionHeader account chip", () => {
+   const show = (over: Partial<SessionSummary>) => {
+      const transport = new MockTransport([], []);
+      transport.seedAgents("demo");
+      render(
+         <TooltipProvider>
+            <SessionHeader
+               client={new HarnessClient(transport)}
+               session={{ ...session, ...over }}
+               onRename={() => {}}
+               toolbarRef={() => {}}
+            />
+         </TooltipProvider>,
+      );
+   };
+
+   it("names the account when the Agent has several", async () => {
+      show({ agent_id: "claude-acp", account_id: "work" });
+      expect((await screen.findByLabelText("Account: Work")).textContent).toBe("Work");
+   });
+
+   it("no chip for an Agent with one account", async () => {
+      show({ agent_id: "codex-acp", account_id: "default" });
+      // Let the account list load.
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByLabelText(/^Account:/)).toBeNull();
+   });
+});

@@ -51,6 +51,7 @@ async fn setup_in(dir: &Path, flags: &[&str], timeout: Duration) -> (Arc<Harness
             pr: None,
             mcp_servers: vec![],
             task: None,
+            account_id: None,
         })
         .await
         .unwrap()
@@ -348,6 +349,7 @@ async fn no_session_or_turn_starts_once_shutdown_began() {
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     };
     assert_eq!(h.execute(create).await.unwrap_err().code, ErrorCode::Unavailable);
     assert_eq!(sessions(), before);

@@ -39,6 +39,32 @@ const table: Record<Command["type"], () => Command> = {
    }),
    ListAgentProcesses: () => ({ type: "ListAgentProcesses", agent_id: null }),
    RestartAgentProcesses: () => ({ type: "RestartAgentProcesses", session_ids: [S] }),
+   ListAgentAccounts: () => ({ type: "ListAgentAccounts" }),
+   SaveAgentAccount: () => ({
+      type: "SaveAgentAccount",
+      agent_id: "claude-acp",
+      account: { id: "", name: "Work", home: { type: "managed" } },
+   }),
+   RemoveAgentAccount: () => ({
+      type: "RemoveAgentAccount",
+      agent_id: "claude-acp",
+      account_id: "work",
+   }),
+   SetDefaultAgentAccount: () => ({
+      type: "SetDefaultAgentAccount",
+      agent_id: "claude-acp",
+      account_id: "default",
+   }),
+   SetAccountRules: () => ({
+      type: "SetAccountRules",
+      agent_id: "claude-acp",
+      rules: [{ glob: "~/work/**", account_id: "default" }],
+   }),
+   ResolveAgentAccount: () => ({
+      type: "ResolveAgentAccount",
+      agent_id: "claude-acp",
+      folder: "/Users/me/work/x",
+   }),
    AddCustomAgent: () => ({ type: "AddCustomAgent", name: "Mine", command: "x" }),
    RemoveAgent: () => ({ type: "RemoveAgent", agent_id: "claude-acp" }),
    Authenticate: () => ({ type: "Authenticate", session_id: S, method_id: "m" }),

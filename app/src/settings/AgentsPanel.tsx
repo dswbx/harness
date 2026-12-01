@@ -24,6 +24,7 @@ export function AgentsPanel({
    version = 0,
    target,
    updates,
+   onOpenSession,
 }: {
    client: HarnessClient;
    /** Called after the installed list changed. */
@@ -34,6 +35,8 @@ export function AgentsPanel({
    target?: AgentsTarget | null;
    /** Agent updates (from `Shell`): banner, update states, prefs. */
    updates?: AgentUpdatesApi;
+   /** Opens a Session and closes Settings (an account's "Sign in"). */
+   onOpenSession?: (sessionId: string) => void;
 }) {
    const data = useAgentsData({ client, onChanged, version });
    const [selected, setSelected] = useState<string | null>(target?.agentId ?? null);
@@ -64,6 +67,7 @@ export function AgentsPanel({
                onBack={() => open(null)}
                updates={updates}
                version={version}
+               onOpenSession={onOpenSession}
             />
          ) : (
             <AgentsOverview client={client} data={data} onOpen={open} updates={updates} />

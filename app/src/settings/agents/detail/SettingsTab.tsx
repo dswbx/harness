@@ -1,4 +1,5 @@
 import {
+   type AccountInfo,
    type AgentInfo,
    type AgentOptionDef,
    type AgentProcessInfo,
@@ -7,17 +8,7 @@ import {
    errText,
    type HarnessClient,
 } from "@harness/api";
-import {
-   Button,
-   Input,
-   Select,
-   SelectContent,
-   SelectItem,
-   SelectTrigger,
-   SelectValue,
-   Spinner,
-   Switch,
-} from "@harness/ui";
+import { Button, Input, Spinner, Switch } from "@harness/ui";
 import { RotateCw } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { EnvTable } from "./EnvTable";
@@ -30,11 +21,17 @@ export function SettingsTab({
    client,
    agent: a,
    version = 0,
+   accounts,
+   envAccount,
 }: {
    client: HarnessClient;
    agent: AgentInfo;
    /** Bumps on AgentsChanged: reloads. */
    version?: number;
+   /** The Agent's accounts: env rows can apply to one of them. Options apply to all. */
+   accounts?: AccountInfo[];
+   /** The account whose env rows to show first; null: every row. */
+   envAccount?: string | null;
 }) {
    const [settings, setSettings] = useState<AgentSettingsInfo | null>(null);
    const [error, setError] = useState<string | null>(null);
@@ -95,7 +92,7 @@ export function SettingsTab({
             }}
          />
          {settings.catalog.length > 0 && <Options settings={settings} onChange={setOption} />}
-         <EnvTable settings={settings} onSave={saveEnv} />
+         <EnvTable settings={settings} onSave={saveEnv} accounts={accounts} view={envAccount} />
       </div>
    );
 }
@@ -116,17 +113,6 @@ function Options({
 }) {
    return (
       <div className="grid gap-4">
-         <div className="flex items-center gap-3">
-            <span className="text-muted-foreground">Edit values for</span>
-            <Select value="*">
-               <SelectTrigger aria-label="Edit values for" className="w-44">
-                  <SelectValue />
-               </SelectTrigger>
-               <SelectContent>
-                  <SelectItem value="*">All accounts</SelectItem>
-               </SelectContent>
-            </Select>
-         </div>
          {groups(s.catalog).map(([group, defs]) => (
             <section key={group} className="grid gap-2" aria-label={group}>
                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">

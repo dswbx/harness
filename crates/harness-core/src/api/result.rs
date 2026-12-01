@@ -39,6 +39,13 @@ pub enum CommandResult {
         restarted: Vec<SessionId>,
         skipped: Vec<SessionId>,
     },
+    AgentAccounts {
+        agents: Vec<AgentAccountsInfo>,
+    },
+    /// `ResolveAgentAccount`.
+    Account {
+        account_id: String,
+    },
     Frontends {
         frontends: Vec<FrontendManifest>,
     },

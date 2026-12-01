@@ -16,7 +16,7 @@ use crate::permissions::Policy;
 use crate::session::{Session, Shared};
 
 pub use boot::{builtin_frontends, default_data_dir};
-pub(crate) use create::NewSession;
+pub(crate) use create::{AccountPick, NewSession};
 
 /// Default for `Shared::idle_timeout`.
 pub const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
@@ -329,7 +329,11 @@ impl Harness {
             | Command::HoldAgentVersion { .. }
             | Command::SetAgentOptions { .. }
             | Command::SetAgentEnv { .. }
-            | Command::RestartAgentProcesses { .. } => Some(AppEvent::AgentsChanged),
+            | Command::RestartAgentProcesses { .. }
+            | Command::SaveAgentAccount { .. }
+            | Command::RemoveAgentAccount { .. }
+            | Command::SetDefaultAgentAccount { .. }
+            | Command::SetAccountRules { .. } => Some(AppEvent::AgentsChanged),
             Command::ShareArtifact { .. }
             | Command::ShareMarkdown { .. }
             | Command::AttachSharedArtifact { .. }
@@ -428,6 +432,12 @@ impl Harness {
             Command::SetAgentEnv { agent_id, env, secrets } => self.cmd_set_agent_env(agent_id, env, secrets).await,
             Command::ListAgentProcesses { agent_id } => self.cmd_list_agent_processes(agent_id).await,
             Command::RestartAgentProcesses { session_ids } => self.cmd_restart_agent_processes(session_ids).await,
+            Command::ListAgentAccounts => self.cmd_list_agent_accounts(),
+            Command::SaveAgentAccount { agent_id, account } => self.cmd_save_agent_account(agent_id, account),
+            Command::RemoveAgentAccount { agent_id, account_id } => self.cmd_remove_agent_account(agent_id, account_id).await,
+            Command::SetDefaultAgentAccount { agent_id, account_id } => self.cmd_set_default_agent_account(agent_id, account_id),
+            Command::SetAccountRules { agent_id, rules } => self.cmd_set_account_rules(agent_id, rules),
+            Command::ResolveAgentAccount { agent_id, folder } => self.cmd_resolve_agent_account(agent_id, folder),
             Command::AddCustomAgent { name, command, args, env } => self.cmd_add_custom_agent(name, command, args, env),
             Command::RemoveAgent { agent_id } => self.cmd_remove_agent(agent_id),
             Command::Authenticate { session_id, method_id } => self.cmd_authenticate(session_id, method_id).await,
@@ -435,11 +445,11 @@ impl Harness {
             Command::AuthInTerminal { session_id, thread_id, method_id } => self.cmd_auth_in_terminal(session_id, thread_id, method_id).await,
             Command::ListFrontends => self.cmd_list_frontends(),
             Command::ListSessions => self.cmd_list_sessions(),
-            Command::CreateSession { folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task } => {
-                self.cmd_create_session(folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task).await
+            Command::CreateSession { folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task, account_id } => {
+                self.cmd_create_session(folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task, account_id).await
             }
-            Command::CreateQuickSession { agent_id, frontend_id, title, mcp_servers } => {
-                self.cmd_create_quick_session(agent_id, frontend_id, title, mcp_servers).await
+            Command::CreateQuickSession { agent_id, frontend_id, title, mcp_servers, account_id } => {
+                self.cmd_create_quick_session(agent_id, frontend_id, title, mcp_servers, account_id).await
             }
             Command::Prompt { session_id, thread_id, text, attachments, comment_ids } => {
                 self.cmd_prompt(session_id, thread_id, text, attachments, comment_ids).await

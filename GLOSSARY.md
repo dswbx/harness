@@ -22,6 +22,14 @@ _Avoid_: marketplace, agent store
 An Agent the user adds by hand rather than from the ACP Registry.
 _Avoid_: local agent, manual agent
 
+**Agent Account**:
+One named sign-in of an Agent with its own config folder and env; chosen when a Session is created. An Agent with none set up has one implicit account, Default, which uses the Agent's own folder.
+_Avoid_: profile, login, identity
+
+**Folder Rule**:
+A glob on a Session's folder (the user's source folder, not the Worktree) that picks an Agent Account; the first match wins, else the default account.
+_Avoid_: mapping, routing rule
+
 ### Sessions and frontends
 
 **Session**:

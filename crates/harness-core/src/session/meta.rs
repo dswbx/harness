@@ -78,6 +78,10 @@ pub struct SessionMeta {
     /// (`ApproveSessionFile`). Missing in older `session.json` files: none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_files: Vec<String>,
+    /// The Agent Account it runs on (its config folder and env). Missing in older `session.json`
+    /// files: `None`, the Agent's own default folder with nothing set (not the default account).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// Title of a Quick Session until its first prompt.
@@ -240,6 +244,17 @@ mod meta_tests {
         m.allowed_files.push("/home/u/.aws/config".into());
         let back: SessionMeta = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
         assert_eq!(back.allowed_files, ["/home/u/.aws/config"]);
+    }
+
+    #[test]
+    fn old_session_json_without_account_loads_with_none() {
+        let old = r#"{"id":"s","title":"T","folder":"/f","agent":{"id":"a","name":"A","command":"a","args":[],"env":{}},"frontend_id":"chat","created_ms":1,"main_thread_id":"m"}"#;
+        let mut m: SessionMeta = serde_json::from_str(old).unwrap();
+        assert_eq!(m.account, None, "no account: the Agent's own folder");
+        assert!(!serde_json::to_string(&m).unwrap().contains("account"));
+        m.account = Some("work".into());
+        let back: SessionMeta = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(back.account.as_deref(), Some("work"));
     }
 
     #[test]

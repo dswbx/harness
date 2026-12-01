@@ -7,17 +7,20 @@ import { SettingsTab } from "./SettingsTab";
 
 afterEach(cleanup);
 
-async function setup() {
+async function setup({ withAccounts = false, envAccount = null as string | null } = {}) {
    const transport = new MockTransport([], []);
    transport.seedAgents("demo");
    const client = new HarnessClient(transport);
    const agent = (await client.listAgents()).find((a) => a.id === "claude-acp")!;
+   const accounts = withAccounts
+      ? (await client.listAgentAccounts()).find((x) => x.agent_id === "claude-acp")!.accounts
+      : undefined;
    const setOptions = vi.spyOn(client, "setAgentOptions");
    const setEnv = vi.spyOn(client, "setAgentEnv");
    const restart = vi.spyOn(client, "restartAgentProcesses");
    render(
       <TooltipProvider>
-         <SettingsTab client={client} agent={agent} />
+         <SettingsTab client={client} agent={agent} accounts={accounts} envAccount={envAccount} />
       </TooltipProvider>,
    );
    await screen.findByRole("region", { name: "Environment variables" });
@@ -136,5 +139,40 @@ describe("SettingsTab", () => {
          ),
       );
       expect(screen.getByRole("status").textContent).toContain("Still working, not restarted");
+   });
+
+   it("a row's account: picking one saves the row for that account", async () => {
+      const { setEnv } = await setup({ withAccounts: true });
+      const scope = within(rowOf("HTTPS_PROXY")).getByRole("combobox", {
+         name: "HTTPS_PROXY account",
+      });
+      fireEvent.keyDown(scope, { key: "Enter" });
+      fireEvent.click(await screen.findByRole("option", { name: "Work" }));
+      await waitFor(() => expect(setEnv).toHaveBeenCalled());
+      expect(setEnv.mock.calls[0]![1].find((r) => r.name === "HTTPS_PROXY")).toMatchObject({
+         account: "work",
+      });
+   });
+
+   it("Edit values for an account: new rows go to it, other accounts' rows are hidden", async () => {
+      const { setEnv } = await setup({ withAccounts: true, envAccount: "work" });
+      expect(screen.getByRole("combobox", { name: "Edit values for" }).textContent).toBe("Work");
+      // Rows for all accounts apply to Work too.
+      expect(rowOf("HTTPS_PROXY")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "New variable name" }), {
+         target: { value: "HTTPS_PROXY" },
+      });
+      fireEvent.change(screen.getByLabelText("New variable value"), {
+         target: { value: "http://work-proxy.example.test" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => expect(setEnv).toHaveBeenCalled());
+      expect(setEnv.mock.calls[0]![1].at(-1)).toEqual({
+         name: "HTTPS_PROXY",
+         value: "http://work-proxy.example.test",
+         secret: false,
+         account: "work",
+      });
    });
 });

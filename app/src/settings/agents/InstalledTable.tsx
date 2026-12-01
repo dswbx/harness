@@ -1,4 +1,4 @@
-import type { AgentInfo, RegistryAgent } from "@harness/api";
+import type { AgentAccountsInfo, AgentInfo, RegistryAgent } from "@harness/api";
 import {
    Badge,
    cn,
@@ -29,6 +29,7 @@ export function InstalledTable({
    agents,
    filtered,
    registry,
+   accounts,
    installing,
    errors,
    onOpen,
@@ -38,6 +39,8 @@ export function InstalledTable({
    /** A filter is set: an empty table says "No Agents match". */
    filtered: boolean;
    registry: RegistryAgent[];
+   /** Every Agent's accounts (count and sign-in status); null while loading. */
+   accounts?: AgentAccountsInfo[] | null;
    installing: Set<string>;
    errors: Record<string, string>;
    onOpen: (agentId: string) => void;
@@ -69,7 +72,8 @@ export function InstalledTable({
                const reg = registryEntry(a, registry);
                const update = updateFor(a, registry);
                const key = registryId(a) ?? a.id;
-               const status = agentStatus(a);
+               const own = accounts?.find((x) => x.agent_id === a.id)?.accounts;
+               const status = agentStatus(a, own);
                const held = !!a.install?.held;
                const listed = updates?.of(a.id);
                // A skipped version shows nothing; an available one keeps the badge below.
@@ -114,9 +118,7 @@ export function InstalledTable({
                            </div>
                         </div>
                      </TableCell>
-                     <TableCell>
-                        <Badge variant="outline">Default</Badge>
-                     </TableCell>
+                     <TableCell className="tabular-nums">{own ? own.length : "–"}</TableCell>
                      <TableCell>
                         <div className="flex flex-col items-start gap-1">
                            <span className="font-mono text-xs">

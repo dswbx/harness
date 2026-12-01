@@ -206,6 +206,7 @@ fn report_auth_required(session: &Arc<Session>, thread: Option<&ThreadId>, messa
         .collect();
     let agent_name = Some(session.meta().agent.name).filter(|n| !n.is_empty());
     session.log().append_or_report(thread.cloned(), EventKind::AuthRequired { methods, message: message.to_owned(), agent_name });
+    session.note_auth(crate::api::AccountAuth::NeedsSignIn);
     session.sync_log_detached();
 }
 

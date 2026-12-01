@@ -1,6 +1,21 @@
-import type { OverlayPosition } from "@harness/api";
+import type {
+   AgentAccountsInfo,
+   AgentInfo,
+   HarnessClient,
+   OverlayPosition,
+   QuickAgent,
+} from "@harness/api";
 import { errText, inTauri } from "@harness/api";
-import { Button, cn, Input } from "@harness/ui";
+import {
+   Button,
+   cn,
+   Input,
+   Select,
+   SelectContent,
+   SelectItem,
+   SelectTrigger,
+   SelectValue,
+} from "@harness/ui";
 import { useEffect, useState } from "react";
 import { getOverlaySettings, type OverlayConfig, setOverlaySettings } from "../overlay/overlayHost";
 import { SectionHeader } from "./SectionHeader";
@@ -10,8 +25,110 @@ const POSITIONS: { id: OverlayPosition; label: string; hint: string }[] = [
    { id: "bottom", label: "Bottom center", hint: "Opens above the Dock of that screen" },
 ];
 
-/** Settings > Quick overlay: the global shortcut and where the prompt opens (ADR 0022). */
-export function OverlayPanel() {
+/** A choice of the quick Agent menu: `agentId` or `agentId\u0000accountId`. */
+const SEP = "\u0000";
+
+/** "Last used", then each Agent · Account (just the Agent when it has only its implicit account). */
+function quickChoices(
+   agents: AgentInfo[],
+   accounts: AgentAccountsInfo[],
+): { value: string; label: string }[] {
+   return agents.flatMap((a) => {
+      const own = accounts.find((x) => x.agent_id === a.id)?.accounts ?? [];
+      if (own.length <= 1 && (own[0]?.implicit ?? true)) return [{ value: a.id, label: a.name }];
+      return own.map((acc) => ({
+         value: `${a.id}${SEP}${acc.id}`,
+         label: `${a.name} · ${acc.name}`,
+      }));
+   });
+}
+
+/** The Select value of a stored quick Agent; "last" for none. */
+const choiceOf = (q: QuickAgent | null): string =>
+   !q || q.mode === "last"
+      ? "last"
+      : q.account_id
+        ? `${q.agent_id}${SEP}${q.account_id}`
+        : q.agent_id;
+
+const quickOf = (value: string): QuickAgent => {
+   if (value === "last") return { mode: "last" };
+   const [agent_id = "", account_id] = value.split(SEP);
+   return { mode: "fixed", agent_id, account_id: account_id ?? null };
+};
+
+/**
+ * "Agent for quick sessions": the Agent (and account) new Quick Sessions start with, else the last used
+ * one. In the browser too: the main window's Quick group uses it.
+ */
+function QuickAgentField({ client }: { client: HarnessClient }) {
+   const [choices, setChoices] = useState<{ value: string; label: string }[] | null>(null);
+   const [value, setValue] = useState("last");
+   const [error, setError] = useState<string | null>(null);
+   useEffect(() => {
+      let live = true;
+      Promise.all([
+         client.listAgents(),
+         client.listAgentAccounts(),
+         client.getAppSetting("quick_agent"),
+      ]).then(
+         ([agents, accounts, stored]) => {
+            if (!live) return;
+            setChoices(quickChoices(agents, accounts));
+            setValue(choiceOf((stored as QuickAgent | null) ?? null));
+         },
+         (e) => live && setError(errText(e)),
+      );
+      return () => {
+         live = false;
+      };
+   }, [client]);
+   const pick = (v: string) => {
+      const before = value;
+      setValue(v);
+      setError(null);
+      client.setAppSetting("quick_agent", quickOf(v)).catch((e) => {
+         setValue(before);
+         setError(errText(e));
+      });
+   };
+   // A stored Agent or account that is gone: shown as it is, so the Select is not blank.
+   const listed = !choices || value === "last" || choices.some((c) => c.value === value);
+   return (
+      <div className="mt-5 grid max-w-lg grid-cols-1 gap-1.5 text-sm">
+         <span className="text-muted-foreground">Agent for quick sessions</span>
+         <Select value={value} onValueChange={pick} disabled={!choices}>
+            <SelectTrigger aria-label="Agent for quick sessions" className="w-full">
+               <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+               <SelectItem value="last">Last used</SelectItem>
+               {choices?.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                     {c.label}
+                  </SelectItem>
+               ))}
+               {!listed && (
+                  <SelectItem value={value}>
+                     {value.split(SEP).join(" · ")} (not installed)
+                  </SelectItem>
+               )}
+            </SelectContent>
+         </Select>
+         <span className="text-xs text-muted-foreground">
+            New Quick Sessions start with it. "Last used" takes the Agent you sent with last.
+         </span>
+         {error && (
+            <p role="alert" className="text-xs text-destructive">
+               {error}
+            </p>
+         )}
+      </div>
+   );
+}
+
+/** Settings > Quick overlay: the global shortcut, where the prompt opens (ADR 0022), and the quick Agent. */
+export function OverlayPanel({ client }: { client: HarnessClient }) {
    const [settings, setSettings] = useState<OverlayConfig | null>(null);
    const [shortcut, setShortcut] = useState("");
    const [error, setError] = useState<string | null>(null);
@@ -37,12 +154,21 @@ export function OverlayPanel() {
       );
    if (!inTauri())
       return (
-         <SectionHeader
-            title="Quick overlay"
-            description="Only in the desktop app: a global shortcut opens a floating prompt that starts a Quick Session."
-         />
+         <div>
+            <SectionHeader
+               title="Quick overlay"
+               description="Only in the desktop app: a global shortcut opens a floating prompt that starts a Quick Session."
+            />
+            <QuickAgentField client={client} />
+         </div>
       );
-   if (!settings) return error ? <p className="text-sm text-destructive">{error}</p> : null;
+   if (!settings)
+      return error ? (
+         <div>
+            <p className="text-sm text-destructive">{error}</p>
+            <QuickAgentField client={client} />
+         </div>
+      ) : null;
    const changed = shortcut.trim() !== settings.shortcut;
    return (
       <div>
@@ -145,6 +271,7 @@ export function OverlayPanel() {
                the chip.
             </span>
          </div>
+         <QuickAgentField client={client} />
       </div>
    );
 }

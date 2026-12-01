@@ -35,7 +35,7 @@ describe("useQuickLifecycle", () => {
    it("startQuick creates a Quick Session with the newest Session's Agent, selects it and refreshes", async () => {
       const { props, hook, create } = setup([session("s1")]);
       await act(() => hook.result.current.startQuick());
-      expect(create).toHaveBeenCalledWith({ agentId: "a1", frontendId: "chat" });
+      expect(create).toHaveBeenCalledWith({ agentId: "a1", frontendId: "chat", accountId: null });
       expect(props.setSelected).toHaveBeenCalledWith("q1");
       expect(props.refresh).toHaveBeenCalledTimes(1);
    });
@@ -49,7 +49,7 @@ describe("useQuickLifecycle", () => {
          [{ id: "a1" } as AgentInfo, { id: "a2" } as AgentInfo],
       );
       await act(() => hook.result.current.startQuick());
-      expect(create).toHaveBeenCalledWith({ agentId: "a1", frontendId: "chat" });
+      expect(create).toHaveBeenCalledWith({ agentId: "a1", frontendId: "chat", accountId: null });
    });
 
    it("startQuick stays on a Quick Session that is still unused", async () => {
@@ -120,9 +120,57 @@ describe("useQuickLifecycle", () => {
       expect(hook.result.current.agentSwitch?.current).toBe("a1");
       await act(async () => hook.result.current.agentSwitch?.onPick("a2"));
       await waitFor(() =>
-         expect(create).toHaveBeenCalledWith({ agentId: "a2", frontendId: "chat" }),
+         expect(create).toHaveBeenCalledWith({
+            agentId: "a2",
+            frontendId: "chat",
+            accountId: null,
+         }),
       );
       expect(props.setSelected).toHaveBeenCalledWith("q1");
+   });
+
+   it("an Agent with 2+ accounts is a group of keyed entries; a pick starts that account", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      mock.seedAgents("demo");
+      const client = new HarnessClient(mock);
+      const create = vi.spyOn(client, "createQuickSession").mockResolvedValue("q1");
+      vi.spyOn(client, "discardEmptySession").mockResolvedValue(undefined as never);
+      const [first] = await client.listAgents();
+      const props = {
+         client,
+         sessions: [
+            session("q0", {
+               quick: true,
+               unused: true,
+               agent_id: "claude-acp",
+               account_id: "work",
+            }),
+         ],
+         selected: "q0",
+         setSelected: vi.fn(),
+         setComposer: vi.fn(),
+         refresh: vi.fn(async () => {}),
+         report: vi.fn(),
+      };
+      const hook = renderHook((p: typeof props) => useQuickLifecycle(p), { initialProps: props });
+      await waitFor(() => expect(hook.result.current.agentSwitch).toBeDefined());
+      const s = hook.result.current.agentSwitch!;
+      expect(s.agents.slice(0, 2)).toEqual([
+         { id: "claude-acp\u0000work", name: "Work", group: first!.name },
+         { id: "claude-acp\u0000personal", name: "Personal", group: first!.name },
+      ]);
+      expect(s.agents[2]).toEqual({ id: "codex-acp", name: expect.any(String) });
+      expect(s.current).toBe("claude-acp\u0000work");
+      await act(async () => s.onPick("claude-acp\u0000work"));
+      expect(create).not.toHaveBeenCalled();
+      await act(async () => s.onPick("claude-acp\u0000personal"));
+      await waitFor(() =>
+         expect(create).toHaveBeenCalledWith({
+            agentId: "claude-acp",
+            frontendId: "chat",
+            accountId: "personal",
+         }),
+      );
    });
 
    it("no Agent menu once the Quick Session is used, or for other Sessions", async () => {

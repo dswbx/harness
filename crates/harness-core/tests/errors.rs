@@ -40,6 +40,7 @@ fn create(folder: &std::path::Path, agent_id: &str) -> Command {
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     }
 }
 

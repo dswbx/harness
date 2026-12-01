@@ -65,6 +65,9 @@ pub struct SessionSummary {
     /// Why new Events are not being saved to the Session Log right now (disk full, no permission, ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_error: Option<String>,
+    /// The Agent Account it runs on; `None`: the Agent's own default folder, nothing set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// Where a Sub Session comes from: the Session, Thread and tool call that started it.

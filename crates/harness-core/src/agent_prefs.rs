@@ -5,18 +5,25 @@
 
 use parking_lot::{Mutex, RwLock};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::api::{AgentInfo, AgentOptionDef, AgentOptionKind, AgentSource, EnvVar, EnvVarView, UpdatePrefs};
+use crate::api::{
+    AccountAuth, AccountHome, AccountInfo, AccountRule, AgentAccount, AgentAccountsInfo, AgentInfo, AgentOptionDef, AgentOptionKind, AgentSource, EnvVar,
+    EnvVarView, UpdatePrefs,
+};
 use crate::library::Secrets;
 use crate::persist::JsonFile;
 
 pub const SETTINGS_FILE: &str = "agent-settings.json";
 pub const STATE_FILE: &str = "agent-state.json";
 const VERSION: u32 = 1;
+/// The id of the account an Agent has before the user adds one (`Inherit`). Kept when renamed.
+pub const DEFAULT_ACCOUNT: &str = "default";
+/// Where managed account folders go: `<data dir>/agent-homes/<agent id>/<account id>/`.
+pub const HOMES_DIR: &str = "agent-homes";
 
 /// `agent-settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,14 +56,76 @@ pub struct AgentPrefs {
     /// Env rows, in the user's order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<StoredEnvVar>,
+    /// Agent Accounts, in the user's order. Empty: only the implicit `default` (`Inherit`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<StoredAccount>,
+    /// The account picked when no Folder Rule matches; `None` or unknown: the first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_account: Option<String>,
+    /// Folder Rules, first match wins.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<StoredRule>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
 
 impl AgentPrefs {
     fn is_empty(&self) -> bool {
-        self.skipped_versions.is_empty() && self.options.is_empty() && self.env.is_empty() && self.extra.is_empty()
+        self.skipped_versions.is_empty()
+            && self.options.is_empty()
+            && self.env.is_empty()
+            && self.accounts.is_empty()
+            && self.default_account.is_none()
+            && self.rules.is_empty()
+            && self.extra.is_empty()
     }
+
+    /// The stored accounts, or the implicit one.
+    fn accounts(&self) -> Vec<StoredAccount> {
+        if self.accounts.is_empty() { vec![StoredAccount::implicit()] } else { self.accounts.clone() }
+    }
+
+    fn default_id(&self) -> String {
+        let accounts = self.accounts();
+        self.default_account.clone().filter(|d| accounts.iter().any(|a| &a.id == d)).unwrap_or_else(|| accounts[0].id.clone())
+    }
+}
+
+/// An Agent Account as stored.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoredAccount {
+    pub id: String,
+    pub name: String,
+    pub home: AccountHome,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+impl StoredAccount {
+    fn implicit() -> Self {
+        Self { id: DEFAULT_ACCOUNT.to_owned(), name: "Default".to_owned(), home: AccountHome::Inherit, extra: BTreeMap::new() }
+    }
+}
+
+/// A Folder Rule as stored.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoredRule {
+    pub glob: String,
+    pub account_id: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// An account's sign-in as last seen in a Session.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuthSeen {
+    pub state: AccountAuth,
+    pub at_ms: i64,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// An env row as stored: a secret's value is in the Keychain, never here.
@@ -79,7 +148,7 @@ pub struct StoredEnvVar {
 pub struct Layers {
     /// Catalog options, then env rows for all accounts.
     pub agent: Vec<(String, String)>,
-    /// The Session's account: its folder var, then its env rows (none yet: accounts come later).
+    /// The Session's account: its folder var, then its env rows.
     pub account: Vec<(String, String)>,
     /// Set by the caller: the check's HOME, an auth method's env.
     pub overrides: Vec<(String, String)>,
@@ -109,6 +178,43 @@ pub fn valid_env_name(name: &str) -> bool {
     chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+fn registry_id(spec: &AgentInfo) -> Option<&str> {
+    match &spec.source {
+        AgentSource::Registry { registry_id } => Some(registry_id),
+        AgentSource::Custom => None,
+    }
+}
+
+/// The env var that holds `spec`'s config folder (registry Agents only).
+pub fn home_env_of(spec: &AgentInfo) -> Option<&'static str> {
+    registry_id(spec).and_then(crate::agent_quirks::home_env)
+}
+
+/// `spec`'s own config folder, `~/...` (registry Agents only).
+pub fn default_home_of(spec: &AgentInfo) -> Option<&'static str> {
+    registry_id(spec).and_then(crate::agent_quirks::default_home)
+}
+
+/// An id safe in a path and a Keychain key: lowercase letters, digits and `-`.
+fn valid_account_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn same_folder(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| PathBuf::from(p.display().to_string().trim_end_matches('/'));
+    norm(a) == norm(b)
+}
+
+/// Whether Folder Rule `glob` (`~` is home) matches `folder` (or its real path). `dir/**` also
+/// matches `dir` itself.
+pub fn rule_matches(glob: &str, folder: &Path) -> bool {
+    let pattern = crate::permissions::expand_home(glob.trim()).display().to_string();
+    let Ok(g) = globset::GlobBuilder::new(&pattern).literal_separator(true).build() else { return false };
+    let m = g.compile_matcher();
+    let inside = pattern.ends_with("/**");
+    [Some(folder.to_owned()), std::fs::canonicalize(folder).ok()].into_iter().flatten().any(|f| m.is_match(&f) || (inside && m.is_match(f.join("_"))))
+}
+
 /// The option catalog of `spec` (registry Agents only).
 pub fn catalog_of(spec: &AgentInfo) -> Vec<AgentOptionDef> {
     match &spec.source {
@@ -128,13 +234,16 @@ pub struct AgentStateFile {
     pub later: BTreeMap<String, String>,
     /// Agent id -> the version whose update failed; not tried again on its own.
     pub failed: BTreeMap<String, String>,
+    /// Agent id -> account id -> its sign-in as last seen in a Session.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub auth: BTreeMap<String, BTreeMap<String, AuthSeen>>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
 
 impl Default for AgentStateFile {
     fn default() -> Self {
-        Self { v: VERSION, checked_ms: None, later: BTreeMap::new(), failed: BTreeMap::new(), extra: BTreeMap::new() }
+        Self { v: VERSION, checked_ms: None, later: BTreeMap::new(), failed: BTreeMap::new(), auth: BTreeMap::new(), extra: BTreeMap::new() }
     }
 }
 
@@ -149,6 +258,7 @@ pub struct Prefs {
     secrets: Box<dyn Secrets>,
     /// Serializes env saves, whose Keychain calls run outside the `settings` lock.
     env_lock: Mutex<()>,
+    data_dir: PathBuf,
 }
 
 impl Prefs {
@@ -162,6 +272,7 @@ impl Prefs {
             state_file,
             secrets,
             env_lock: Mutex::new(()),
+            data_dir: data_dir.to_owned(),
         })
     }
 
@@ -169,9 +280,10 @@ impl Prefs {
         self.settings.read().agents.get(agent_id).cloned().unwrap_or_default()
     }
 
-    /// The user's env for launching `spec` (`account`: phase 4, unused yet). Reads secrets from the
-    /// Keychain: run on the blocking pool. A secret that cannot be read is left out with a warning.
-    pub fn layers(&self, spec: &AgentInfo, _account: Option<&str>) -> Layers {
+    /// The user's env for launching `spec` on `account` (`None`: no account layer, the Agent's own
+    /// folder). Reads secrets from the Keychain and makes a managed folder: run on the blocking
+    /// pool. A secret that cannot be read is left out with a warning. Errors when `account` is gone.
+    pub fn layers(&self, spec: &AgentInfo, account: Option<&str>) -> anyhow::Result<Layers> {
         let p = self.agent(&spec.id);
         let mut l = Layers::default();
         for def in catalog_of(spec) {
@@ -191,7 +303,233 @@ impl Prefs {
                 Err(e) => tracing::warn!("agent env {key}: {e:#}; left out"),
             }
         }
-        l
+        let Some(id) = account else { return Ok(l) };
+        let acc = p.accounts().into_iter().find(|a| a.id == id).ok_or_else(|| crate::error::invalid("This Session's account was removed"))?;
+        if let (Some(var), Some(folder)) = (home_env_of(spec), self.home_folder(spec, &acc)?) {
+            std::fs::create_dir_all(&folder).map_err(|e| anyhow::anyhow!("account folder {}: {e}", folder.display()))?;
+            Layers::put(&mut l.account, &mut l.secrets, var, folder.display().to_string(), None);
+        }
+        for row in p.env.iter().filter(|r| r.account.as_deref() == Some(id)) {
+            if !row.secret {
+                Layers::put(&mut l.account, &mut l.secrets, &row.name, row.value.clone(), None);
+                continue;
+            }
+            let key = secret_key(&spec.id, Some(id), &row.name);
+            match self.secrets.get(&key) {
+                Ok(Some(v)) => Layers::put(&mut l.account, &mut l.secrets, &row.name, v, Some(key)),
+                Ok(None) => tracing::warn!("agent env {key}: no value in the Keychain; left out"),
+                Err(e) => tracing::warn!("agent env {key}: {e:#}; left out"),
+            }
+        }
+        Ok(l)
+    }
+
+    /// The folder `acc` sets in the Agent's folder var; `None` for `Inherit`.
+    fn home_folder(&self, spec: &AgentInfo, acc: &StoredAccount) -> anyhow::Result<Option<PathBuf>> {
+        Ok(match &acc.home {
+            AccountHome::Inherit => None,
+            AccountHome::Managed => {
+                let safe = |s: &str| !s.is_empty() && s != ".." && s != "." && !s.contains('/');
+                anyhow::ensure!(valid_account_id(&acc.id) && safe(&spec.id), "bad account id {:?}", acc.id);
+                Some(self.data_dir.join(HOMES_DIR).join(&spec.id).join(&acc.id))
+            }
+            AccountHome::Folder { path } => Some(crate::permissions::expand_home(path)),
+        })
+    }
+
+    /// The Agent's accounts (the implicit one when none is stored).
+    pub fn accounts(&self, agent_id: &str) -> Vec<StoredAccount> {
+        self.agent(agent_id).accounts()
+    }
+
+    /// The account a new Session of `agent_id` in `folder` gets: the first Folder Rule that
+    /// matches, else the default account.
+    pub fn resolve(&self, agent_id: &str, folder: Option<&Path>) -> String {
+        let p = self.agent(agent_id);
+        let accounts = p.accounts();
+        folder
+            .and_then(|f| p.rules.iter().find(|r| accounts.iter().any(|a| a.id == r.account_id) && rule_matches(&r.glob, f)))
+            .map(|r| r.account_id.clone())
+            .unwrap_or_else(|| p.default_id())
+    }
+
+    /// Errors unless `agent_id` has account `id`.
+    pub fn check_account(&self, agent_id: &str, id: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(self.accounts(agent_id).iter().any(|a| a.id == id), crate::error::not_found(format!("no account {id}")));
+        Ok(())
+    }
+
+    /// Adds or changes an account; returns its id. A folder equal to the Agent's own is `Inherit`.
+    pub fn save_account(&self, spec: &AgentInfo, account: AgentAccount) -> anyhow::Result<String> {
+        let name = account.name.trim().to_owned();
+        if name.is_empty() {
+            return Err(crate::error::invalid("an account needs a name"));
+        }
+        let home = match account.home {
+            AccountHome::Folder { path } if path.trim().is_empty() => return Err(crate::error::invalid("pick a folder for the account")),
+            AccountHome::Folder { path } => {
+                let own = default_home_of(spec).map(crate::permissions::expand_home);
+                if own.is_some_and(|own| same_folder(&own, &crate::permissions::expand_home(path.trim()))) {
+                    AccountHome::Inherit
+                } else {
+                    AccountHome::Folder { path: path.trim().trim_end_matches('/').to_owned() }
+                }
+            }
+            h => h,
+        };
+        if home != AccountHome::Inherit && home_env_of(spec).is_none() {
+            return Err(crate::error::invalid(format!("{} has no known config folder: its accounts can only set env vars", spec.name)));
+        }
+        let accounts = self.accounts(&spec.id);
+        let id = if account.id.is_empty() {
+            let base = crate::git::slug(&name);
+            let base = if base == "session" && !name.to_lowercase().starts_with("session") { "account".to_owned() } else { base };
+            (1..)
+                .map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
+                .find(|c| c != DEFAULT_ACCOUNT && !accounts.iter().any(|a| &a.id == c))
+                .unwrap_or(base)
+        } else {
+            anyhow::ensure!(accounts.iter().any(|a| a.id == account.id), crate::error::not_found(format!("no account {}", account.id)));
+            account.id
+        };
+        self.edit_settings(|s| {
+            let p = s.agents.entry(spec.id.clone()).or_default();
+            if p.accounts.is_empty() {
+                p.accounts.push(StoredAccount::implicit());
+            }
+            match p.accounts.iter_mut().find(|a| a.id == id) {
+                Some(a) => {
+                    a.name = name;
+                    a.home = home;
+                }
+                None => p.accounts.push(StoredAccount { id: id.clone(), name, home, extra: BTreeMap::new() }),
+            }
+        })?;
+        Ok(id)
+    }
+
+    /// Removes an account with its Folder Rules and env rows (and their Keychain entries). The
+    /// caller checks that no Session uses it. Run on the blocking pool.
+    pub fn remove_account(&self, agent_id: &str, id: &str) -> anyhow::Result<()> {
+        let _env = self.env_lock.lock();
+        let p = self.agent(agent_id);
+        let accounts = p.accounts();
+        anyhow::ensure!(accounts.iter().any(|a| a.id == id), crate::error::not_found(format!("no account {id}")));
+        if accounts.len() == 1 {
+            return Err(crate::error::invalid("an Agent keeps at least one account"));
+        }
+        let gone: Vec<String> =
+            p.env.iter().filter(|r| r.secret && r.account.as_deref() == Some(id)).map(|r| secret_key(agent_id, Some(id), &r.name)).collect();
+        self.edit_settings(|s| {
+            let p = s.agents.entry(agent_id.to_owned()).or_default();
+            if p.accounts.is_empty() {
+                p.accounts = accounts;
+            }
+            p.accounts.retain(|a| a.id != id);
+            p.rules.retain(|r| r.account_id != id);
+            p.env.retain(|r| r.account.as_deref() != Some(id));
+            if p.default_account.as_deref() == Some(id) {
+                p.default_account = None;
+            }
+        })?;
+        if let Err(e) = self.edit_state(|st| {
+            if let Some(a) = st.auth.get_mut(agent_id) {
+                a.remove(id);
+            }
+            st.auth.retain(|_, a| !a.is_empty());
+        }) {
+            tracing::warn!("agent state: {e:#}");
+        }
+        for key in gone {
+            if let Err(e) = self.secrets.delete(&key) {
+                tracing::warn!("agent env {key}: could not delete the Keychain entry: {e:#}");
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_default_account(&self, agent_id: &str, id: &str) -> anyhow::Result<()> {
+        self.check_account(agent_id, id)?;
+        self.edit_settings(|s| s.agents.entry(agent_id.to_owned()).or_default().default_account = Some(id.to_owned()))
+    }
+
+    /// Replaces the Folder Rules. Each glob must parse and name a known account.
+    pub fn set_rules(&self, agent_id: &str, rules: Vec<AccountRule>) -> anyhow::Result<()> {
+        let accounts = self.accounts(agent_id);
+        for r in &rules {
+            let pattern = crate::permissions::expand_home(r.glob.trim()).display().to_string();
+            if r.glob.trim().is_empty() {
+                return Err(crate::error::invalid("a folder rule needs a pattern"));
+            }
+            if let Err(e) = globset::GlobBuilder::new(&pattern).literal_separator(true).build() {
+                return Err(crate::error::invalid(format!("{}: {e}", r.glob)));
+            }
+            if !accounts.iter().any(|a| a.id == r.account_id) {
+                return Err(crate::error::not_found(format!("no account {}", r.account_id)));
+            }
+        }
+        let old = self.agent(agent_id).rules;
+        let rules = rules
+            .into_iter()
+            .map(|r| {
+                let glob = r.glob.trim().to_owned();
+                let extra = old.iter().find(|o| o.glob == glob && o.account_id == r.account_id).map(|o| o.extra.clone()).unwrap_or_default();
+                StoredRule { glob, account_id: r.account_id, extra }
+            })
+            .collect();
+        self.edit_settings(|s| s.agents.entry(agent_id.to_owned()).or_default().rules = rules)
+    }
+
+    /// Notes an account's sign-in as seen in a Session (`None`: the implicit `default`). Returns
+    /// whether it changed; only a change is written.
+    pub fn note_auth(&self, agent_id: &str, account: Option<&str>, state: AccountAuth) -> anyhow::Result<bool> {
+        let id = account.unwrap_or(DEFAULT_ACCOUNT).to_owned();
+        if self.state.read().auth.get(agent_id).and_then(|a| a.get(&id)).is_some_and(|s| s.state == state) {
+            return Ok(false);
+        }
+        self.edit_state(|st| {
+            let seen = st.auth.entry(agent_id.to_owned()).or_default().entry(id).or_default();
+            seen.state = state;
+            seen.at_ms = crate::log::now_ms();
+        })?;
+        Ok(true)
+    }
+
+    /// `spec`'s accounts and Folder Rules for the settings. `sessions`: account id -> unarchived Sessions.
+    pub fn accounts_info(&self, spec: &AgentInfo, sessions: &BTreeMap<String, u32>) -> AgentAccountsInfo {
+        let p = self.agent(&spec.id);
+        let default = p.default_id();
+        let auth = self.state.read().auth.get(&spec.id).cloned().unwrap_or_default();
+        let accounts = p
+            .accounts()
+            .into_iter()
+            .map(|a| {
+                let seen = auth.get(&a.id);
+                let home_path = match &a.home {
+                    AccountHome::Inherit => default_home_of(spec).map(str::to_owned),
+                    _ => self.home_folder(spec, &a).ok().flatten().map(|f| f.display().to_string()),
+                };
+                AccountInfo {
+                    is_default: a.id == default,
+                    implicit: p.accounts.is_empty(),
+                    auth: seen.map(|s| s.state).unwrap_or_default(),
+                    auth_ms: seen.map(|s| s.at_ms),
+                    sessions: sessions.get(&a.id).copied().unwrap_or(0),
+                    env_rows: u32::try_from(p.env.iter().filter(|r| r.account.as_deref() == Some(a.id.as_str())).count()).unwrap_or(u32::MAX),
+                    home_path,
+                    id: a.id,
+                    name: a.name,
+                    home: a.home,
+                }
+            })
+            .collect();
+        AgentAccountsInfo {
+            agent_id: spec.id.clone(),
+            home_env: home_env_of(spec).map(str::to_owned),
+            default_home: default_home_of(spec).map(str::to_owned),
+            accounts,
+            rules: p.rules.into_iter().map(|r| AccountRule { glob: r.glob, account_id: r.account_id }).collect(),
+        }
     }
 
     /// Option values and env rows of an Agent, secrets without values. Reads the Keychain (whether a
@@ -242,6 +580,7 @@ impl Prefs {
     /// that are gone (or no longer secret) are deleted after the save. Run on the blocking pool.
     pub fn set_env(&self, agent_id: &str, env: Vec<EnvVar>, mut secrets: BTreeMap<String, String>) -> anyhow::Result<()> {
         let _env = self.env_lock.lock();
+        let accounts = self.accounts(agent_id);
         let mut seen = BTreeSet::new();
         for r in &env {
             if !valid_env_name(&r.name) {
@@ -249,6 +588,11 @@ impl Prefs {
             }
             if r.name == "PATH" {
                 return Err(crate::error::invalid("PATH cannot be set: the Harness sets it for its toolchain"));
+            }
+            if let Some(a) = &r.account
+                && !accounts.iter().any(|x| &x.id == a)
+            {
+                return Err(crate::error::not_found(format!("no account {a}")));
             }
             if !seen.insert((r.account.clone(), r.name.clone())) {
                 return Err(crate::error::invalid(format!("{} is set twice", r.name)));
@@ -452,7 +796,7 @@ mod tests {
         assert!(p.is_skipped("a", "2.0.0"));
         let (options, env) = p.view("a");
         assert!(options.is_empty() && env.is_empty());
-        assert_eq!(p.layers(&spec("a", Some("claude-acp")), None), Layers::default());
+        assert_eq!(p.layers(&spec("a", Some("claude-acp")), None).unwrap(), Layers::default());
     }
 
     #[test]
@@ -464,7 +808,7 @@ mod tests {
         // A row with an option's env name comes after the option, so it wins.
         let env = vec![row("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "8000", false), row("TOKEN", "", true), row("MISSING", "", true)];
         p.set_env("a", env, [("*/TOKEN".to_owned(), "s3cret".to_owned())].into()).unwrap();
-        let l = p.layers(&a, None);
+        let l = p.layers(&a, None).unwrap();
         let names: Vec<_> = l.agent.iter().map(|(k, v)| format!("{k}={v}")).collect();
         assert_eq!(
             names,
@@ -473,7 +817,7 @@ mod tests {
         );
         assert_eq!(l.secrets, BTreeMap::from([("TOKEN".to_owned(), "a/*/TOKEN".to_owned())]));
         // A Custom Agent has no catalog: its options are ignored, its rows apply.
-        assert_eq!(p.layers(&spec("a", None), None).agent.len(), 2);
+        assert_eq!(p.layers(&spec("a", None), None).unwrap().agent.len(), 2);
     }
 
     #[test]
@@ -490,7 +834,7 @@ mod tests {
         // No longer secret: the Keychain entry goes.
         p.set_env("a", vec![row("TOKEN", "plain", false)], BTreeMap::new()).unwrap();
         assert_eq!(p.secrets.get("a/*/TOKEN").unwrap(), None);
-        assert_eq!(p.layers(&spec("a", None), None).agent, vec![("TOKEN".to_owned(), "plain".to_owned())]);
+        assert_eq!(p.layers(&spec("a", None), None).unwrap().agent, vec![("TOKEN".to_owned(), "plain".to_owned())]);
     }
 
     #[test]
@@ -511,5 +855,122 @@ mod tests {
         p.set_options(&a, [("agent_teams".to_owned(), Some("1".to_owned()))].into()).unwrap();
         p.set_options(&a, [("agent_teams".to_owned(), None)].into()).unwrap();
         assert!(p.settings().agents.is_empty());
+    }
+
+    fn account(id: &str, name: &str, home: AccountHome) -> AgentAccount {
+        AgentAccount { id: id.into(), name: name.into(), home }
+    }
+
+    #[test]
+    fn an_agent_has_the_implicit_account_until_one_is_added() {
+        let d = tempfile::tempdir().unwrap();
+        let p = open(d.path());
+        let a = spec("a", Some("claude-acp"));
+        let ids = |p: &Prefs| p.accounts("a").into_iter().map(|a| (a.id, a.name)).collect::<Vec<_>>();
+        assert_eq!(ids(&p), [("default".to_owned(), "Default".to_owned())]);
+        assert_eq!(p.resolve("a", None), "default");
+        assert!(!d.path().join(SETTINGS_FILE).exists());
+        let id = p.save_account(&a, account("", "Work Stuff", AccountHome::Managed)).unwrap();
+        assert_eq!(id, "work-stuff");
+        // The implicit one is kept next to the new one; a name that slugs to `default` gets another id.
+        assert_eq!(p.save_account(&a, account("", "Default", AccountHome::Managed)).unwrap(), "default-2");
+        assert_eq!(ids(&p).iter().map(|(i, _)| i.as_str()).collect::<Vec<_>>(), ["default", "work-stuff", "default-2"]);
+        // Renaming the implicit one keeps its id.
+        p.save_account(&a, account("default", "Personal", AccountHome::Inherit)).unwrap();
+        assert_eq!(ids(&p)[0], ("default".to_owned(), "Personal".to_owned()));
+        assert!(p.save_account(&a, account("nope", "X", AccountHome::Inherit)).is_err(), "an unknown id is not added");
+        assert!(p.save_account(&a, account("", " ", AccountHome::Inherit)).is_err());
+        // Agents with no known folder var get env-only accounts.
+        let custom = spec("c", None);
+        assert!(p.save_account(&custom, account("", "W", AccountHome::Managed)).is_err());
+        assert_eq!(p.save_account(&custom, account("", "W", AccountHome::Inherit)).unwrap(), "w");
+    }
+
+    #[test]
+    fn a_folder_equal_to_the_agents_own_is_stored_as_inherit() {
+        let d = tempfile::tempdir().unwrap();
+        let p = open(d.path());
+        let a = spec("a", Some("claude-acp"));
+        let own = crate::agent_quirks::default_home("claude-acp").unwrap();
+        for path in [own.to_owned(), format!("{own}/"), crate::permissions::expand_home(own).display().to_string()] {
+            let id = p.save_account(&a, account("", "Mine", AccountHome::Folder { path })).unwrap();
+            assert_eq!(p.accounts("a").into_iter().find(|x| x.id == id).unwrap().home, AccountHome::Inherit);
+            p.remove_account("a", &id).unwrap();
+        }
+        let id = p.save_account(&a, account("", "Other", AccountHome::Folder { path: "~/elsewhere/".into() })).unwrap();
+        assert_eq!(p.accounts("a").into_iter().find(|x| x.id == id).unwrap().home, AccountHome::Folder { path: "~/elsewhere".into() });
+    }
+
+    #[test]
+    fn the_account_layer_sets_the_folder_var_then_the_accounts_rows() {
+        let d = tempfile::tempdir().unwrap();
+        let p = open(d.path());
+        let a = spec("a", Some("claude-acp"));
+        let var = crate::agent_quirks::home_env("claude-acp").unwrap();
+        let work = p.save_account(&a, account("", "Work", AccountHome::Managed)).unwrap();
+        let env = vec![
+            row("SHARED", "all", false),
+            EnvVar { name: "SHARED".into(), value: "work".into(), secret: false, account: Some(work.clone()) },
+            EnvVar { name: "KEY".into(), value: String::new(), secret: true, account: Some(work.clone()) },
+        ];
+        p.set_env("a", env, [(format!("{work}/KEY"), "k".to_owned())].into()).unwrap();
+        let home = d.path().join(HOMES_DIR).join("a").join(&work);
+        let l = p.layers(&a, Some(&work)).unwrap();
+        assert_eq!(l.agent, [("SHARED".to_owned(), "all".to_owned())]);
+        assert_eq!(l.account, [(var.to_owned(), home.display().to_string()), ("SHARED".to_owned(), "work".to_owned()), ("KEY".to_owned(), "k".to_owned())]);
+        assert!(home.is_dir(), "a managed folder is made on first use");
+        assert_eq!(l.secrets.get("KEY").map(String::as_str), Some("a/work/KEY"));
+        // No account (an older Session) and the implicit `Inherit` one set no folder var.
+        let launch = |l: &Layers| crate::acp::launch(&a, "/p", l);
+        for acc in [None, Some("default")] {
+            let l = p.layers(&a, acc).unwrap();
+            assert!(!launch(&l).env.contains_key(var), "{acc:?}");
+            assert!(l.account.is_empty());
+        }
+        assert!(p.layers(&a, Some("gone")).unwrap_err().to_string().contains("account was removed"));
+        // Env rows must name a known account.
+        assert!(p.set_env("a", vec![EnvVar { name: "X".into(), value: "1".into(), secret: false, account: Some("gone".into()) }], BTreeMap::new()).is_err());
+    }
+
+    #[test]
+    fn rules_pick_the_first_match_else_the_default() {
+        let d = tempfile::tempdir().unwrap();
+        let p = open(d.path());
+        let a = spec("a", Some("claude-acp"));
+        let work = p.save_account(&a, account("", "Work", AccountHome::Managed)).unwrap();
+        let oss = p.save_account(&a, account("", "Oss", AccountHome::Managed)).unwrap();
+        let root = d.path().join("w");
+        std::fs::create_dir_all(root.join("x/oss")).unwrap();
+        let rules = vec![
+            AccountRule { glob: format!("{}/x/oss/**", root.display()), account_id: oss.clone() },
+            AccountRule { glob: format!("{}/**", root.display()), account_id: work.clone() },
+        ];
+        p.set_rules("a", rules).unwrap();
+        assert_eq!(p.resolve("a", Some(&root.join("x/oss"))), oss, "`dir/**` matches `dir` itself");
+        assert_eq!(p.resolve("a", Some(&root.join("x"))), work);
+        assert_eq!(p.resolve("a", Some(&root)), work);
+        assert_eq!(p.resolve("a", Some(Path::new("/elsewhere"))), "default");
+        p.set_default_account("a", &oss).unwrap();
+        assert_eq!(p.resolve("a", Some(Path::new("/elsewhere"))), oss);
+        assert!(p.set_rules("a", vec![AccountRule { glob: "a/[".into(), account_id: work.clone() }]).is_err());
+        assert!(p.set_rules("a", vec![AccountRule { glob: "/x/**".into(), account_id: "nope".into() }]).is_err());
+        // Removing an account drops its rules, rows and default.
+        p.remove_account("a", &oss).unwrap();
+        assert_eq!(p.resolve("a", Some(&root.join("x/oss"))), work);
+        assert_eq!(p.resolve("a", None), "default");
+        p.remove_account("a", "default").unwrap();
+        assert!(p.remove_account("a", &work).is_err(), "the last account stays");
+    }
+
+    #[test]
+    fn auth_is_noted_only_on_change() {
+        let d = tempfile::tempdir().unwrap();
+        let p = open(d.path());
+        assert!(p.note_auth("a", None, AccountAuth::NeedsSignIn).unwrap());
+        assert!(!p.note_auth("a", None, AccountAuth::NeedsSignIn).unwrap());
+        assert_eq!(p.state().auth["a"]["default"].state, AccountAuth::NeedsSignIn);
+        assert!(p.note_auth("a", None, AccountAuth::Ready).unwrap());
+        let info = p.accounts_info(&spec("a", Some("claude-acp")), &BTreeMap::new());
+        assert_eq!((info.accounts[0].auth, info.accounts[0].implicit, info.home_env.is_some()), (AccountAuth::Ready, true, true));
     }
 }

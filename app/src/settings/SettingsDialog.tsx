@@ -74,6 +74,7 @@ export function SettingsDialog({
    onAgentsChanged,
    onMcpChanged,
    agentUpdates,
+   onOpenSession,
 }: {
    client: HarnessClient;
    open: boolean;
@@ -93,6 +94,8 @@ export function SettingsDialog({
    onMcpChanged: () => void;
    /** Agent updates: their count badges the Agents nav item. */
    agentUpdates?: AgentUpdatesApi;
+   /** Closes Settings and opens this Session (an account's "Sign in"). */
+   onOpenSession?: (sessionId: string) => void;
 }) {
    const nav = useRef<HTMLElement>(null);
    const Gallery = gallery();
@@ -173,7 +176,7 @@ export function SettingsDialog({
                            {section === "appearance" && <AppearancePanel client={client} />}
                            {section === "editor" && <EditorPanel client={client} />}
                            {section === "git" && <GitPanel client={client} />}
-                           {section === "overlay" && <OverlayPanel />}
+                           {section === "overlay" && <OverlayPanel client={client} />}
                            {section === "permissions" && (
                               <PermissionsPanel
                                  client={client}
@@ -188,6 +191,7 @@ export function SettingsDialog({
                                  onChanged={onAgentsChanged}
                                  target={agentsTarget}
                                  updates={agentUpdates}
+                                 onOpenSession={onOpenSession}
                               />
                            )}
                            {section === "mcp" && (

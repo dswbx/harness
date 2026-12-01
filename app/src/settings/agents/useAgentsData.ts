@@ -6,10 +6,11 @@ import {
    type RegistryAgent,
 } from "@harness/api";
 import { useCallback, useEffect, useState } from "react";
+import { useAgentAccounts } from "./useAgentAccounts";
 
 /**
  * The Agents panel's data: installed Agents, the ACP Registry, install state and per-Agent errors, and the
- * "install unverified?" and "remove?" questions. Errors are keyed by registry id (Custom Agents: Agent id).
+ * "install unverified?" and "remove?" questions, and every Agent's accounts. Errors are keyed by registry id (Custom Agents: Agent id).
  */
 export function useAgentsData({
    client,
@@ -31,6 +32,7 @@ export function useAgentsData({
    const [unverified, setUnverified] = useState<{ id: string; name: string } | null>(null);
    const [toRemove, setToRemove] = useState<AgentInfo | null>(null);
    const [removeError, setRemoveError] = useState<string | null>(null);
+   const accounts = useAgentAccounts(client);
 
    const load = useCallback(
       async (refresh: boolean) => {
@@ -109,6 +111,8 @@ export function useAgentsData({
    return {
       agents,
       registry,
+      /** Accounts and Folder Rules of every Agent. */
+      accounts,
       refreshing,
       installing,
       errors,
