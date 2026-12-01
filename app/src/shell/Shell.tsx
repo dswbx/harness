@@ -332,7 +332,7 @@ export function Shell({ transport }: { transport: Transport }) {
                   {controls}
                </div>
                {/* Islands layout: the header stays on the ground, the rest is one island (the stripes divide it from the chat). */}
-               <div className="flex min-h-0 flex-1 flex-col islands:overflow-hidden islands:rounded-island islands:bg-background islands:pt-2">
+               <div className="flex min-h-0 flex-1 flex-col islands:mt-[var(--island-gap)] islands:overflow-hidden islands:rounded-island islands:bg-background islands:pt-2">
                   <SessionList
                      sessions={listed}
                      selected={selected}
@@ -376,7 +376,8 @@ export function Shell({ transport }: { transport: Transport }) {
                // Islands layout: a Session's dock makes its own islands; any other view is one island.
                !showsSession &&
                   "islands:overflow-hidden islands:rounded-island islands:bg-background",
-               sidebarOpen && "islands:ml-[var(--island-gap)]",
+               // No stripe divides it from the sidebar island: keep one gap.
+               !showsSession && sidebarOpen && "islands:ml-[var(--island-gap)]",
             )}
          >
             {inTasks && TasksView ? (

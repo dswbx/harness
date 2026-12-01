@@ -522,7 +522,7 @@ function ChatBody({
                            />
                         ) : (
                            // Islands layout: half a gap here, half from DockLayout's insets: one gap to the edge.
-                           <div className="relative flex h-full">
+                           <div className="relative flex h-full islands:pt-[var(--island-gap)]">
                               {(!leftEmpty || drag) && (
                                  <Stripe
                                     side="left"
