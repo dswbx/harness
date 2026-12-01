@@ -12,6 +12,7 @@ import {
 } from "@harness/api";
 import { cn, ResizeHandle } from "@harness/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { groundRef } from "../appearance/windowBackground";
 import { ComposerDialog } from "../composer/ComposerDialog";
 import { useStartFromTask } from "../composer/useStartFromTask";
 import { listenHost } from "../overlay/overlayHost";
@@ -309,11 +310,13 @@ export function Shell({ transport }: { transport: Transport }) {
       </div>
    );
 
+   const showsSession = !(inTasks && TasksView) && !sharedId && !!current;
+
    return (
-      <div className="flex h-full">
+      <div ref={groundRef} className="islands-ground flex h-full">
          {sidebarOpen && (
             <aside
-               className="relative flex shrink-0 flex-col border-r bg-card"
+               className="relative flex shrink-0 flex-col border-r bg-card islands:border-r-0 islands:bg-transparent"
                style={{ width: sidebar.width }}
             >
                <ResizeHandle label="Resize sidebar" {...sidebar.handle} />
@@ -328,41 +331,55 @@ export function Shell({ transport }: { transport: Transport }) {
                   <DevBadge />
                   {controls}
                </div>
-               <SessionList
-                  sessions={listed}
-                  selected={selected}
-                  onSelect={setSelected}
-                  onArchive={toggleArchive}
-                  onDelete={askDelete}
-                  onRename={setRenaming}
-                  onResetTitle={resetTitle}
-                  onOpenWindow={(s) =>
-                     openViewWindow(s.id, s.title).catch((e) => report("Could not open window", e))
-                  }
-                  onNewQuick={() => void startQuick()}
-                  onNewInFolder={(folder) => {
-                     setComposerFolder(folder);
-                     setComposer(true);
-                  }}
-               >
-                  {menuError && (
-                     <p role="alert" className="px-4 pb-2 text-xs text-destructive">
-                        {menuError}
-                     </p>
+               {/* Islands layout: the header stays on the ground, the rest is one island (the stripes divide it from the chat). */}
+               <div className="flex min-h-0 flex-1 flex-col islands:overflow-hidden islands:rounded-island islands:bg-background">
+                  <SessionList
+                     sessions={listed}
+                     selected={selected}
+                     onSelect={setSelected}
+                     onArchive={toggleArchive}
+                     onDelete={askDelete}
+                     onRename={setRenaming}
+                     onResetTitle={resetTitle}
+                     onOpenWindow={(s) =>
+                        openViewWindow(s.id, s.title).catch((e) =>
+                           report("Could not open window", e),
+                        )
+                     }
+                     onNewQuick={() => void startQuick()}
+                     onNewInFolder={(folder) => {
+                        setComposerFolder(folder);
+                        setComposer(true);
+                     }}
+                  >
+                     {menuError && (
+                        <p role="alert" className="px-4 pb-2 text-xs text-destructive">
+                           {menuError}
+                        </p>
+                     )}
+                  </SessionList>
+                  {TasksView && (
+                     <TasksEntry tasks={tasks} selected={inTasks} onOpen={() => openTasks(null)} />
                   )}
-               </SessionList>
-               {TasksView && (
-                  <TasksEntry tasks={tasks} selected={inTasks} onOpen={() => openTasks(null)} />
-               )}
-               <SharedArtifactsSection
-                  list={sharedList}
-                  selected={sharedId}
-                  onSelect={openShared}
-               />
-               <UpdateFooter update={update} busy={busy} />
+                  <SharedArtifactsSection
+                     list={sharedList}
+                     selected={sharedId}
+                     onSelect={openShared}
+                  />
+                  <UpdateFooter update={update} busy={busy} />
+               </div>
             </aside>
          )}
-         <main className="flex min-w-0 flex-1 flex-col">
+         <main
+            className={cn(
+               "flex min-w-0 flex-1 flex-col",
+               // Islands layout: a Session's dock makes its own islands; any other view is one island.
+               !showsSession &&
+                  "islands:overflow-hidden islands:rounded-island islands:bg-background",
+               // No stripe divides it from the sidebar island: keep one gap.
+               !showsSession && sidebarOpen && "islands:ml-[var(--island-gap)]",
+            )}
+         >
             {inTasks && TasksView ? (
                <TasksView
                   client={client}

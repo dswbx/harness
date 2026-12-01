@@ -74,6 +74,17 @@ describe("load / save", () => {
    });
 });
 
+describe("layout", () => {
+   it("keeps a known layout and defaults old or bad data to flat", () => {
+      expect(normalize({ layout: "islands" }).layout).toBe("islands");
+      expect(normalize({ layout: "cards" }).layout).toBe("flat");
+      // Appearance stored before the layout setting existed.
+      expect(parseAppearance(JSON.stringify({ theme: "harness", mode: "dark" }))).toEqual(
+         a({ mode: "dark", layout: "flat" }),
+      );
+   });
+});
+
 describe("terminal", () => {
    it("normalizes font and clamps size to its own range", () => {
       expect(normalize({ terminalFont: "inter", terminalFontSize: 40 })).toEqual(
@@ -263,5 +274,13 @@ describe("applyAppearance", () => {
          "--terminal-font-size",
          "--code-font-size",
       ]);
+   });
+
+   it("sets the islands class from the layout", () => {
+      const d = fakeDoc(false);
+      applyAppearance(a({ layout: "islands" }), d);
+      expect(d.classes.has("islands")).toBe(true);
+      applyAppearance(a({ layout: "flat" }), d);
+      expect(d.classes.has("islands")).toBe(false);
    });
 });

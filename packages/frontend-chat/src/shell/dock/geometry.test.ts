@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampSize, computeRects, dropRects, shownOpen, sideWidths } from "./geometry";
+import { clampSize, computeRects, dropRects, insetRect, shownOpen, sideWidths } from "./geometry";
 import { defaultLayout, expand, hide, type Layout, move, reconcile, resize, show } from "./model";
 
 /** A fixed arrangement, so these tests don't follow the defaults. */
@@ -166,5 +166,35 @@ describe("sideWidths", () => {
    });
    it("drops a side when its panel hides", () => {
       expect(sideWidths(hide(show(withSlot("rightTop"), slot), slot)).right).toBe(0);
+   });
+});
+
+describe("insetRect", () => {
+   it("shrinks only the sides inside the dock and never goes below 0", () => {
+      expect(insetRect({ x: 10, y: 20, w: 100, h: 50 }, 4, 200, 200)).toEqual({
+         x: 14,
+         y: 24,
+         w: 92,
+         h: 42,
+      });
+      // Touching the dock's left, top and right edges: only the bottom moves in.
+      expect(insetRect({ x: 0, y: 0, w: 200, h: 100 }, 4, 200, 200)).toEqual({
+         x: 0,
+         y: 0,
+         w: 200,
+         h: 96,
+      });
+      expect(insetRect({ x: 1, y: 2, w: 3, h: 4 }, 4, 200, 200)).toEqual({
+         x: 5,
+         y: 6,
+         w: 0,
+         h: 0,
+      });
+      expect(insetRect({ x: 1, y: 2, w: 3, h: 4 }, 0, 200, 200)).toEqual({
+         x: 1,
+         y: 2,
+         w: 3,
+         h: 4,
+      });
    });
 });

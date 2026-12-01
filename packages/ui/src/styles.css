@@ -3,6 +3,9 @@
 @import "./code-theme.css";
 /* Dark mode is class-based: the app sets `.dark` on <html> (light / dark / system). Theme presets override these tokens inline. */
 @custom-variant dark (&:where(.dark, .dark *));
+/* Islands layout (Appearance: layout): the app sets `.islands` on <html>; areas are rounded cards on a ground color.
+   Never in the Quick overlay (`.overlay`): its window is transparent and keeps its own card. */
+@custom-variant islands (&:where(.islands:not(.overlay), .islands:not(.overlay) *));
 
 :root {
    --background: oklch(1 0 0);
@@ -41,6 +44,13 @@
    --chart-3: oklch(0.72 0.15 75);
    --chart-4: oklch(0.6 0.18 300);
    --chart-5: oklch(0.63 0.2 25);
+   /* Islands layout: gap between islands, their radius, and the ground behind them.
+      --ground resolves on <html>, where presets set --background inline, so it follows the theme. */
+   --island-gap: 8px;
+   --island-radius: 10px;
+   --ground: color-mix(in oklab, var(--card), black 5%);
+   /* Islands layout: an active stripe button, one step off --accent so it shows on the ground. */
+   --island-active: color-mix(in oklab, var(--accent), black 7%);
 }
 
 :root.dark {
@@ -68,6 +78,8 @@
    --chart-3: oklch(0.8 0.14 75);
    --chart-4: oklch(0.72 0.15 300);
    --chart-5: oklch(0.72 0.17 25);
+   --ground: var(--card);
+   --island-active: color-mix(in oklab, var(--accent), white 9%);
 }
 
 @theme inline {
@@ -89,9 +101,12 @@
    --color-border: var(--border);
    --color-input: var(--input);
    --color-ring: var(--ring);
+   --color-ground: var(--ground);
+   --color-island-active: var(--island-active);
    --radius-sm: calc(var(--radius) - 4px);
    --radius-md: calc(var(--radius) - 2px);
    --radius-lg: var(--radius);
+   --radius-island: var(--island-radius);
    --font-sans: var(--font-sans);
    --font-mono: var(--font-mono);
 }
@@ -120,6 +135,11 @@
       /* Like a native app: chrome (padding, rows, headers, handles) is not selectable. Real text opts in below or with `select-text`. */
       -webkit-user-select: none;
       user-select: none;
+   }
+   /* Islands layout: the window shows the ground between islands. Only windows that draw islands
+      (marked `islands-ground`: the main window, a Session window), not the diff or panel windows. */
+   html.islands:not(.overlay) body:has(.islands-ground) {
+      background: var(--ground);
    }
    /* Text a user reads or copies: fields, rendered Markdown (messages, plans), code, popover and dialog text. */
    input,
