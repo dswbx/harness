@@ -551,9 +551,10 @@ mod tests {
     async fn a_body_under_the_speed_floor_counts_as_stalled() {
         let base = serve().await;
         let dir = tempfile::tempdir().unwrap();
-        // About 33 bytes/s against a 300 ms window: far under 1000 B/s although a byte arrives every 30 ms.
-        let slow = Opts { stall_timeout: Duration::from_millis(300), min_speed: 1000, ..opts() };
-        let e = download(&format!("{base}/drip-short"), &dir.path().join("f"), &slow).await.unwrap_err();
+        // About 20 bytes/s against a 1 s window: far under 1000 B/s although a byte arrives every 50 ms.
+        // The window is also the wait for the response headers: 1 s leaves room for a busy machine.
+        let slow = Opts { stall_timeout: Duration::from_secs(1), min_speed: 1000, ..opts() };
+        let e = download(&format!("{base}/drip"), &dir.path().join("f"), &slow).await.unwrap_err();
         assert!(matches!(e, Error::Stalled(_)), "{e}");
         // The same body passes a floor it meets, and with the floor off.
         for min_speed in [10, 0] {

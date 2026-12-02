@@ -48,6 +48,7 @@
 //! append, a subscribe, a read or a sync flushes it first, so ordering is unchanged. Agents that
 //! stream token by token would otherwise write one event per token.
 
+use anyhow::Context;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -116,6 +117,9 @@ struct Projections {
     turn_started: HashMap<ThreadId, u64>,
     /// Thread -> the options array of its newest `ConfigOptionsChanged` that has one.
     config: HashMap<ThreadId, Vec<Value>>,
+    /// Threads (None: Session level) whose newest `AuthRequired` nothing answered since: no sign-in
+    /// (`AuthFinished`, an `authenticated` update) and no `TurnStarted` in that Thread.
+    auth_open: std::collections::HashSet<Option<ThreadId>>,
     frontend: FrontendProj,
 }
 
@@ -296,9 +300,18 @@ impl Projections {
                     c.note = note.clone();
                 }
             }
+            EventKind::AuthRequired { .. } => {
+                self.auth_open.insert(e.thread_id.clone());
+            }
+            // A sign-in is the Agent's, not one Thread's.
+            EventKind::AuthFinished { .. } => self.auth_open.clear(),
+            EventKind::AgentUpdate { update } if update.get("harness").and_then(Value::as_str) == Some("authenticated") => self.auth_open.clear(),
             EventKind::TurnStarted { .. } | EventKind::TurnEnded { .. } => {
                 if let Some(t) = &e.thread_id {
                     let started = matches!(e.kind, EventKind::TurnStarted { .. });
+                    if started {
+                        self.auth_open.remove(&Some(t.clone()));
+                    }
                     self.open_turn.insert(t.clone(), started);
                     if started {
                         self.turn_started.insert(t.clone(), e.seq);
@@ -1164,6 +1177,27 @@ impl SessionLog {
     }
 
     pub fn append(&self, thread_id: Option<ThreadId>, kind: EventKind) -> anyhow::Result<Event> {
+        self.append_unless(thread_id, kind, |_| false)?.context("an append that cannot be skipped was skipped")
+    }
+
+    /// `append_or_report` for an `AuthRequired`, unless the Thread already shows a sign-in card that
+    /// nothing answered since: each failed start of the Agent (a warm-up from each open window, a
+    /// prompt) would add one more. Checked and appended under one lock. `None`: skipped or failed.
+    pub fn append_auth_required(&self, thread_id: Option<ThreadId>, kind: EventKind) -> Option<Event> {
+        let key = thread_id.clone();
+        match self.append_unless(thread_id, kind, |p| p.auth_open.contains(&key)) {
+            Ok(e) => e,
+            Err(e) => {
+                if !self.closed.load(Ordering::SeqCst) {
+                    self.health.fail(format!("{e:#}"), false);
+                }
+                None
+            }
+        }
+    }
+
+    /// `append`, unless `skip` says so from the projections (all Events before this one applied).
+    fn append_unless(&self, thread_id: Option<ThreadId>, kind: EventKind, skip: impl FnOnce(&Projections) -> bool) -> anyhow::Result<Option<Event>> {
         self.writable()?;
         let mut inner = self.inner.lock();
         // Loads first, so an earlier run's dangling Turns are closed before this Event gets its
@@ -1173,9 +1207,12 @@ impl SessionLog {
         if let Some(p) = inner.pending.as_mut()
             && merge_chunk(p, &thread_id, &kind)
         {
-            return Ok(p.clone());
+            return Ok(Some(p.clone()));
         }
         inner.flush()?;
+        if skip(&inner.proj) {
+            return Ok(None);
+        }
         let event = Event { v: EVENT_SCHEMA_VERSION, seq: inner.next_seq, session_id: self.session_id.clone(), thread_id, ts_ms: now_ms(), kind };
         let chunk = matches!(event.kind, EventKind::AgentMessageChunk { .. } | EventKind::AgentThoughtChunk { .. });
         match tokio::runtime::Handle::try_current() {
@@ -1195,7 +1232,7 @@ impl SessionLog {
             }
             _ => inner.write(event.clone())?,
         }
-        Ok(event)
+        Ok(Some(event))
     }
 
     /// `sync` for sites that must not fail because the disk does (answering a permission, an

@@ -130,11 +130,7 @@ export function AccountsTab({
             accountId: acc.id,
             title: many ? `Sign in: ${a.name} · ${acc.name}` : `Sign in: ${a.name}`,
          });
-         // Start the Agent now: its sign-in card shows without a prompt.
-         client
-            .sessionApi(id)
-            .warmUp()
-            .catch(() => {});
+         // Opening it starts the Agent (a warm-up): its sign-in card shows without a prompt.
          onOpenSession(id);
       } catch (e) {
          setError(errText(e));

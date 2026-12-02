@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
 
 mod common;
-use common::fake_agent_bin;
+use common::{fake_agent_bin, wait_until};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -192,6 +192,37 @@ async fn auth_required_until_the_user_signs_in() {
     assert!(h.execute(Command::Authenticate { session_id: sid.clone(), method_id: "nope".into() }).await.is_err());
     h.execute(Command::Authenticate { session_id: sid.clone(), method_id: "login".into() }).await.unwrap();
     turn_ends(&h, &sid, "hi").await.unwrap();
+}
+
+fn auth_cards(h: &Harness, sid: &str) -> usize {
+    events(h, sid).iter().filter(|e| matches!(e.kind, EventKind::AuthRequired { .. })).count()
+}
+
+/// Every failed start of the Agent reports the sign-in (a warm-up per open window, each reopen, a
+/// prompt): the Thread shows one card until a sign-in or a Turn answers it.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_sign_in_card_until_it_is_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), &dir.path().join("none.json"), vec![fake_with(&["--auth"])]);
+    let sid = create(&h, dir.path(), "fake").await;
+    // Two warm-ups at once, as from the Sign in button and the Session view.
+    let warm = || h.execute(Command::WarmUp { session_id: sid.clone() });
+    let (a, b) = tokio::join!(warm(), warm());
+    a.unwrap();
+    b.unwrap();
+    wait_until("a sign-in card", Duration::from_secs(10), || auth_cards(&h, &sid) > 0).await;
+    // Another warm-up and a prompt that fail the same way add no card.
+    h.execute(Command::WarmUp { session_id: sid.clone() }).await.unwrap();
+    assert!(turn_ends(&h, &sid, "hi").await.unwrap_err().contains("sign in"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(auth_cards(&h, &sid), 1);
+    // A sign-in answers it. The fake forgets it when its process restarts: the next failed start
+    // shows a new card.
+    h.execute(Command::Authenticate { session_id: sid.clone(), method_id: "login".into() }).await.unwrap();
+    h.execute(Command::RestartAgentProcesses { session_ids: vec![sid.clone()] }).await.unwrap();
+    h.execute(Command::WarmUp { session_id: sid.clone() }).await.unwrap();
+    wait_until("a second sign-in card", Duration::from_secs(10), || auth_cards(&h, &sid) == 2).await;
+    h.shutdown().await;
 }
 
 fn fake_with(args: &[&str]) -> AgentInfo {
