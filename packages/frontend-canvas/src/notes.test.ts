@@ -74,4 +74,66 @@ describe("NoteFiles", () => {
       expect(panel("canvas/gone.md")).toBe("back");
       expect(notes.text("canvas/gone.md")).toBe("back");
    });
+   it("writes one file one write at a time, each with the hash the last one got", async () => {
+      const api = createSessionApi(mock, sid);
+      // A slow writer: each write waits until the test lets it through.
+      const gates: (() => void)[] = [];
+      const sent: { content: string; base: string }[] = [];
+      const slow = new NoteFiles({
+         ...api,
+         panelSourceWrite: async (path, content, base) => {
+            sent.push({ content, base: base ?? "" });
+            await new Promise<void>((go) => gates.push(go));
+            return api.panelSourceWrite(path, content, base);
+         },
+      });
+      const path = await notes.create("");
+      await slow.load([path]);
+      slow.edit(path, "a");
+      await vi.advanceTimersByTimeAsync(400);
+      expect(sent.map((s) => s.content)).toEqual(["a"]);
+      // The user types on while the first write runs: the next write waits for it.
+      slow.edit(path, "ab");
+      slow.edit(path, "abc");
+      await vi.advanceTimersByTimeAsync(400);
+      expect(sent).toHaveLength(1);
+      gates.shift()!();
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1]!.content).toBe("abc");
+      expect(sent[1]!.base).not.toBe(sent[0]!.base);
+      gates.shift()!();
+      await slow.flush();
+      expect(panel(path)).toBe("abc");
+      expect(slow.get(path)).toMatchObject({ content: "abc", conflict: false, error: null });
+      expect(sent).toHaveLength(2);
+      slow.dispose();
+   });
+
+   it("flush waits for a write already running", async () => {
+      const api = createSessionApi(mock, sid);
+      let go = () => {};
+      const slow = new NoteFiles({
+         ...api,
+         panelSourceWrite: async (path, content, base) => {
+            await new Promise<void>((r) => {
+               go = r;
+            });
+            return api.panelSourceWrite(path, content, base);
+         },
+      });
+      const path = await notes.create("");
+      await slow.load([path]);
+      slow.edit(path, "x");
+      await vi.advanceTimersByTimeAsync(400);
+      let done = false;
+      const flushed = slow.flush().then(() => {
+         done = true;
+      });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(done).toBe(false);
+      go();
+      await flushed;
+      expect(panel(path)).toBe("x");
+      slow.dispose();
+   });
 });

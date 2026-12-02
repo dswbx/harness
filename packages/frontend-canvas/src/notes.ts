@@ -53,6 +53,11 @@ export class NoteFiles {
    private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
    /** Edits not yet written, by path. */
    private readonly unsaved = new Map<string, string>();
+   /**
+    * The write running or queued per path: writes of one file run one at a time, so each sends the
+    * hash the last one got (two at once would make the second conflict with the first).
+    */
+   private readonly writing = new Map<string, Promise<void>>();
    private unsubscribe: Promise<() => void> | null = null;
    private tick = 0;
 
@@ -130,9 +135,10 @@ export class NoteFiles {
       );
    }
 
-   /** Writes unsaved edits now. */
+   /** Writes unsaved edits now; resolves when every write (also one already running) is done. */
    async flush(): Promise<void> {
       await Promise.all([...this.unsaved.keys()].map((p) => this.write(p)));
+      await Promise.all(this.writing.values());
    }
 
    dispose() {
@@ -186,9 +192,20 @@ export class NoteFiles {
       }
    }
 
-   private async write(path: string): Promise<void> {
+   /** Queues a write of the path's unsaved text after the write already running for it. */
+   private write(path: string): Promise<void> {
       clearTimeout(this.timers.get(path));
       this.timers.delete(path);
+      const next = (this.writing.get(path) ?? Promise.resolve()).then(() => this.writeNow(path));
+      this.writing.set(path, next);
+      void next.then(() => {
+         if (this.writing.get(path) === next) this.writing.delete(path);
+      });
+      return next;
+   }
+
+   /** Writes the latest unsaved text with the latest known hash (no other write of it runs). */
+   private async writeNow(path: string): Promise<void> {
       const content = this.unsaved.get(path);
       if (content === undefined) return;
       const f = this.files.get(path) ?? LOADING;
@@ -203,7 +220,8 @@ export class NoteFiles {
             this.set(path, { ...(this.files.get(path) ?? f), error: errText(e) });
             return;
          }
-         // Changed elsewhere (the Agent edited it): its version wins, the editor reloads.
+         // Changed elsewhere (the Agent edited it; never our own write, they run in order): its
+         // version wins, the editor reloads.
          this.unsaved.delete(path);
          await this.read(path);
          const cur = this.files.get(path) ?? f;
