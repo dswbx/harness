@@ -37,3 +37,11 @@ export function syncWindowBackground(show = false) {
       })
       .catch((e) => console.error("set window background failed", e));
 }
+
+/**
+ * Ref for the root of a window that draws islands (`islands-ground`): body only takes the ground
+ * once that element is in the page, so the native window syncs again then.
+ */
+export const groundRef = (el: HTMLElement | null) => {
+   if (el) syncWindowBackground();
+};

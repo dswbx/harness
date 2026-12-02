@@ -6,11 +6,15 @@ import { syncWindowBackground } from "./windowBackground";
 
 export const MODES = ["light", "dark", "system"] as const;
 export type Mode = (typeof MODES)[number];
+/** "flat": areas split by borders. "islands": rounded cards with gaps on a darker ground. */
+export const LAYOUTS = ["flat", "islands"] as const;
+export type Layout = (typeof LAYOUTS)[number];
 
 export type Appearance = {
    /** "harness" (the default), "default" (plain shadcn), a preset id or an imported theme's id (`user-…`). */
    theme: string;
    mode: Mode;
+   layout: Layout;
    /** "theme" (the theme's font), "system", "custom" or a bundled font id. */
    font: string;
    mono: string;
@@ -50,6 +54,7 @@ const BUILTIN: Record<string, ThemePreset> = { [HARNESS_THEME_ID]: HARNESS_THEME
 export const DEFAULT_APPEARANCE: Appearance = {
    theme: HARNESS_THEME_ID,
    mode: "system",
+   layout: "flat",
    font: "theme",
    mono: "theme",
    customFont: "",
@@ -147,6 +152,7 @@ export function normalize(raw: unknown): Appearance {
          d.theme,
       ),
       mode: pick(r.mode, (s) => (MODES as readonly string[]).includes(s), d.mode) as Mode,
+      layout: pick(r.layout, (s) => (LAYOUTS as readonly string[]).includes(s), d.layout) as Layout,
       font: pick(r.font, fontOk(SANS_FONTS), d.font),
       mono: pick(r.mono, fontOk(MONO_FONTS), d.mono),
       customFont: typeof r.customFont === "string" ? cleanFont(r.customFont).trim() : d.customFont,
@@ -369,11 +375,12 @@ type Doc = {
 };
 const applied = new WeakMap<object, string[]>();
 
-/** Sets the `dark` class and the resolved CSS vars on <html>, removing vars set by the previous call. */
+/** Sets the `dark` and `islands` classes and the resolved CSS vars on <html>, removing vars set by the previous call. */
 export function applyAppearance(a: Appearance, doc: Doc = document) {
    const root = doc.documentElement;
    const isDark = isDarkMode(a.mode, doc.defaultView);
    root.classList.toggle("dark", isDark);
+   root.classList.toggle("islands", a.layout === "islands");
    const vars = resolveVars(a, isDark);
    for (const k of applied.get(root) ?? []) if (!(k in vars)) root.style.removeProperty(k);
    for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
