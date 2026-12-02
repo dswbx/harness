@@ -1894,6 +1894,9 @@ async fn sub_session_rules_cap_and_cascade() {
     h.execute(Command::UnarchiveSession { session_id: sid.clone() }).await.unwrap();
     assert!(children.iter().all(|c| !summary(&h, c).unwrap().archived));
     let other = create(&h, &repo, vec![]).await;
+    // Delete only after the children's Turns end: a Turn still writing into its Session dir races
+    // `remove_dir_all` ("Directory not empty").
+    until("the Turns end", || h.busy_sessions() == 0).await;
     h.execute(Command::DeleteSession { session_id: sid.clone(), force: false }).await.unwrap();
     assert!(children.iter().all(|c| summary(&h, c).is_none()));
     assert!(summary(&h, &other).is_some(), "other Sessions stay");

@@ -223,14 +223,28 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
-/// Whether Folder Rule `glob` (`~` is home) matches `folder` (or its real path). `dir/**` also
-/// matches `dir` itself.
+/// Whether Folder Rule `glob` (`~` is home) matches `folder`. Both sides are also tried by their
+/// real path: the folder, and the glob's fixed leading folder (`/tmp/**` on macOS is
+/// `/private/tmp/**`; Session folders are stored by their real path). `dir/**` also matches `dir`.
 pub fn rule_matches(glob: &str, folder: &Path) -> bool {
     let pattern = crate::permissions::expand_home(glob.trim()).display().to_string();
-    let Ok(g) = globset::GlobBuilder::new(&pattern).literal_separator(true).build() else { return false };
-    let m = g.compile_matcher();
     let inside = pattern.ends_with("/**");
-    [Some(folder.to_owned()), std::fs::canonicalize(folder).ok()].into_iter().flatten().any(|f| m.is_match(&f) || (inside && m.is_match(f.join("_"))))
+    let folders: Vec<PathBuf> = [Some(folder.to_owned()), std::fs::canonicalize(folder).ok()].into_iter().flatten().collect();
+    [Some(pattern.clone()), real_base(&pattern)].into_iter().flatten().any(|p| {
+        let Ok(g) = globset::GlobBuilder::new(&p).literal_separator(true).build() else { return false };
+        let m = g.compile_matcher();
+        folders.iter().any(|f| m.is_match(f) || (inside && m.is_match(f.join("_"))))
+    })
+}
+
+/// `pattern` with its leading folder (the part before the first glob character) replaced by its
+/// real path; `None` when that folder does not exist or is already real.
+fn real_base(pattern: &str) -> Option<String> {
+    let first = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
+    let cut = pattern[..first].rfind('/')?;
+    let base = &pattern[..cut];
+    let real = std::fs::canonicalize(if base.is_empty() { "/" } else { base }).ok()?.display().to_string();
+    (real != base).then(|| format!("{real}{}", &pattern[cut..]))
 }
 
 /// The option catalog of `spec` (registry Agents only).
@@ -962,6 +976,22 @@ mod tests {
         assert!(p.layers(&a, Some("gone")).unwrap_err().to_string().contains("account was removed"));
         // Env rows must name a known account.
         assert!(p.set_env("a", vec![EnvVar { name: "X".into(), value: "1".into(), secret: false, account: Some("gone".into()) }], BTreeMap::new()).is_err());
+    }
+
+    #[test]
+    fn a_rule_through_a_symlink_matches_the_real_folder_and_back() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real");
+        std::fs::create_dir_all(real.join("proj")).unwrap();
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        // A rule written with the link matches the folder stored by its real path, and the other way round.
+        assert!(rule_matches(&format!("{}/**", link.display()), &real.join("proj")));
+        assert!(rule_matches(&format!("{}/**", real.display()), &link.join("proj")));
+        assert!(rule_matches(&format!("{}/pro?", link.display()), &real.join("proj")));
+        assert!(!rule_matches(&format!("{}/other/**", link.display()), &real.join("proj")));
+        assert_eq!(real_base("relative/**"), None);
+        assert_eq!(real_base(&format!("{}/missing/**", d.path().display())), None);
     }
 
     #[test]
