@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const registry: Record<string, Frontend> = {};
 vi.mock("./registry", () => ({ registry }));
 
-const { folderDiff, frontendToggles, gallery, sharedView } = await import("./frontends");
+const { folderDiff, frontendToggles, gallery, requestView, sharedView } = await import(
+   "./frontends"
+);
 
 const base = { manifest: { id: "x" }, View: () => null } as unknown as Frontend;
 const toggle = (id: string, group: "chat" | "terminal") => ({
@@ -87,5 +89,26 @@ describe("Frontend members through the registry", () => {
       expect(folderDiff()).toBeUndefined();
       expect(gallery()).toBeUndefined();
       expect(frontendToggles("chat")).toEqual([]);
+   });
+
+   it("answers a Frontend Tool request with the Request of the Session's own Frontend", () => {
+      const tool = (name: string) => ({ name, description: "", input_schema: {}, replies: true });
+      const A = () => null;
+      const B = () => null;
+      // Both declare the same tool name: only the Session's Frontend answers.
+      registry.chat = {
+         ...base,
+         manifest: { id: "chat", frontend_tools: [tool("look")] },
+         Request: A,
+      } as unknown as Frontend;
+      registry.canvas = {
+         ...base,
+         manifest: { id: "canvas", frontend_tools: [tool("look"), tool("canvas_get")] },
+         Request: B,
+      } as unknown as Frontend;
+      expect(requestView({ frontend_id: "canvas", tool: "look" })).toBe(B);
+      expect(requestView({ frontend_id: "chat", tool: "look" })).toBe(A);
+      expect(requestView({ frontend_id: "chat", tool: "canvas_get" })).toBeUndefined();
+      expect(requestView({ frontend_id: "gone", tool: "look" })).toBeUndefined();
    });
 });

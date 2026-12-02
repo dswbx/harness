@@ -60,7 +60,7 @@ pub(super) async fn call(session: &Arc<Session>, thread: &ThreadId, name: &str, 
     }
     if tool.replies {
         crate::acp::authorize(session, thread, name, &format!("Frontend tool: {name}"), "read", &args).await?;
-        let answer = session.request_frontend(name, args).await?;
+        let answer = session.request_frontend(thread, name, args).await?;
         if let Some(error) = answer.error {
             anyhow::bail!("{error}");
         }

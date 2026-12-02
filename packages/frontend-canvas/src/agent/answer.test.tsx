@@ -1,0 +1,169 @@
+import { createSessionApi, HarnessClient } from "@harness/api";
+import { MockTransport } from "@harness/api/mock";
+import type { Shoot } from "@harness/frontend-kit";
+import { cleanup, render, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { receiptsOf } from "../chat/receipts";
+import { parse, serialize } from "../doc/parse";
+import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { CANVAS_FILE, CanvasStore } from "../store";
+import { answerCanvas } from "./answer";
+import { VIEW_MARGIN, viewArea, viewZoom } from "./area";
+import { CanvasRequest } from "./Request";
+
+const rect = (id: string, x: number, y = 0): CanvasElement => ({
+   id,
+   type: "rect",
+   x,
+   y,
+   w: 100,
+   h: 50,
+   style: {},
+   createdAt: 1,
+   createdBy: "user",
+   label: id,
+});
+const start: CanvasDoc = { version: 1, elements: [rect("a", 0), rect("far", 5000, 5000)] };
+const THREAD = "thread-main";
+
+let mock: MockTransport;
+let sid: string;
+let store: CanvasStore;
+
+const noShoot: Shoot = () => Promise.reject(new Error("no capture"));
+const ask = (tool: string, input: unknown, shoot = noShoot) =>
+   answerCanvas(store, { tool, input, thread_id: THREAD }, shoot);
+const fileDoc = () => {
+   const r = parse(mock.frontendFiles.get(sid)?.get(CANVAS_FILE) ?? "");
+   return r.ok ? r.doc : null;
+};
+
+beforeEach(async () => {
+   mock = new MockTransport([], []);
+   sid = await new HarnessClient(mock).createSession({
+      folder: "/tmp/garden",
+      agentId: "codex",
+      frontendId: "canvas",
+   });
+   mock.frontendFiles.set(sid, new Map([[CANVAS_FILE, serialize(start)]]));
+   store = new CanvasStore(createSessionApi(mock, sid));
+});
+
+afterEach(() => {
+   cleanup();
+   store.dispose();
+});
+
+describe("canvas tools through the store", () => {
+   it("canvas_edit applies as the Thread, writes the file, and a Turn's calls are one undo step", async () => {
+      const first = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: [{ op: "create", type: "rect", ref: "b", x: 200, y: 0 }],
+            })
+         ).text!,
+      );
+      expect(first.summary).toBe("+1 element");
+      const b = first.refs.b as string;
+      await ask("canvas_edit", { ops: [{ op: "move", ids: ["a", b], dx: 10, dy: 0 }] });
+      expect(fileDoc()?.elements.map((e) => [e.id, e.x])).toEqual([
+         ["a", 10],
+         ["far", 5000],
+         [b, 210],
+      ]);
+      const groups = store.agentGroupsAfter(0);
+      expect(groups.map((g) => g.origin)).toEqual([THREAD, THREAD]);
+      expect(new Set(groups.map((g) => g.undoKey)).size).toBe(1);
+      expect(store.getSnapshot().doc.elements.find((e) => e.id === b)?.createdBy).toBe(THREAD);
+
+      // The Turn ends: one receipt, and its Undo takes back both calls.
+      const receipt = receiptsOf(store).endTurn(THREAD, "row-1");
+      expect(receipt?.label).toBe("Canvas: +1 element, moved 1");
+      expect(receiptsOf(store).undo(receipt!.id)).toBe(true);
+      expect(store.getSnapshot().doc).toEqual(start);
+   });
+
+   it("a canvas_edit with an invalid op changes nothing", async () => {
+      await store.load();
+      const before = store.getSnapshot().doc;
+      await expect(
+         ask("canvas_edit", {
+            ops: [
+               { op: "move", ids: ["a"], dx: 1, dy: 1 },
+               { op: "delete", ids: ["zz"] },
+            ],
+         }),
+      ).rejects.toThrow("op 1 (delete): no element zz. Nothing was changed.");
+      await expect(ask("canvas_edit", { ops: [] })).rejects.toThrow(/ops must be a list/);
+      expect(store.getSnapshot().doc).toBe(before);
+      expect(store.agentGroupsAfter(0)).toEqual([]);
+   });
+
+   it("canvas_get answers JSON and checks its input", async () => {
+      const r = JSON.parse((await ask("canvas_get", { query: "far" })).text!);
+      expect(r.elements.map((e: CanvasElement) => e.id)).toEqual(["far"]);
+      await expect(ask("canvas_get", { idz: [] })).rejects.toThrow(/invalid input for canvas_get/);
+   });
+
+   it("refuses while the board file is broken", async () => {
+      mock.frontendFiles.get(sid)!.set(CANVAS_FILE, "{nope");
+      await expect(ask("canvas_get", {})).rejects.toThrow(/cannot be used \(broken\)/);
+   });
+
+   it("canvas_view draws the asked area off screen and answers a PNG", async () => {
+      let drawn: HTMLElement | null = null;
+      const shoot = vi.fn<Shoot>(async (content, opts) => {
+         drawn = render(content as ReactNode).container;
+         expect(opts?.width).toBe(100 + 2 * VIEW_MARGIN + 32);
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      });
+      const r = await ask("canvas_view", { ids: ["a"] }, shoot);
+      expect(r.image).toEqual({ mime: "image/png", data: btoa("png!") });
+      expect(r.text).toBe("The board at x -40, y -40, w 180, h 130 (canvas px).");
+      expect(drawn!.querySelector('[data-element="a"]')).toBeTruthy();
+      expect(drawn!.querySelector('[data-element="far"]')).toBeNull();
+      expect(drawn!.textContent).toContain("a");
+   });
+
+   it("the view area: by ids with a margin, as given, or the whole board; large areas draw smaller", () => {
+      expect(viewArea(start, { ids: ["a"] })).toEqual({ x: -40, y: -40, w: 180, h: 130 });
+      expect(viewArea(start, { area: { x: 1, y: 2, w: 3, h: 4 } })).toEqual({
+         x: 1,
+         y: 2,
+         w: 3,
+         h: 4,
+      });
+      expect(viewArea(start, {})).toEqual({ x: -40, y: -40, w: 5180, h: 5130 });
+      expect(() => viewArea(start, { ids: ["zz"] })).toThrow("No element zz on the board.");
+      expect(() => viewArea({ version: 1, elements: [] }, {})).toThrow("The board is empty.");
+      expect(viewZoom({ x: 0, y: 0, w: 800, h: 400 })).toBe(1);
+      expect(viewZoom({ x: 0, y: 0, w: 3136, h: 400 })).toBe(0.5);
+   });
+});
+
+describe("CanvasRequest", () => {
+   it("answers the request through the Session's store and reports done", async () => {
+      vi.spyOn(mock, "execute");
+      const onDone = vi.fn();
+      const request = {
+         type: "FrontendRequest" as const,
+         session_id: sid,
+         request_id: "r1",
+         thread_id: THREAD,
+         frontend_id: "canvas",
+         tool: "canvas_get",
+         input: { ids: ["a"] },
+         last_seq: 0,
+      };
+      render(<CanvasRequest api={createSessionApi(mock, sid)} request={request} onDone={onDone} />);
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      const answer = vi
+         .mocked(mock.execute)
+         .mock.calls.map(([c]) => c)
+         .find((c) => c.type === "AnswerFrontendRequest");
+      expect(answer).toMatchObject({ request_id: "r1", answer: { error: null } });
+      const text = (answer as { answer: { text: string } }).answer.text;
+      expect(JSON.parse(text).elements[0].id).toBe("a");
+   });
+});

@@ -1,0 +1,60 @@
+import { type ArrowElement, type CanvasDoc, isArrow, isBound } from "../doc/schema";
+import type { GetInput } from "../tools";
+import { boundsOf, touches, union } from "./area";
+
+/** The longest `canvas_get` answer, in characters: more elements are left out. */
+export const GET_MAX_CHARS = 40_000;
+
+/** The text an element can be found by. */
+const textOf = (e: Record<string, unknown>) =>
+   ["label", "text", "title", "name"]
+      .map((k) => e[k])
+      .filter((v): v is string => typeof v === "string")
+      .join("\n");
+
+/** Answers `canvas_get`: the matching elements as JSON, in z-order (bottom first), cut at `maxChars`. */
+export function canvasGet(doc: CanvasDoc, input: GetInput, maxChars = GET_MAX_CHARS): string {
+   let els = doc.elements;
+   const missing: string[] = [];
+   if (input.ids) {
+      const want = new Set(input.ids);
+      els = els.filter((e) => want.has(e.id));
+      missing.push(...input.ids.filter((id) => !els.some((e) => e.id === id)));
+   }
+   const area = input.area;
+   if (area) els = els.filter((e) => touches(boundsOf(doc, e), area));
+   if (input.query) {
+      const q = input.query.toLowerCase();
+      els = els.filter((e) => textOf(e).toLowerCase().includes(q));
+   }
+
+   const arrowsOf = new Map<string, Pick<ArrowElement, "id" | "from" | "to">[]>();
+   for (const a of doc.elements.filter(isArrow))
+      for (const end of [a.from, a.to])
+         if (isBound(end)) {
+            const list = arrowsOf.get(end.element) ?? [];
+            if (!list.some((x) => x.id === a.id)) list.push({ id: a.id, from: a.from, to: a.to });
+            arrowsOf.set(end.element, list);
+         }
+
+   const out: unknown[] = [];
+   let chars = 0;
+   for (const e of els) {
+      const arrows = arrowsOf.get(e.id);
+      const item = arrows ? { ...e, arrows } : e;
+      const len = JSON.stringify(item).length + 1;
+      if (chars + len > maxChars) break;
+      chars += len;
+      out.push(item);
+   }
+   const result: Record<string, unknown> = {
+      total: doc.elements.length,
+      bounds: union(doc.elements.map((e) => boundsOf(doc, e))),
+      matched: els.length,
+   };
+   if (out.length < els.length)
+      result.cut = `Showing ${out.length} of ${els.length} elements: the answer is too long. Ask with ids, area or query for the others.`;
+   if (missing.length) result.missing = missing;
+   result.elements = out;
+   return JSON.stringify(result);
+}

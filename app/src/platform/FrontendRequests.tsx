@@ -1,6 +1,6 @@
 import { createSessionApi, type FrontendRequest, type Transport } from "@harness/api";
 import { useEffect, useState } from "react";
-import { registry } from "./registry";
+import { requestView } from "./frontends";
 
 /** Lets Frontends answer the requests of Frontend Tools with `replies`, in any window. The core takes the first answer. */
 export function FrontendRequests({ transport }: { transport: Transport }) {
@@ -19,9 +19,7 @@ export function FrontendRequests({ transport }: { transport: Transport }) {
       };
    }, [transport]);
    return requests.map((request) => {
-      const Request = Object.values(registry).find((fe) =>
-         fe.manifest.frontend_tools?.some((t) => t.name === request.tool && t.replies),
-      )?.Request;
+      const Request = requestView(request);
       if (!Request) return null;
       return (
          <Request

@@ -108,14 +108,18 @@ impl Session {
         self.shared.frontends.read().iter().find(|f| f.id == id).map(|f| f.frontend_tools.clone()).unwrap_or_default()
     }
 
-    /// Asks the Session's windows to answer a Frontend Tool call (`FrontendToolDecl::replies`).
-    pub async fn request_frontend(&self, tool: &str, input: serde_json::Value) -> anyhow::Result<crate::api::FrontendAnswer> {
+    /// Asks the Session's windows to answer a Frontend Tool call (`FrontendToolDecl::replies`) the
+    /// Agent of `thread` made.
+    pub async fn request_frontend(&self, thread: &ThreadId, tool: &str, input: serde_json::Value) -> anyhow::Result<crate::api::FrontendAnswer> {
         let last_seq = self.log.last_seq()?;
+        let frontend_id = self.meta.lock().frontend_id.clone();
         self.frontend_requests
             .wait(FRONTEND_REQUEST_TIMEOUT, |request_id| {
                 self.shared.app_events.emit(crate::api::AppEvent::FrontendRequest {
                     session_id: self.id(),
                     request_id,
+                    thread_id: thread.clone(),
+                    frontend_id,
                     tool: tool.to_owned(),
                     input,
                     last_seq,

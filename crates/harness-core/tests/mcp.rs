@@ -407,9 +407,12 @@ async fn frontend_answer_returns_to_the_agent_without_a_log_entry() {
 
     {
         let seen = seen.lock().unwrap();
-        let [(AppEvent::FrontendRequest { session_id, tool, input, last_seq, .. }, newest)] = seen.as_slice() else { panic!("{seen:?}") };
+        let [(AppEvent::FrontendRequest { session_id, thread_id, frontend_id, tool, input, last_seq, .. }, newest)] = seen.as_slice() else {
+            panic!("{seen:?}")
+        };
         assert_eq!((session_id, tool.as_str(), input), (&sid, "snapshot", &serde_json::json!({ "id": "chart" })));
         assert_eq!(last_seq, newest);
+        assert_eq!((thread_id, frontend_id.as_str()), (&main_thread(&h, &sid), "chat"), "who called, and which Frontend answers");
     }
     let logged = events(&h, &sid);
     assert!(!logged.iter().any(|e| matches!(e.kind, EventKind::FrontendToolOutput { .. })));
@@ -417,6 +420,64 @@ async fn frontend_answer_returns_to_the_agent_without_a_log_entry() {
 
     let unknown = Command::AnswerFrontendRequest { session_id: sid.clone(), request_id: "nope".into(), answer: FrontendAnswer::default() };
     assert!(matches!(h.execute(unknown).await, Ok(CommandResult::Ok)));
+}
+
+fn main_thread(h: &Harness, sid: &str) -> String {
+    events(h, sid).iter().find(|e| matches!(e.kind, EventKind::ThreadStarted { main: true, .. })).and_then(|e| e.thread_id.clone()).unwrap()
+}
+
+/// A canvas Session gets the canvas Frontend's tools only (no chat tools), and `canvas_edit` goes
+/// through the core's schema check to the canvas Frontend with the calling Thread.
+#[tokio::test(flavor = "multi_thread")]
+async fn canvas_session_gets_only_canvas_tools_and_canvas_edit_reaches_its_frontend() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), &[]);
+    for m in harness_core::host::builtin_frontends() {
+        h.register_frontend(m);
+    }
+    let cmd = Command::CreateSession {
+        folder: dir.path().display().to_string(),
+        agent_id: "fake".into(),
+        frontend_id: "canvas".into(),
+        title: None,
+        branch: None,
+        worktree: false,
+        new_branch: None,
+        pr: None,
+        mcp_servers: vec![],
+        task: None,
+    };
+    let Ok(CommandResult::SessionCreated { session_id: sid }) = h.execute(cmd).await else { panic!() };
+
+    let listed = ask(&h, &sid, "mcp-list", None).await;
+    let tools: Vec<&str> = listed.strip_prefix("tools: ").unwrap().split(',').collect();
+    assert!(tools.ends_with(&["canvas_get", "canvas_edit", "canvas_view"]), "{listed}");
+    assert!(!tools.contains(&"render_ui") && !tools.contains(&"view_artifact") && !tools.contains(&"json_render"), "{listed}");
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    h.subscribe_app(Box::new(move |e: &AppEvent| {
+        if matches!(e, AppEvent::FrontendRequest { .. }) {
+            let _ = tx.send(e.clone());
+        }
+        true
+    }));
+    let h2 = h.clone();
+    let seen = tokio::spawn(async move {
+        let e = rx.recv().await.unwrap();
+        let AppEvent::FrontendRequest { session_id, request_id, .. } = &e else { unreachable!() };
+        let answer = FrontendAnswer { text: Some(r#"{"created":{"a":"rect_1"}}"#.into()), ..Default::default() };
+        h2.execute(Command::AnswerFrontendRequest { session_id: session_id.clone(), request_id: request_id.clone(), answer }).await.unwrap();
+        e
+    });
+
+    let bad = ask(&h, &sid, r#"mcp canvas_edit {"ops":[{"op":"fly","ids":["a"]}]}"#, None).await;
+    assert!(bad.starts_with("mcp error: invalid input for canvas_edit"), "{bad}");
+    let ok = ask(&h, &sid, r#"mcp canvas_edit {"ops":[{"op":"create","type":"rect","ref":"a","x":0,"y":0,"label":"Hi"}]}"#, None).await;
+    assert_eq!(ok, r#"mcp: {"created":{"a":"rect_1"}}"#);
+    let AppEvent::FrontendRequest { thread_id, frontend_id, tool, .. } = seen.await.unwrap() else { unreachable!() };
+    assert_eq!((thread_id, frontend_id.as_str(), tool.as_str()), (main_thread(&h, &sid), "canvas", "canvas_edit"));
+    let logged = events(&h, &sid);
+    assert!(!logged.iter().any(|e| matches!(e.kind, EventKind::PermissionRequested { .. })), "canvas_edit asks no approval");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -177,6 +177,11 @@ Work happens in these folders:
 - Notes: a `note` element's markdown is a file in `panels/`, so the agent edits it with its normal Edit tool (ADR 0023). `PanelSourceChanged` updates the board.
 - `instructions.md` (short): the element types, that positions are canvas px, that the tools exist, and to prefer ops over full rewrites.
 - `crates/harness-core/prompts/harness.md`: no change, unless the panel wording does not fit the canvas.
+- Built (step 5):
+  - `src/tools.ts` (schemas, descriptions; `gen-manifests` reads it). `src/agent/`: `get.ts` (filters, `arrows` per element, cut at 40k chars), `edit.ts` (agent ops to doc ops, `ref`s, all or nothing with the op's index), `area.ts` + `StaticBoard.tsx` (`canvas_view` draws the board without React Flow, off screen with the kit's `useCapture`, longest side 1568 px), `answer.tsx`, `Request.tsx`.
+  - Core: `FrontendRequest` has `thread_id` (the calling Thread: `canvas_edit` applies with it as `origin`) and `frontend_id`. The host takes the `Request` of the Session's own Frontend (`requestView`). Frontend Tools were already per Session Frontend: a canvas Session gets no `render_ui`.
+  - `harness.md` unchanged: `instructions.md` says its `render_ui` panel words do not apply.
+  - Open: every window that mounts `FrontendRequests` (main and a pop-out of the same Session) answers; for `canvas_edit` both would apply the change. v1 assumes one window per Session (Decision 6).
 
 ## 9. Drop and paste images and files
 

@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { getSchema } from "../tools";
+import { canvasGet } from "./get";
+
+const base = { style: {}, createdAt: 1, createdBy: "user" };
+const rect = (id: string, x: number, y: number, label = ""): CanvasElement => ({
+   ...base,
+   id,
+   type: "rect",
+   x,
+   y,
+   w: 100,
+   h: 50,
+   label,
+});
+const doc: CanvasDoc = {
+   version: 1,
+   elements: [
+      rect("a", 0, 0, "Lisbon"),
+      rect("b", 300, 0, "Porto"),
+      {
+         ...base,
+         id: "t",
+         type: "text",
+         x: 0,
+         y: 200,
+         w: 0,
+         h: 30,
+         text: "Day trip to lisbon coast",
+         fontSize: 22,
+         weight: "normal",
+         align: "start",
+         measured: { w: 260, h: 30 },
+      },
+      {
+         ...base,
+         id: "ar",
+         type: "arrow",
+         x: 0,
+         y: 0,
+         w: 0,
+         h: 0,
+         from: { element: "a" },
+         to: { element: "b" },
+         bend: 0,
+         heads: "end",
+         label: "",
+      },
+      {
+         ...base,
+         id: "p",
+         type: "pin",
+         x: 900,
+         y: 900,
+         w: 20,
+         h: 20,
+         threadId: "thread-7",
+         anchor: { x: 900, y: 900 },
+         title: "Budget",
+      },
+   ],
+};
+const get = (input: object, max?: number) => JSON.parse(canvasGet(doc, input, max));
+const ids = (r: { elements: { id: string }[] }) => r.elements.map((e) => e.id);
+
+describe("canvas_get", () => {
+   it("with no arguments gives every element, its fields, and the board's bounds", () => {
+      const r = get({});
+      expect(ids(r)).toEqual(["a", "b", "t", "ar", "p"]);
+      expect(r.total).toBe(5);
+      expect(r.bounds).toEqual({ x: 0, y: 0, w: 920, h: 920 });
+      expect(r.elements[2].measured).toEqual({ w: 260, h: 30 });
+      expect(r.elements[4].threadId).toBe("thread-7");
+      expect(r.cut).toBeUndefined();
+   });
+
+   it("lists the arrows bound to an element", () => {
+      const [a] = get({ ids: ["a"] }).elements;
+      expect(a.arrows).toEqual([{ id: "ar", from: { element: "a" }, to: { element: "b" } }]);
+   });
+
+   it("filters by ids (reporting unknown ones), area and query, all together", () => {
+      expect(get({ ids: ["b", "zz"] })).toMatchObject({ matched: 1, missing: ["zz"] });
+      // Touching counts: b starts at x 300.
+      expect(ids(get({ area: { x: 150, y: 0, w: 150, h: 30 } }))).toEqual(["b", "ar"]);
+      expect(ids(get({ area: { x: 2000, y: 2000, w: 10, h: 10 } }))).toEqual([]);
+      expect(ids(get({ query: "LISBON" }))).toEqual(["a", "t"]);
+      expect(ids(get({ query: "budget" }))).toEqual(["p"]);
+      expect(ids(get({ query: "lisbon", area: { x: 0, y: 100, w: 50, h: 200 } }))).toEqual(["t"]);
+   });
+
+   it("cuts a long answer and says so", () => {
+      const r = get({}, 500);
+      expect(r.elements.length).toBeLessThan(5);
+      expect(r.matched).toBe(5);
+      expect(r.cut).toMatch(/^Showing \d of 5 elements/);
+   });
+
+   it("its schema refuses unknown or wrong arguments", () => {
+      expect(getSchema.validate({ ids: ["a"], query: "x" }).valid).toBe(true);
+      expect(getSchema.validate({ idz: ["a"] }).valid).toBe(false);
+      expect(getSchema.validate({ area: { x: 0, y: 0, w: 0, h: 5 } }).valid).toBe(false);
+      expect(getSchema.validate({ ids: [] }).valid).toBe(false);
+   });
+});

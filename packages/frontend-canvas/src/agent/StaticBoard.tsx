@@ -1,0 +1,174 @@
+import { File, Image, MapPin, StickyNote, Terminal } from "lucide-react";
+import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
+import { arrowGeo } from "../elements/geometry";
+import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../elements/look";
+import { TEXT_PAD } from "../elements/make";
+import type { Area } from "../tools";
+import { boundsOf, touches } from "./area";
+
+// The board drawn without React Flow, for `canvas_view`: plain HTML and SVG at canvas px, no input,
+// so it renders off screen and needs no measuring. It draws as the View does (`elements/`).
+
+const ICON = { note: StickyNote, terminal: Terminal, image: Image, file: File, pin: MapPin };
+
+function Shape({ el }: { el: Extract<CanvasElement, { type: "rect" | "ellipse" }> }) {
+   const st = styleOf(el);
+   const sw = STROKE[st.strokeWidth];
+   const paint = {
+      fill: fillColor(st.color, st.fill),
+      stroke: strokeColor(st.color),
+      strokeWidth: sw,
+   };
+   return (
+      <>
+         <svg className="absolute inset-0 overflow-visible" width={el.w} height={el.h} aria-hidden>
+            {el.type === "rect" ? (
+               <rect
+                  x={sw / 2}
+                  y={sw / 2}
+                  width={Math.max(0, el.w - sw)}
+                  height={Math.max(0, el.h - sw)}
+                  rx={10}
+                  {...paint}
+               />
+            ) : (
+               <ellipse
+                  cx={el.w / 2}
+                  cy={el.h / 2}
+                  rx={Math.max(0, (el.w - sw) / 2)}
+                  ry={Math.max(0, (el.h - sw) / 2)}
+                  {...paint}
+               />
+            )}
+         </svg>
+         {el.label && (
+            <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-3">
+               <div
+                  className="max-w-full text-center font-medium break-words whitespace-pre-wrap"
+                  style={{
+                     fontSize: FONT[st.size],
+                     lineHeight: LEADING,
+                     color: strokeColor(st.color),
+                  }}
+               >
+                  {el.label}
+               </div>
+            </div>
+         )}
+      </>
+   );
+}
+
+function Text({ el }: { el: Extract<CanvasElement, { type: "text" }> }) {
+   const auto = el.w <= 0;
+   return (
+      <div
+         style={{
+            padding: `${TEXT_PAD.y}px ${TEXT_PAD.x}px`,
+            width: auto ? "max-content" : el.w,
+            whiteSpace: auto ? "pre" : "pre-wrap",
+            overflowWrap: "break-word",
+            fontSize: el.fontSize,
+            lineHeight: LEADING,
+            fontWeight: el.weight === "bold" ? 700 : 400,
+            textAlign: el.align === "start" ? "left" : el.align === "middle" ? "center" : "right",
+            color: strokeColor(styleOf(el).color),
+         }}
+      >
+         {el.text}
+      </div>
+   );
+}
+
+function Arrow({ doc, el }: { doc: CanvasDoc; el: ArrowElement }) {
+   const st = styleOf(el);
+   const sw = STROKE[st.strokeWidth];
+   const color = strokeColor(st.color);
+   const geo = arrowGeo(doc, el, sw);
+   return (
+      <>
+         <svg className="absolute top-0 left-0 overflow-visible" width={1} height={1} aria-hidden>
+            <path d={geo.path} fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" />
+            {geo.heads && (
+               <path
+                  d={geo.heads}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={sw}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+               />
+            )}
+         </svg>
+         {el.label && (
+            <div
+               className="absolute top-0 left-0 rounded bg-background px-1.5 py-0.5 text-center font-medium whitespace-pre"
+               style={{
+                  transform: `translate(${geo.mid.x}px, ${geo.mid.y}px) translate(-50%, -50%)`,
+                  color,
+                  fontSize: Math.round(FONT[st.strokeWidth === "s" ? "s" : "m"] * 0.9),
+               }}
+            >
+               {el.label}
+            </div>
+         )}
+      </>
+   );
+}
+
+function Placeholder({ el }: { el: CanvasElement }) {
+   const Icon = ICON[el.type as keyof typeof ICON] ?? File;
+   const name =
+      "name" in el ? el.name : "title" in el ? el.title : "path" in el ? el.path : el.type;
+   return (
+      <div className="flex h-full w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-2 text-xs text-muted-foreground">
+         <Icon className="size-4 shrink-0" />
+         <span className="truncate">{name}</span>
+      </div>
+   );
+}
+
+/** `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. */
+export function StaticBoard({ doc, area, zoom }: { doc: CanvasDoc; area: Area; zoom: number }) {
+   const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
+   return (
+      <div
+         className="harness-canvas relative overflow-hidden bg-background"
+         style={{ width: Math.ceil(area.w * zoom), height: Math.ceil(area.h * zoom) }}
+      >
+         <div
+            className="absolute top-0 left-0"
+            style={{
+               transform: `scale(${zoom}) translate(${-area.x}px, ${-area.y}px)`,
+               transformOrigin: "0 0",
+            }}
+         >
+            {shown.map((el) =>
+               el.type === "arrow" ? (
+                  <Arrow key={el.id} doc={doc} el={el} />
+               ) : (
+                  <div
+                     key={el.id}
+                     data-element={el.id}
+                     className="absolute"
+                     style={{
+                        left: el.x,
+                        top: el.y,
+                        width: el.type === "text" ? undefined : el.w,
+                        height: el.type === "text" ? undefined : el.h,
+                     }}
+                  >
+                     {el.type === "rect" || el.type === "ellipse" ? (
+                        <Shape el={el} />
+                     ) : el.type === "text" ? (
+                        <Text el={el} />
+                     ) : (
+                        <Placeholder el={el} />
+                     )}
+                  </div>
+               ),
+            )}
+         </div>
+      </div>
+   );
+}

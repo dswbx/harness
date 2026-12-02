@@ -31,10 +31,13 @@ pub enum AppEvent {
     TerminalsChanged { session_id: SessionId },
     /// The Agent called a Frontend Tool that `replies`: a window answers with `AnswerFrontendRequest`.
     /// `last_seq` is the newest Session Log event at request time, so a UI can replay the log up to
-    /// it. Live only and not logged: Views still render only from the Session Log.
+    /// it. `thread_id`: the Thread whose Agent called the tool. `frontend_id`: the Session's Frontend,
+    /// whose `Request` answers. Live only and not logged: Views still render only from the Session Log.
     FrontendRequest {
         session_id: SessionId,
         request_id: String,
+        thread_id: ThreadId,
+        frontend_id: String,
         tool: String,
         #[specta(type = specta_typescript::Unknown)]
         input: Json,

@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { applyOps } from "../doc/ops";
+import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { editSchema } from "../tools";
+import { EditError, editAnswer, planEdit } from "./edit";
+
+const rect = (id: string, x = 0, style = {}): CanvasElement => ({
+   id,
+   type: "rect",
+   x,
+   y: 0,
+   w: 100,
+   h: 50,
+   style,
+   createdAt: 1,
+   createdBy: "user",
+   label: id,
+});
+const doc: CanvasDoc = {
+   version: 1,
+   elements: [rect("a"), rect("b", 300, { color: "blue", fill: "semi" })],
+};
+const plan = (ops: unknown[], d = doc) => planEdit(d, { ops }, "thread-1", 42);
+const run = (ops: unknown[], d = doc) => applyOps(d, plan(ops, d).ops).doc;
+const find = (d: CanvasDoc, id: string) =>
+   d.elements.find((e) => e.id === id) as Record<string, unknown>;
+
+describe("canvas_edit", () => {
+   it("creates elements with defaults, the Thread as author, and refs later ops can use", () => {
+      const p = plan([
+         { op: "create", type: "rect", ref: "box", x: 10, y: 20, label: "Hi" },
+         { op: "create", type: "text", ref: "t", x: 0, y: 200, text: "one\ntwo" },
+         { op: "create", type: "arrow", ref: "ar", from: { element: "box" }, to: { element: "a" } },
+         { op: "move", ids: ["box"], dx: 5, dy: 0 },
+      ]);
+      const [box, t, ar] = p.created;
+      expect(p.created.map((c) => c.ref)).toEqual(["box", "t", "ar"]);
+      const d = applyOps(doc, p.ops).doc;
+      expect(find(d, box!.id)).toMatchObject({
+         x: 15,
+         y: 20,
+         w: 160,
+         h: 110,
+         label: "Hi",
+         createdBy: "thread-1",
+         createdAt: 42,
+      });
+      expect(find(d, t!.id)).toMatchObject({
+         w: 0,
+         fontSize: 22,
+         weight: "normal",
+         align: "start",
+         h: 63,
+      });
+      expect(find(d, ar!.id)).toMatchObject({
+         from: { element: box!.id },
+         to: { element: "a" },
+         heads: "end",
+         bend: 0,
+      });
+      expect((find(d, ar!.id).w as number) + (find(d, ar!.id).h as number)).toBeGreaterThan(0);
+      expect(p.summary).toBe("+3 elements");
+      expect(JSON.parse(editAnswer(p))).toEqual({
+         summary: "+3 elements",
+         refs: { box: box!.id, t: t!.id, ar: ar!.id },
+         created: [box!.id, t!.id, ar!.id],
+      });
+   });
+
+   it("updates fields, merges style, connects, reorders and deletes", () => {
+      const d = run([
+         { op: "update", id: "b", set: { label: "B2", style: { color: "red" } } },
+         { op: "create", type: "arrow", ref: "ar", from: { x: 0, y: 0 }, to: { x: 50, y: 50 } },
+         { op: "connect", id: "ar", to: { element: "b" } },
+         { op: "reorder", ids: ["a"], to: "front" },
+         { op: "delete", ids: ["ar"] },
+      ]);
+      expect(find(d, "b")).toMatchObject({ label: "B2", style: { color: "red", fill: "semi" } });
+      expect(d.elements.map((e) => e.id)).toEqual(["b", "a"]);
+   });
+
+   it("re-measures a text whose content changed", () => {
+      const text: CanvasElement = {
+         id: "t",
+         type: "text",
+         x: 0,
+         y: 0,
+         w: 0,
+         h: 34,
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         text: "x",
+         fontSize: 22,
+         weight: "normal",
+         align: "start",
+         measured: { w: 20, h: 34 },
+      };
+      const p = plan([{ op: "update", id: "t", set: { text: "a\nb" } }], {
+         version: 1,
+         elements: [text],
+      });
+      expect(p.ops).toEqual([
+         { op: "update", id: "t", patch: { text: "a\nb", h: 63 }, unset: ["measured"] },
+      ]);
+   });
+
+   it("rejects the whole call with the op's index when any op is invalid", () => {
+      const bad: [unknown[], RegExp][] = [
+         [[{ op: "fly" }], /^op 0: unknown op "fly"/],
+         [[{ op: "move", ids: ["a"], dx: 1 }], /^op 0 \(move\): .*dy/],
+         [
+            [
+               { op: "create", type: "rect", x: 0, y: 0 },
+               { op: "create", type: "rect", y: 0 },
+            ],
+            /^op 1 \(create\): a rect needs x and y/,
+         ],
+         [
+            [{ op: "create", type: "text", x: 0, y: 0, label: "no" }],
+            /label cannot be set on a text/,
+         ],
+         [[{ op: "create", type: "arrow", from: { x: 0, y: 0 } }], /an arrow needs from and to/],
+         [
+            [{ op: "create", type: "arrow", from: { element: "zz" }, to: { x: 0, y: 0 } }],
+            /no element zz/,
+         ],
+         [[{ op: "create", type: "rect", ref: "a", x: 0, y: 0 }], /ref a is the id of an element/],
+         [
+            [
+               { op: "create", type: "rect", ref: "r", x: 0, y: 0 },
+               { op: "create", type: "rect", ref: "r", x: 0, y: 0 },
+            ],
+            /ref r is used twice/,
+         ],
+         [[{ op: "update", id: "a", set: {} }], /set is empty/],
+         [[{ op: "update", id: "a", set: { bend: 3 } }], /bend cannot be set on a rect/],
+         [
+            [
+               { op: "move", ids: ["a"], dx: 1, dy: 1 },
+               { op: "delete", ids: ["nope"] },
+            ],
+            /^op 1 \(delete\): no element nope\. Nothing was changed\.$/,
+         ],
+         [[{ op: "connect", id: "a", to: { x: 0, y: 0 } }], /a is not an arrow/],
+         [[{ op: "move", ids: ["a"], dx: 1, dy: 1, extra: true }], /^op 0 \(move\)/],
+      ];
+      for (const [ops, msg] of bad) {
+         expect(() => plan(ops), JSON.stringify(ops)).toThrow(EditError);
+         expect(() => plan(ops)).toThrow(msg);
+      }
+   });
+
+   it("its schema (what the core checks) takes every op shape and refuses others", () => {
+      const ok = {
+         ops: [
+            { op: "create", type: "ellipse", ref: "e", x: 0, y: 0, style: { color: "green" } },
+            { op: "update", id: "e", set: { x: 4 } },
+            { op: "move", ids: ["e"], dx: 1, dy: 2 },
+            { op: "connect", id: "ar", from: { element: "e" } },
+            { op: "delete", ids: ["e"] },
+            { op: "reorder", ids: ["e"], to: 0 },
+         ],
+      };
+      expect(editSchema.validate(ok).valid).toBe(true);
+      expect(editSchema.validate({ ops: [] }).valid).toBe(false);
+      expect(editSchema.validate({ ops: [{ op: "create", type: "star", x: 0, y: 0 }] }).valid).toBe(
+         false,
+      );
+      expect(
+         editSchema.validate({ ops: [{ op: "update", id: "a", set: { color: "red" } }] }).valid,
+      ).toBe(false);
+   });
+});

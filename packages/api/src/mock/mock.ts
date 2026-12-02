@@ -33,6 +33,7 @@ declare global {
          sessionId: string,
          tool: string,
          input: unknown,
+         threadId?: string,
       ) => Promise<FrontendAnswer>;
       /** Manual testing in the browser mock: writes a panel source file, as the Agent's Edit would. */
       __harnessMockPanelWrite?: (sessionId: string, name: string, content: string) => void;
@@ -150,8 +151,8 @@ export class MockTransport implements Transport {
       }[],
    ) {
       if (typeof window !== "undefined") {
-         window.__harnessMockFrontendRequest = (sessionId, tool, input) =>
-            this.frontendRequest(sessionId, tool, input);
+         window.__harnessMockFrontendRequest = (sessionId, tool, input, threadId) =>
+            this.frontendRequest(sessionId, tool, input, threadId);
          window.__harnessMockPanelWrite = (sessionId, name, content) => {
             const m = this.panelFiles.get(sessionId) ?? new Map<string, string>();
             m.set(name, content);
@@ -263,8 +264,8 @@ export class MockTransport implements Transport {
       return s;
    }
 
-   /** Defaults to the session's Main Thread (fixture logs carry real ids). */
-   private frontendRequest(sessionId: string, tool: string, input: unknown) {
+   /** From the session's Main Thread unless `threadId` says otherwise (fixture logs carry real ids). */
+   private frontendRequest(sessionId: string, tool: string, input: unknown, threadId?: string) {
       const request_id = `mock-request-${++this.n}`;
       return new Promise<FrontendAnswer>((resolve) => {
          this.frontendRequests.set(request_id, resolve);
@@ -272,6 +273,8 @@ export class MockTransport implements Transport {
             type: "FrontendRequest",
             session_id: sessionId,
             request_id,
+            thread_id: threadId ?? this.mainThread(sessionId),
+            frontend_id: this.session(sessionId).frontend_id,
             tool,
             input,
             last_seq: this.logs.get(sessionId)?.at(-1)?.seq ?? 0,
