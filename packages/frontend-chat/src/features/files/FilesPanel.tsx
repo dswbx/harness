@@ -14,6 +14,14 @@ import {
    type WorkspaceInfo,
 } from "@harness/api";
 import {
+   LockedNotice,
+   Markdown,
+   ScopeBadge,
+   setWrapCode,
+   useFileRefs,
+   useWrapCode,
+} from "@harness/frontend-kit";
+import {
    Button,
    cn,
    DropdownMenuItem,
@@ -40,11 +48,8 @@ import { type PanelTab, PanelTabs } from "../../panels/PanelTabs";
 import { CommentCount } from "../changes/DiffViewer";
 import { dirRowKey, FileTreeList, fileRowKey, navRow } from "../fileTree/FileTreeList";
 import { ancestorKeys, fileTree, folderStatus } from "../fileTree/fileTree";
-import { setWrapCode, useWrapCode } from "../markdown/CodeBlock";
-import { Markdown } from "../markdown/Markdown";
 import { activeCommentsOn, fileViewComments } from "../review/reviewComments";
 import { useLineComments } from "../review/useLineComments";
-import { LockedNotice, ScopeBadge, useFileRefs } from "./FileRef";
 import { FileView, type LineRange } from "./FileView";
 import {
    closeTab,

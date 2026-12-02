@@ -1,3 +1,4 @@
+import { Markdown } from "@harness/frontend-kit";
 import {
    cn,
    TraceCollapsible,
@@ -10,7 +11,6 @@ import {
 } from "@harness/ui";
 import { Brain } from "lucide-react";
 import { useState } from "react";
-import { Markdown } from "../markdown/Markdown";
 import { STEP_TEXT } from "./blocks";
 
 /** A thought, shown like a tool call step: "Thinking" shimmers while it streams, then "Thought"; the text opens on a click. */

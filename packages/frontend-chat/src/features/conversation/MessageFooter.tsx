@@ -1,7 +1,7 @@
+import { formatDuration, formatRelativeTime, fullMessageTime, useNow } from "@harness/frontend-kit";
 import { cn, Tooltip, useCopied } from "@harness/ui";
 import { Check, Copy } from "lucide-react";
 import type { ReactNode } from "react";
-import { formatDuration, formatRelativeTime, fullMessageTime, useNow } from "../../lib/time";
 
 /**
  * Actions under a message. Shown while the message is hovered or keyboard focus is inside (parent

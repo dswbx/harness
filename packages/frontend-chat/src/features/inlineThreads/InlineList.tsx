@@ -1,3 +1,4 @@
+import { Markdown } from "@harness/frontend-kit";
 import {
    Button,
    Collapsible,
@@ -11,7 +12,6 @@ import { ChevronRight, PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { plural } from "../../lib/plural";
 import type { ChatState } from "../../state/reducer";
-import { Markdown } from "../markdown/Markdown";
 import { getDraft } from "../prompt/drafts";
 import { composerKey } from "../review/reviewComments";
 import { type InlineModel, type InlineThread, lastReply } from "./model";

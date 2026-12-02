@@ -1,3 +1,4 @@
+import { formatDuration } from "@harness/frontend-kit";
 import {
    cn,
    TraceCollapsible,
@@ -11,7 +12,6 @@ import {
 import { ChevronRight, CircleDot } from "lucide-react";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { plural } from "../../lib/plural";
-import { formatDuration } from "../../lib/time";
 import { PermissionCard } from "../interaction/Permission";
 import type { ToolGroupProps } from ".";
 import type { Step } from "./group";

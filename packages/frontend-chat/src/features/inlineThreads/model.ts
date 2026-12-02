@@ -1,7 +1,7 @@
 import type { AttachmentInput, SessionApi, TextAnchor } from "@harness/api";
 import { useStoredValue } from "@harness/api";
+import type { TextQuote } from "@harness/frontend-kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { TextQuote } from "../../lib/textQuote";
 import type { ChatState } from "../../state/reducer";
 import { clearDraft, getDraft, getDraftAttachments, setDraft } from "../prompt/drafts";
 import type { PendingMessage } from "../prompt/pendingMessages";

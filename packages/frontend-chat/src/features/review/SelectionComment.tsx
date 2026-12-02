@@ -1,7 +1,7 @@
+import { describeRange, type TextQuote } from "@harness/frontend-kit";
 import { Button } from "@harness/ui";
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { describeRange, type TextQuote } from "../../lib/textQuote";
 import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
 import { addReviewComment, composerKey } from "./reviewComments";
 

@@ -1,7 +1,7 @@
+import { Markdown } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { Markdown } from "../markdown/Markdown";
 import { CodeFrame } from "./CodeFrame";
 
 afterEach(cleanup);

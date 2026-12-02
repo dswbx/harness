@@ -1,4 +1,5 @@
 import { errText, inTauri, revealPath, type SessionApi } from "@harness/api";
+import { Markdown } from "@harness/frontend-kit";
 import {
    cn,
    DropdownMenuItem,
@@ -15,7 +16,6 @@ import { Segmented } from "../../lib/Segmented";
 import { PanelHeader } from "../../panels/PanelHeader";
 import type { ChatState, PlanEntry } from "../../state/reducer";
 import { diffLines } from "../changes/diff";
-import { Markdown } from "../markdown/Markdown";
 import { quotableAttrs } from "../review/SelectionComment";
 import { PlanActions } from "./PlanActions";
 import { approvedMeta } from "./PlanNote";

@@ -1,3 +1,4 @@
+import { highlight } from "@harness/frontend-kit";
 import {
    $createCodeHighlightNode,
    $isCodeHighlightNode,
@@ -19,7 +20,6 @@ import {
    type PointType,
    TextNode,
 } from "lexical";
-import { highlight } from "../markdown/highlight";
 import { $offsetIn } from "./promptMarkdown";
 
 /** Larger code blocks stay plain: they are highlighted again on each key press. */

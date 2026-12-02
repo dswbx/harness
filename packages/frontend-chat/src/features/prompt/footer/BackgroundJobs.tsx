@@ -1,6 +1,6 @@
+import { formatDuration } from "@harness/frontend-kit";
 import { Tooltip, WorkingLoader } from "@harness/ui";
 import { useEffect, useState } from "react";
-import { formatDuration } from "../../../lib/time";
 import type { BackgroundJobInfo } from "../../../state/reducer";
 
 /** "N background jobs running" and how long the oldest has run, above the box; the tooltip lists each job. */

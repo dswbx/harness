@@ -1,4 +1,5 @@
 import type { StatePatchOp } from "@harness/api";
+import { Markdown, InlineMarkdown as Md } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -12,8 +13,6 @@ import {
 } from "@harness/ui";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
-import { InlineMarkdown as Md } from "../markdown/InlineMarkdown";
-import { Markdown } from "../markdown/Markdown";
 import {
    CheckBox,
    IconOf,

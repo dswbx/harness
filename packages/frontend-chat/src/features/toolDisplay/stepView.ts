@@ -7,7 +7,7 @@ import {
    type ToolRefFacts,
    toolDetail,
 } from "@harness/api";
-import { formatDuration } from "../../lib/time";
+import { formatDuration } from "@harness/frontend-kit";
 import { diffLines } from "../changes/diff";
 import { PRIORITY_LABEL } from "../tasks/PriorityMenu";
 import { STATUS_LABEL } from "../tasks/StatusMenu";

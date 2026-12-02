@@ -1,7 +1,7 @@
 import { type Commit, type GitSource, storedNumber } from "@harness/api";
+import { formatRelativeTime, fullMessageTime } from "@harness/frontend-kit";
 import { cn, ScrollArea, Tooltip } from "@harness/ui";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { formatRelativeTime, fullMessageTime } from "../../lib/time";
 import { ALL, toggleSelection, WIP } from "./scope";
 
 /** The commits (newest first) of a Session or folder; reloads when `refreshKey` changes. Empty on error. */

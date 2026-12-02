@@ -12,7 +12,8 @@ import { Row } from "./Row";
 
 // Counts what a row costs: every `<Markdown>` render is a parse of its text.
 const renders = vi.hoisted(() => ({ n: 0, texts: [] as string[] }));
-vi.mock("../markdown/Markdown", () => ({
+vi.mock("@harness/frontend-kit", async (orig) => ({
+   ...(await orig<object>()),
    Markdown: ({ children }: { children: string }) => {
       renders.n++;
       renders.texts.push(children);

@@ -1,10 +1,8 @@
 import { anchorLine, type LineCommentState, type SessionApi } from "@harness/api";
+import { highlightLines, languageOf, type Run, useCodeFontSize, WRAP } from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useCodeFontSize } from "../changes/DiffViewer";
-import { WRAP } from "../markdown/CodeBlock";
-import { highlightLines, languageOf, type Run } from "../markdown/highlight";
 import { CommentForm, CommentList } from "../review/ReviewCommentWidgets";
 
 /** Above this many lines the file shows plain: highlighting it would block the window. */

@@ -1,4 +1,5 @@
 import type { SubSessionReport } from "@harness/api";
+import { formatDuration, Markdown } from "@harness/frontend-kit";
 import {
    TraceCollapsible,
    TraceCollapsibleContent,
@@ -13,8 +14,6 @@ import {
 import { BotMessageSquare } from "lucide-react";
 import { useContext, useState } from "react";
 import { OpenSession } from "../../lib/OpenSession";
-import { formatDuration } from "../../lib/time";
-import { Markdown } from "../markdown/Markdown";
 import { STEP_TEXT } from "./blocks";
 import { Fold } from "./bodies/Fold";
 

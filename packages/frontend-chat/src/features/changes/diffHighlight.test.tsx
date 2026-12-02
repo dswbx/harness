@@ -1,6 +1,6 @@
+import { highlightLines, languageOf } from "@harness/frontend-kit";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { highlightLines, languageOf } from "../markdown/highlight";
 import { DiffViewer } from "./DiffViewer";
 import { splitPatch } from "./diff";
 

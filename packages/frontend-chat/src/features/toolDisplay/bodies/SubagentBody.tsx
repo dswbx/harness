@@ -1,8 +1,8 @@
 import { subagentState } from "@harness/api";
+import { Markdown } from "@harness/frontend-kit";
 import { cn, TraceIcon, TraceLine, TraceTitle, TraceVerb } from "@harness/ui";
 import { FileCheck } from "lucide-react";
 import { useContext, useMemo } from "react";
-import { Markdown } from "../../markdown/Markdown";
 import { STEP_TEXT } from "../blocks";
 import type { ChatSubagent, Step as StepItem, Tool } from "../group";
 import { SubagentMeta } from "../SubagentMeta";

@@ -1,11 +1,11 @@
 import { contextInstructions, type SessionApi } from "@harness/api";
+import { Markdown } from "@harness/frontend-kit";
 import { Button, cn, Dialog, DialogContent, DialogTitle, ScrollArea, Tooltip } from "@harness/ui";
 import { Info, Pencil } from "lucide-react";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { OpenInstructions } from "../../../lib/OpenInstructions";
 import { OpenSession } from "../../../lib/OpenSession";
 import type { Item } from "../../../state/reducer";
-import { Markdown } from "../../markdown/Markdown";
 import { CommentChips } from "../../review/CommentChip";
 import { parseReviewComments } from "../../review/reviewComments";
 import { SubSessionReportStep } from "../../toolDisplay/SubSessionReport";

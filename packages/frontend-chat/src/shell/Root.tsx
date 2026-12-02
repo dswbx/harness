@@ -1,6 +1,6 @@
 import type { InstructionsScope } from "@harness/api";
+import { FileRefProvider } from "@harness/frontend-kit";
 import { DiffWindow } from "../features/changes/DiffWindow";
-import { FileRefProvider } from "../features/files/FileRef";
 import { FilesPanel } from "../features/files/FilesPanel";
 import { OpenInstructions } from "../lib/OpenInstructions";
 import { OpenSession } from "../lib/OpenSession";

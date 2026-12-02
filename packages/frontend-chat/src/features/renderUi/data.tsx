@@ -1,9 +1,8 @@
 import type { StatePatchOp } from "@harness/api";
+import { Markdown, InlineMarkdown as Md } from "@harness/frontend-kit";
 import { cn, Input, Spinner } from "@harness/ui";
 import { ArrowDown, ArrowUp, Ban, CheckCircle2, CircleDashed, Search, XCircle } from "lucide-react";
 import { useContext, useMemo, useState } from "react";
-import { InlineMarkdown as Md } from "../markdown/InlineMarkdown";
-import { Markdown } from "../markdown/Markdown";
 import {
    CheckBox,
    IconOf,

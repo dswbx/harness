@@ -19,6 +19,7 @@ import {
    type TaskSummary,
    topicProgress,
 } from "@harness/api";
+import { InlineMarkdown, useNow } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -55,9 +56,7 @@ import {
    useState,
 } from "react";
 import { OpenSession } from "../../lib/OpenSession";
-import { useNow } from "../../lib/time";
 import type { PanelCtx } from "../../panels/contract";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
 import { AddFilesButton, AssetStrip, type StripAsset } from "./AssetStrip";
 import { DepPicker } from "./DepPicker";

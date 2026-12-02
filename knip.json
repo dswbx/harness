@@ -17,11 +17,12 @@
       "packages/frontend-chat": {
          "project": ["src/**/*.{ts,tsx}"],
          "ignore": ["**/*.test.{ts,tsx}", "src/state/syntheticLog.ts"],
-         "ignoreDependencies": ["@lexical/headless", "remark-parse", "remark-rehype", "unified"]
+         "ignoreDependencies": ["@lexical/headless"]
       },
       "packages/frontend-kit": {
          "project": ["src/**/*.{ts,tsx}"],
-         "ignore": ["**/*.test.{ts,tsx}"]
+         "ignore": ["**/*.test.{ts,tsx}"],
+         "ignoreDependencies": ["remark-parse", "remark-rehype", "unified"]
       },
       "packages/frontend-canvas": {
          "project": ["src/**/*.{ts,tsx}"],

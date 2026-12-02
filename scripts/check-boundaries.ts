@@ -99,10 +99,11 @@ for (const pkg of readdirSync("packages").filter((d) => d.startsWith("frontend-"
    }
 }
 
-// Pure chat modules meant to move to @harness/api later stay React-free and state-free.
+// Pure Frontend modules meant to move to @harness/api later stay React-free and state-free.
 for (const f of PORTABLE_FILES) {
-   for (const spec of importSpecs(readFileSync(resolve("packages/frontend-chat/src", f), "utf8"))) {
-      const why = portableViolation(f, spec);
+   const inSrc = f.split("/").slice(2).join("/");
+   for (const spec of importSpecs(readFileSync(resolve("packages", f), "utf8"))) {
+      const why = portableViolation(inSrc, spec);
       if (why) {
          console.error(`${f}: forbidden import "${spec}": ${why}`);
          bad++;

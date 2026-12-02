@@ -1,9 +1,9 @@
 import type { SharedArtifactMeta } from "@harness/api";
 import { formatAgeAgo, formatDateTime } from "@harness/api";
+import { formatRelativeTime, useNow } from "@harness/frontend-kit";
 import { DropdownMenuItem, DropdownMenuSeparator, ScrollArea, Tooltip } from "@harness/ui";
 import { Copy, ExternalLink, Layers, Pencil, Share2, Trash2, Unlink, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatRelativeTime, useNow } from "../../lib/time";
 import { definePanelFamily } from "../../panels/contract";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { sessionCount } from "../artifacts/ArtifactsPanel";

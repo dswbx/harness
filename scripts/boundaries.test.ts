@@ -229,8 +229,7 @@ describe("portableViolation", () => {
       expect(portableViolation(f, "../../state/reducer")).not.toBeNull();
    });
    it("lists only existing files", () => {
-      for (const f of PORTABLE_FILES)
-         expect(existsSync(resolve("packages/frontend-chat/src", f))).toBe(true);
+      for (const f of PORTABLE_FILES) expect(existsSync(resolve("packages", f))).toBe(true);
    });
 });
 

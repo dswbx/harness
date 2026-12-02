@@ -1,6 +1,5 @@
+import { lru, Markdown } from "@harness/frontend-kit";
 import { type ReactNode, useEffect, useState } from "react";
-import { lru } from "../../lib/lru";
-import { Markdown } from "../markdown/Markdown";
 import { type UiEnv, useEnv } from "./runtime";
 
 type Read = { content: string; hash: string; path?: string };

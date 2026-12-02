@@ -6,6 +6,7 @@ import {
    type StatePatchOp,
    storedNumber,
 } from "@harness/api";
+import { formatRelativeTime, useCapture, useNow } from "@harness/frontend-kit";
 import {
    Button,
    Dialog,
@@ -34,7 +35,6 @@ import {
 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Segmented } from "../../lib/Segmented";
-import { formatRelativeTime, useNow } from "../../lib/time";
 import { PanelIcon } from "../renderUi/panelIcon";
 import { RenderUi, type UiEnv } from "../renderUi/RenderUi";
 import { sharedSourceText, useSharedArtifact } from "../renderUi/sharedSource";
@@ -43,7 +43,6 @@ import { FillFrame } from "../renderUi/UiHtml";
 import { ArtifactImage } from "./ArtifactExport";
 import { Source, sessionCount } from "./ArtifactsPanel";
 import type { Artifact } from "./artifacts";
-import { useCapture } from "./Capture";
 
 const KIND: Record<SharedArtifactMeta["kind"], string> = { md: "Markdown", html: "HTML", ui: "UI" };
 

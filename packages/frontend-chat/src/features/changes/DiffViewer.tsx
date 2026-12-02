@@ -1,35 +1,17 @@
 import { DiffModeEnum, DiffView, SplitSide } from "@git-diff-view/react";
 import { MessageSquare } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "@git-diff-view/react/styles/diff-view-pure.css";
 import "./diffView.css";
 import { anchorLine, type LineCommentState, type SessionApi, storedNumber } from "@harness/api";
+import { languageOf, useCodeFontSize, useIsDark } from "@harness/frontend-kit";
 import { cn, ResizeHandle, Tooltip, useDragDelta } from "@harness/ui";
-import { languageOf } from "../markdown/highlight";
 import { CommentForm, CommentList } from "../review/ReviewCommentWidgets";
 import { type FilePatch, hunkLines } from "./diff";
 import { diffHighlighter } from "./diffHighlighter";
 
 /** Full old/new file text; lets git-diff-view expand collapsed unchanged regions. */
 export type FileContents = { old: string; new: string };
-
-function subscribeRoot(cb: () => void) {
-   const o = new MutationObserver(cb);
-   o.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-   return () => o.disconnect();
-}
-/** Follows the app's `.dark` class. git-diff-view only knows light/dark; colors come from our tokens (diffView.css). */
-export const useIsDark = () =>
-   useSyncExternalStore(subscribeRoot, () => document.documentElement.classList.contains("dark"));
-
-/** The code font size in px (Appearance, `--code-font-size` on <html>). git-diff-view takes a number. */
-export const useCodeFontSize = () =>
-   useSyncExternalStore(subscribeRoot, () => {
-      const n = Number.parseFloat(
-         getComputedStyle(document.documentElement).getPropertyValue("--code-font-size"),
-      );
-      return Number.isFinite(n) && n > 0 ? n : 12;
-   });
 
 /** Comment count of a file in a file list. */
 export function CommentCount({ n }: { n: number }) {

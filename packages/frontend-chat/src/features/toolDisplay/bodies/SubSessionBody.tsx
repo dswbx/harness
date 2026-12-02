@@ -1,9 +1,9 @@
 import type { SubSessionToolSummary } from "@harness/api";
+import { Markdown } from "@harness/frontend-kit";
 import { cn, TraceIcon, TraceLine, TraceTitle, TraceVerb } from "@harness/ui";
 import { FileCheck } from "lucide-react";
 import { useContext } from "react";
 import { OpenSession } from "../../../lib/OpenSession";
-import { Markdown } from "../../markdown/Markdown";
 import { STEP_TEXT } from "../blocks";
 import type { Tool } from "../group";
 import { SUB_STATUS } from "../stepView";

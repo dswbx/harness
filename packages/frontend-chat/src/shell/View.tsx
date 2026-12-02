@@ -12,6 +12,12 @@ import {
    usePanelWindows,
    type ViewVariant,
 } from "@harness/api";
+import {
+   FileRefProvider,
+   FileViewProvider,
+   PrRefProvider,
+   ShareBlock,
+} from "@harness/frontend-kit";
 import { MenuButton, Portal, type VirtualListHandle } from "@harness/ui";
 import { RotateCcw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,16 +29,13 @@ import { changesPanel } from "../features/changes/panel";
 import { ArchivedNotice } from "../features/conversation/ArchivedNotice";
 import { MessageList, useRows } from "../features/conversation/MessageList";
 import { ScrollUnder } from "../features/conversation/ScrollUnder";
-import { FileRefProvider, FileViewProvider } from "../features/files/FileRef";
 import type { FileTarget } from "../features/files/FilesPanel";
 import { filesPanel } from "../features/files/panel";
 import { AnchorRegistry, InlineAnchorsProvider } from "../features/inlineThreads/anchors";
 import { InlinePopover } from "../features/inlineThreads/InlinePopover";
-import { ShareBlock } from "../features/markdown/Expandable";
 import { planPanel } from "../features/plan/panel";
 import { PromptBox, type PromptBoxHandle } from "../features/prompt/PromptBox";
 import { type PendingMessage, usePendingMessages } from "../features/prompt/pendingMessages";
-import { PrRefProvider } from "../features/prRefs/prRefs";
 import { Env } from "../features/renderUi/runtime";
 import { SlotStrip } from "../features/renderUi/SlotStrip";
 import { slotPanels } from "../features/renderUi/slotPanels";

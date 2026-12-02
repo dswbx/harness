@@ -1,8 +1,6 @@
+import { InlineMarkdown, Markdown, useFileView } from "@harness/frontend-kit";
 import { cn, ScrollArea, Tooltip } from "@harness/ui";
 import { ClipboardList, Layers, MessageSquare, X } from "lucide-react";
-import { useFileView } from "../files/FileRef";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
-import { Markdown } from "../markdown/Markdown";
 import type { ReviewComment } from "./reviewComments";
 
 const sourceIcon = (c: ReviewComment) =>

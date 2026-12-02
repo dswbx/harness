@@ -1,5 +1,5 @@
 import { type DiffFileHighlighter, processAST } from "@git-diff-view/react";
-import { highlight, isLanguage } from "../markdown/highlight";
+import { highlight, isLanguage } from "@harness/frontend-kit";
 
 /**
  * Hands git-diff-view the chat's highlighter (`highlight.ts`), so the diff does not compile a second set of

@@ -1,9 +1,9 @@
 import type { Attachment, SessionApi } from "@harness/api";
+import { cachedImage, cachedImageNow } from "@harness/frontend-kit";
 import { Tooltip } from "@harness/ui";
 import { FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ImageDialog } from "../../../lib/ImageDialog";
-import { cachedImage, cachedImageNow } from "../../../lib/imageCache";
 
 function AttachmentImage({ api, a }: { api: SessionApi; a: Attachment }) {
    const [url, setUrl] = useState(() => cachedImageNow(`attachment:${a.path}`)?.url ?? null);

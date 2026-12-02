@@ -1,9 +1,9 @@
 import { type AttachmentInput, errText, pickFiles } from "@harness/api";
+import { cachedImage } from "@harness/frontend-kit";
 import { cn, Tooltip } from "@harness/ui";
 import { FileText, Paperclip, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ImageDialog } from "../../lib/ImageDialog";
-import { cachedImage } from "../../lib/imageCache";
 import { fromFile } from "../prompt/attachments";
 
 /** One stored file: an image shows as a thumbnail (read once, cached by `key`), anything else as a name chip. */

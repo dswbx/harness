@@ -1,6 +1,20 @@
 import type { SharedArtifactEntry, SharedArtifactMeta } from "@harness/api";
 import { errText, formatAge, formatDateTime } from "@harness/api";
 import {
+   CopyButton,
+   ExportSubmenu,
+   Frame,
+   fileName,
+   fullMessageTime,
+   Highlighted,
+   useCapture,
+   useExport,
+   useNow,
+   useWrapCode,
+   WRAP,
+   WrapButton,
+} from "@harness/frontend-kit";
+import {
    Button,
    cn,
    DropdownMenu,
@@ -38,10 +52,7 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Segmented } from "../../lib/Segmented";
-import { fullMessageTime, useNow } from "../../lib/time";
 import { PanelHeader } from "../../panels/PanelHeader";
-import { CopyButton, Frame, useWrapCode, WRAP, WrapButton } from "../markdown/CodeBlock";
-import { Highlighted } from "../markdown/Highlighted";
 import { iconFor } from "../renderUi/panelIcon";
 import type { UiEnv } from "../renderUi/RenderUi";
 import { parseTree, sharedSourceText, useSharedArtifact } from "../renderUi/sharedSource";
@@ -57,9 +68,7 @@ import {
    groupShared,
    type SharedRow,
 } from "./artifacts";
-import { useCapture } from "./Capture";
-import { ExportSubmenu, useExport } from "./ExportMenu";
-import { fileName, sharedFormats } from "./exportFormats";
+import { sharedFormats } from "./uiFormats";
 
 const KINDS: { kind: ArtifactKind | "all"; label: string }[] = [
    { kind: "all", label: "All" },

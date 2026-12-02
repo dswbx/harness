@@ -1,5 +1,6 @@
 import type { FrontendRequestProps, SessionApi } from "@harness/api";
 import { errText } from "@harness/api";
+import { mermaidSvg, svgToPng, useCapture } from "@harness/frontend-kit";
 import { useEffect } from "react";
 import { type ChatState, initialState } from "../../state/reducer";
 import { reduceBatch } from "../renderUi/chatReducer";
@@ -7,9 +8,6 @@ import { checkActions, type UiEnv } from "../renderUi/RenderUi";
 import { UiHtml } from "../renderUi/UiHtml";
 import { artifactPng } from "./ArtifactExport";
 import { type Artifact, collectArtifacts } from "./artifacts";
-import { useCapture } from "./Capture";
-import { mermaidSvg } from "./exportFormats";
-import { svgToPng } from "./toPng";
 
 /** Claude scales larger images down anyway, and an image over 5 MB is refused. */
 const MAX_EDGE = 1568;

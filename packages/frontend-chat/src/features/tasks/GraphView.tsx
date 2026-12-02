@@ -6,6 +6,7 @@ import {
    type TaskSummary,
    useStoredValue,
 } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -26,7 +27,6 @@ import {
    useRef,
    useState,
 } from "react";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { dueTone, formatDue } from "./DuePicker";
 import { PREVIEW_SPACE } from "./FloatingPreview";
 import {

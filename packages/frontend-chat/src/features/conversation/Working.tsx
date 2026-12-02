@@ -1,7 +1,7 @@
+import { formatDuration } from "@harness/frontend-kit";
 import { WorkingLoader } from "@harness/ui";
 import { CircleDot } from "lucide-react";
 import { useEffect, useState } from "react";
-import { formatDuration } from "../../lib/time";
 
 /** Always takes its height, so the layout doesn't shift as Turns start and end. */
 export function Working({ since, waiting = false }: { since: number | null; waiting?: boolean }) {

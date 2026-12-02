@@ -193,16 +193,16 @@ export function layerViolation(file: string, target: string): string | null {
 }
 
 /**
- * Pure chat modules that could move to `@harness/api` when a second Frontend lands (paths relative
- * to `frontend-chat/src`): no React, nothing from `state/`. Only the files where this holds.
+ * Pure Frontend modules that could move to `@harness/api` (paths relative to `packages/`, then
+ * `<package>/src/`): no React, nothing from `state/`. Only the files where this holds.
  */
 export const PORTABLE_FILES = [
-   "features/prRefs/prMenu.ts",
-   "features/prRefs/prChip.ts",
-   "features/prompt/commands.ts",
+   "frontend-chat/src/features/prRefs/prMenu.ts",
+   "frontend-kit/src/prRefs/prChip.ts",
+   "frontend-chat/src/features/prompt/commands.ts",
 ];
 
-/** Why a `PORTABLE_FILES` file (relative to `src`) may not import `spec`; null when it may. */
+/** Why a `PORTABLE_FILES` file (relative to its package's `src`) may not import `spec`; null when it may. */
 export function portableViolation(file: string, spec: string): string | null {
    if (spec === "react" || spec === "react-dom" || spec.startsWith("react/"))
       return "portable module must stay React-free";

@@ -1,7 +1,7 @@
 import { cn, Tooltip, useCopied } from "@harness/ui";
 import { Check, Copy, ExternalLink, WrapText } from "lucide-react";
 import type { ReactNode } from "react";
-import { localPref } from "../../lib/localPref";
+import { localPref } from "../lib/localPref";
 
 /** Per-viewer choice (Settings > Appearance, or any code block's wrap button), off by default. */
 const wrapPref = localPref("harness.chat.wrapCode", false);

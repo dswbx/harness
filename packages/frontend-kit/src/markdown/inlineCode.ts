@@ -1,4 +1,4 @@
-import { localPref } from "../../lib/localPref";
+import { localPref } from "../lib/localPref";
 import { highlight, isLanguage } from "./highlight";
 
 type Node = {

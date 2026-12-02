@@ -1,4 +1,5 @@
 import { displayRef, type PrRefKey, prKey } from "@harness/api";
+import { PrChipView, type RegisterEscape, usePrRefs } from "@harness/frontend-kit";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
    $applyNodeReplacement,
@@ -21,7 +22,6 @@ import {
    type Spread,
 } from "lexical";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { PrChipView, type RegisterEscape, usePrRefs } from "./prRefs";
 
 export type SerializedPrRefNode = Spread<
    { owner: string; repo: string; number: number; typed: string },

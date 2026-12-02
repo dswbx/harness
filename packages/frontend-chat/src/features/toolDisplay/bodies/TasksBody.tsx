@@ -1,6 +1,6 @@
 import type { TaskToolSummary } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit";
 import { useContext } from "react";
-import { InlineMarkdown } from "../../markdown/InlineMarkdown";
 import { OpenTask } from "../../tasks/openTask";
 import { StatusIcon } from "../../tasks/StatusMenu";
 import type { Tool } from "../group";

@@ -1,7 +1,7 @@
 import type { PrInfo, PrSearch, PrStore, RepoId } from "@harness/api";
+import type { PrRefs } from "@harness/frontend-kit";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { PrRefs } from "../prRefs/prRefs";
 import { usePrMenu } from "./PromptMenu";
 
 const harness: RepoId = { owner: "dswbx", name: "harness" };

@@ -1,5 +1,4 @@
 import { drawMermaid } from "../markdown/drawMermaid";
-import type { RawNode } from "../renderUi/tools";
 import { standaloneSvg, svgToPng } from "./toPng";
 
 /** One download: a menu entry and how to make the file. */
@@ -48,7 +47,8 @@ export function rowsToMarkdown(rows: string[][]): string {
    return [line(head), line(head.map(() => "---")), ...body.map(line)].join("\n");
 }
 
-const text = (s: string, type: string) => () => Promise.resolve(new Blob([s], { type }));
+/** A download made of text. */
+export const textFile = (s: string, type: string) => () => Promise.resolve(new Blob([s], { type }));
 
 /** Downloads of a table: its Markdown (the source when there is one), CSV, TSV. */
 export function tableFormats(name: string, rows: string[][], markdown?: string): ExportFormat[] {
@@ -56,13 +56,13 @@ export function tableFormats(name: string, rows: string[][], markdown?: string):
       {
          label: "Markdown",
          file: `${name}.md`,
-         blob: text(markdown ?? rowsToMarkdown(rows), "text/markdown"),
+         blob: textFile(markdown ?? rowsToMarkdown(rows), "text/markdown"),
       },
-      { label: "CSV", file: `${name}.csv`, blob: text(rowsToCsv(rows), "text/csv") },
+      { label: "CSV", file: `${name}.csv`, blob: textFile(rowsToCsv(rows), "text/csv") },
       {
          label: "TSV",
          file: `${name}.tsv`,
-         blob: text(rowsToTsv(rows), "text/tab-separated-values"),
+         blob: textFile(rowsToTsv(rows), "text/tab-separated-values"),
       },
    ];
 }
@@ -89,37 +89,8 @@ export function mermaidFormats(name: string, source: string): ExportFormat[] {
          file: `${name}.svg`,
          blob: async () => new Blob([(await mermaidSvg(source)).xml], { type: "image/svg+xml" }),
       },
-      { label: "Mermaid source", file: `${name}.mmd`, blob: text(source, "text/plain") },
+      { label: "Mermaid source", file: `${name}.mmd`, blob: textFile(source, "text/plain") },
    ];
-}
-
-const cellOf = (c: unknown): string =>
-   c && typeof c === "object" ? String((c as { text?: unknown }).text ?? "") : String(c ?? "");
-
-/** What a render_ui tree can also be downloaded as, besides an image: by its root (the data, when it has plain data). */
-export function uiFormats(name: string, root: RawNode): ExportFormat[] {
-   const p = root.props ?? {};
-   if (root.type === "Html" && typeof p.html === "string")
-      return [{ label: "HTML", file: `${name}.html`, blob: text(p.html, "text/html") }];
-   if (root.type === "Table" && Array.isArray(p.columns) && Array.isArray(p.rows)) {
-      const rows = (p.rows as unknown[]).map((r) =>
-         (Array.isArray(r) ? r : ((r as { cells?: unknown[] })?.cells ?? [])).map(cellOf),
-      );
-      return tableFormats(name, [(p.columns as unknown[]).map(String), ...rows]);
-   }
-   if (root.type === "Chart" && Array.isArray(p.data) && typeof p.x === "string") {
-      const series = Array.isArray(p.series) ? (p.series as { key: string }[]) : [];
-      const keys = [p.x, ...series.map((s) => s.key)];
-      const rows = (p.data as Record<string, unknown>[]).map((d) => keys.map((k) => cellOf(d[k])));
-      return [
-         {
-            label: "CSV data",
-            file: `${name}.csv`,
-            blob: text(rowsToCsv([keys, ...rows]), "text/csv"),
-         },
-      ];
-   }
-   return [];
 }
 
 /** A title as a file name: the title itself, without what file systems refuse. */
@@ -130,17 +101,3 @@ export const fileName = (title: string) =>
       .replace(/\s+/g, " ")
       .slice(0, 100)
       .replace(/^[\s.]+|[\s.]+$/g, "") || "artifact";
-
-/** Downloads of a Shared Artifact's content (ADR 0024), besides its picture: the file, or a tree's own formats. */
-export function sharedFormats(
-   name: string,
-   kind: "md" | "html" | "ui",
-   content: string,
-   root: RawNode | null,
-): ExportFormat[] {
-   if (kind === "md")
-      return [{ label: "Markdown", file: `${name}.md`, blob: text(content, "text/markdown") }];
-   if (kind === "html")
-      return [{ label: "HTML", file: `${name}.html`, blob: text(content, "text/html") }];
-   return root ? uiFormats(name, root) : [];
-}

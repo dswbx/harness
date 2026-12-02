@@ -1,8 +1,14 @@
+import {
+   AnsiText,
+   CopyButton,
+   Frame,
+   Highlighted,
+   LinkButton,
+   useWrapCode,
+   WrapButton,
+} from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
 import { type ReactNode, useState } from "react";
-import { AnsiText } from "../markdown/AnsiText";
-import { CopyButton, Frame, LinkButton, useWrapCode, WrapButton } from "../markdown/CodeBlock";
-import { Highlighted } from "../markdown/Highlighted";
 
 export { Frame };
 

@@ -6,10 +6,10 @@ import {
    topicProgress,
    useStoredValue,
 } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit";
 import { Button, cn, ScrollArea } from "@harness/ui";
 import { Check, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { dueTone, formatDue } from "./DuePicker";
 import { PREVIEW_SPACE } from "./FloatingPreview";
 import type { SessionInfo } from "./ListView";

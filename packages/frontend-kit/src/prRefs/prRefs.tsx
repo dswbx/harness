@@ -25,9 +25,9 @@ import {
    useRef,
    useState,
 } from "react";
-import { formatRelativeTime, useNow } from "../../lib/time";
-import { prStateVisual } from "../renderUi/UiPullRequest";
+import { formatRelativeTime, useNow } from "../lib/time";
 import { chipClick, chipOpen, chipPopover, closedChip } from "./prChip";
+import { prStateVisual } from "./prState";
 
 /** `me`: the `gh` user (their PRs come first in the `#` menu). */
 export type PrRefs = { ctx: PrRefContext; store: PrStore; search: PrSearch; me: string | null };

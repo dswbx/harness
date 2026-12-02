@@ -9,6 +9,7 @@ import {
    useStoredValue,
    useTasks,
 } from "@harness/api";
+import { InlineMarkdown, useNow } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -32,9 +33,7 @@ import { ChevronDown, ListTodo, Plus, Search, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OpenSession } from "../../lib/OpenSession";
 import { Segmented } from "../../lib/Segmented";
-import { useNow } from "../../lib/time";
 import type { PanelCtx } from "../../panels/contract";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { FloatingPreview } from "./FloatingPreview";
 import { GraphView, LinesMenu } from "./GraphView";
 import { GroupByMenu, groupByStore } from "./GroupByMenu";

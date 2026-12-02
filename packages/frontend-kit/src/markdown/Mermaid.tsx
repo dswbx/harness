@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { fileName, mermaidFormats } from "../artifacts/exportFormats";
-import { useIsDark } from "../changes/DiffViewer";
+import { useIsDark } from "../lib/theme";
 import { type Drawn, drawMermaid, knownDiagram } from "./drawMermaid";
 import { Expandable } from "./Expandable";
 import { ZoomView } from "./ZoomView";

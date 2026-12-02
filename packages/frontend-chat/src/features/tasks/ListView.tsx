@@ -6,6 +6,7 @@ import {
    type TaskSummary,
    topicProgress,
 } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -38,7 +39,6 @@ import {
    useRef,
    useState,
 } from "react";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { META_CHIP } from "./chips";
 import { dayDate, dueTone } from "./DuePicker";
 import {
