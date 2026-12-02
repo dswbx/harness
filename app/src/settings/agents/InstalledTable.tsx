@@ -48,14 +48,14 @@ export function InstalledTable({
    updates?: AgentUpdatesApi;
 }) {
    return (
-      <Table>
+      <Table className="table-fixed">
          <TableHeader>
             <TableRow className="hover:bg-transparent">
                <TableHead>Agent</TableHead>
-               <TableHead>Accounts</TableHead>
-               <TableHead>Version</TableHead>
-               <TableHead>Status</TableHead>
-               <TableHead className="w-8">
+               <TableHead className="w-24">Accounts</TableHead>
+               <TableHead className="w-60">Version</TableHead>
+               <TableHead className="w-40">Status</TableHead>
+               <TableHead className="w-10">
                   <span className="sr-only">Open</span>
                </TableHead>
             </TableRow>
@@ -101,18 +101,30 @@ export function InstalledTable({
                                     {a.source?.type === "registry" ? "Registry" : "Custom"}
                                  </Badge>
                               </div>
-                              <p className="truncate text-xs text-muted-foreground">
-                                 {a.source?.type === "registry" ? (
-                                    (reg?.install_method ?? "Not in the registry")
-                                 ) : (
-                                    <span className="font-mono">
-                                       {[a.command, ...a.args].join(" ")}
-                                    </span>
-                                 )}
-                              </p>
-                              {errors[key] && (
-                                 <p role="alert" className="line-clamp-2 text-xs text-destructive">
+                              {errors[key] ? (
+                                 <p
+                                    role="alert"
+                                    title={errors[key]}
+                                    className="truncate text-xs text-destructive"
+                                 >
                                     {errors[key]}
+                                 </p>
+                              ) : (
+                                 <p
+                                    className="truncate text-xs text-muted-foreground"
+                                    title={
+                                       a.source?.type === "registry"
+                                          ? undefined
+                                          : [a.command, ...a.args].join(" ")
+                                    }
+                                 >
+                                    {a.source?.type === "registry" ? (
+                                       (reg?.install_method ?? "Not in the registry")
+                                    ) : (
+                                       <span className="font-mono">
+                                          {[a.command, ...a.args].join(" ")}
+                                       </span>
+                                    )}
                                  </p>
                               )}
                            </div>
@@ -120,32 +132,37 @@ export function InstalledTable({
                      </TableCell>
                      <TableCell className="tabular-nums">{own ? own.length : "–"}</TableCell>
                      <TableCell>
-                        <div className="flex flex-col items-start gap-1">
-                           <span className="font-mono text-xs">
+                        <div className="flex min-w-0 flex-col items-start">
+                           <span className="h-4 font-mono text-xs leading-4">
                               {a.version ? `v${a.version}` : "–"}
                            </span>
-                           {job && updates ? (
-                              <UpdateProgress update={job} api={updates} />
-                           ) : installing.has(key) ? (
-                              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                                 <Spinner /> Updating
-                              </span>
-                           ) : held ? (
-                              <Badge variant="outline">Held</Badge>
-                           ) : (
-                              update &&
-                              !listed?.skipped && (
-                                 <Badge variant="secondary">
-                                    <ArrowUp className="size-3" />v{update.version}
-                                 </Badge>
-                              )
-                           )}
+                           {/* Fixed-height slot: every state fits, so rows never change height. */}
+                           <div className="flex h-6 w-full min-w-0 items-center">
+                              {job && updates ? (
+                                 <UpdateProgress update={job} api={updates} />
+                              ) : installing.has(key) ? (
+                                 <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                                    <Spinner /> Updating
+                                 </span>
+                              ) : held ? (
+                                 <Badge variant="outline">Held</Badge>
+                              ) : (
+                                 update &&
+                                 !listed?.skipped && (
+                                    <Badge variant="secondary">
+                                       <ArrowUp className="size-3" />v{update.version}
+                                    </Badge>
+                                 )
+                              )}
+                           </div>
                         </div>
                      </TableCell>
                      <TableCell>
                         <span className="flex items-center gap-2 whitespace-nowrap">
                            <span className={cn("size-2 shrink-0 rounded-full", dot[status.kind])} />
-                           {status.label}
+                           <span className="truncate" title={status.label}>
+                              {status.label}
+                           </span>
                         </span>
                      </TableCell>
                      <TableCell className="text-muted-foreground">

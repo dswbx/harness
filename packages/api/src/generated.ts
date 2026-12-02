@@ -13,6 +13,18 @@ export type AccountHome =
 /**  A folder the user chose (`~` is home). */
 { type: "folder"; path: string };
 
+/**
+ *  The sign-in an Agent's config files name for an account. A hint next to the user's name for
+ *  it, never a secret: only names, no tokens or keys.
+ */
+export type AccountIdentity = {
+	email?: string | null,
+	/**  The organization or team, when the Agent stores one. */
+	org?: string | null,
+	/**  How it signs in, when known (e.g. "API key", "ChatGPT"). */
+	method?: string | null,
+};
+
 /**  An Agent Account as the settings show it. */
 export type AccountInfo = {
 	id: string,
@@ -31,6 +43,8 @@ export type AccountInfo = {
 	sessions: number,
 	/**  Env rows set for this account only. */
 	env_rows: number,
+	/**  Who the account is signed in as, read from the Agent's own config files; `None`: not known. */
+	identity?: AccountIdentity | null,
 };
 
 /**  A Folder Rule: a glob on a Session's source folder (`~` is home) that picks an Agent Account. */

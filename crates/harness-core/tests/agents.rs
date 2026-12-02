@@ -448,6 +448,21 @@ async fn account_of(h: &Harness, sid: &str) -> Option<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_accounts_identity_comes_from_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (fake, _) = fake_with_home(&[]);
+    let h = harness(&dir.path().join("data"), &dir.path().join("none.json"), vec![fake]);
+    let mine = dir.path().join("mine");
+    let own = add_account(&h, "Own", AccountHome::Folder { path: mine.display().to_string() }).await;
+    assert_eq!(accounts(&h).await.iter().find(|a| a.id == own).unwrap().identity, None);
+    std::fs::create_dir_all(&mine).unwrap();
+    let cfg = r#"{"oauthAccount": {"emailAddress": "work@example.com", "organizationName": "Acme"}}"#;
+    std::fs::write(mine.join(".claude.json"), cfg).unwrap();
+    let id = accounts(&h).await.into_iter().find(|a| a.id == own).unwrap().identity.unwrap();
+    assert_eq!((id.email.as_deref(), id.org.as_deref()), (Some("work@example.com"), Some("Acme")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_accounts_folder_and_env_reach_the_agent_and_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");

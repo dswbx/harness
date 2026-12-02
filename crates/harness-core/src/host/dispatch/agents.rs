@@ -104,12 +104,12 @@ impl Harness {
         Ok(CommandResult::AgentsRestarted { restarted, skipped })
     }
 
-    pub(in crate::host) fn cmd_list_agent_accounts(&self) -> anyhow::Result<CommandResult> {
-        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+    pub(in crate::host) async fn cmd_list_agent_accounts(&self) -> anyhow::Result<CommandResult> {
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts().await })
     }
 
     /// Every installed Agent's accounts, with how many unarchived Sessions use each.
-    fn agent_accounts(&self) -> Vec<AgentAccountsInfo> {
+    async fn agent_accounts(&self) -> Vec<AgentAccountsInfo> {
         let mut used: HashMap<String, BTreeMap<String, u32>> = HashMap::new();
         for s in self.sessions.read().values() {
             let m = s.meta();
@@ -117,13 +117,29 @@ impl Harness {
                 *used.entry(m.agent.id).or_default().entry(a).or_default() += 1;
             }
         }
-        self.shared.agents.list().iter().map(|spec| self.shared.agent_prefs.accounts_info(spec, used.get(&spec.id).unwrap_or(&BTreeMap::new()))).collect()
+        let specs = self.shared.agents.list();
+        let mut all: Vec<AgentAccountsInfo> =
+            specs.iter().map(|spec| self.shared.agent_prefs.accounts_info(spec, used.get(&spec.id).unwrap_or(&BTreeMap::new()))).collect();
+        // Who each account is signed in as: reads the Agents' own files.
+        let jobs: Vec<(AgentInfo, Vec<AccountInfo>)> = specs.into_iter().zip(&all).map(|(spec, info)| (spec, info.accounts.clone())).collect();
+        let found = tokio::task::spawn_blocking(move || {
+            jobs.iter().map(|(spec, accs)| accs.iter().map(|a| crate::agent_prefs::account_identity(spec, a)).collect::<Vec<_>>()).collect::<Vec<_>>()
+        })
+        .await;
+        if let Ok(found) = found {
+            for (info, ids) in all.iter_mut().zip(found) {
+                for (acc, id) in info.accounts.iter_mut().zip(ids) {
+                    acc.identity = id;
+                }
+            }
+        }
+        all
     }
 
-    pub(in crate::host) fn cmd_save_agent_account(&self, agent_id: String, account: AgentAccount) -> anyhow::Result<CommandResult> {
+    pub(in crate::host) async fn cmd_save_agent_account(&self, agent_id: String, account: AgentAccount) -> anyhow::Result<CommandResult> {
         let spec = self.installed(&agent_id)?;
         self.shared.agent_prefs.save_account(&spec, account)?;
-        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts().await })
     }
 
     pub(in crate::host) async fn cmd_remove_agent_account(&self, agent_id: String, account_id: String) -> anyhow::Result<CommandResult> {
@@ -138,17 +154,17 @@ impl Harness {
         }
         let shared = self.shared.clone();
         tokio::task::spawn_blocking(move || shared.agent_prefs.remove_account(&agent_id, &account_id)).await??;
-        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts().await })
     }
 
-    pub(in crate::host) fn cmd_set_default_agent_account(&self, agent_id: String, account_id: String) -> anyhow::Result<CommandResult> {
+    pub(in crate::host) async fn cmd_set_default_agent_account(&self, agent_id: String, account_id: String) -> anyhow::Result<CommandResult> {
         self.shared.agent_prefs.set_default_account(&agent_id, &account_id)?;
-        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts().await })
     }
 
-    pub(in crate::host) fn cmd_set_account_rules(&self, agent_id: String, rules: Vec<AccountRule>) -> anyhow::Result<CommandResult> {
+    pub(in crate::host) async fn cmd_set_account_rules(&self, agent_id: String, rules: Vec<AccountRule>) -> anyhow::Result<CommandResult> {
         self.shared.agent_prefs.set_rules(&agent_id, rules)?;
-        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts() })
+        Ok(CommandResult::AgentAccounts { agents: self.agent_accounts().await })
     }
 
     pub(in crate::host) fn cmd_resolve_agent_account(&self, agent_id: String, folder: Option<String>) -> anyhow::Result<CommandResult> {

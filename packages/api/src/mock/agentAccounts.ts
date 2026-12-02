@@ -2,6 +2,7 @@ import { CommandError } from "../errors";
 import type {
    AccountAuth,
    AccountHome,
+   AccountIdentity,
    AccountInfo,
    AccountRule,
    AgentAccount,
@@ -25,9 +26,15 @@ export type MockAccounts = {
    agents: Map<string, AgentState>;
    /** `<agent>/<account>` -> sign-in as last seen. */
    auth: Map<string, { state: AccountAuth; at_ms: number }>;
+   /** `<agent>/<account>` -> who it is signed in as (the core reads the Agent's own files). */
+   identity: Map<string, AccountIdentity>;
 };
 
-export const mockAccounts = (): MockAccounts => ({ agents: new Map(), auth: new Map() });
+export const mockAccounts = (): MockAccounts => ({
+   agents: new Map(),
+   auth: new Map(),
+   identity: new Map(),
+});
 
 const expand = (p: string) => (p === "~" || p.startsWith("~/") ? HOME + p.slice(1) : p);
 
@@ -99,6 +106,7 @@ export function accountsSnapshot(mock: MockTransport): AgentAccountsInfo[] {
                   (x) => !x.archived && x.agent_id === agent.id && x.account_id === a.id,
                ).length,
                env_rows: env.filter((r) => r.account === a.id).length,
+               identity: mock.accounts.identity.get(`${agent.id}/${a.id}`) ?? null,
             };
          }),
       };
@@ -231,4 +239,6 @@ export function seedAccounts(mock: MockTransport) {
    });
    mock.accounts.auth.set("claude-acp/work", { state: "ready", at_ms: now - 3 * 3600_000 });
    mock.accounts.auth.set("claude-acp/personal", { state: "needs_sign_in", at_ms: now - 600_000 });
+   mock.accounts.identity.set("claude-acp/work", { email: "work@example.com", org: "Acme" });
+   mock.accounts.identity.set("claude-acp/personal", { email: "me@example.com" });
 }

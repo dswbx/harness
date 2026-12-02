@@ -7,9 +7,10 @@ import { AgentsPanel } from "../../AgentsPanel";
 
 afterEach(cleanup);
 
-async function setup() {
+async function setup(seed?: (t: MockTransport) => void) {
    const transport = new MockTransport([], [{ id: "chat", name: "Chat", version: "1.0.0" }]);
    transport.seedAgents("demo");
+   seed?.(transport);
    const client = new HarnessClient(transport);
    const onOpenSession = vi.fn();
    const spies = {
@@ -46,15 +47,24 @@ describe("AccountsTab", () => {
       await setup();
       expect(screen.getByRole("tab", { name: /Accounts/ }).textContent).toContain("2");
       const work = card("Work");
-      expect(within(work).getByText("Signed in")).toBeTruthy();
+      expect(within(work).getByText("Signed in as work@example.com · Acme")).toBeTruthy();
       expect(within(work).getByText("Managed by Harness")).toBeTruthy();
       expect(within(work).queryByText("Default")).toBeNull();
       expect(within(work).queryByRole("button", { name: /Sign in/ })).toBeNull();
       const personal = card("Personal");
       expect(within(personal).getByText("Default")).toBeTruthy();
-      expect(within(personal).getByText("Needs sign-in")).toBeTruthy();
+      expect(within(personal).getByText("Needs sign-in · me@example.com")).toBeTruthy();
       expect(within(personal).getByText("Shared with the terminal CLI")).toBeTruthy();
       expect(within(personal).getByRole("button", { name: /Sign in/ })).toBeTruthy();
+   });
+
+   it("the identity line: how it signs in without an email, nothing extra when not known", async () => {
+      await setup((t) => {
+         t.accounts.identity.set("claude-acp/work", { method: "API key" });
+         t.accounts.identity.delete("claude-acp/personal");
+      });
+      expect(within(card("Work")).getByText("Signed in with API key")).toBeTruthy();
+      expect(within(card("Personal")).getByText("Needs sign-in")).toBeTruthy();
    });
 
    it("Add account saves the name and a new managed folder", async () => {

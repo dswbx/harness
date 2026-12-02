@@ -23,7 +23,6 @@ export * from "./primitives/dropdown-menu";
 export * from "./primitives/input";
 export * from "./primitives/popover";
 export * from "./primitives/portal";
-export * from "./primitives/progress";
 export * from "./primitives/scroll-area";
 export * from "./primitives/select";
 export * from "./primitives/separator";

@@ -1,5 +1,6 @@
 import {
    type AccountHome,
+   type AccountIdentity,
    type AccountInfo,
    type AccountRule,
    type AgentAccountsInfo,
@@ -54,6 +55,20 @@ const AUTH: Record<AccountInfo["auth"], string> = {
    needs_sign_in: "Needs sign-in",
    unknown: "Not seen yet",
 };
+
+/** Who the account is signed in as: "you@example.com · Acme", else how ("API key"); null: not known. */
+function identityLabel(id: AccountIdentity | null | undefined): string | null {
+   const who = id?.email || id?.method;
+   return who ? [who, id?.org].filter(Boolean).join(" · ") : null;
+}
+
+/** The sign-in line: "Signed in as you@example.com · Acme", or the status and the identity. */
+function signInLine(acc: AccountInfo): string {
+   const who = identityLabel(acc.identity);
+   if (!who) return AUTH[acc.auth];
+   if (acc.auth === "ready") return `Signed in ${acc.identity?.email ? "as" : "with"} ${who}`;
+   return `${AUTH[acc.auth]} · ${who}`;
+}
 
 /**
  * An Agent's accounts: one card each (sign-in status, config folder, own values, Sessions, a menu),
@@ -284,7 +299,7 @@ function AccountCard({
                   <span className="truncate font-medium">{acc.name}</span>
                   {acc.is_default && <Badge variant="secondary">Default</Badge>}
                </div>
-               <p className="text-xs text-muted-foreground">{AUTH[acc.auth]}</p>
+               <p className="truncate text-xs text-muted-foreground">{signInLine(acc)}</p>
             </div>
             {onSignIn && acc.auth !== "ready" && (
                <Button size="sm" variant="outline" disabled={busy} onClick={onSignIn}>

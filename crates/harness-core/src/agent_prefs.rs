@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::{
-    AccountAuth, AccountHome, AccountInfo, AccountRule, AgentAccount, AgentAccountsInfo, AgentInfo, AgentOptionDef, AgentOptionKind, AgentSource, EnvVar,
-    EnvVarView, UpdatePrefs,
+    AccountAuth, AccountHome, AccountIdentity, AccountInfo, AccountRule, AgentAccount, AgentAccountsInfo, AgentInfo, AgentOptionDef, AgentOptionKind,
+    AgentSource, EnvVar, EnvVarView, UpdatePrefs,
 };
 use crate::library::Secrets;
 use crate::persist::JsonFile;
@@ -198,6 +198,19 @@ pub fn home_env_of(spec: &AgentInfo) -> Option<&'static str> {
 /// `spec`'s own config folder, `~/...` (registry Agents only).
 pub fn default_home_of(spec: &AgentInfo) -> Option<&'static str> {
     registry_id(spec).and_then(crate::agent_quirks::default_home)
+}
+
+/// Who `acc` of `spec` is signed in as, from the Agent's own files in the folder its launch uses:
+/// the account's folder, or for `Inherit` the host's value of the folder var (the Agent inherits
+/// it) or the Agent's default. Reads files: run on the blocking pool.
+pub fn account_identity(spec: &AgentInfo, acc: &AccountInfo) -> Option<AccountIdentity> {
+    let var = home_env_of(spec)?;
+    let user_home = PathBuf::from(std::env::var_os("HOME")?);
+    let folder = match &acc.home {
+        AccountHome::Inherit => std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from),
+        _ => Some(PathBuf::from(acc.home_path.as_deref()?)),
+    };
+    crate::agent_quirks::account_identity(registry_id(spec)?, folder.as_deref(), &user_home)
 }
 
 /// An id safe in a path and a Keychain key: lowercase letters, digits and `-`.
@@ -538,6 +551,7 @@ impl Prefs {
                     id: a.id,
                     name: a.name,
                     home: a.home,
+                    identity: None,
                 }
             })
             .collect();

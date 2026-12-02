@@ -382,6 +382,23 @@ pub struct AccountInfo {
     pub sessions: u32,
     /// Env rows set for this account only.
     pub env_rows: u32,
+    /// Who the account is signed in as, read from the Agent's own config files; `None`: not known.
+    #[serde(default)]
+    pub identity: Option<AccountIdentity>,
+}
+
+/// The sign-in an Agent's config files name for an account. A hint next to the user's name for
+/// it, never a secret: only names, no tokens or keys.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AccountIdentity {
+    #[serde(default)]
+    pub email: Option<String>,
+    /// The organization or team, when the Agent stores one.
+    #[serde(default)]
+    pub org: Option<String>,
+    /// How it signs in, when known (e.g. "API key", "ChatGPT").
+    #[serde(default)]
+    pub method: Option<String>,
 }
 
 /// One Agent's accounts and Folder Rules.
