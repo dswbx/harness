@@ -9,12 +9,13 @@ import { Board } from "./board";
 // Drop and paste of files (plan section 9), through the mock core.
 
 let mock: MockTransport;
+let sid: string;
 let store: CanvasStore;
 let board: Board;
 
 beforeEach(async () => {
    mock = new MockTransport([], []);
-   const sid = await new HarnessClient(mock).createSession({
+   sid = await new HarnessClient(mock).createSession({
       folder: "/tmp/trips",
       agentId: "codex",
       frontendId: "canvas",
@@ -30,6 +31,8 @@ afterEach(() => {
 });
 
 const els = () => store.getSnapshot().doc.elements;
+/** The copied files of this Session (the mock's fixture Sessions have some too). */
+const files = () => [...mock.canvasFiles.keys()].filter((k) => k.startsWith(`${sid}/`));
 const png = () => new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" });
 const center = { x: 1000, y: 500 };
 
@@ -45,7 +48,7 @@ describe("paste", () => {
       expect(board.ui.get().selection).toEqual([img!.id]);
       board.undo();
       expect(els()).toEqual([]);
-      expect(mock.canvasFiles.size).toBe(1);
+      expect(files()).toHaveLength(1);
    });
 
    it("board elements on the clipboard still paste as elements, even with a file next to them", async () => {
@@ -55,7 +58,7 @@ describe("paste", () => {
       const text = board.copy()!;
       await board.pasteFrom(text, [png()], center);
       expect(els().map((e) => e.type)).toEqual(["rect", "rect"]);
-      expect(mock.canvasFiles.size).toBe(0);
+      expect(files()).toHaveLength(0);
    });
 
    it("is not ours without elements or files", () => {
@@ -99,7 +102,7 @@ describe("drop", () => {
       board.select([els()[0]!.id]);
       board.deleteSelection();
       expect(els()).toEqual([]);
-      expect([...mock.canvasFiles.keys()]).toHaveLength(1);
+      expect(files()).toHaveLength(1);
    });
 });
 

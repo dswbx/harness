@@ -149,7 +149,7 @@ One item on a canvas board: a shape, text, arrow, note, terminal, image, file or
 _Avoid_: shape (for all kinds), node, object, item
 
 **Pin**:
-The place of a Side Thread on a canvas board: an Element tied to another Element, a point or an area, which opens that Side Thread (ADR 0033).
+The place of a Side Thread on a canvas board: an Element tied to another Element, a point or an area, which opens that Side Thread. It is made when the first message starts the Side Thread (ADR 0033).
 _Avoid_: marker, side chat (for the pin itself), comment
 
 **Master Chat**:

@@ -301,6 +301,6 @@ describe("mock canvas files", () => {
             { name: "b.png", mime: "image/png", data: big },
          ),
       ).rejects.toThrow("b.png is too large: images can be at most 20 MB");
-      expect(mock.canvasFiles.size).toBe(0);
+      expect([...mock.canvasFiles.keys()].filter((k) => k.startsWith(`${S}/`))).toEqual([]);
    });
 });

@@ -154,7 +154,8 @@ Work happens in these folders:
   - `notes.ts` (`NoteFiles`, one per `CanvasStore`): reads with `PanelSourceRead`, writes the user's edits 300 ms after the last change with the new core command `PanelSourceWrite` (`base_hash` as for `FrontendWrite`; `""`: the file must not exist), and reads again on `PanelSourceChanged`. Unsaved edits win until they are written. A write refused with `conflict` (the Agent wrote first) reloads the file: the Agent's text wins, and the footer says so. A change from outside reloads an open editor (`version`).
   - A new note is a file `panels/canvas/note-<time><random>.md`, made before the element (one undo step). Deleting the element, or undoing its creation, keeps the file. A missing file shows a message; typing makes it again.
   - `terminal` (`elements/TerminalNode.tsx`): a new Session Terminal tab (`terminalOpen`), drawn by the kit's `TerminalView` with `scale` set to the board's zoom once the zoom has not changed for 150 ms. Interact mode focuses xterm; leaving it blurs xterm. Deleting the element does not close the tab (undo brings it back). Tabs live while the app runs: when the element's tab is gone, the element offers "Start a new shell" (a new tab, not an undo step).
-  - Copy, paste and duplicate copy the element: the copy shows the same file or the same shell.
+  - Copy, paste and duplicate copy the element. A note copy gets a new file with a copy of the text (made before the element; one undo step). A terminal copy gets no shell (`terminalId` 0, `NO_TERMINAL`) and offers "Start a new shell" (step 10).
+  - Terminal tabs are numbered from 1 again in each run of the app. So when `CanvasStore` loads, a terminal element whose tab is not open now gets `NO_TERMINAL` (not an undo step), and a new tab never shows in an old element (step 10).
   - Agent: `canvas_get` gives a note `absPath` (its file), and `query` searches the note's text. `canvas_edit` creates a note (`type: "note"`, optional `markdown`; the file is made first, and the answer gives `notes: {id: {path, absPath}}`) and moves or resizes notes and terminals with `update`; it does not create terminals. `canvas_view` draws a note's text and a terminal's frame (no output).
   - Finder: a note is found by its text once read, and its row title is its first line.
   - Fixes found on the way: in dev (StrictMode), `CanvasRequest` answered each request twice, so a `canvas_edit` applied twice. The browser mock was made twice, so the `window.__harnessMock*` hooks went to the unused one.
@@ -253,6 +254,10 @@ Work happens in these folders:
 - The browser mock gets a canvas fixture Session with made-up data only.
 - Preview: run `app-alt-port`, open the canvas Session, check the console.
 - `AGENTS.md` layout section: add `frontend-canvas` and `frontend-kit`.
+- Built (step 10):
+  - The "Trip board" fixture (`packages/api/src/mock/fixtures/canvas.ts`) has one element of each type: rect, ellipse, text, arrows (one with a label), a note (`panels/canvas/note-route.md`), an image (an SVG sketch served as the image's data), a file, a terminal (tab 2, open in the mock), a Master Chat Turn, and two pins with side chats (one resolved). A reload gives the same board.
+  - Fixes: copied notes and terminals (section 5); old terminal links on load (section 5); a receipt's Show centers in the part the Master Chat leaves free (`freeArea`, as the Finder); the Finder stays clear of the style panel (below it when there is room, else left of it); replies the log load brings no longer count as unread (pins and the minimized Master Chat).
+  - `AGENTS.md` already listed both packages (step 2 and 4).
 
 ## 12. Verify
 
@@ -264,12 +269,18 @@ Work happens in these folders:
   - `AddCanvasFiles` name clashes and limits (Rust)
   - `FrontendWrite` `base_hash` conflict (Rust)
 - Frontend Tool tests: `canvas_get`, `canvas_edit` and `canvas_view` through `FrontendRequest`, with the fake agent.
-- Manual checks in the real app (Tauri WebKit), which the spike did not cover:
-  - text editing at 50%, 100% and 200%
-  - xterm selection at zoom
-  - dropping files from Finder
-  - pasting a screenshot
 - `bun run typecheck`, `bun run test`, `bun run check:rust` and `bun run check:generated`.
+- Manual checks for the real Tauri app (WKWebView). The browser mock and the tests cannot check these:
+  - Drop files from the macOS Finder (Tauri paths): images and other files, placed at the drop point.
+  - Paste a screenshot (Cmd+Shift+Ctrl+4, then Cmd+V on the board): an image element.
+  - Open and Show in Finder on a file and an image element; double-click on a file element.
+  - A canvas terminal runs a real shell: type, run a program, `exit`, then "Start a new shell".
+  - xterm text selection in a canvas terminal at 50% and 200% zoom.
+  - A terminal at high zoom (400% and more): the WebGL canvas is not too large or blurry.
+  - Restart the app: a terminal element of the earlier run offers "Start a new shell", and a new terminal does not show in it.
+  - A note round trip: the user types in a note, the Agent changes the file with its Edit tool, the board shows the Agent's text (the watcher and `PanelSourceWrite` with `base_hash`).
+  - Text and label editing at 50%, 100% and 200% zoom in WebKit.
+  - `bun run dev` (StrictMode): one `canvas_edit` applies once (one receipt, no doubled elements).
 
 ## Order
 
@@ -284,7 +295,7 @@ Each phase can land and be tested alone.
 7. Drop and paste images and files (9).
 8. Finder (10).
 9. Note and terminal elements (3.5, 5, 8 notes).
-10. Docs, preview fixture, full verify (11, 12).
+10. Docs, preview fixture, full verify (11, 12). Built.
 
 ## Decisions (accepted 2026-12-02)
 

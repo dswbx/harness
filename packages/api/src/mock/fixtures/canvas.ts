@@ -1,6 +1,12 @@
 import type { MockTransport } from "../mock";
 
-/** A made-up board for the canvas Frontend's fixture Session (`frontend/canvas.json`). */
+/** The terminal element's tab (tab 1 is the Session's first, made on the first list). */
+const TERMINAL_ID = 2;
+
+/**
+ * A made-up board for the canvas Frontend's fixture Session (`frontend/canvas.json`): one element of
+ * each type, and two pins (one resolved).
+ */
 const BOARD = {
    version: 1,
    elements: [
@@ -75,8 +81,125 @@ const BOARD = {
          heads: "end",
          label: "",
       },
+      {
+         id: "n1",
+         type: "note",
+         x: 700,
+         y: 20,
+         w: 320,
+         h: 220,
+         style: {},
+         createdAt: 1764000005000,
+         createdBy: "user",
+         path: "canvas/note-route.md",
+      },
+      {
+         id: "i1",
+         type: "image",
+         x: 80,
+         y: 330,
+         w: 320,
+         h: 200,
+         style: {},
+         createdAt: 1764000006000,
+         createdBy: "user",
+         path: "canvas/files/lake-sketch.png",
+         naturalW: 640,
+         naturalH: 400,
+         crop: null,
+      },
+      {
+         id: "f1",
+         type: "file",
+         x: 440,
+         y: 400,
+         w: 240,
+         h: 64,
+         style: {},
+         createdAt: 1764000007000,
+         createdBy: "user",
+         path: "canvas/files/packing-list.pdf",
+         name: "packing-list.pdf",
+         size: 48213,
+         mime: "application/pdf",
+      },
+      {
+         id: "k1",
+         type: "terminal",
+         x: 760,
+         y: 330,
+         w: 480,
+         h: 260,
+         style: {},
+         createdAt: 1764000008000,
+         createdBy: "user",
+         terminalId: TERMINAL_ID,
+      },
+      {
+         id: "p1",
+         type: "pin",
+         x: 280,
+         y: 56,
+         w: 24,
+         h: 24,
+         style: {},
+         createdAt: 1764000009000,
+         createdBy: "user",
+         threadId: "trip-side-1",
+         anchor: { element: "r1" },
+         title: "How long is day 1?",
+      },
+      {
+         id: "p2",
+         type: "pin",
+         x: 690,
+         y: 486,
+         w: 24,
+         h: 24,
+         style: {},
+         createdAt: 1764000010000,
+         createdBy: "user",
+         threadId: "trip-side-2",
+         anchor: { x: 690, y: 510 },
+         title: "Does the list have a stove?",
+      },
    ],
 };
+
+/** The note `n1`'s Markdown file in `panels/`. */
+const ROUTE_NOTE = `## Route
+
+- Day 1: town to the lake, 42 km
+- Day 2: around the lake, 30 km
+- Day 3: back on the river path
+
+Camp spots: north shore, east bay.
+`;
+
+/** The image `i1`: a made-up sketch, drawn as SVG (the mock has no PNG encoder). */
+const LAKE_SKETCH = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+<rect width="640" height="400" fill="#bfdbfe"/>
+<path d="M0 220 L140 120 L260 210 L380 100 L520 200 L640 140 L640 400 L0 400 Z" fill="#4d7c0f"/>
+<ellipse cx="330" cy="300" rx="230" ry="60" fill="#2563eb"/>
+<path d="M90 300 L130 240 L170 300 Z" fill="#f97316"/>
+<circle cx="540" cy="70" r="34" fill="#fde047"/>
+</svg>`;
+
+/** The side chats of the pins: [thread id, question, reply, resolved]. */
+const SIDE_CHATS: [string, string, string, boolean][] = [
+   [
+      "trip-side-1",
+      "How long is day 1?",
+      "About 42 km with one long climb before the lake. Plan five to six hours with breaks.",
+      false,
+   ],
+   [
+      "trip-side-2",
+      "Does the list have a stove?",
+      "Yes: a small gas stove and two cartridges are on page 2 of the packing list.",
+      true,
+   ],
+];
 
 /** A canvas Session with a small board. */
 export function seedCanvas(mock: MockTransport): void {
@@ -86,4 +209,48 @@ export function seedCanvas(mock: MockTransport): void {
    s.created_ms = Date.now() - 3 * 3600e3;
    s.updated_ms = Date.now() - 1800e3;
    mock.frontendFiles.set(sid, new Map([["canvas.json", `${JSON.stringify(BOARD, null, 2)}\n`]]));
+   mock.panelFiles.set(sid, new Map([["canvas/note-route.md", ROUTE_NOTE]]));
+   mock.canvasFiles.set(`${sid}/canvas/files/lake-sketch.png`, {
+      mime: "image/svg+xml",
+      data: btoa(LAKE_SKETCH),
+   });
+   mock.canvasFiles.set(`${sid}/canvas/files/packing-list.pdf`, {
+      mime: "application/pdf",
+      data: "",
+   });
+   // The terminal element's tab is open in this run.
+   const tabs = mock.tabs(sid);
+   while (tabs.next < TERMINAL_ID) tabs.ids.push(++tabs.next);
+
+   // The Master Chat: one Turn.
+   mock.emit(sid, {
+      type: "TurnStarted",
+      turn_id: "t-trip-1",
+      text: "Plan a three-day bike trip around the lake.",
+   });
+   mock.emit(sid, {
+      type: "AgentMessageChunk",
+      text: "Day 1 rides from town to the lake camp, day 2 goes around the lake, and day 3 comes back on the river path. I put the route in a note on the board.",
+   });
+   mock.emit(sid, { type: "TurnEnded", turn_id: "t-trip-1", stop_reason: "end_turn" });
+
+   // The pins' side chats, one resolved.
+   for (const [id, question, reply, resolved] of SIDE_CHATS) {
+      mock.emit(sid, { type: "ThreadStarted", agent_id: "codex", main: false }, id);
+      mock.emit(
+         sid,
+         { type: "AgentSessionStarted", acp_session_id: `acp-${id}`, boundary: "initial" },
+         id,
+      );
+      mock.emit(sid, { type: "TurnStarted", turn_id: `t-${id}`, text: question }, id);
+      mock.emit(sid, { type: "AgentMessageChunk", text: reply }, id);
+      mock.emit(sid, { type: "TurnEnded", turn_id: `t-${id}`, stop_reason: "end_turn" }, id);
+      if (resolved) mock.emit(sid, { type: "SideThreadResolved", resolved: true }, id);
+   }
+   // Spread over the Session's life, oldest first.
+   const log = mock.logs.get(sid)!;
+   const start = s.created_ms;
+   log.forEach((e, i) => {
+      e.ts_ms = start + (i * (s.updated_ms - start)) / log.length;
+   });
 }
