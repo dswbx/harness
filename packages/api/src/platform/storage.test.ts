@@ -246,6 +246,7 @@ describe("registry", () => {
          "app harness.settings.section",
          "app harness:window-frame:{name}",
          "app harness.panelWindows.reopen",
+         "app harness.canvas.styleCollapsed",
          "session harness.chat.layout.{session}",
          "session harness.chat.dockPanels.{session}",
          "session harness.chat.sideThreads.{session}",

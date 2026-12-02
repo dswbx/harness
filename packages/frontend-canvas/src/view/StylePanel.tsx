@@ -1,4 +1,6 @@
+import { localPref } from "@harness/frontend-kit";
 import { cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
+import { ChevronDown } from "lucide-react";
 import { type ReactNode, useCallback } from "react";
 import { type CanvasElement, COLORS } from "../doc/schema";
 import {
@@ -131,8 +133,12 @@ function keepFinderClear(el: HTMLDivElement | null, minimap: boolean) {
    };
 }
 
-/** Style of the selection; with nothing selected, the style of new elements. */
+/** The panel shows only its title row (for all canvases, across windows). */
+const collapsedPref = localPref("harness.canvas.styleCollapsed", false);
+
+/** Style of the selection; with nothing selected, the style of new elements. Collapsible to its title row. */
 export function StylePanel({ board }: { board: Board }) {
+   const collapsed = collapsedPref.use();
    const minimap = useUi(board.ui, (s) => s.minimap);
    const clearRef = useCallback(
       (el: HTMLDivElement | null) => keepFinderClear(el, minimap),
@@ -156,127 +162,153 @@ export function StylePanel({ board }: { board: Board }) {
          ref={clearRef}
          className={cn(
             PANEL,
-            "absolute top-3 right-[calc(0.75rem+var(--cv-chat-right,0px))] flex w-52 flex-col gap-3 p-3",
+            "absolute top-3 right-[calc(0.75rem+var(--cv-chat-right,0px))] flex flex-col gap-3",
+            collapsed ? "w-auto p-1" : "w-52 p-3 pt-1",
          )}
       >
-         <div className="text-xs text-muted-foreground">
-            {none ? "Style for new elements" : `${els.length} selected`}
-         </div>
-         <Row label="Color">
-            <ToggleGroup
-               type="single"
-               aria-label="Color"
-               value={pick("color") ?? ""}
-               onValueChange={(v) => {
-                  if (v) apply({ color: v as ColorName });
-               }}
-               className="grid h-auto grid-cols-5 gap-1 rounded-none border-0 bg-transparent p-0"
-            >
-               {COLORS.map((c) => (
-                  <Tooltip key={c} content={COLOR_LABEL[c]}>
-                     <ToggleGroupItem
-                        value={c}
-                        aria-label={COLOR_LABEL[c]}
-                        className="size-8 rounded-md px-0 aria-checked:bg-accent"
-                     >
-                        <span
-                           className="size-4 rounded-full"
-                           style={{ background: strokeColor(c) }}
-                        />
-                     </ToggleGroupItem>
-                  </Tooltip>
-               ))}
-            </ToggleGroup>
-         </Row>
-         {has("rect", "ellipse") && (
-            <Row label="Fill">
-               <Seg
-                  label="Fill"
-                  value={pick("fill")}
-                  options={[
-                     ["none", "None"],
-                     ["semi", "Semi"],
-                     ["solid", "Solid"],
-                  ]}
-                  onPick={(fill) => apply({ fill })}
+         <button
+            type="button"
+            aria-expanded={!collapsed}
+            onClick={() => collapsedPref.set(!collapsed)}
+            className={cn(
+               "-mx-1 flex items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
+               collapsed && "mx-0 px-2",
+            )}
+         >
+            {collapsed && (
+               <span
+                  className="size-3 shrink-0 rounded-full"
+                  style={{
+                     background: strokeColor((pick("color") as ColorName | undefined) ?? "white"),
+                  }}
                />
-            </Row>
-         )}
-         {has("rect", "ellipse", "arrow") && (
-            <Row label="Stroke">
-               <Seg
-                  label="Stroke"
-                  value={pick("strokeWidth")}
-                  options={SIZES}
-                  onPick={(strokeWidth) => apply({ strokeWidth })}
-               />
-            </Row>
-         )}
-         {has("rect", "ellipse", "text") && (
-            <Row label="Font size">
-               <Seg
-                  label="Font size"
-                  value={pick("size")}
-                  options={SIZES}
-                  onPick={(size) => apply({ size })}
-               />
-            </Row>
-         )}
-         {has("text") && (
+            )}
+            <span className="flex-1 truncate">
+               {collapsed ? "Style" : none ? "Style for new elements" : `${els.length} selected`}
+            </span>
+            <ChevronDown
+               className={cn("size-3.5 shrink-0 transition-transform", collapsed && "-rotate-90")}
+            />
+         </button>
+         {!collapsed && (
             <>
-               <Row label="Weight">
-                  <Seg
-                     label="Weight"
-                     value={pick("weight")}
-                     options={[
-                        ["normal", "Regular"],
-                        ["bold", <b key="b">Bold</b>],
-                     ]}
-                     onPick={(weight) => apply({ weight })}
-                  />
+               <Row label="Color">
+                  <ToggleGroup
+                     type="single"
+                     aria-label="Color"
+                     value={pick("color") ?? ""}
+                     onValueChange={(v) => {
+                        if (v) apply({ color: v as ColorName });
+                     }}
+                     className="grid h-auto grid-cols-5 gap-1 rounded-none border-0 bg-transparent p-0"
+                  >
+                     {COLORS.map((c) => (
+                        <Tooltip key={c} content={COLOR_LABEL[c]}>
+                           <ToggleGroupItem
+                              value={c}
+                              aria-label={COLOR_LABEL[c]}
+                              className="size-8 rounded-md px-0 aria-checked:bg-accent"
+                           >
+                              <span
+                                 className="size-4 rounded-full"
+                                 style={{ background: strokeColor(c) }}
+                              />
+                           </ToggleGroupItem>
+                        </Tooltip>
+                     ))}
+                  </ToggleGroup>
                </Row>
-               <Row label="Align">
-                  <Seg
-                     label="Align"
-                     value={pick("align")}
-                     options={[
-                        ["start", "Left"],
-                        ["middle", "Center"],
-                        ["end", "Right"],
-                     ]}
-                     onPick={(align) => apply({ align })}
-                  />
-               </Row>
-            </>
-         )}
-         {has("arrow") && (
-            <>
-               {!none && (
-                  <Row label="Line">
+               {has("rect", "ellipse") && (
+                  <Row label="Fill">
                      <Seg
-                        label="Line"
-                        value={pick("bend")}
+                        label="Fill"
+                        value={pick("fill")}
                         options={[
-                           ["straight", "Straight"],
-                           ["curved", "Curved"],
+                           ["none", "None"],
+                           ["semi", "Semi"],
+                           ["solid", "Solid"],
                         ]}
-                        onPick={(v) => apply({ bend: v === "straight" ? 0 : 60 })}
+                        onPick={(fill) => apply({ fill })}
                      />
                   </Row>
                )}
-               <Row label="Heads">
-                  <Seg<Heads>
-                     label="Heads"
-                     value={pick("heads")}
-                     options={[
-                        ["none", "None"],
-                        ["start", "←"],
-                        ["end", "→"],
-                        ["both", "↔"],
-                     ]}
-                     onPick={(heads) => apply({ heads })}
-                  />
-               </Row>
+               {has("rect", "ellipse", "arrow") && (
+                  <Row label="Stroke">
+                     <Seg
+                        label="Stroke"
+                        value={pick("strokeWidth")}
+                        options={SIZES}
+                        onPick={(strokeWidth) => apply({ strokeWidth })}
+                     />
+                  </Row>
+               )}
+               {has("rect", "ellipse", "text") && (
+                  <Row label="Font size">
+                     <Seg
+                        label="Font size"
+                        value={pick("size")}
+                        options={SIZES}
+                        onPick={(size) => apply({ size })}
+                     />
+                  </Row>
+               )}
+               {has("text") && (
+                  <>
+                     <Row label="Weight">
+                        <Seg
+                           label="Weight"
+                           value={pick("weight")}
+                           options={[
+                              ["normal", "Regular"],
+                              ["bold", <b key="b">Bold</b>],
+                           ]}
+                           onPick={(weight) => apply({ weight })}
+                        />
+                     </Row>
+                     <Row label="Align">
+                        <Seg
+                           label="Align"
+                           value={pick("align")}
+                           options={[
+                              ["start", "Left"],
+                              ["middle", "Center"],
+                              ["end", "Right"],
+                           ]}
+                           onPick={(align) => apply({ align })}
+                        />
+                     </Row>
+                  </>
+               )}
+               {has("arrow") && (
+                  <>
+                     {!none && (
+                        <Row label="Line">
+                           <Seg
+                              label="Line"
+                              value={pick("bend")}
+                              options={[
+                                 ["straight", "Straight"],
+                                 ["curved", "Curved"],
+                              ]}
+                              onPick={(v) => apply({ bend: v === "straight" ? 0 : 60 })}
+                           />
+                        </Row>
+                     )}
+                     <Row label="Heads">
+                        <Seg<Heads>
+                           label="Heads"
+                           value={pick("heads")}
+                           options={[
+                              ["none", "None"],
+                              ["start", "←"],
+                              ["end", "→"],
+                              ["both", "↔"],
+                           ]}
+                           onPick={(heads) => apply({ heads })}
+                        />
+                     </Row>
+                  </>
+               )}
             </>
          )}
       </div>
