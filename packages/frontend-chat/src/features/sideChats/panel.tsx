@@ -5,9 +5,8 @@ import {
    addReviewComment,
    clearDraft,
    composerKey,
-   deliverPending,
-   lineCommentIds,
    setReviewComments,
+   startSideThreadWith,
    waitsForUser,
 } from "@harness/frontend-kit";
 import { MessagesSquare } from "lucide-react";
@@ -203,9 +202,9 @@ export const sideChatsPanel = definePanel<SideChatsModel>({
             const title = threadTitle(text) ?? "Side chat";
             // The tab takes its title at once, in place.
             if (draft) setSent((m) => ({ ...m, [draft]: title }));
-            let thread_id: string;
+            let started: Awaited<ReturnType<typeof startSideThreadWith>>;
             try {
-               ({ thread_id } = await api.startSideThread(s));
+               started = await startSideThreadWith(api, s, text, attachments, item);
             } catch (e) {
                setError(errText(e));
                if (draft)
@@ -215,18 +214,7 @@ export const sideChatsPanel = definePanel<SideChatsModel>({
                   });
                throw e;
             }
-            // The message shows in the new tab right away: starting the Agent (and forking) takes a while.
-            const key = composerKey(api.sessionId, thread_id);
-            const send = item
-               ? deliverPending(
-                    key,
-                    item,
-                    0,
-                    () => api.prompt(text, attachments, thread_id, lineCommentIds(item.comments)),
-                    // Its row says it was not sent, with Retry.
-                    () => {},
-                 )
-               : api.prompt(text, attachments, thread_id);
+            const { threadId: thread_id, sent: send } = started;
             // A draft tab that closed meanwhile does not take it: a new tab opens, and shows the panel.
             const own = takesDraftTab(tabsRef.current, draft);
             setSent((m) => ({ ...m, [thread_id]: title }));

@@ -9,11 +9,11 @@ import {
    type ChatState,
    clearDraft,
    composerKey,
-   deliverPending,
    initialState,
    type PendingMessage,
    PromptBox,
    type PromptBoxHandle,
+   startSideThreadWith,
 } from "@harness/frontend-kit";
 import { ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -73,25 +73,23 @@ export function PinComposer({
    useEffect(() => () => clearDraft(composerKey(api.sessionId, DRAFT_ID)), [api.sessionId]);
 
    const send = async (text: string, attachments: AttachmentInput[], item: PendingMessage) => {
-      const { thread_id } = await api.startSideThread({ source });
+      const { threadId, sent } = await startSideThreadWith(
+         api,
+         { source },
+         text,
+         attachments,
+         item,
+      );
       const pin = makePin(
          board.doc(),
          anchor,
-         thread_id,
+         threadId,
          threadTitle(text) ?? "Side chat",
          board.sizes,
       );
       board.apply([{ op: "create", element: pin }], { undoKey: newGestureKey("pin") });
       board.openPin(pin.id);
-      // The message shows in the pin's chat at once: starting the Agent (and forking) takes a while.
-      await deliverPending(
-         composerKey(api.sessionId, thread_id),
-         item,
-         0,
-         () => api.prompt(text, attachments, thread_id),
-         // Its row says it was not sent, with Retry.
-         () => {},
-      );
+      await sent;
    };
 
    return (

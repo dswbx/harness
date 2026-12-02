@@ -94,6 +94,7 @@ export {
    usePendingMessages,
    useSlow,
 } from "./prompt/pendingMessages";
+export { startSideThreadWith } from "./prompt/startSideThread";
 export { deliverPending } from "./prompt/usePendingSend";
 export { PrRefProvider, usePrRefs } from "./prRefs/prRefs";
 export { prStateVisual } from "./prRefs/prState";
