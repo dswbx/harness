@@ -323,7 +323,7 @@ export function Shell({ transport }: { transport: Transport }) {
                <div
                   data-tauri-drag-region
                   className={cn(
-                     "flex h-13 shrink-0 items-center gap-1 pr-2",
+                     "flex h-11 shrink-0 items-center gap-1 pr-2",
                      trafficLights ? "pl-[76px]" : "pl-3",
                   )}
                >
@@ -460,7 +460,7 @@ export function Shell({ transport }: { transport: Transport }) {
                   {/* Overlay header: drag handle without pushing the message down. */}
                   <div
                      data-tauri-drag-region
-                     className="absolute inset-x-0 top-0 flex h-13 items-center pl-5"
+                     className="absolute inset-x-0 top-0 flex h-11 items-center pl-5"
                   >
                      {leading}
                   </div>

@@ -30,7 +30,7 @@ import { SessionDetails } from "../sessions/SessionDetails";
 import { editorName } from "../settings/editorName";
 import { type GitRef, GitRefButton } from "./GitRefButton";
 
-/** Room for the macOS traffic lights (overlay title bar, `trafficLightPosition` in tauri.conf.json: y centers them in the 52px header). */
+/** Room for the macOS traffic lights (overlay title bar, `trafficLightPosition` in tauri.conf.json: y centers them in the 44px header). */
 export const trafficLights = inTauri();
 
 const iconBtn =
@@ -112,7 +112,7 @@ export function SessionHeader({
    return (
       <header
          data-tauri-drag-region
-         className="flex h-13 shrink-0 items-center gap-1 border-b pl-4 islands:border-b-0 pr-1.5"
+         className="flex h-11 shrink-0 items-center gap-1 border-b pl-4 islands:border-b-0 pr-1.5"
       >
          {leading}
          {/* Not a drag region, so the title can be selected and copied. */}
