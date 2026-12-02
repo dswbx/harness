@@ -91,12 +91,20 @@ export const frontendFilesHandlers = {
       if (c === undefined) throw new CommandError("internal", `no such image: ${cmd.path}`);
       return { type: "Attachment", mime: "image/svg+xml", data: btoa(c) };
    },
+   FrontendReadFile: (mock, cmd) => {
+      mock.session(cmd.session_id);
+      const content = mock.frontendFiles.get(cmd.session_id)?.get(cmd.path) ?? null;
+      return { type: "FrontendFile", content, hash: content === null ? "" : mockHash(content) };
+   },
    FrontendWrite: (mock, cmd) => {
       mock.session(cmd.session_id);
-      const m = mock.frontendFiles.get(cmd.session_id) ?? new Map();
-      m.set(cmd.path, cmd.content);
-      mock.frontendFiles.set(cmd.session_id, m);
-      return { type: "Ok" };
+      if (cmd.base_hash != null) {
+         const cur = mock.frontendFiles.get(cmd.session_id)?.get(cmd.path);
+         if (cmd.base_hash !== (cur === undefined ? "" : mockHash(cur)))
+            throw new CommandError("conflict", `${cmd.path} changed elsewhere: reload it`);
+      }
+      mock.writeFrontendFile(cmd.session_id, cmd.path, cmd.content);
+      return { type: "FrontendHash", hash: mockHash(cmd.content) };
    },
    FrontendList: (mock, cmd) => {
       const dir = (cmd.dir ?? "").replace(/^\/|\/$/g, "");

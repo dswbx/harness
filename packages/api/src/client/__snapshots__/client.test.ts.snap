@@ -346,6 +346,13 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "FrontendRead",
     },
   ],
+  "frontendReadFile": [
+    {
+      "path": "p",
+      "session_id": "s1",
+      "type": "FrontendReadFile",
+    },
+  ],
   "frontendReadImage": [
     {
       "path": "p",
@@ -355,6 +362,7 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
   ],
   "frontendWrite": [
     {
+      "base_hash": "h0",
       "content": "c",
       "path": "p",
       "session_id": "s1",

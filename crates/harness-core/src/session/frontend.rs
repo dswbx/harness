@@ -310,14 +310,50 @@ impl Session {
         Ok((mime.to_owned(), base64::engine::general_purpose::STANDARD.encode(std::fs::read(&p)?)))
     }
 
-    pub fn frontend_write(&self, rel: &str, content: &str) -> anyhow::Result<()> {
+    /// Writes a file in `frontend/` and returns its hash. With `base_hash`, refuses (`conflict`)
+    /// when the file's hash is no longer it (`""`: the file must not exist).
+    pub fn frontend_write(&self, rel: &str, content: &str, base_hash: Option<&str>) -> anyhow::Result<String> {
         let path = self.frontend_path(rel)?;
         if rel.trim().is_empty() {
             return Err(crate::error::invalid("path is required"));
         }
+        let _guard = self.frontend_write_lock.lock();
+        if let Some(base) = base_hash
+            && base != read_hashed(&path)?.1
+        {
+            return Err(crate::error::conflict(format!("{rel} changed elsewhere: reload it")));
+        }
         std::fs::create_dir_all(crate::fsutil::parent_of(&path)?)?;
         crate::fsutil::write_atomic(&path, content.as_bytes())?;
-        Ok(())
+        Ok(hash(content))
+    }
+
+    /// A file in `frontend/` and its hash; `(None, "")` when it does not exist. Starts watching
+    /// `frontend/` so windows hear of changes (`FrontendFileChanged`).
+    pub fn frontend_read_file(&self, rel: &str) -> anyhow::Result<(Option<String>, String)> {
+        let path = self.frontend_path(rel)?;
+        self.watch_frontend();
+        read_hashed(&path)
+    }
+
+    /// Starts the watch on `frontend/` once; a failure is only logged (windows still re-read on focus).
+    fn watch_frontend(&self) {
+        let mut watch = self.frontend_watch.lock();
+        if watch.is_some() {
+            return;
+        }
+        let dir = match self.frontend_root() {
+            Ok(d) => d,
+            Err(e) => return tracing::warn!("watching frontend/ of {}: {e:#}", self.dir.display()),
+        };
+        let shared = self.shared.clone();
+        let session_id = self.id();
+        let emit = move |path: String| shared.app_events.emit(crate::api::AppEvent::FrontendFileChanged { session_id: session_id.clone(), path });
+        let accept = |name: &str| (!is_temp_file(name)).then(|| name.to_owned());
+        match crate::panels::watch_with(&dir, crate::panels::DEBOUNCE, accept, emit) {
+            Ok(w) => *watch = Some(w),
+            Err(e) => tracing::warn!("watching {}: {e:#}", dir.display()),
+        }
     }
 
     pub fn frontend_list(&self, rel: &str) -> anyhow::Result<Vec<String>> {
@@ -357,5 +393,45 @@ mod frontend_request_tests {
         let wait = requests.wait(Duration::from_secs(60), |_| {});
         assert!(tokio::time::timeout(Duration::from_millis(1), wait).await.is_err());
         assert!(requests.0.lock().is_empty());
+    }
+}
+
+/// sha256 of `content` (hex).
+fn hash(content: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(content.as_bytes()))
+}
+
+/// A file's text and hash; `(None, "")` when it does not exist.
+fn read_hashed(path: &Path) -> anyhow::Result<(Option<String>, String)> {
+    match std::fs::read_to_string(path) {
+        Ok(c) => {
+            let h = hash(&c);
+            Ok((Some(c), h))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((None, String::new())),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// A temp file of `fsutil::write_atomic` (`<name>.tmp<pid>-<n>`): not a change of its own.
+fn is_temp_file(name: &str) -> bool {
+    let leaf = name.rsplit('/').next().unwrap_or(name);
+    leaf.rsplit_once(".tmp").is_some_and(|(_, rest)| {
+        rest.split_once('-').is_some_and(|(pid, n)| !pid.is_empty() && !n.is_empty() && pid.bytes().chain(n.bytes()).all(|b| b.is_ascii_digit()))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_temp_file;
+
+    #[test]
+    fn temp_files_of_write_atomic_are_skipped() {
+        assert!(is_temp_file("canvas.json.tmp123-0"));
+        assert!(is_temp_file("sub/a.tmp1-22"));
+        assert!(!is_temp_file("canvas.json"));
+        assert!(!is_temp_file("notes.tmp"));
+        assert!(!is_temp_file("a.tmpx-1"));
     }
 }

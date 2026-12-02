@@ -21,6 +21,7 @@
       },
       "packages/frontend-canvas": {
          "project": ["src/**/*.{ts,tsx}"],
+         "ignore": ["**/*.test.{ts,tsx}"],
          "ignoreDependencies": ["@xyflow/react"]
       },
       "packages/ui": {

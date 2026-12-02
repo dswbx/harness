@@ -205,7 +205,22 @@ export interface SessionApi {
    answerFrontendRequest(requestId: string, answer: FrontendAnswer): Promise<void>;
    /** An image in `frontend/` as base64, e.g. a Frontend Tool call's copied image. */
    frontendReadImage(path: string): Promise<{ mime: string; data: string }>;
-   frontendWrite(path: string, content: string): Promise<void>;
+   /**
+    * Writes a file of `frontend/` and returns its new hash. `baseHash`: the `hash` the caller loaded
+    * (`""` when the file was missing); refused (`conflict`) when the file changed since. Without it
+    * the write always wins.
+    */
+   frontendWrite(path: string, content: string, baseHash?: string | null): Promise<string>;
+   /**
+    * A file of `frontend/` with its hash (sha256): `content` null and `hash` `""` when it does not
+    * exist. Starts the watch that sends `frontendFileChanged`.
+    */
+   frontendReadFile(path: string): Promise<{ content: string | null; hash: string }>;
+   /**
+    * Calls back with the path (relative to `frontend/`) of each file that changed, once per burst of
+    * writes, the app's own writes included: compare hashes to skip those. Needs a `frontendReadFile` first.
+    */
+   frontendFileChanged(onChange: (path: string) => void): Promise<Unsubscribe>;
    /** Files under `dir` (recursive, relative to `frontend/`). */
    frontendList(dir?: string): Promise<string[]>;
    /** For an AuthRequired method of kind "agent": the Agent runs its own sign-in (often a browser). */

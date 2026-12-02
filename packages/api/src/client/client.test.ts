@@ -54,6 +54,8 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    RemoveNoteImage: { type: "Note", note },
    ReadImageFile: { type: "Attachment", mime: "image/png", data: "eA==" },
    FrontendReadImage: { type: "Attachment", mime: "image/png", data: "eA==" },
+   FrontendReadFile: { type: "FrontendFile", content: null, hash: "" },
+   FrontendWrite: { type: "FrontendHash", hash: "h" },
    StartSideThread: { type: "ThreadStarted", thread_id: "t2", forked: false },
    ListSessions: { type: "Sessions", sessions: [] },
    GitStatus: { type: "GitStatus", status: { files: [] } as never },
@@ -124,6 +126,7 @@ type Plain = Exclude<
    | "subscribe"
    | "readLogPage"
    | "panelSourceChanged"
+   | "frontendFileChanged"
    | "terminalsChanged"
    | "terminalAttach"
    | "sharedChanged"
@@ -174,7 +177,8 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    reportFrontendError: (a) => a.reportFrontendError("t", "i", "m"),
    answerFrontendRequest: (a) => a.answerFrontendRequest("r", { text: "t" }),
    frontendReadImage: (a) => a.frontendReadImage("p"),
-   frontendWrite: (a) => a.frontendWrite("p", "c"),
+   frontendWrite: (a) => a.frontendWrite("p", "c", "h0"),
+   frontendReadFile: (a) => a.frontendReadFile("p"),
    frontendList: (a) => a.frontendList(),
    authenticate: (a) => a.authenticate("m"),
    openAuthTerminal: (a) => a.openAuthTerminal("m"),

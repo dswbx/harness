@@ -128,6 +128,13 @@ pub enum Command {
         session_id: SessionId,
         path: String,
     },
+    /// Reads a file of the Session's Frontend state with its hash (sha256, hex): `content` null and
+    /// `hash` empty when the file does not exist. Pass `hash` back as `FrontendWrite::base_hash`.
+    /// Starts the watch on `frontend/` that sends `FrontendFileChanged`.
+    FrontendReadFile {
+        session_id: SessionId,
+        path: String,
+    },
     /// Reads a file-backed panel's source (ADR 0023): `name` is relative to the Session's
     /// `panels/` folder and must stay inside it. Starts the watch that sends `PanelSourceChanged`.
     PanelSourceRead {
@@ -278,10 +285,15 @@ pub enum Command {
         session_id: SessionId,
         path: String,
     },
+    /// Writes a file of the Session's Frontend state; returns its new hash (`FrontendHash`).
+    /// Refused (`conflict`) when `base_hash` is set and the file's hash is no longer it (empty: the
+    /// file must not exist); without it the write always wins.
     FrontendWrite {
         session_id: SessionId,
         path: String,
         content: String,
+        #[serde(default)]
+        base_hash: Option<String>,
     },
     /// Files under `dir` (recursive, relative to `frontend/`).
     FrontendList {
@@ -779,4 +791,16 @@ pub struct Attachment {
 pub enum AttachmentKind {
     Image,
     File,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Command;
+
+    /// A `FrontendWrite` from before `base_hash` still parses, as a write that always wins.
+    #[test]
+    fn frontend_write_without_base_hash_parses() {
+        let cmd: Command = serde_json::from_str(r#"{"type":"FrontendWrite","session_id":"s1","path":"canvas.json","content":"{}"}"#).unwrap();
+        assert!(matches!(cmd, Command::FrontendWrite { base_hash: None, .. }));
+    }
 }

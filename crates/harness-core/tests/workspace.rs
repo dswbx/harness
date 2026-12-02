@@ -510,7 +510,7 @@ async fn frontend_paths_resolve_links_and_stay_below_the_frontend_dir() {
     std::os::unix::fs::symlink(outside.join("o.txt"), fe.join("a_link_that_leaves.txt")).unwrap();
 
     let read = |p: &str| h.execute(Command::FrontendRead { session_id: sid.clone(), path: p.into() });
-    let write = |p: &str| h.execute(Command::FrontendWrite { session_id: sid.clone(), path: p.into(), content: "w".into() });
+    let write = |p: &str| h.execute(Command::FrontendWrite { session_id: sid.clone(), path: p.into(), content: "w".into(), base_hash: None });
     assert!(read("sub/in.txt").await.is_ok());
     assert!(read("inner/in.txt").await.is_ok(), "a link that stays inside");
     assert!(write("inner/new.txt").await.is_ok());
@@ -545,4 +545,81 @@ async fn frontend_list_does_not_follow_links() {
     std::os::unix::fs::symlink(fe.join("a"), fe.join("a2")).unwrap();
     let CommandResult::Files { files } = h.execute(Command::FrontendList { session_id: sid.clone(), dir: String::new() }).await.unwrap() else { panic!() };
     assert_eq!(files, vec!["a/back", "a/f.txt", "a2"]);
+}
+
+#[tokio::test]
+async fn frontend_write_checks_base_hash() {
+    use harness_core::api::ErrorCode;
+    let (_dir, repo, data) = repo();
+    let h = harness(&data);
+    let sid = create(&h, &repo, None, false).await.unwrap();
+    let read = || h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "canvas.json".into() });
+    let write = |content: &str, base_hash: Option<&str>| {
+        h.execute(Command::FrontendWrite { session_id: sid.clone(), path: "canvas.json".into(), content: content.into(), base_hash: base_hash.map(Into::into) })
+    };
+    let hash_of = |r: CommandResult| match r {
+        CommandResult::FrontendHash { hash } => hash,
+        CommandResult::FrontendFile { hash, .. } => hash,
+        other => panic!("{other:?}"),
+    };
+
+    // A missing file reads as no content and an empty hash; "" as base expects it to be missing.
+    let CommandResult::FrontendFile { content, hash } = read().await.unwrap() else { panic!() };
+    assert_eq!((content, hash.as_str()), (None, ""));
+    let h1 = hash_of(write("one", Some("")).await.unwrap());
+    assert_eq!(h1.len(), 64);
+    let CommandResult::FrontendFile { content, hash } = read().await.unwrap() else { panic!() };
+    assert_eq!((content.as_deref(), hash.as_str()), (Some("one"), h1.as_str()));
+
+    // A matching hash is accepted; a stale one is refused and the file keeps the newer content.
+    let h2 = hash_of(write("two", Some(&h1)).await.unwrap());
+    let e = write("three", Some(&h1)).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "{e}");
+    assert_eq!(hash_of(read().await.unwrap()), h2);
+    let e = write("again", Some("")).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "an existing file is not missing");
+
+    // Without a base hash the write always wins.
+    let h3 = hash_of(write("four", None).await.unwrap());
+    let CommandResult::FrontendFile { content, hash } = read().await.unwrap() else { panic!() };
+    assert_eq!((content.as_deref(), hash), (Some("four"), h3));
+    assert!(h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "../session.json".into() }).await.is_err());
+}
+
+#[tokio::test]
+async fn frontend_file_change_is_reported() {
+    use harness_core::api::AppEvent;
+    use std::sync::Mutex;
+    let (_dir, repo, data) = repo();
+    let h = harness(&data);
+    let sid = create(&h, &repo, None, false).await.unwrap();
+    let fe = data.join("sessions").join(&sid).join("frontend");
+    let changed = Arc::new(Mutex::new(Vec::new()));
+    let c = changed.clone();
+    let s = sid.clone();
+    h.subscribe_app(Box::new(move |e: &AppEvent| {
+        if let AppEvent::FrontendFileChanged { session_id, path } = e
+            && *session_id == s
+        {
+            c.lock().unwrap().push(path.clone());
+        }
+        true
+    }));
+
+    // No watch before a Frontend read a file.
+    std::fs::write(fe.join("canvas.json"), "{}").unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(changed.lock().unwrap().is_empty());
+
+    h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "canvas.json".into() }).await.unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    std::fs::write(fe.join("canvas.json"), r#"{"version":1,"elements":[]}"#).unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(*changed.lock().unwrap(), vec!["canvas.json".to_owned()]);
+
+    // An app write is reported too (the client compares hashes); its temp file is not.
+    changed.lock().unwrap().clear();
+    h.execute(Command::FrontendWrite { session_id: sid.clone(), path: "canvas.json".into(), content: "{}".into(), base_hash: None }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(*changed.lock().unwrap(), vec!["canvas.json".to_owned()]);
 }

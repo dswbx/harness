@@ -88,6 +88,7 @@ const table: Record<Command["type"], () => Command> = {
    EditPanel: () => ({ type: "EditPanel", session_id: S, item_id: "i", title: "T", icon: null }),
    DeletePanel: () => ({ type: "DeletePanel", session_id: S, item_id: "i" }),
    FrontendWrite: () => ({ type: "FrontendWrite", session_id: S, path: "a.txt", content: "x" }),
+   FrontendReadFile: () => ({ type: "FrontendReadFile", session_id: S, path: "a.txt" }),
    FrontendList: () => ({ type: "FrontendList", session_id: S }),
    ListBranches: () => ({ type: "ListBranches", folder: "/tmp/x" }),
    FolderGitDiff: () => ({ type: "FolderGitDiff", folder: "/tmp/x", from: null, to: null }),

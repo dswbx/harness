@@ -108,6 +108,12 @@ Work happens in these folders:
 - `CanvasStore`, one per Session in a webview: holds the document in memory, writes with a debounce (about 300 ms), and reloads when the file changes outside the store. Both the View and the `Request` component use it.
 - File changes: add `AppEvent::FrontendFileChanged { session_id, path }`, using the generic `panels.rs` watcher on `frontend/canvas.json`. It is live only and not logged. Today the watcher is wired only to `panels/`.
 - Old data must keep loading, because the app is published. Add a fixture test for the v1 format now, and one for each later version.
+- Built (step 2):
+  - `FrontendReadFile { session_id, path }` returns `FrontendFile { content, hash }` (`content` null and `hash` `""` when the file is missing). The first call starts the `frontend/` watch. `FrontendRead` is unchanged.
+  - `FrontendWrite` has an optional `base_hash` (`""` means the file must not exist) and returns `FrontendHash { hash }`.
+  - `FrontendFileChanged` also fires for the app's own writes. `CanvasStore` re-reads and skips the event when the hash is the one it wrote or read.
+  - The watch stops in `stop_processes` and when the Session files are removed.
+  - A file that does not parse, or that a newer version wrote, is never overwritten. The View shows the error. "Keep a copy and start over" (`CanvasStore.recover`) first copies it to `frontend/canvas.broken-<ms>.json`, then writes the document in memory.
 
 ## 5. Canvas View (port the spike)
 

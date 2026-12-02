@@ -36,6 +36,8 @@ declare global {
       ) => Promise<FrontendAnswer>;
       /** Manual testing in the browser mock: writes a panel source file, as the Agent's Edit would. */
       __harnessMockPanelWrite?: (sessionId: string, name: string, content: string) => void;
+      /** Writes a file of a mock Session's `frontend/` as if from outside the app (e.g. the Agent). */
+      __harnessMockFrontendWrite?: (sessionId: string, path: string, content: string) => void;
       /** Manual testing in the browser mock: writes a Shared Artifact's content, as an editor would. */
       __harnessMockSharedWrite?: (id: string, content: string) => void;
    }
@@ -157,6 +159,8 @@ export class MockTransport implements Transport {
             this.panelMtimes.set(`${sessionId}/${name}`, Date.now());
             this.emitApp({ type: "PanelSourceChanged", session_id: sessionId, name });
          };
+         window.__harnessMockFrontendWrite = (sessionId, path, content) =>
+            this.writeFrontendFile(sessionId, path, content);
          window.__harnessMockSharedWrite = (id, content) => {
             const a = this.shared.get(id);
             if (!a) return;
@@ -307,6 +311,17 @@ export class MockTransport implements Transport {
          c: Command,
       ) => Promise<CommandResult> | CommandResult;
       return handle(this, cmd);
+   }
+
+   /**
+    * Writes a file of a Session's `frontend/` and sends `FrontendFileChanged`, like the core's watcher
+    * (which reports the app's own writes too). Tests call it to write from outside. @internal
+    */
+   writeFrontendFile(sessionId: string, path: string, content: string) {
+      const m = this.frontendFiles.get(sessionId) ?? new Map<string, string>();
+      m.set(path, content);
+      this.frontendFiles.set(sessionId, m);
+      this.emitApp({ type: "FrontendFileChanged", session_id: sessionId, path });
    }
 
    /** @internal */

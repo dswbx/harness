@@ -340,9 +340,9 @@ async fn frontend_tool_is_validated_and_stored() {
     assert_eq!(serde_json::from_str::<serde_json::Value>(&content).unwrap()["title"], "Hi");
     let CommandResult::Files { files } = h.execute(Command::FrontendList { session_id: sid.clone(), dir: String::new() }).await.unwrap() else { panic!() };
     assert_eq!(files, vec![copy, path]);
-    h.execute(Command::FrontendWrite { session_id: sid.clone(), path: "state/view.json".into(), content: "{}".into() }).await.unwrap();
+    h.execute(Command::FrontendWrite { session_id: sid.clone(), path: "state/view.json".into(), content: "{}".into(), base_hash: None }).await.unwrap();
     assert!(h.execute(Command::FrontendRead { session_id: sid.clone(), path: "../session.json".into() }).await.is_err());
-    assert!(h.execute(Command::FrontendWrite { session_id: sid.clone(), path: "/tmp/x".into(), content: "".into() }).await.is_err());
+    assert!(h.execute(Command::FrontendWrite { session_id: sid.clone(), path: "/tmp/x".into(), content: "".into(), base_hash: None }).await.is_err());
 }
 
 /// Registers a Frontend Tool that `replies`, and answers each `FrontendRequest` with all of `answers`

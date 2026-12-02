@@ -48,6 +48,10 @@ pub struct Session {
     frontend_requests: FrontendRequests,
     /// Watches `panels/` once a window read a source file from it (ADR 0023).
     panels_watch: parking_lot::Mutex<Option<crate::panels::Watcher>>,
+    /// Serializes Frontend file writes (check `base_hash`, then write).
+    frontend_write_lock: parking_lot::Mutex<()>,
+    /// Watches `frontend/` once a window read a file with `FrontendReadFile`.
+    frontend_watch: parking_lot::Mutex<Option<crate::panels::Watcher>>,
 }
 
 impl Session {
@@ -239,6 +243,8 @@ impl Session {
             note_lock: Default::default(),
             frontend_requests: Default::default(),
             panels_watch: Default::default(),
+            frontend_write_lock: Default::default(),
+            frontend_watch: Default::default(),
         }
     }
 
@@ -479,6 +485,7 @@ impl Session {
         // Stop the log first: an Agent's late exit must not write into the directory being removed.
         self.log.close();
         self.panels_watch.lock().take();
+        self.frontend_watch.lock().take();
         std::fs::remove_dir_all(&self.dir)?;
         let folder = Path::new(&m.folder);
         if m.quick && folder.file_name().is_some_and(|n| n == m.id.as_str()) && folder.exists() {
@@ -621,10 +628,11 @@ impl Session {
         &self.jobs
     }
 
-    /// Stops what runs for the Session: its job watchers and its Agent process. The one path for
+    /// Stops what runs for the Session: its job watchers, its `frontend/` watch and its Agent process. The one path for
     /// archive and delete (shutdown stops them in `shutdown_stop`, which also waits).
     pub(crate) fn stop_processes(&self, reason: &str) {
         self.jobs.stop_all();
+        self.frontend_watch.lock().take();
         self.agent.shutdown(reason);
     }
 

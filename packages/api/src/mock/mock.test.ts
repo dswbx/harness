@@ -869,3 +869,27 @@ describe("MockTransport.readLogPage like the core", () => {
       );
    });
 });
+
+describe("MockTransport Frontend files", () => {
+   it("hashes, refuses a stale base hash and reports changes", async () => {
+      const transport = new MockTransport([], []);
+      const sid = await new HarnessClient(transport).createSession({
+         folder: "/tmp/x",
+         agentId: "codex",
+         frontendId: "canvas",
+      });
+      const api = createSessionApi(transport, sid);
+      const changed: string[] = [];
+      await api.frontendFileChanged((p) => changed.push(p));
+      expect(await api.frontendReadFile("canvas.json")).toEqual({ content: null, hash: "" });
+      const h1 = await api.frontendWrite("canvas.json", "one", "");
+      expect(await api.frontendReadFile("canvas.json")).toEqual({ content: "one", hash: h1 });
+      await expect(api.frontendWrite("canvas.json", "two", "")).rejects.toMatchObject({
+         code: "conflict",
+      });
+      const h2 = await api.frontendWrite("canvas.json", "two", h1);
+      await expect(api.frontendWrite("canvas.json", "x", h1)).rejects.toBeInstanceOf(CommandError);
+      expect(await api.frontendWrite("canvas.json", "three")).not.toBe(h2);
+      expect(changed).toEqual(["canvas.json", "canvas.json", "canvas.json"]);
+   });
+});

@@ -48,6 +48,12 @@ title_explicit: boolean } |
  */
 { type: "PanelSourceChanged"; session_id: string; name: string } | 
 /**
+ *  A file in the Session's `frontend/` folder changed (`path` relative to it), by the app or
+ *  from outside: windows that show it re-read it and compare hashes. Sent once per burst of
+ *  writes, after a Frontend read a file with `FrontendReadFile`. Live only and not logged.
+ */
+{ type: "FrontendFileChanged"; session_id: string; path: string } | 
+/**
  *  A Shared Artifact's content, state or meta changed (ADR 0024): Views showing it re-read it.
  *  Live only, not logged.
  */
@@ -235,6 +241,12 @@ mcp_servers?: string[] } | { type: "ListMcpServers" } |
 /**  Reads a file of the Session's Frontend state (`frontend/` in the Session Directory). */
 { type: "FrontendRead"; session_id: string; path: string } | 
 /**
+ *  Reads a file of the Session's Frontend state with its hash (sha256, hex): `content` null and
+ *  `hash` empty when the file does not exist. Pass `hash` back as `FrontendWrite::base_hash`.
+ *  Starts the watch on `frontend/` that sends `FrontendFileChanged`.
+ */
+{ type: "FrontendReadFile"; session_id: string; path: string } | 
+/**
  *  Reads a file-backed panel's source (ADR 0023): `name` is relative to the Session's
  *  `panels/` folder and must stay inside it. Starts the watch that sends `PanelSourceChanged`.
  */
@@ -327,7 +339,13 @@ mcp_servers?: string[] } | { type: "ListMcpServers" } |
  */
 { type: "DeletePanel"; session_id: string; item_id: string } | 
 /**  An image in `frontend/` (base64), e.g. one a Frontend Tool call named. */
-{ type: "FrontendReadImage"; session_id: string; path: string } | { type: "FrontendWrite"; session_id: string; path: string; content: string } | 
+{ type: "FrontendReadImage"; session_id: string; path: string } | 
+/**
+ *  Writes a file of the Session's Frontend state; returns its new hash (`FrontendHash`).
+ *  Refused (`conflict`) when `base_hash` is set and the file's hash is no longer it (empty: the
+ *  file must not exist); without it the write always wins.
+ */
+{ type: "FrontendWrite"; session_id: string; path: string; content: string; base_hash?: string | null } | 
 /**  Files under `dir` (recursive, relative to `frontend/`). */
 { type: "FrontendList"; session_id: string; dir?: string } | 
 /**  Branches of the repository containing `folder`. */
@@ -559,6 +577,13 @@ export type CommandResult = { type: "Ok" } |
 { type: "ThreadStarted"; thread_id: string; forked: boolean } | { type: "Branches"; branches: Branches } | { type: "PullRequests"; prs: PullRequest[] } | 
 /**  `me`: the `gh` user, None when `gh` is not signed in. */
 { type: "PrContext"; session_repo: RepoId | null; known_repos: KnownRepo[]; me: string | null } | { type: "PrLookup"; prs: (PrInfo | null)[] } | { type: "PrSearch"; prs: PrInfo[] } | { type: "BranchPr"; repo: RepoId | null; pr: PrInfo | null; base: string | null } | { type: "GitStatus"; status: GitStatus } | { type: "GitLog"; commits: Commit[] } | { type: "Terminals"; terminals: TerminalInfo[] } | { type: "TerminalOpened"; terminal_id: number } | { type: "Diff"; diff: Diff } | { type: "Committed"; commit: string } | { type: "McpServers"; servers: McpServerDef[] } | { type: "McpServerSaved"; server: McpServerDef } | { type: "FileContent"; content: string } | 
+/**
+ *  A file of the Session's Frontend state (`FrontendReadFile`): `content` null and `hash` empty
+ *  when it does not exist; else `hash` is the sha256 of `content` (hex).
+ */
+{ type: "FrontendFile"; content: string | null; hash: string } | 
+/**  The hash of a Frontend file just written (`FrontendWrite`), as `FrontendFile::hash`. */
+{ type: "FrontendHash"; hash: string } | 
 /**
  *  A panel source file; `hash`: sha256 of `content` (hex), to skip re-renders when unchanged;
  *  `mtime_ms`: when the file was last written (ms epoch, 0 when unknown); `path`: the file,

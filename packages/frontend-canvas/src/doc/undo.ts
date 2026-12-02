@@ -1,0 +1,57 @@
+import { applyOps, type Op } from "./ops";
+import type { CanvasDoc } from "./schema";
+
+/** How many undo steps are kept. */
+const LIMIT = 200;
+
+type Step = { inverse: Op[]; key?: string };
+
+/**
+ * Undo and redo as stacks of inverse op groups, not copies of the document. One step per gesture
+ * or per Agent Turn: `record` with the same `key` as the last step merges into it (a drag records a
+ * move per frame under one key). Undo and redo apply leniently: an op whose element is gone (changed
+ * outside, then reloaded) is skipped.
+ */
+export class UndoHistory {
+   private past: Step[] = [];
+   private future: Op[][] = [];
+
+   get canUndo() {
+      return this.past.length > 0;
+   }
+
+   get canRedo() {
+      return this.future.length > 0;
+   }
+
+   /** Records the inverse of a group just applied. A new change drops the redo steps. */
+   record(inverse: Op[], key?: string) {
+      if (!inverse.length) return;
+      this.future = [];
+      const last = this.past.at(-1);
+      if (key !== undefined && last?.key === key) {
+         last.inverse = [...inverse, ...last.inverse];
+         return;
+      }
+      this.past.push({ inverse, key });
+      if (this.past.length > LIMIT) this.past.shift();
+   }
+
+   /** Undoes the last step: the new document and the ops it applied, or null when there is none. */
+   undo(doc: CanvasDoc): { doc: CanvasDoc; ops: Op[] } | null {
+      const step = this.past.pop();
+      if (!step) return null;
+      const r = applyOps(doc, step.inverse, { lenient: true });
+      this.future.push(r.inverse);
+      return { doc: r.doc, ops: step.inverse };
+   }
+
+   /** Redoes the last undone step, as `undo`. */
+   redo(doc: CanvasDoc): { doc: CanvasDoc; ops: Op[] } | null {
+      const ops = this.future.pop();
+      if (!ops) return null;
+      const r = applyOps(doc, ops, { lenient: true });
+      this.past.push({ inverse: r.inverse });
+      return { doc: r.doc, ops };
+   }
+}

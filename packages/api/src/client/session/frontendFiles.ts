@@ -7,6 +7,8 @@ type FrontendFiles = Pick<
    | "frontendRead"
    | "frontendReadImage"
    | "frontendWrite"
+   | "frontendReadFile"
+   | "frontendFileChanged"
    | "frontendList"
    | "panelSourceRead"
    | "panelSourceChanged"
@@ -64,8 +66,26 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
       );
       return { mime: r.mime, data: r.data };
    },
-   frontendWrite: (path, content) =>
-      run(transport, { type: "FrontendWrite", session_id: sessionId, path, content }),
+   frontendWrite: async (path, content, baseHash = null) =>
+      (
+         await expectResult(
+            transport,
+            { type: "FrontendWrite", session_id: sessionId, path, content, base_hash: baseHash },
+            "FrontendHash",
+         )
+      ).hash,
+   frontendReadFile: async (path) => {
+      const r = await expectResult(
+         transport,
+         { type: "FrontendReadFile", session_id: sessionId, path },
+         "FrontendFile",
+      );
+      return { content: r.content, hash: r.hash };
+   },
+   frontendFileChanged: (onChange) =>
+      transport.subscribeApp(
+         (e) => e.type === "FrontendFileChanged" && e.session_id === sessionId && onChange(e.path),
+      ),
    frontendList: async (dir) =>
       (await expectResult(transport, { type: "FrontendList", session_id: sessionId, dir }, "Files"))
          .files,
