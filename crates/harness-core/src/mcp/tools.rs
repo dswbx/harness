@@ -265,7 +265,7 @@ pub(super) fn primitives() -> Vec<Primitive> {
         ),
         Primitive::run(
             "app_create",
-            "Define an App: a web app or server the Harness runs for this Session and shows to the user in a panel. Never start dev servers with your shell: they are not stopped and the user does not see them. `command` runs with `sh -c` in the App's folder and must listen on $PORT (host 127.0.0.1); without `command`, `port` names a server that runs already. `folder`: session (default: a folder of its own in `apps_dir`, outside the repository) or workspace (below the Workspace Folder, for the user's project). `path`: a folder below that (default: the App's id in apps_dir, the Workspace Folder itself). The same name changes the App. Returns id and folder; then write the app there and call app_start.",
+            "Define an App: a web app or server the Harness runs for this Session and shows to the user in a panel that opens by itself. Never start dev servers with your shell: they are not stopped and the user does not see them. `command` runs with `sh -c` in the App's folder and must listen on $PORT (host 127.0.0.1); without `command`, `port` names a server that runs already. `folder`: session (default: a folder of its own in `apps_dir`, outside the repository) or workspace (below the Workspace Folder, for the user's project). `path`: a folder below that (default: the App's id in apps_dir, the Workspace Folder itself). The same name changes the App. Returns id and folder; then write the app there and call app_start.",
             json!({ "type": "object", "properties": {
                 "name": { "type": "string", "description": "Short name, e.g. Todo app" },
                 "command": { "type": "string", "description": "e.g. npm run dev -- --port $PORT" },
@@ -280,7 +280,7 @@ pub(super) fn primitives() -> Vec<Primitive> {
         ),
         Primitive::run(
             "app_start",
-            "Start an App and wait until it listens (or fails). Returns its state and url; when it is not running, the reason and its last log lines.",
+            "Start an App and wait until it listens (or fails). Its panel shows the page by itself: do not make a panel for it or post its url. Returns its state and url; when it is not running, the reason and its last log lines.",
             json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
             "execute",
             |s, t, a| Box::pin(app_tools::run_app_start(s, t, a)),

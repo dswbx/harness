@@ -43,6 +43,8 @@ The page shows in `features/web/WebSurface.tsx`, a **Web panel** body: an iframe
 - `app_create`/`app_start` follow the permission mode instead of always asking.
 - Pid files are in `<data dir>/run/apps/`, not in the Session Directory, so one sweep finds them all.
 
-**To check in the real app.** The spike was not written down. Check in a release build: no mixed-content block for the `http://localhost` frame under `tauri://localhost`, no Tauri IPC from the frame, HMR through the proxy, and whether `links.rs` `on_navigation` sees frame loads (it treats `localhost` as outside).
+**To check in the real app.** The spike was not written down. Check in a release build: no mixed-content block for the `http://localhost` frame under `tauri://localhost`, no Tauri IPC from the frame, and HMR through the proxy.
+
+**Links.** On macOS `links.rs` `on_navigation` also sees frame loads. It keeps a running App's proxy URL (`http://localhost` or `127.0.0.1`, `Apps::is_proxy_port`) in the webview; other `localhost` ports still open in the browser. So a plain link to the proxy cannot replace the chat, `features/apps/appLinks.ts` catches clicks on such links (capture phase, once per View) and opens the App panel; a modifier or middle click opens the browser.
 
 **Consequences.** Each running App holds two ports and a proxy task. Log lines are lost when the Harness quits. An App the Agent starts with its own shell is still only watched; the prompt (`prompts/harness.md`) tells it to use `app_create` instead.

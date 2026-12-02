@@ -1,5 +1,6 @@
 import type { AppDef, AppInfo, AppState, DefinedApp } from "@harness/api";
 import { describe, expect, it } from "vitest";
+import { appOfHref } from "./appLinks";
 import { appBody, appDot, appToAutoOpen, endedText, hostOf, pathOf } from "./apps";
 
 const def = (over: Partial<AppDef> = {}): AppDef => ({
@@ -73,5 +74,19 @@ describe("appToAutoOpen", () => {
       expect(appToAutoOpen([app("a", 5), app("b", 20), app("c", 0)], 10)?.def.id).toBe("b");
       expect(appToAutoOpen([app("a", 5)], 10)).toBeNull();
       expect(appToAutoOpen([], 10)).toBeNull();
+   });
+});
+
+describe("appOfHref", () => {
+   const run = { ...info({ type: "running" }, "http://localhost:41000/"), id: "todo" };
+   const off = { ...info({ type: "stopped" }, "http://localhost:42000/"), id: "off" };
+   it("matches a running App's proxy port on localhost or 127.0.0.1, over http only", () => {
+      expect(appOfHref("http://localhost:41000/x?y=1", [run, off])).toBe("todo");
+      expect(appOfHref("http://127.0.0.1:41000/", [run])).toBe("todo");
+      expect(appOfHref("https://localhost:41000/", [run])).toBeNull();
+      expect(appOfHref("http://localhost:3000/", [run])).toBeNull();
+      expect(appOfHref("http://example.com:41000/", [run])).toBeNull();
+      expect(appOfHref("http://localhost:42000/", [off])).toBeNull();
+      expect(appOfHref("not a url", [run])).toBeNull();
    });
 });

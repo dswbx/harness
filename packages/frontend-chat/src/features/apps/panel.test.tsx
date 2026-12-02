@@ -156,6 +156,39 @@ describe("App panels family", () => {
       );
       expect(isOpen(out.lay, "app:new")).toBe(false);
    });
+
+   it("a click on a link to a running App opens its panel; other links are untouched", async () => {
+      const f = fakeApi([
+         info("a", { type: "running" }, "http://localhost:41000/"),
+         info("b", { type: "stopped" }),
+      ]);
+      const { out } = setup(f.api, [
+         { def: def("a"), created: 1 },
+         { def: def("b"), created: 1 },
+      ]);
+      await act(async () => {});
+      const link = (href: string) => {
+         const a = document.createElement("a");
+         a.href = href;
+         a.textContent = "x";
+         document.body.append(a);
+         return a;
+      };
+      const own = vi.fn();
+      const app = link("http://127.0.0.1:41000/todos");
+      app.addEventListener("click", own);
+      let ev = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+      act(() => void app.dispatchEvent(ev));
+      expect(ev.defaultPrevented).toBe(true);
+      expect(own).not.toHaveBeenCalled();
+      expect(isOpen(out.lay, "app:a")).toBe(true);
+      const other = link("http://localhost:3000/");
+      ev = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+      other.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+      app.remove();
+      other.remove();
+   });
 });
 
 describe("AppPanel body", () => {
