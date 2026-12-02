@@ -69,10 +69,39 @@ describe("canvas_get", () => {
       const r = get({});
       expect(ids(r)).toEqual(["a", "b", "t", "ar", "p"]);
       expect(r.total).toBe(5);
-      expect(r.bounds).toEqual({ x: 0, y: 0, w: 920, h: 920 });
+      // The pin's tip is at its point: its body is above it.
+      expect(r.bounds).toEqual({ x: 0, y: 0, w: 924, h: 900 });
       expect(r.elements[2].measured).toEqual({ w: 260, h: 30 });
       expect(r.elements[4].threadId).toBe("thread-7");
       expect(r.cut).toBeUndefined();
+   });
+
+   it("gives a pin on an element where it is now, with its thread and anchor", () => {
+      const pinned = {
+         ...doc,
+         elements: [
+            ...doc.elements,
+            {
+               ...base,
+               id: "q",
+               type: "pin" as const,
+               x: 0,
+               y: 0,
+               w: 24,
+               h: 24,
+               threadId: "thread-8",
+               anchor: { element: "b" },
+               title: "Porto?",
+            },
+         ],
+      };
+      const [q] = JSON.parse(canvasGet(pinned, { ids: ["q"] })).elements;
+      expect(q).toMatchObject({ threadId: "thread-8", anchor: { element: "b" } });
+      // b is 100 wide at x 300, y 0: the pin's tip is at its top right corner.
+      expect({ x: q.x, y: q.y }).toEqual({ x: 400, y: -24 });
+      expect(ids(JSON.parse(canvasGet(pinned, { area: { x: 405, y: -20, w: 5, h: 5 } })))).toEqual([
+         "q",
+      ]);
    });
 
    it("lists the arrows bound to an element", () => {

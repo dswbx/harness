@@ -1,10 +1,17 @@
 import { useSyncExternalStore } from "react";
+import type { PinAnchor } from "../doc/schema";
 import { DEFAULT_STYLE, type StyleDefaults } from "../elements/look";
 
 export type Tool = "select" | "hand" | "rect" | "ellipse" | "text" | "arrow" | "area";
 
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
+
+/**
+ * The side chat open over the board: a new one not started yet (its composer, at `anchor`), or the
+ * chat of a pin.
+ */
+export type SideOpen = { kind: "draft"; anchor: PinAnchor } | { kind: "pin"; id: string };
 
 /** The board's state that is not in the document: tool, selection, edit mode, style defaults. */
 export type UiState = {
@@ -22,6 +29,9 @@ export type UiState = {
    gesture: string | null;
    /** Elements an Agent just changed (or a receipt's Show): outlined in violet for a moment. */
    flash: readonly string[];
+   side: SideOpen | null;
+   /** Resolved side chats show their pins (faded). */
+   showResolved: boolean;
 };
 
 export class UiStore {
@@ -35,6 +45,8 @@ export class UiStore {
       measureTick: 0,
       gesture: null,
       flash: [],
+      side: null,
+      showResolved: false,
    };
    private readonly listeners = new Set<() => void>();
 

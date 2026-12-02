@@ -11,6 +11,7 @@ export const TOOL_KEYS: Record<string, Tool> = {
    o: "ellipse",
    t: "text",
    a: "arrow",
+   l: "area",
 };
 
 export type Shortcut =

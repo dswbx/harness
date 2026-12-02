@@ -3,7 +3,8 @@ import { type ArrowEnd, type CanvasDoc, type CanvasElement, isArrow, isBound } f
 
 // Document -> React Flow nodes and edges. React Flow only draws: the document is the truth. A loose
 // arrow end becomes a tiny hidden "point" node, because a React Flow edge needs a node at each end;
-// it is selectable and draggable, so marquee and multi-move carry loose ends along.
+// it is selectable and draggable, so marquee and multi-move carry loose ends along. Pins are not
+// nodes: the side chat layer draws them.
 
 export type ElementData = { el: CanvasElement };
 export type FlowNode = Node<ElementData>;
@@ -96,6 +97,8 @@ export function createFlowMapper() {
             });
             return;
          }
+         // Pins float over the board in screen space (`side/PinLayer`), not as nodes.
+         if (el.type === "pin") return;
          const editing = editingId === el.id;
          seen.add(el.id);
          nodes.push(

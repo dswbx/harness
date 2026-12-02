@@ -1,6 +1,6 @@
 import { cn } from "@harness/ui";
 import { Handle, type NodeProps, NodeResizeControl, NodeResizer, Position } from "@xyflow/react";
-import { File, Image, MapPin, StickyNote, Terminal } from "lucide-react";
+import { File, Image, StickyNote, Terminal } from "lucide-react";
 import type { CanvasElement } from "../doc/schema";
 import { type Board, newGestureKey, useBoard } from "../view/board";
 import type { FlowNode } from "../view/flow";
@@ -154,10 +154,9 @@ const PLACEHOLDER_ICON = {
    terminal: Terminal,
    image: Image,
    file: File,
-   pin: MapPin,
 } as const;
 
-/** Element types this version does not draw yet (note, terminal, image, file, pin): a labeled box. */
+/** Element types this version does not draw yet (note, terminal, image, file): a labeled box. */
 export function PlaceholderNode({ data }: NodeProps<FlowNode>) {
    const el = data.el;
    const Icon = PLACEHOLDER_ICON[el.type as keyof typeof PLACEHOLDER_ICON] ?? File;

@@ -1,11 +1,16 @@
 import { type CanvasDoc, type CanvasElement, isArrow } from "../doc/schema";
 import { arrowBounds, arrowGeo, type Box, liveBox, type Sizes } from "../elements/geometry";
 import { STROKE, styleOf } from "../elements/look";
+import { pinBox } from "../elements/pin";
 import type { Area } from "../tools";
 
-/** An element's bounds in canvas px: an arrow's from its line (the document's may be stale or 0). */
+/**
+ * An element's bounds in canvas px: an arrow's from its line (the document's may be stale or 0), a
+ * pin's where it is now (it follows its element).
+ */
 export function boundsOf(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes): Box {
    if (isArrow(el)) return arrowBounds(arrowGeo(doc, el, STROKE[styleOf(el).strokeWidth], sizes));
+   if (el.type === "pin") return pinBox(doc, el, sizes);
    return liveBox(el, sizes);
 }
 

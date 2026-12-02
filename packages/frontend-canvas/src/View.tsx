@@ -1,7 +1,7 @@
 import type { SessionApi } from "@harness/api";
 import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@harness/ui";
 import { type CSSProperties, useState } from "react";
-import { MasterChat } from "./chat/MasterChat";
+import { Chats } from "./chat/Chats";
 import { useCanvas } from "./store";
 import { BoardView } from "./view/BoardView";
 
@@ -17,7 +17,7 @@ export function View({ api }: { api: SessionApi }) {
             style={{ "--cv-chat-right": `${chatRight}px` } as CSSProperties}
          >
             <BoardView sessionId={api.sessionId} store={store}>
-               <MasterChat api={api} onRightInset={setChatRight} />
+               <Chats api={api} onRightInset={setChatRight} />
             </BoardView>
             {error && (
                <div

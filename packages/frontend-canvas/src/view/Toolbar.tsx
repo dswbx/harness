@@ -21,6 +21,7 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["ellipse", "Ellipse", "O", Circle],
    ["text", "Text", "T", Type],
    ["arrow", "Arrow", "A", ArrowUpRight],
+   ["area", "Side chat on an area", "L", SquareDashedMousePointer],
 ];
 
 // The tooltip sets `data-state` on its trigger: the selected look keys on `aria-checked`.
@@ -61,17 +62,6 @@ export function Toolbar({
                </Tooltip>
             ))}
          </ToggleGroup>
-         <Tooltip content="Select an area: comes with side chats" side="bottom">
-            <Button
-               variant="ghost"
-               size="icon"
-               aria-label="Select an area"
-               aria-disabled
-               className="size-8 rounded-lg text-muted-foreground opacity-50 hover:bg-transparent [&_svg]:size-[18px]"
-            >
-               <SquareDashedMousePointer />
-            </Button>
-         </Tooltip>
          <span className="mx-1 h-6 w-px bg-border" />
          <Tooltip content="Undo" shortcut={["⌘", "Z"]} side="bottom">
             <Button

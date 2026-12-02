@@ -64,7 +64,7 @@ export function selectionLabel(els: readonly CanvasElement[]): string | null {
    return `${els.length} selected: ${names.join(", ")}${more > 0 ? `, +${more}` : ""}`;
 }
 
-const areaText = (a: Area) => `x ${r(a.x)}, y ${r(a.y)}, w ${r(a.w)}, h ${r(a.h)}`;
+export const areaText = (a: Area) => `x ${r(a.x)}, y ${r(a.y)}, w ${r(a.w)}, h ${r(a.h)}`;
 const quoted = (s: string) => JSON.stringify(cut(s, TEXT_MAX));
 
 function refText(doc: CanvasDoc, id: string): string {
@@ -78,9 +78,9 @@ function endText(doc: CanvasDoc, end: ArrowEnd): string {
    return isBound(end) ? refText(doc, end.element) : `point x ${r(end.x)}, y ${r(end.y)}`;
 }
 
-/** The lines that describe one selected element. */
-function elementLines(doc: CanvasDoc, el: CanvasElement): string[] {
-   const lines = [`## \`${el.id}\` ${el.type}`, ""];
+/** The lines that describe one element; `tag` says why it is listed, e.g. "pinned". */
+export function elementLines(doc: CanvasDoc, el: CanvasElement, tag?: string): string[] {
+   const lines = [`## \`${el.id}\` ${el.type}${tag ? ` (${tag})` : ""}`, ""];
    const text = elementText(el);
    if (el.type === "text" || el.type === "rect" || el.type === "ellipse" || el.type === "arrow")
       lines.push(`- ${el.type === "text" ? "Text" : "Label"}: ${quoted(text)}`);
@@ -131,7 +131,7 @@ export function selectionMarkdown(
 }
 
 /** Base64 of a string's UTF-8 bytes. */
-function base64(text: string): string {
+export function base64(text: string): string {
    let bin = "";
    for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b);
    return btoa(bin);

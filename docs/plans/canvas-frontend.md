@@ -167,6 +167,14 @@ Work happens in these folders:
 - The side chat popover (kit transcript and prompt) shows the anchor and nearby elements as chips. Actions: Resolve (`ResolveSideThread`, which exists), Reopen, Send summary to Main, Delete.
 - Pin states: closed (title and unread count), working, resolved (faded, hidden unless "Show resolved" is on). Below 30% zoom only the dot shows.
 - The pin title comes from the Thread title.
+- Built (step 6):
+  - `src/side/`: `nearby.ts` (pure: `nearbyOf` and the `canvas-side-chat.md` attachment), `SideChats` (pins, composer and chat in screen space over the board, one layer next to the Master Chat), `PinComposer`, `PinChat`, `pinState.ts`. `src/elements/pin.ts`: a pin's tip is at the top right corner of its element or area, or at its point; a pin on an element follows it. `chat/Chats.tsx` folds the Session Log once for the Master Chat and the side chats.
+  - The pin element is created when the first message starts the Thread, not on ⌘ + double-click: until then the composer and a draft marker are UI state only. So no pin without a `threadId` is ever written, and the schema (v1 already had `pin`) did not change. The pin's creation is one undo step.
+  - Starts: ⌘ + double-click (an element under the pointer, else the point), the area tool (L, now enabled), and "Side chat here" in the element menu.
+  - Pins are not React Flow nodes. ⌘A selects no pins. `canvas_get` gives a pin's `x`, `y`, `w`, `h` where it is now; `canvas_view` draws pins as markers.
+  - Send summary to Main: the side Thread's last reply goes to the Main prompt box as a quote (chat's `sendReplyToMain`, now in the kit) and the Master Chat opens. Delete removes the pin (undoable); the Thread stays in the Session Log.
+  - A side Thread's Turn end ends its Agent undo step and makes a receipt; receipts show in the pin's chat (`useReceiptSlots`, shared with the Master Chat).
+  - Unread counts and "Show resolved" are per window, in memory. The mock now keeps attachments of side Thread prompts.
 
 ## 8. Agent tools and instructions
 

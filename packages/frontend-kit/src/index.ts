@@ -25,6 +25,7 @@ export {
 } from "./conversation/chatRows";
 export { Row, type TranscriptSlots } from "./conversation/Row";
 export { ScrollUnder } from "./conversation/ScrollUnder";
+export { sendReplyToMain } from "./conversation/sendReplyToMain";
 export { Transcript, TranscriptList, useThreadRows } from "./conversation/Transcript";
 export { Working } from "./conversation/Working";
 export {

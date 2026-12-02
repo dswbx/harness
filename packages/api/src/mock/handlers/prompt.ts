@@ -30,6 +30,7 @@ export function promptSide(
    sid: string,
    thread: string,
    text: string,
+   attachments: AttachmentInput[] = [],
 ): CommandResult {
    const log = mock.logs.get(sid)!;
    const mine = log.filter((e) => e.thread_id === thread);
@@ -47,7 +48,13 @@ export function promptSide(
    const turn = `${thread}-t${mine.filter((e) => e.kind.type === "TurnStarted").length + 1}`;
    mock.emit(
       sid,
-      { type: "TurnStarted", turn_id: turn, text, attachments: [], context: null },
+      {
+         type: "TurnStarted",
+         turn_id: turn,
+         text,
+         attachments: attachments.map((a) => storeAttachment(mock, a)),
+         context: null,
+      },
       thread,
    );
    if (/\bedit\b/i.test(text)) {
@@ -162,7 +169,7 @@ const promptMain: Handler<"Prompt"> = async (mock, cmd) => {
          title_explicit: used.title_explicit,
       });
    }
-   if (cmd.thread_id) return promptSide(mock, sid, cmd.thread_id, cmd.text);
+   if (cmd.thread_id) return promptSide(mock, sid, cmd.thread_id, cmd.text, cmd.attachments);
    if (mock.readOnly.has(sid))
       throw new CommandError(
          "agent_unavailable",

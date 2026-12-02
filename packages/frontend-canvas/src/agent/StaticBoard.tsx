@@ -1,4 +1,4 @@
-import { File, Image, MapPin, StickyNote, Terminal } from "lucide-react";
+import { File, Image, StickyNote, Terminal } from "lucide-react";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { arrowGeo } from "../elements/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../elements/look";
@@ -9,7 +9,7 @@ import { boundsOf, touches } from "./area";
 // The board drawn without React Flow, for `canvas_view`: plain HTML and SVG at canvas px, no input,
 // so it renders off screen and needs no measuring. It draws as the View does (`elements/`).
 
-const ICON = { note: StickyNote, terminal: Terminal, image: Image, file: File, pin: MapPin };
+const ICON = { note: StickyNote, terminal: Terminal, image: Image, file: File };
 
 function Shape({ el }: { el: Extract<CanvasElement, { type: "rect" | "ellipse" }> }) {
    const st = styleOf(el);
@@ -128,6 +128,16 @@ function Placeholder({ el }: { el: CanvasElement }) {
    );
 }
 
+/** A side chat's pin: the marker only, as on the board. */
+function PinMark({ box }: { box: Area }) {
+   return (
+      <div
+         className="absolute rounded-[50%_50%_50%_4px] bg-amber-400 shadow-sm"
+         style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+      />
+   );
+}
+
 /** `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. */
 export function StaticBoard({ doc, area, zoom }: { doc: CanvasDoc; area: Area; zoom: number }) {
    const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
@@ -146,6 +156,8 @@ export function StaticBoard({ doc, area, zoom }: { doc: CanvasDoc; area: Area; z
             {shown.map((el) =>
                el.type === "arrow" ? (
                   <Arrow key={el.id} doc={doc} el={el} />
+               ) : el.type === "pin" ? (
+                  <PinMark key={el.id} box={boundsOf(doc, el)} />
                ) : (
                   <div
                      key={el.id}

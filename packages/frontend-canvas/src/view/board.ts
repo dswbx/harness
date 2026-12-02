@@ -1,8 +1,8 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
 import { type Applied, type Op, OpError } from "../doc/ops";
-import { type CanvasDoc, type CanvasElement, isArrow } from "../doc/schema";
-import { arrowBounds, arrowGeo, type Sizes } from "../elements/geometry";
+import { type CanvasDoc, type CanvasElement, isArrow, type PinAnchor } from "../doc/schema";
+import { arrowBounds, arrowGeo, bindable, type Sizes } from "../elements/geometry";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../elements/look";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { fromClipboard, toClipboard } from "./clipboard";
@@ -124,7 +124,32 @@ export class Board {
       if (ids.length) this.apply([{ op: "reorder", ids, to }]);
    };
 
-   selectAll = () => this.select(this.doc().elements.map((e) => e.id));
+   /** Selects every element but pins (a side chat is not part of a selection's work). */
+   selectAll = () =>
+      this.select(this.doc().elements.flatMap((e) => (e.type === "pin" ? [] : [e.id])));
+
+   // Side chats
+
+   /** Opens the composer of a new side chat pinned to `anchor`. */
+   startSideChat = (anchor: PinAnchor) => {
+      this.stopEditing();
+      this.ui.set({ side: { kind: "draft", anchor }, tool: "select" });
+   };
+
+   /** A new side chat on the first selected element an arrow could bind to (not an arrow or pin). */
+   sideChatOnSelection = () => {
+      const el = this.selected()
+         .map(this.find)
+         .find((e) => e && bindable(e));
+      if (el) this.startSideChat({ element: el.id });
+   };
+
+   /** Opens a pin's side chat. */
+   openPin = (id: string) => this.ui.set({ side: { kind: "pin", id } });
+
+   closeSide = () => {
+      if (this.ui.get().side) this.ui.set({ side: null });
+   };
 
    // Clipboard
 

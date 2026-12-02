@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpToLine, Copy, Trash } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Copy, MessageCirclePlus, Trash } from "lucide-react";
 import type { Board } from "./board";
 
 /**
@@ -16,6 +16,14 @@ export type MenuEntry = {
 };
 
 export const ELEMENT_MENU: MenuEntry[] = [
+   {
+      id: "side-chat",
+      group: "chat",
+      label: "Side chat here",
+      icon: MessageCirclePlus,
+      shortcut: "⌘ double-click",
+      run: (b) => b.sideChatOnSelection(),
+   },
    {
       id: "front",
       group: "order",

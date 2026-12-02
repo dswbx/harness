@@ -1,4 +1,5 @@
 import { type ArrowElement, type CanvasDoc, isArrow, isBound } from "../doc/schema";
+import { pinBox } from "../elements/pin";
 import type { GetInput } from "../tools";
 import { boundsOf, touches, union } from "./area";
 
@@ -41,7 +42,9 @@ export function canvasGet(doc: CanvasDoc, input: GetInput, maxChars = GET_MAX_CH
    let chars = 0;
    for (const e of els) {
       const arrows = arrowsOf.get(e.id);
-      const item = arrows ? { ...e, arrows } : e;
+      // A pin on an element follows it: its box is where it is now.
+      const el = e.type === "pin" ? { ...e, ...pinBox(doc, e) } : e;
+      const item = arrows ? { ...el, arrows } : el;
       const len = JSON.stringify(item).length + 1;
       if (chars + len > maxChars) break;
       chars += len;
