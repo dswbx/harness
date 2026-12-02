@@ -1,5 +1,5 @@
-import type { PendingAttachment } from "@harness/frontend-kit";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { PendingAttachment } from "./attachments";
 import { clearDraft, getDraft, setDraft, updateDraftAttachments } from "./drafts";
 import type { PromptSnapshot } from "./promptMarkdown";
 

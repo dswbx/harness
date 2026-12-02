@@ -4,6 +4,7 @@ import {
    composerKey,
    getPendingMessages,
    initialState,
+   setDraft,
 } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -14,7 +15,6 @@ import { defaultLayout, isOpen, type Layout, resetLayout } from "../../shell/doc
 import { usePanelHost } from "../../shell/usePanelHost";
 import { InlineList } from "../inlineThreads/InlineList";
 import type { InlineModel, InlineThread } from "../inlineThreads/model";
-import { setDraft } from "../prompt/drafts";
 import { type SideChatsModel, sideChatsPanel } from "./panel";
 import { INLINE_TAB } from "./threadTabs";
 

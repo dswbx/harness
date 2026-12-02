@@ -1,14 +1,4 @@
 import type { AgentSwitch } from "@harness/api";
-import type { ConfigOption } from "@harness/frontend-kit";
-import {
-   type ConfigGroups,
-   chipLabel,
-   fastOn,
-   groupConfigOptions,
-   isToggle,
-   toggleKind,
-   valueName,
-} from "@harness/frontend-kit";
 import {
    cn,
    DropdownMenu,
@@ -36,6 +26,16 @@ import {
    Zap,
 } from "lucide-react";
 import { useMemo } from "react";
+import {
+   type ConfigGroups,
+   chipLabel,
+   fastOn,
+   groupConfigOptions,
+   isToggle,
+   toggleKind,
+   valueName,
+} from "../state/configGroups";
+import type { ConfigOption } from "../state/reducer";
 
 type OnChange = (id: string, value: string) => void;
 

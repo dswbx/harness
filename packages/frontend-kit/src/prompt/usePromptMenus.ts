@@ -1,7 +1,7 @@
 import { type SlashCommand, sameRepo } from "@harness/api";
-import { usePrRefs } from "@harness/frontend-kit";
 import { type RefObject, useMemo, useState } from "react";
 import { repoToken } from "../prRefs/prMenu";
+import { usePrRefs } from "../prRefs/prRefs";
 import { leadingCommand, matchCommands, withSideThreadCommand } from "./commands";
 import type { CaretToken, MenuKey, PromptEditorHandle } from "./PromptEditor";
 import { type PrMenu, usePrMenu } from "./PromptMenu";

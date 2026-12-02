@@ -44,7 +44,6 @@ export {
    parseFileRef,
    refWindow,
 } from "./files/fileRefs";
-export { RecoveryCard } from "./interaction/RecoveryCard";
 export { ImageDialog } from "./lib/ImageDialog";
 export { cachedImage, cachedImageNow } from "./lib/imageCache";
 export { localPref } from "./lib/localPref";
@@ -67,37 +66,36 @@ export {
 } from "./markdown/CodeBlock";
 export { Expandable, InExpanded, ShareBlock } from "./markdown/Expandable";
 export { Highlighted } from "./markdown/Highlighted";
-export { highlight, highlightLines, languageOf, type Run } from "./markdown/highlight";
+export { highlightLines, languageOf, type Run } from "./markdown/highlight";
 export { InlineMarkdown } from "./markdown/InlineMarkdown";
 export { setGuessInlineCode, useGuessInlineCode } from "./markdown/inlineCode";
 export { Markdown } from "./markdown/Markdown";
 export { PlanActions } from "./plan/PlanActions";
 export { approvedMeta } from "./plan/PlanNote";
 export { defaultApproveOption, planToAutoOpen } from "./plan/plans";
-export { fromFile, fromPickedPath, inside, type PendingAttachment } from "./prompt/attachments";
+export { fromFile } from "./prompt/attachments";
+export {
+   clearDraft,
+   getDraft,
+   getDraftAttachments,
+   setDraft,
+   updateDraftAttachments,
+} from "./prompt/drafts";
+export { pickZone, registerDropTarget, registerDropZone } from "./prompt/fileDropTargets";
+export { MarkdownEditor } from "./prompt/MarkdownEditor";
+export { PromptBox, type PromptBoxHandle } from "./prompt/PromptBox";
+export { PromptEditor, type PromptEditorHandle } from "./prompt/PromptEditor";
 export { PendingRow } from "./prompt/pending/PendingRow";
 export {
    getPendingMessages,
    hasArrived,
-   nextBase,
-   type PendingActions,
    type PendingMessage,
-   pendingActions,
-   removePendingActions,
-   setPendingActions,
-   updatePendingMessages,
    usePendingMessages,
    useSlow,
 } from "./prompt/pendingMessages";
-export {
-   PrChipView,
-   PrRefProvider,
-   type PrRefs,
-   type RegisterEscape,
-   usePrRefs,
-} from "./prRefs/prRefs";
+export { deliverPending } from "./prompt/usePendingSend";
+export { PrRefProvider, usePrRefs } from "./prRefs/prRefs";
 export { prStateVisual } from "./prRefs/prState";
-export { CommentChips } from "./review/CommentChip";
 export { QUOTABLE, quotableAttrs } from "./review/quotable";
 export { CommentForm, CommentList } from "./review/ReviewCommentWidgets";
 export {
@@ -105,29 +103,14 @@ export {
    addReviewComment,
    composerKey,
    fileViewComments,
-   getQuotes,
    getReviewComments,
    lineCommentIds,
-   lineToReview,
-   migrateStoredLineComments,
-   removeReviewComment,
    setQuotes,
    setReviewComments,
-   useQuotes,
 } from "./review/reviewComments";
+export { groupConfigOptions } from "./state/configGroups";
 export {
-   type ConfigGroups,
-   chipLabel,
-   fastOn,
-   groupConfigOptions,
-   isToggle,
-   toggleKind,
-   valueName,
-} from "./state/configGroups";
-export {
-   type BackgroundJobInfo,
    type ChatState,
-   type ConfigOption,
    createReducer,
    type Item,
    initialState,
@@ -136,14 +119,9 @@ export {
    permissionTitle,
    type ToolDecoder,
 } from "./state/reducer";
-export {
-   parseReviewComments,
-   type QuoteComment,
-   type ReviewComment,
-   withReviewComments,
-} from "./state/reviewCommentText";
+export { parseReviewComments, withReviewComments } from "./state/reviewCommentText";
 export { threadState } from "./state/threads";
-export type { DecodedRenderUi } from "./state/types";
+export type { DecodedRenderUi, PromptThreadState } from "./state/types";
 export { waitsForUser } from "./state/waiting";
 export { FIELD_CHIP, META_CHIP } from "./tasks/chips";
 export { OpenTask } from "./tasks/openTask";

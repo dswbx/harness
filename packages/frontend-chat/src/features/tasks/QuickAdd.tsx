@@ -1,8 +1,8 @@
 import { errText } from "@harness/api";
+import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
 import { CornerDownLeft, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
 
 const noop = () => {};
 

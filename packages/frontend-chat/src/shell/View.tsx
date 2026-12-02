@@ -20,6 +20,8 @@ import {
    OpenTask,
    OpenTerminal,
    type PendingMessage,
+   PromptBox,
+   type PromptBoxHandle,
    PrRefProvider,
    ScrollUnder,
    ShareBlock,
@@ -39,7 +41,6 @@ import { filesPanel } from "../features/files/panel";
 import { AnchorRegistry, InlineAnchorsProvider } from "../features/inlineThreads/anchors";
 import { InlinePopover } from "../features/inlineThreads/InlinePopover";
 import { planPanel } from "../features/plan/panel";
-import { PromptBox, type PromptBoxHandle } from "../features/prompt/PromptBox";
 import { Env } from "../features/renderUi/runtime";
 import { SlotStrip } from "../features/renderUi/SlotStrip";
 import { slotPanels } from "../features/renderUi/slotPanels";

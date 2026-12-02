@@ -5,11 +5,10 @@ import {
    type SessionApi,
    useNote,
 } from "@harness/api";
-import { useNow } from "@harness/frontend-kit";
+import { PromptEditor, useNow } from "@harness/frontend-kit";
 import { Button, cn, ScrollArea } from "@harness/ui";
 import { ChevronDown, ListPlus } from "lucide-react";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { PromptEditor } from "../prompt/PromptEditor";
 import { AddFilesButton, AssetStrip, type StripAsset } from "./AssetStrip";
 import { taskFromText } from "./listModel";
 import type { AutosaveStatus } from "./useAutosave";

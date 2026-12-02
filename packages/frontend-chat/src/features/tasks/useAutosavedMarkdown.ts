@@ -1,4 +1,5 @@
 import { type AttachmentInput, errText } from "@harness/api";
+import type { PromptEditorHandle } from "@harness/frontend-kit";
 import {
    type ClipboardEvent,
    type FocusEvent,
@@ -7,7 +8,6 @@ import {
    useLayoutEffect,
    useRef,
 } from "react";
-import type { PromptEditorHandle } from "../prompt/PromptEditor";
 import { filesToInputs } from "./AssetStrip";
 import { useAutosave } from "./useAutosave";
 

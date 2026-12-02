@@ -1,12 +1,12 @@
+import { renderHook } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import {
    type PendingActions,
    type PendingMessage,
    pendingActions,
    removePendingActions,
    setPendingActions,
-} from "@harness/frontend-kit";
-import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+} from "./pendingMessages";
 import { usePendingActions } from "./usePendingActions";
 
 const make = (tag: string) => {

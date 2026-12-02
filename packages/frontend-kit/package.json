@@ -10,6 +10,7 @@
       "typecheck": "tsc -p ."
    },
    "devDependencies": {
+      "@lexical/headless": "^0.53.0",
       "@types/node": "^22",
       "@types/react": "^19",
       "@types/react-dom": "^19",
@@ -24,6 +25,12 @@
       "@git-diff-view/react": "^0.1.8",
       "@harness/api": "workspace:*",
       "@harness/ui": "workspace:*",
+      "@lexical/code": "^0.53.0",
+      "@lexical/link": "^0.53.0",
+      "@lexical/list": "^0.53.0",
+      "@lexical/markdown": "^0.53.0",
+      "@lexical/react": "^0.53.0",
+      "@lexical/rich-text": "^0.53.0",
       "lexical": "^0.53.0",
       "lowlight": "^3.3.0",
       "lucide-react": "^1.0.0",

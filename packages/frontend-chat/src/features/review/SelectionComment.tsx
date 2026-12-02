@@ -2,13 +2,14 @@ import {
    addReviewComment,
    composerKey,
    describeRange,
+   PromptEditor,
+   type PromptEditorHandle,
    QUOTABLE,
    type TextQuote,
 } from "@harness/frontend-kit";
 import { Button } from "@harness/ui";
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
 
 type Spot = {
    quote: string;

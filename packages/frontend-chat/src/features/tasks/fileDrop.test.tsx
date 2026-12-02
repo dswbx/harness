@@ -1,9 +1,9 @@
 import { type FileDrop, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
+import { pickZone, registerDropTarget, registerDropZone } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pickZone, registerDropTarget, registerDropZone } from "../prompt/fileDropTargets";
 import { TaskDetail } from "./TaskDetail";
 
 // Tauri delivers file drops to the window as paths and a point: stand in for that listener.

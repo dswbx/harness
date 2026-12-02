@@ -6,8 +6,6 @@ import {
    type PrRefKey,
    repoName,
 } from "@harness/api";
-import type { PrRefs } from "@harness/frontend-kit";
-import { prStateVisual, useNow } from "@harness/frontend-kit";
 import { cn, ScrollArea, Tooltip } from "@harness/ui";
 import { Book } from "lucide-react";
 import {
@@ -19,6 +17,7 @@ import {
    useState,
    useSyncExternalStore,
 } from "react";
+import { useNow } from "../lib/time";
 import {
    exactNumber,
    type PrMenuRow,
@@ -28,6 +27,8 @@ import {
    prMenuState,
    searchQuery,
 } from "../prRefs/prMenu";
+import type { PrRefs } from "../prRefs/prRefs";
+import { prStateVisual } from "../prRefs/prState";
 import type { MenuSide } from "./ConfigBar";
 
 /**

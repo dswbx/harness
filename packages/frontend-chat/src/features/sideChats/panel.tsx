@@ -3,7 +3,9 @@ import { errText, threadTitle } from "@harness/api";
 import type { PendingMessage } from "@harness/frontend-kit";
 import {
    addReviewComment,
+   clearDraft,
    composerKey,
+   deliverPending,
    lineCommentIds,
    setReviewComments,
    waitsForUser,
@@ -13,8 +15,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
 import { changesPanel } from "../changes/panel";
 import { type InlineModel, useInlineThreads } from "../inlineThreads/model";
-import { clearDraft } from "../prompt/drafts";
-import { deliverPending } from "../prompt/usePendingSend";
 import { useEnv } from "../renderUi/runtime";
 import { type SideChatStatus, SidePanel } from "./SidePanel";
 import type { SideStart } from "./ThreadView";

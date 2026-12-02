@@ -2,15 +2,18 @@ import type { AttachmentInput, SessionApi, TextAnchor } from "@harness/api";
 import { useStoredValue } from "@harness/api";
 import type { ChatState, PendingMessage, TextQuote } from "@harness/frontend-kit";
 import {
+   clearDraft,
    composerKey,
+   deliverPending,
+   getDraft,
+   getDraftAttachments,
    getReviewComments,
    parseReviewComments,
+   setDraft,
    setReviewComments,
    withReviewComments,
 } from "@harness/frontend-kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { clearDraft, getDraft, getDraftAttachments, setDraft } from "../prompt/drafts";
-import { deliverPending } from "../prompt/usePendingSend";
 import { draftsStore, type InlineDrafts, seenStore } from "./store";
 
 /** An Inline Thread of the Session: a Side Thread with an Anchor (ADR 0031). */

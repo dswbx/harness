@@ -1,6 +1,4 @@
 import { errText, pickFiles, type SessionApi } from "@harness/api";
-import type { ChatState } from "@harness/frontend-kit";
-import { fromFile, fromPickedPath, type PendingAttachment } from "@harness/frontend-kit";
 import {
    type ChangeEvent,
    type ClipboardEvent,
@@ -10,6 +8,8 @@ import {
    useRef,
    useState,
 } from "react";
+import type { PromptThreadState } from "../state/types";
+import { fromFile, fromPickedPath, type PendingAttachment } from "./attachments";
 import { useDraftAttachments } from "./drafts";
 import { registerDropTarget } from "./fileDropTargets";
 
@@ -28,7 +28,7 @@ export function useAttachments({
 }: {
    key: string;
    api: SessionApi;
-   caps: ChatState["promptCaps"];
+   caps: PromptThreadState["promptCaps"];
    boxRef: RefObject<HTMLDivElement | null>;
    /** The box of the Main Thread (a Side Thread's box is not). */
    main: boolean;

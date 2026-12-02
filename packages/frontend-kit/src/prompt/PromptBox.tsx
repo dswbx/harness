@@ -6,26 +6,24 @@ import type {
    SlashCommand,
 } from "@harness/api";
 import { errText } from "@harness/api";
-import type { ChatState, ReviewComment } from "@harness/frontend-kit";
+import { cn, Tooltip } from "@harness/ui";
+import { Paperclip } from "lucide-react";
+import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { RecoveryCard } from "../interaction/RecoveryCard";
+import { CommentChips } from "../review/CommentChip";
 import {
-   CommentChips,
    composerKey,
    getQuotes,
    lineCommentIds,
    lineToReview,
    migrateStoredLineComments,
-   type PendingMessage,
-   type QuoteComment,
-   RecoveryCard,
    removeReviewComment,
    setQuotes,
-   updatePendingMessages,
    useQuotes,
-   withReviewComments,
-} from "@harness/frontend-kit";
-import { cn, Tooltip } from "@harness/ui";
-import { Paperclip } from "lucide-react";
-import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+} from "../review/reviewComments";
+import type { ReviewComment } from "../state/reviewCommentText";
+import { type QuoteComment, withReviewComments } from "../state/reviewCommentText";
+import type { PromptThreadState } from "../state/types";
 import { ConfigBar, type MenuSide } from "./ConfigBar";
 import { AttachmentChips } from "./chips/AttachmentChips";
 import { ContextChip } from "./chips/ContextChip";
@@ -35,6 +33,7 @@ import { ContextRing } from "./footer/ContextRing";
 import { SendStopButton } from "./footer/SendStopButton";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { PrMenuPopup } from "./PromptMenu";
+import { type PendingMessage, updatePendingMessages } from "./pendingMessages";
 import { lineCount } from "./promptMarkdown";
 import { SlashMenu } from "./SlashMenu";
 import { useAttachments } from "./useAttachments";
@@ -74,7 +73,8 @@ export function PromptBox({
    ref: handle,
 }: {
    api: SessionApi;
-   state: ChatState;
+   /** The Thread's state, as far as the box reads it. */
+   state: PromptThreadState;
    threadId?: string | null;
    /**
     * Starts a Side Thread and sends it `text` (Main Thread only). `item` is the message to show as pending in

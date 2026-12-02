@@ -23,6 +23,8 @@ import {
    InlineMarkdown,
    OpenSession,
    PriorityMenu,
+   PromptEditor,
+   type PromptEditorHandle,
    STATUS_LABEL,
    StatusIcon,
    StatusMenu,
@@ -64,7 +66,6 @@ import {
    useState,
 } from "react";
 import type { PanelCtx } from "../../panels/contract";
-import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
 import { AddFilesButton, AssetStrip, type StripAsset } from "./AssetStrip";
 import { DepPicker } from "./DepPicker";
 import { DuePicker } from "./DuePicker";

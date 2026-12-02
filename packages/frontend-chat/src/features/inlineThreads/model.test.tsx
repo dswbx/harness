@@ -3,13 +3,15 @@ import type { PendingMessage } from "@harness/frontend-kit";
 import {
    type ChatState,
    composerKey,
+   getDraft,
    initialState,
+   setDraft,
    setQuotes,
+   updateDraftAttachments,
    withReviewComments,
 } from "@harness/frontend-kit";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDraft, setDraft, updateDraftAttachments } from "../prompt/drafts";
 import { type InlineModel, useInlineThreads } from "./model";
 
 const SID = "s1";

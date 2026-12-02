@@ -1,6 +1,6 @@
 import { type AttachmentInput, errText } from "@harness/api";
+import { registerDropZone } from "@harness/frontend-kit";
 import { type DragEvent, type RefObject, useEffect, useRef, useState } from "react";
-import { registerDropZone } from "../prompt/fileDropTargets";
 import { filesToInputs } from "./AssetStrip";
 
 const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");

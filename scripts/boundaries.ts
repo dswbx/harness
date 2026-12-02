@@ -197,9 +197,9 @@ export function layerViolation(file: string, target: string): string | null {
  * `<package>/src/`): no React, nothing from `state/`. Only the files where this holds.
  */
 export const PORTABLE_FILES = [
-   "frontend-chat/src/features/prRefs/prMenu.ts",
+   "frontend-kit/src/prRefs/prMenu.ts",
    "frontend-kit/src/prRefs/prChip.ts",
-   "frontend-chat/src/features/prompt/commands.ts",
+   "frontend-kit/src/prompt/commands.ts",
 ];
 
 /** Why a `PORTABLE_FILES` file (relative to its package's `src`) may not import `spec`; null when it may. */

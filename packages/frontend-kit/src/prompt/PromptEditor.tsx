@@ -1,5 +1,4 @@
 import type { PrRefKey, SlashCommand } from "@harness/api";
-import { usePrRefs } from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
@@ -12,6 +11,7 @@ import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { $getRoot } from "lexical";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { $caretToken, type CaretToken, registerAutoChip } from "../prRefs/promptPrRefs";
+import { usePrRefs } from "../prRefs/prRefs";
 import { CommandToken } from "./editor/CommandToken";
 import { config } from "./editor/config";
 import { handle } from "./editor/handle";

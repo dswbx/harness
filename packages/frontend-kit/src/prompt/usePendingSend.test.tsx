@@ -1,10 +1,6 @@
-import {
-   getPendingMessages,
-   type PendingMessage,
-   updatePendingMessages,
-} from "@harness/frontend-kit";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getPendingMessages, type PendingMessage, updatePendingMessages } from "./pendingMessages";
 import { usePendingSend } from "./usePendingSend";
 
 let n = 0;

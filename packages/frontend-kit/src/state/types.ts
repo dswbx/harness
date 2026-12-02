@@ -351,4 +351,21 @@ export type ChatState = {
    backgroundJobs: readonly BackgroundJobInfo[];
 };
 
+/** What a prompt box reads of its Thread's state: a Thread's `ChatState` (see `threadState`) has it all. */
+export type PromptThreadState = Pick<
+   ChatState,
+   | "backgroundJobs"
+   | "commands"
+   | "configOptions"
+   | "items"
+   | "lineComments"
+   | "process"
+   | "promptCaps"
+   | "readOnly"
+   | "recovery"
+   | "restoring"
+   | "turnId"
+   | "usage"
+>;
+
 export type Tool = Extract<Item, { type: "tool" }>;

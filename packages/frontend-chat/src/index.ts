@@ -1,5 +1,6 @@
 import { type Frontend, storedValue } from "@harness/api";
 import {
+   MarkdownEditor,
    setGuessInlineCode,
    setWrapCode,
    useGuessInlineCode,
@@ -10,7 +11,6 @@ import { ArtifactRequest } from "./features/artifacts/ArtifactRequest";
 import { RenderUiGallery } from "./features/artifacts/Gallery";
 import { SharedArtifactView } from "./features/artifacts/SharedArtifactView";
 import { FolderDiff } from "./features/changes/DiffWindow";
-import { MarkdownEditor } from "./features/prompt/MarkdownEditor";
 import { TasksView } from "./features/tasks/TasksView";
 import { setOptionIsMeta, useOptionIsMeta } from "./features/terminal/terminalOptions";
 import { View } from "./shell/Root";
