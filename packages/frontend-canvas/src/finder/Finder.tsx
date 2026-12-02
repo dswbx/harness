@@ -222,11 +222,8 @@ function FinderPanel({
    return (
       <section
          aria-label="Finder"
-         className={cn(
-            PANEL,
-            // Clear of the style panel: below it, or left of it (`keepFinderClear` in the style panel).
-            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[min(22rem,var(--cv-finder-max,calc(100%-5rem)))] w-72 flex-col gap-2 p-2",
-         )}
+         // Placed by `BoardView`, above the minimap: it gets smaller when the room is short.
+         className={cn(PANEL, "flex max-h-[22rem] min-h-0 w-72 flex-col gap-2 p-2")}
          onKeyDown={onKeyDown}
       >
          <div className="flex h-8 shrink-0 items-center gap-2 rounded-lg bg-muted px-2 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">

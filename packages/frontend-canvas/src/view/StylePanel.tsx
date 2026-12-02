@@ -1,5 +1,5 @@
 import { cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback } from "react";
 import { type CanvasElement, COLORS } from "../doc/schema";
 import {
    COLOR_LABEL,
@@ -13,6 +13,7 @@ import {
 } from "../elements/look";
 import { type Board, type StylePatch, useDoc } from "./board";
 import { PANEL } from "./chrome";
+import { MINIMAP } from "./minimapState";
 import { useUi } from "./uiState";
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -94,23 +95,24 @@ const SIZES: [Size, string][] = [
    ["xl", "XL"],
 ];
 
-/** Style of the selection; with nothing selected, the style of new elements. */
 /** The Finder's panel (`finder/Finder.tsx`): bottom edge above the board's bottom, least height, px. */
 const FINDER_BOTTOM = 60;
 const FINDER_MIN = 160;
 const GAP = 8;
 
 /**
- * While the panel shows, keeps the Finder's panel clear of it, with CSS variables on the board's UI
- * layer: `--cv-finder-max` (its height below this panel) when there is room for it there, else
- * `--cv-finder-shift` (it moves left of this panel).
+ * While the panel shows, keeps the Finder's panel and the minimap under it (`BoardView`) clear of
+ * it, with CSS variables on the board's UI layer: `--cv-finder-max` (their height below this panel)
+ * when there is room for them there, else `--cv-finder-shift` (they move left of this panel).
+ * `minimap`: the minimap is open and needs its room too.
  */
-function keepFinderClear(el: HTMLDivElement | null) {
+function keepFinderClear(el: HTMLDivElement | null, minimap: boolean) {
    const layer = el?.parentElement;
    if (!el || !layer) return;
+   const least = FINDER_MIN + (minimap ? MINIMAP.h + GAP : 0);
    const set = () => {
       const below = layer.clientHeight - FINDER_BOTTOM - (el.offsetTop + el.offsetHeight) - GAP;
-      if (below >= FINDER_MIN) {
+      if (below >= least) {
          layer.style.setProperty("--cv-finder-max", `${below}px`);
          layer.style.removeProperty("--cv-finder-shift");
       } else {
@@ -129,7 +131,13 @@ function keepFinderClear(el: HTMLDivElement | null) {
    };
 }
 
+/** Style of the selection; with nothing selected, the style of new elements. */
 export function StylePanel({ board }: { board: Board }) {
+   const minimap = useUi(board.ui, (s) => s.minimap);
+   const clearRef = useCallback(
+      (el: HTMLDivElement | null) => keepFinderClear(el, minimap),
+      [minimap],
+   );
    const selection = useUi(board.ui, (s) => s.selection);
    const defaults = useUi(board.ui, (s) => s.style);
    const doc = useDoc(board);
@@ -145,7 +153,7 @@ export function StylePanel({ board }: { board: Board }) {
 
    return (
       <div
-         ref={keepFinderClear}
+         ref={clearRef}
          className={cn(
             PANEL,
             "absolute top-3 right-[calc(0.75rem+var(--cv-chat-right,0px))] flex w-52 flex-col gap-3 p-3",

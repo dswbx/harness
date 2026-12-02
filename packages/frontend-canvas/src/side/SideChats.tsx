@@ -8,7 +8,7 @@ import type { Op } from "../doc/ops";
 import type { PinAnchor } from "../doc/schema";
 import type { Pt } from "../elements/geometry";
 import { anchorSpot, isPin, pinSpot } from "../elements/pin";
-import { useBoard, useDoc } from "../view/board";
+import { type Board, useBoard, useDoc } from "../view/board";
 import { useUi } from "../view/uiState";
 import { nearbyOf } from "./nearby";
 import { PinChat } from "./PinChat";
@@ -52,7 +52,6 @@ export function SideChats({
    const doc = useDoc(board);
    const side = useUi(board.ui, (s) => s.side);
    const showResolved = useUi(board.ui, (s) => s.showResolved);
-   const finderOpen = useUi(board.ui, (s) => s.finder);
    // Re-measured sizes move pins on texts.
    useUi(board.ui, (s) => s.measureTick);
    const [tx, ty, zoom] = useViewportStore((s) => s.transform);
@@ -153,7 +152,6 @@ export function SideChats({
       side?.kind === "draft" ? side.anchor : (openPin?.anchor ?? null);
    const draftTip = side?.kind === "draft" ? anchorSpot(doc, side.anchor, board.sizes) : null;
    const openTip = openPin ? pinSpot(doc, openPin, board.sizes) : null;
-   const hasResolved = resolvedIds.length > 0;
    const nearIds = useMemo(
       () =>
          side?.kind === "draft" ? nearbyOf(doc, side.anchor, board.sizes).map((i) => i.el.id) : [],
@@ -212,17 +210,6 @@ export function SideChats({
                   open
                   onClick={board.closeSide}
                />
-            )}
-            {hasResolved && !finderOpen && (
-               <Button
-                  variant="outline"
-                  size="sm"
-                  aria-pressed={showResolved}
-                  className="pointer-events-auto absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-16 h-7 rounded-full bg-card px-3 text-xs shadow-overlay"
-                  onClick={() => board.ui.set({ showResolved: !showResolved })}
-               >
-                  {showResolved ? "Hide resolved" : "Show resolved"}
-               </Button>
             )}
          </div>
          <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
@@ -381,5 +368,27 @@ function PinMarker({
             </button>
          )}
       </div>
+   );
+}
+
+/**
+ * "Show resolved" / "Hide resolved", while some side chats are resolved. Hidden while the Finder is
+ * open (it lists them). `BoardView` puts it in the column above the zoom bar, over the minimap.
+ */
+export function ResolvedToggle({ board }: { board: Board }) {
+   const has = useUi(board.ui, (s) => s.resolved.length > 0);
+   const finderOpen = useUi(board.ui, (s) => s.finder);
+   const showResolved = useUi(board.ui, (s) => s.showResolved);
+   if (!has || finderOpen) return null;
+   return (
+      <Button
+         variant="outline"
+         size="sm"
+         aria-pressed={showResolved}
+         className="pointer-events-auto h-7 shrink-0 rounded-full bg-card px-3 text-xs shadow-overlay"
+         onClick={() => board.ui.set({ showResolved: !showResolved })}
+      >
+         {showResolved ? "Hide resolved" : "Show resolved"}
+      </Button>
    );
 }

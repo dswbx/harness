@@ -43,6 +43,7 @@ import {
 import { TerminalNode } from "../elements/TerminalNode";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
+import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
 import { Board, BoardContext, newGestureKey, swallowNextClick } from "./board";
 import { cameraStore } from "./camera";
@@ -50,6 +51,8 @@ import { FIT_MAX_ZOOM, FIT_PADDING } from "./chrome";
 import { ElementMenu } from "./ElementMenu";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf, pointEnd } from "./flow";
 import { type Insertable, isTyping, shortcutFor } from "./keys";
+import { Minimap, MinimapButton } from "./Minimap";
+import { minimapStore } from "./minimapState";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
 import { type Tool, useUi } from "./uiState";
@@ -106,8 +109,11 @@ export function BoardView({
 }) {
    const board = useMemo(() => {
       const b = new Board(store);
-      // The Finder as the user left it in this Session.
-      b.ui.set({ finder: finderStore(sessionId).get().open });
+      // The Finder and the minimap as the user left them in this Session.
+      b.ui.set({
+         finder: finderStore(sessionId).get().open,
+         minimap: minimapStore(sessionId).get(),
+      });
       return b;
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
@@ -320,10 +326,18 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
    };
-   // d3-zoom listens to mousedown: stop it too, so the pane does not pan or start a marquee.
    const onMouseDownCapture = (e: ReactMouseEvent) => {
-      if (GESTURE_TOOLS.has(tool) && e.button === 0 && !space && inBoard(e.target))
-         e.nativeEvent.stopPropagation();
+      if (e.button !== 0) return;
+      // d3-zoom listens to mousedown: stop it too, so the pane does not pan or start a marquee.
+      if (GESTURE_TOOLS.has(tool) && !space && inBoard(e.target)) e.nativeEvent.stopPropagation();
+      // A press on the empty board starts no text selection: a marquee dragged over the Master Chat
+      // or a side chat selects elements, not their text. Like a click: a selection made before goes,
+      // and the focus moves to the board (the default action, prevented here, did both).
+      if ((e.target as Element).classList?.contains("react-flow__pane")) {
+         e.preventDefault();
+         window.getSelection()?.removeAllRanges();
+         wrap.current?.focus({ preventScroll: true });
+      }
    };
 
    // Like tldraw: a double-click on empty canvas makes a text. Cmd + double-click starts a side chat,
@@ -650,10 +664,17 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   />
                   <StylePanel board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">
+                     <MinimapButton board={board} />
                      <FinderButton board={board} />
                      <ZoomBar />
                   </div>
-                  <Finder board={board} sessionId={sessionId} />
+                  {/* Above that row: the Finder (or "Show resolved") over the minimap. Clear of the style panel: below it,
+                      or left of it (`keepFinderClear` in the style panel sets the two variables). */}
+                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[var(--cv-finder-max,calc(100%-5rem))] flex-col items-end gap-2">
+                     <Finder board={board} sessionId={sessionId} />
+                     <ResolvedToggle board={board} />
+                     <Minimap board={board} sessionId={sessionId} />
+                  </div>
                </div>
             </div>
          </ContextMenuTrigger>

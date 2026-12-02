@@ -258,6 +258,10 @@ Work happens in these folders:
   - The "Trip board" fixture (`packages/api/src/mock/fixtures/canvas.ts`) has one element of each type: rect, ellipse, text, arrows (one with a label), a note (`panels/canvas/note-route.md`), an image (an SVG sketch served as the image's data), a file, a terminal (tab 2, open in the mock), a Master Chat Turn, and two pins with side chats (one resolved). A reload gives the same board.
   - Fixes: copied notes and terminals (section 5); old terminal links on load (section 5); a receipt's Show centers in the part the Master Chat leaves free (`freeArea`, as the Finder); the Finder stays clear of the style panel (below it when there is room, else left of it); replies the log load brings no longer count as unread (pins and the minimized Master Chat).
   - `AGENTS.md` already listed both packages (step 2 and 4).
+  - Fixes after the first real-app test:
+    - Element text is not selectable outside edit or interact mode (`canvas.css`), and a press on the empty board starts no browser text selection (`BoardView`), so a marquee over a note or the Master Chat selects elements, not text. The Master Chat transcript stays selectable.
+    - Islands layout: the board is one island, like the chat (`View.tsx`: rounded, one gap from the sidebar and the right edge, under the Session header, down to the bottom). Flat layout is unchanged.
+    - Minimap (`view/Minimap.tsx`, `view/minimapState.ts`): a button left of the Finder button shows React Flow's `MiniMap` above the zoom bar. Drag pans, wheel zooms. Shapes and texts in their color, other elements grey; pins and arrows are not on it. Open is kept per Session (`harness.canvas.minimap.{session}`, default off). No shortcut. The Finder, then "Show resolved", stack above it in one column that stays clear of the style panel (below it, else left of it); "Show resolved" moved from `SideChats` into that column (`ResolvedToggle`).
 
 ## 12. Verify
 

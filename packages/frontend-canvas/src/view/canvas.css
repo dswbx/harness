@@ -45,6 +45,14 @@
    cursor: default;
 }
 
+/* An element's text (a note's Markdown, a file card, a label) is not selectable until the element is in
+   edit or interact mode: a marquee over it selects elements, not text. Beats the app's `.typeset`
+   and `pre` opt-in (unlayered). */
+.harness-canvas .react-flow__node:not(.is-editing) * {
+   -webkit-user-select: none;
+   user-select: none;
+}
+
 .harness-canvas .react-flow__node.selected:not(.is-editing) {
    outline: 1.5px solid var(--cv-sel);
    outline-offset: 0;
@@ -129,4 +137,20 @@
 /* Arrow labels and handles sit above all elements (edges get their z-index from the document order). */
 .harness-canvas .react-flow__edgelabel-renderer {
    z-index: 100000;
+}
+
+/* The minimap (`Minimap.tsx`): a panel in the column above the zoom bar, not React Flow's corner panel. */
+.harness-canvas .react-flow__panel.cv-minimap {
+   position: relative;
+   inset: auto;
+   margin: 0;
+   z-index: auto;
+}
+
+.harness-canvas .cv-minimap .react-flow__minimap-svg {
+   cursor: grab;
+}
+
+.harness-canvas .cv-minimap .react-flow__minimap-svg:active {
+   cursor: grabbing;
 }

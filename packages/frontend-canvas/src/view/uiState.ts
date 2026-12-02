@@ -38,6 +38,8 @@ export type UiState = {
    notice: string | null;
    /** The Finder panel is open. */
    finder: boolean;
+   /** The minimap is open (kept per Session: `minimapStore`). */
+   minimap: boolean;
    /** Side chats with replies the user has not seen: pin id to count (from `SideChats`). */
    unread: Readonly<Record<string, number>>;
    /** Pins whose side chat is resolved (from `SideChats`). */
@@ -60,6 +62,7 @@ export class UiStore {
       fileOver: false,
       notice: null,
       finder: false,
+      minimap: false,
       unread: {},
       resolved: [],
    };
