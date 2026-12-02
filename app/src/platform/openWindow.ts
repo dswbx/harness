@@ -23,7 +23,7 @@ export async function openViewWindow(sessionId: string, title: string) {
       visible: false,
       titleBarStyle: "overlay",
       hiddenTitle: true,
-      trafficLightPosition: new LogicalPosition(18, 26),
+      trafficLightPosition: new LogicalPosition(18, 24),
    });
    w.once("tauri://error", (e) => console.error("window create failed", e));
 }
