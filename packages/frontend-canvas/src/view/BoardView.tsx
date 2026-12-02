@@ -1,5 +1,6 @@
 import "@xyflow/react/dist/base.css";
 import "./canvas.css";
+import { registerDropZone } from "@harness/frontend-kit";
 import { ContextMenu, ContextMenuTrigger } from "@harness/ui";
 import {
    ConnectionMode,
@@ -14,6 +15,7 @@ import {
    type Viewport,
 } from "@xyflow/react";
 import {
+   type DragEvent as ReactDragEvent,
    type MouseEvent as ReactMouseEvent,
    type ReactNode,
    type PointerEvent as ReactPointerEvent,
@@ -29,7 +31,14 @@ import { ArrowEdge } from "../elements/ArrowEdge";
 import { arrowBounds, arrowGeo, hitTest } from "../elements/geometry";
 import { STROKE } from "../elements/look";
 import { DEFAULT_SIZE, makeArrow, makeShape, type ShapeType } from "../elements/make";
-import { GeoNode, PlaceholderNode, PointNode, TextNode } from "../elements/nodes";
+import {
+   FileNode,
+   GeoNode,
+   ImageNode,
+   PlaceholderNode,
+   PointNode,
+   TextNode,
+} from "../elements/nodes";
 import type { CanvasStore } from "../store";
 import { Board, BoardContext, newGestureKey, swallowNextClick } from "./board";
 import { cameraStore } from "./camera";
@@ -46,6 +55,8 @@ const nodeTypes: NodeTypes = {
    rect: GeoNode,
    ellipse: GeoNode,
    text: TextNode,
+   image: ImageNode,
+   file: FileNode,
    point: PointNode,
    placeholder: PlaceholderNode,
 };
@@ -61,6 +72,17 @@ const DRAG_MIN = 4;
 type Gesture = { tool: Tool; sx: number; sy: number; cx: number; cy: number };
 
 const round = (v: number) => Math.round(v * 100) / 100;
+
+/** The canvas point at the middle of the board on screen (where a paste goes). */
+function viewCenter(
+   rf: { screenToFlowPosition: (p: { x: number; y: number }) => { x: number; y: number } },
+   el: HTMLElement | null,
+) {
+   const r = el?.getBoundingClientRect();
+   return r
+      ? rf.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 })
+      : { x: 0, y: 0 };
+}
 
 /**
  * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
@@ -431,11 +453,13 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
          e.clipboardData.setData("text/plain", text);
          e.preventDefault();
       };
+      // Board elements first (our own copy), else images and files from the clipboard, at the view's center.
       const paste = (e: ClipboardEvent) => {
          if (!ours(e)) return;
          clearTimeout(pasteFallback);
          const text = e.clipboardData?.getData("text/plain");
-         if (text && board.paste(text)) e.preventDefault();
+         const files = [...(e.clipboardData?.files ?? [])];
+         if (board.pasteFrom(text, files, viewCenter(rf, wrap.current))) e.preventDefault();
       };
       window.addEventListener("keydown", keydown, true);
       window.addEventListener("keyup", keyup);
@@ -455,6 +479,42 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
          document.removeEventListener("paste", paste);
       };
    }, [board, rf]);
+
+   // Dropped files. Tauri delivers them to the window as paths (a drop zone, so a drop over the board
+   // is not taken by the Master Chat's prompt box); a browser sends an HTML5 drop with bytes.
+   useEffect(
+      () =>
+         registerDropZone({
+            el: () => wrap.current,
+            over: (on) => {
+               if (board.ui.get().fileOver !== on) board.ui.set({ fileOver: on });
+            },
+            drop: (paths, point) =>
+               void board.addFiles(
+                  paths.map((path) => ({ type: "path", path })),
+                  point ? rf.screenToFlowPosition(point) : viewCenter(rf, wrap.current),
+               ),
+         }),
+      [board, rf],
+   );
+   const hasFiles = (e: ReactDragEvent) => e.dataTransfer.types.includes("Files");
+   const onDragOver = (e: ReactDragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      if (!board.ui.get().fileOver) board.ui.set({ fileOver: true });
+   };
+   const onDragLeave = (e: ReactDragEvent) => {
+      if (!wrap.current?.contains(e.relatedTarget as Node | null))
+         board.ui.set({ fileOver: false });
+   };
+   const onDrop = (e: ReactDragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      board.ui.set({ fileOver: false });
+      const files = [...e.dataTransfer.files];
+      if (files.length) void board.addFileList(files, toFlowPt(e.clientX, e.clientY));
+   };
 
    // Context menu: right-click on an element selects it (unless it is in the selection).
    const onContextMenu = (e: ReactMouseEvent) => {
@@ -500,6 +560,9 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                onMouseDownCapture={onMouseDownCapture}
                onDoubleClick={onDoubleClick}
                onContextMenu={onContextMenu}
+               onDragOver={onDragOver}
+               onDragLeave={onDragLeave}
+               onDrop={onDrop}
             >
                <ReactFlow<FlowNode, FlowEdge>
                   nodes={nodes}
@@ -513,7 +576,9 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   onNodeDragStop={() => board.ui.set({ gesture: null })}
                   onSelectionDragStop={() => board.ui.set({ gesture: null })}
                   onNodeDoubleClick={(e, n) => {
-                     if (!e.metaKey && !e.ctrlKey) board.startEditing(ownerOf(n.id));
+                     if (e.metaKey || e.ctrlKey) return;
+                     if (n.data.el.type === "file") board.openFile(n.id);
+                     else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeDoubleClick={(e, edge) => {
                      if (!e.metaKey && !e.ctrlKey) board.startEditing(edge.id);
@@ -552,6 +617,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                />
                {preview && rect && <GesturePreview g={preview} ox={rect.left} oy={rect.top} />}
                <FlashStyle board={board} />
+               <FileDropLayer board={board} />
                <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
                   <StylePanel board={board} />
@@ -561,6 +627,31 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
          </ContextMenuTrigger>
          <ElementMenu board={board} />
       </ContextMenu>
+   );
+}
+
+/** While files are dragged over the board: a dashed frame. And the board's notice (a refused drop). */
+function FileDropLayer({ board }: { board: Board }) {
+   const over = useUi(board.ui, (s) => s.fileOver);
+   const notice = useUi(board.ui, (s) => s.notice);
+   return (
+      <>
+         {over && (
+            <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-xl border-2 border-dashed border-[var(--cv-sel)] bg-[var(--cv-sel)]/5">
+               <span className="rounded-md bg-card px-3 py-1.5 text-sm shadow-overlay">
+                  Drop to add to the board
+               </span>
+            </div>
+         )}
+         {notice && (
+            <div
+               role="status"
+               className="pointer-events-none absolute top-16 left-1/2 max-w-md -translate-x-1/2 rounded-lg border bg-card px-3 py-2 text-xs text-destructive shadow-overlay"
+            >
+               {notice}
+            </div>
+         )}
+      </>
    );
 }
 

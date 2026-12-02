@@ -14,8 +14,12 @@ impl Harness {
 
     pub(in crate::host) async fn cmd_frontend_read_file(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
-        let (content, hash) = tokio::task::spawn_blocking(move || session.frontend_read_file(&path)).await??;
-        Ok(CommandResult::FrontendFile { content, hash })
+        let (content, hash, path) = tokio::task::spawn_blocking(move || {
+            let (content, hash) = session.frontend_read_file(&path)?;
+            anyhow::Ok((content, hash, session.frontend_path(&path)?.display().to_string()))
+        })
+        .await??;
+        Ok(CommandResult::FrontendFile { content, hash, path })
     }
 
     pub(in crate::host) async fn cmd_panel_source_read(&self, session_id: SessionId, name: String) -> anyhow::Result<CommandResult> {
@@ -97,5 +101,16 @@ impl Harness {
 
     pub(in crate::host) fn cmd_frontend_list(&self, session_id: SessionId, dir: String) -> anyhow::Result<CommandResult> {
         Ok(CommandResult::Files { files: self.session(&session_id)?.frontend_list(&dir)? })
+    }
+
+    pub(in crate::host) async fn cmd_add_canvas_files(&self, session_id: SessionId, files: Vec<AttachmentInput>) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let files = tokio::task::spawn_blocking(move || session.add_canvas_files(files)).await??;
+        Ok(CommandResult::CanvasFiles { files })
+    }
+
+    pub(in crate::host) async fn cmd_open_canvas_file(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
+        self.session(&session_id)?.open_canvas_file(&path).await?;
+        Ok(CommandResult::Ok)
     }
 }

@@ -22,6 +22,63 @@ const liveItem = (mock: MockTransport, sessionId: string, id: string): Record<st
    return live;
 };
 
+/** Where a mock Session's `frontend/` is, as the core reports it. */
+const frontendDir = (sessionId: string) =>
+   `/Users/mock/.harness-dev/sessions/${sessionId}/frontend`;
+
+/** Image types the canvas draws, with the extension the core gives them. */
+const CANVAS_IMAGE: Record<string, string> = {
+   "image/png": "png",
+   "image/jpeg": "jpg",
+   "image/gif": "gif",
+   "image/webp": "webp",
+};
+const MB = 1024 * 1024;
+
+const mimeOf = (name: string): string => {
+   const ext = name.split(".").pop()?.toLowerCase() ?? "";
+   const byExt: Record<string, string> = {
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      gif: "image/gif",
+      webp: "image/webp",
+      svg: "image/svg+xml",
+      pdf: "application/pdf",
+      md: "text/markdown",
+      txt: "text/plain",
+      json: "application/json",
+      csv: "text/csv",
+   };
+   return byExt[ext] ?? "application/octet-stream";
+};
+
+/** The size of base64 data in bytes. */
+const b64Size = (data: string) =>
+   Math.max(
+      0,
+      Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0),
+   );
+
+/** An image's size from its bytes, where the browser can decode it (not in tests). */
+async function imageSize(mime: string, data: string): Promise<[number, number] | null> {
+   if (!data || typeof createImageBitmap === "undefined") return null;
+   try {
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      const bmp = await createImageBitmap(new Blob([bytes], { type: mime }));
+      const size: [number, number] = [bmp.width, bmp.height];
+      bmp.close();
+      return size;
+   } catch {
+      return null;
+   }
+}
+
+/** A grey stand-in for an image dropped as a path: the mock has no file bytes. */
+const PATH_IMAGE = btoa(
+   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#9ca3af"/></svg>',
+);
+
 const isShared = (input: Record<string, unknown>) =>
    typeof input.source === "string" && input.source.startsWith("shared:");
 
@@ -87,6 +144,11 @@ export const frontendFilesHandlers = {
       return { type: "Ok" };
    },
    FrontendReadImage: (mock, cmd) => {
+      const file = mock.canvasFiles.get(`${cmd.session_id}/${cmd.path}`);
+      if (file)
+         return file.data
+            ? { type: "Attachment", mime: file.mime, data: file.data }
+            : { type: "Attachment", mime: "image/svg+xml", data: PATH_IMAGE };
       const c = mock.frontendFiles.get(cmd.session_id)?.get(cmd.path);
       if (c === undefined) throw new CommandError("internal", `no such image: ${cmd.path}`);
       return { type: "Attachment", mime: "image/svg+xml", data: btoa(c) };
@@ -94,7 +156,12 @@ export const frontendFilesHandlers = {
    FrontendReadFile: (mock, cmd) => {
       mock.session(cmd.session_id);
       const content = mock.frontendFiles.get(cmd.session_id)?.get(cmd.path) ?? null;
-      return { type: "FrontendFile", content, hash: content === null ? "" : mockHash(content) };
+      return {
+         type: "FrontendFile",
+         content,
+         hash: content === null ? "" : mockHash(content),
+         path: `${frontendDir(cmd.session_id)}/${cmd.path}`,
+      };
    },
    FrontendWrite: (mock, cmd) => {
       mock.session(cmd.session_id);
@@ -105,6 +172,59 @@ export const frontendFilesHandlers = {
       }
       mock.writeFrontendFile(cmd.session_id, cmd.path, cmd.content);
       return { type: "FrontendHash", hash: mockHash(cmd.content) };
+   },
+   AddCanvasFiles: async (mock, cmd) => {
+      mock.session(cmd.session_id);
+      if (cmd.files.length === 0) throw new CommandError("invalid", "no files");
+      // Checked first, like the core: one refused file refuses all.
+      const checked = cmd.files.map((f) => {
+         const [name, given, data] =
+            f.type === "data"
+               ? [f.name, f.mime, f.data]
+               : [f.path.split("/").pop() || "file", mimeOf(f.path), ""];
+         const mime = !given || given === "application/octet-stream" ? mimeOf(name) : given;
+         const size = f.type === "data" ? b64Size(data) : 1024;
+         const [max, what] = CANVAS_IMAGE[mime] ? [20 * MB, "images"] : [100 * MB, "files"];
+         if (size > max)
+            throw new CommandError(
+               "invalid",
+               `${name} is too large: ${what} can be at most ${max / MB} MB`,
+            );
+         return { name, mime, data, size };
+      });
+      const files = [];
+      for (const { name, mime, data, size } of checked) {
+         let safe = (name.split(/[\\/]/).pop() ?? name)
+            .replace(/[^A-Za-z0-9._-]/g, "_")
+            .replace(/^\.+/, "");
+         if (!safe) safe = "attachment";
+         const ext = CANVAS_IMAGE[mime];
+         if (ext && mimeOf(safe) !== mime) safe = `${safe}.${ext}`;
+         const dot = safe.lastIndexOf(".");
+         const [stem, suffix] = dot > 0 ? [safe.slice(0, dot), safe.slice(dot)] : [safe, ""];
+         let stored = safe;
+         for (let n = 2; mock.canvasFiles.has(`${cmd.session_id}/canvas/files/${stored}`); n++)
+            stored = `${stem}-${n}${suffix}`;
+         const path = `canvas/files/${stored}`;
+         mock.canvasFiles.set(`${cmd.session_id}/${path}`, { mime, data });
+         const dims = ext ? await imageSize(mime, data) : null;
+         files.push({
+            path,
+            name,
+            size,
+            mime,
+            natural_w: dims?.[0] ?? null,
+            natural_h: dims?.[1] ?? null,
+         });
+      }
+      return { type: "CanvasFiles", files };
+   },
+   OpenCanvasFile: (mock, cmd) => {
+      const key = `${cmd.session_id}/${cmd.path}`;
+      if (!cmd.path.startsWith("canvas/files/") || !mock.canvasFiles.has(key))
+         throw new CommandError("not_found", `${cmd.path} is not a file of the canvas`);
+      mock.openedCanvasFiles.push(key);
+      return { type: "Ok" };
    },
    FrontendList: (mock, cmd) => {
       const dir = (cmd.dir ?? "").replace(/^\/|\/$/g, "");

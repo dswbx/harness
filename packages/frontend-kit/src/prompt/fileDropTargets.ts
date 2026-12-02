@@ -46,7 +46,8 @@ export type DropZone = {
    el: () => HTMLElement | null;
    /** The drag is over this zone. */
    over: (on: boolean) => void;
-   drop: (paths: string[]) => void;
+   /** `point`: where it was dropped, in CSS px of the window (Tauri gives it on macOS). */
+   drop: (paths: string[], point?: DropPoint) => void;
 };
 
 /**
@@ -102,7 +103,10 @@ function listen<T>(list: T[], item: T): () => void {
          const over = e.type === "over";
          for (const z of zones) z.over(over && z === zone);
          for (const t of targets) t.over(over && t === to);
-         if (e.type === "drop") (zone ?? to)?.drop(e.paths);
+         if (e.type === "drop") {
+            if (zone) zone.drop(e.paths, point);
+            else to?.drop(e.paths);
+         }
       }).then((u) => {
          if (mine === run) stop = u;
          else u?.();

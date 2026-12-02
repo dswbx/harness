@@ -206,6 +206,13 @@ Work happens in these folders:
 - `file` element: icon, name, size. Double-click opens it in the default app. The context menu offers "Show in Finder".
 - The agent sees both in `canvas_get`, with the absolute path, so it can read them.
 - Deleting an element does not delete the copied file. It may be in the undo stack. Cleaning up unused files comes later.
+- Built (step 7):
+  - Core: `AddCanvasFiles` (`session/canvas_files.rs`) returns `CanvasFiles { files }`: `path` (relative to `frontend/`, in `canvas/files/`), `name`, `size`, `mime`, `natural_w`/`natural_h`. All files are checked before any is written: one too large file refuses all. Images are PNG, JPEG, GIF and WebP only (other types, SVG too, become file elements); their size comes from the file header, with a JPEG's EXIF rotation applied. Stored names use safe characters; an image gets the extension of its type, so `FrontendReadImage` reads it. Path inputs are copied with `std::fs::copy`, which keeps the macOS quarantine flag.
+  - Core: `OpenCanvasFile { session_id, path }` opens a file directly in `frontend/canvas/files/` with `open`. `FrontendFile` (from `FrontendReadFile`) now has `path`, the file's absolute path: `CanvasStore` takes `frontend/` from it for `absPath`.
+  - Kit: a `DropZone`'s `drop` gets the drop point. The board is a drop zone, so a Tauri drop over the board does not go to the Master Chat's prompt box.
+  - Canvas: `elements/files.ts` (pure: `imageBox`, `layoutAround` in rows of 4 centered on the point, `fileElements`, `inputsOf`, size checks before reading), `ImageNode` (resize keeps the aspect ratio) and `FileNode` (`FileCard`, shared with `canvas_view`). Images load through `CanvasStore.image` (the kit's image cache). A paste takes board elements from the text first, else the clipboard's files. Double-click on a file opens it; the element menu has Open and Show in Finder (`revealPath`, app only) for a file or image. A refused drop shows a notice over the board.
+  - Agent: `canvas_get` adds `absPath` to image and file elements. `canvas_view` reads the images in the area first and draws them; one it cannot read is a box with its path.
+  - Not tested in the real app yet: a drop from Finder (Tauri paths) and a pasted screenshot.
 
 ## 10. Finder
 

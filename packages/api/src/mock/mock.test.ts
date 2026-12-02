@@ -881,9 +881,10 @@ describe("MockTransport Frontend files", () => {
       const api = createSessionApi(transport, sid);
       const changed: string[] = [];
       await api.frontendFileChanged((p) => changed.push(p));
-      expect(await api.frontendReadFile("canvas.json")).toEqual({ content: null, hash: "" });
+      const path = `/Users/mock/.harness-dev/sessions/${sid}/frontend/canvas.json`;
+      expect(await api.frontendReadFile("canvas.json")).toEqual({ content: null, hash: "", path });
       const h1 = await api.frontendWrite("canvas.json", "one", "");
-      expect(await api.frontendReadFile("canvas.json")).toEqual({ content: "one", hash: h1 });
+      expect(await api.frontendReadFile("canvas.json")).toEqual({ content: "one", hash: h1, path });
       await expect(api.frontendWrite("canvas.json", "two", "")).rejects.toMatchObject({
          code: "conflict",
       });

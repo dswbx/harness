@@ -165,6 +165,20 @@ export type Branches = {
 	remote: BranchInfo[],
 };
 
+/**  A file copied onto the canvas (`AddCanvasFiles`). */
+export type CanvasFile = {
+	/**  Relative to `frontend/`, in `canvas/files/`. */
+	path: string,
+	/**  The original file name. */
+	name: string,
+	/**  Bytes. */
+	size: number,
+	mime: string,
+	/**  An image's size in px as shown (PNG, JPEG, GIF, WebP); null for other files or an unreadable header. */
+	natural_w: number | null,
+	natural_h: number | null,
+};
+
 export type Command = 
 /**
  *  Settings files that did not load, once each: reset to defaults, the file kept. Call after
@@ -347,6 +361,14 @@ mcp_servers?: string[] } | { type: "ListMcpServers" } |
  *  file must not exist); without it the write always wins.
  */
 { type: "FrontendWrite"; session_id: string; path: string; content: string; base_hash?: string | null } | 
+/**
+ *  Copies files dropped or pasted on the canvas into `frontend/canvas/files/` (returns
+ *  `CanvasFiles`). A clashing name gets a suffix (`a-2.png`): never overwrites. Images (PNG,
+ *  JPEG, GIF, WebP) up to 20 MB, other files up to 100 MB; one refused file refuses all.
+ */
+{ type: "AddCanvasFiles"; session_id: string; files: AttachmentInput[] } | 
+/**  Opens a file of `frontend/canvas/files/` (`path` relative to `frontend/`) in its default app. */
+{ type: "OpenCanvasFile"; session_id: string; path: string } | 
 /**  Files under `dir` (recursive, relative to `frontend/`). */
 { type: "FrontendList"; session_id: string; dir?: string } | 
 /**  Branches of the repository containing `folder`. */
@@ -580,9 +602,12 @@ export type CommandResult = { type: "Ok" } |
 { type: "PrContext"; session_repo: RepoId | null; known_repos: KnownRepo[]; me: string | null } | { type: "PrLookup"; prs: (PrInfo | null)[] } | { type: "PrSearch"; prs: PrInfo[] } | { type: "BranchPr"; repo: RepoId | null; pr: PrInfo | null; base: string | null } | { type: "GitStatus"; status: GitStatus } | { type: "GitLog"; commits: Commit[] } | { type: "Terminals"; terminals: TerminalInfo[] } | { type: "TerminalOpened"; terminal_id: number } | { type: "Diff"; diff: Diff } | { type: "Committed"; commit: string } | { type: "McpServers"; servers: McpServerDef[] } | { type: "McpServerSaved"; server: McpServerDef } | { type: "FileContent"; content: string } | 
 /**
  *  A file of the Session's Frontend state (`FrontendReadFile`): `content` null and `hash` empty
- *  when it does not exist; else `hash` is the sha256 of `content` (hex).
+ *  when it does not exist; else `hash` is the sha256 of `content` (hex). `path`: the file,
+ *  absolute (so a Frontend knows where `frontend/` is).
  */
-{ type: "FrontendFile"; content: string | null; hash: string } | 
+{ type: "FrontendFile"; content: string | null; hash: string; path: string } | 
+/**  `AddCanvasFiles`: one per file, in the order given. */
+{ type: "CanvasFiles"; files: CanvasFile[] } | 
 /**  The hash of a Frontend file just written (`FrontendWrite`), as `FrontendFile::hash`. */
 { type: "FrontendHash"; hash: string } | 
 /**

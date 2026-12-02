@@ -1,7 +1,9 @@
+import { type AttachmentInput, errText, inTauri, revealPath } from "@harness/api";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
 import { type Applied, type Op, OpError } from "../doc/ops";
 import { type CanvasDoc, type CanvasElement, isArrow, type PinAnchor } from "../doc/schema";
+import { fileElements, inputsOf } from "../elements/files";
 import { arrowBounds, arrowGeo, bindable, type Sizes } from "../elements/geometry";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../elements/look";
 import { CanvasNotReady, type CanvasStore } from "../store";
@@ -14,6 +16,10 @@ const PASTE_STEP = 24;
 const MEASURE_MS = 400;
 /** How long elements an Agent changed stay outlined. */
 const FLASH_MS = 3000;
+/** How long a notice stays. */
+const NOTICE_MS = 5000;
+
+type Point = { x: number; y: number };
 
 /** A style patch from the style panel: element style fields and arrow and text fields. */
 export type StylePatch = Partial<StyleDefaults> & { bend?: number };
@@ -33,6 +39,7 @@ export class Board {
    private measureTimer: ReturnType<typeof setTimeout> | undefined;
    private clip: { text: string; pastes: number } | null = null;
    private flashTimer: ReturnType<typeof setTimeout> | undefined;
+   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
    constructor(readonly store: CanvasStore) {}
 
@@ -173,6 +180,83 @@ export class Board {
       return true;
    };
 
+   /**
+    * A paste event's content: board elements from its text first (the board's own copy), else its
+    * files, placed around `center`. Null when it has neither (the event is not ours); else resolves
+    * once the elements are on the board.
+    */
+   pasteFrom(
+      text: string | undefined,
+      files: readonly File[],
+      center: Point,
+   ): Promise<void> | null {
+      if (text && this.paste(text)) return Promise.resolve();
+      if (!files.length) return null;
+      return this.addFileList(files, center);
+   }
+
+   // Files: images and other files, copied into the Session by the core
+
+   /** Files from an HTML5 drop or a paste, placed around `at` (canvas px). */
+   addFileList = async (files: readonly File[], at: Point): Promise<void> => {
+      let inputs: AttachmentInput[];
+      try {
+         inputs = await inputsOf(files);
+      } catch (e) {
+         return this.notify(errText(e));
+      }
+      return this.addFiles(inputs, at);
+   };
+
+   /**
+    * Copies files into the Session and places them around `at` (canvas px), as one undo step, and
+    * selects them. A refused file (too large) refuses all and shows why.
+    */
+   addFiles = async (inputs: AttachmentInput[], at: Point): Promise<void> => {
+      if (!inputs.length) return;
+      try {
+         const els = fileElements(await this.store.addFiles(inputs), at);
+         if (!this.apply(els.map((element) => ({ op: "create", element })))) return;
+         this.stopEditing();
+         this.ui.set({ tool: "select" });
+         this.select(els.map((e) => e.id));
+      } catch (e) {
+         this.notify(`The files could not be added: ${errText(e)}`);
+      }
+   };
+
+   /** The file or image selected alone (the menu's Open and Show in Finder). */
+   selectedFile(): Extract<CanvasElement, { type: "file" | "image" }> | null {
+      const ids = this.selected();
+      const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
+      return el && (el.type === "file" || el.type === "image") ? el : null;
+   }
+
+   /** Opens a file or image element's file in its default app. */
+   openFile = (id: string) => {
+      const el = this.find(id);
+      if (el?.type !== "file" && el?.type !== "image") return;
+      this.store
+         .openFile(el.path)
+         .catch((e) => this.notify(`Could not open ${el.path}: ${errText(e)}`));
+   };
+
+   /** Shows a file or image element's file in Finder (the app only). */
+   revealFile = (id: string) => {
+      const el = this.find(id);
+      if (el?.type !== "file" && el?.type !== "image") return;
+      const abs = this.store.absPath(el.path);
+      if (!abs || !inTauri()) return this.notify("Show in Finder works in the app only.");
+      revealPath(abs).catch((e) => this.notify(`Could not show the file: ${errText(e)}`));
+   };
+
+   /** Shows a short message over the board for a few seconds. */
+   notify(text: string) {
+      this.ui.set({ notice: text });
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = setTimeout(() => this.ui.set({ notice: null }), NOTICE_MS);
+   }
+
    /** The text last copied in this board, for a paste when the system clipboard gives nothing. */
    lastCopied = () => this.clip?.text ?? null;
 
@@ -252,6 +336,7 @@ export class Board {
    dispose() {
       clearTimeout(this.measureTimer);
       clearTimeout(this.flashTimer);
+      clearTimeout(this.noticeTimer);
    }
 }
 

@@ -101,7 +101,8 @@ export const frontendTools: {
       description:
          "Read the board as JSON. No arguments: all elements (cut when the board is large; the result says so). " +
          "`ids`: these elements. `area` {x, y, w, h}: elements inside or touching it. `query`: elements whose text, label or title contains it (any case). Given filters all apply. " +
-         "Each element has all its fields, `measured` (its size on screen, when known) and `arrows` (arrows bound to it: id, from, to). Pins are side chats: `threadId` is their Thread.",
+         "Each element has all its fields, `measured` (its size on screen, when known) and `arrows` (arrows bound to it: id, from, to). Pins are side chats: `threadId` is their Thread. " +
+         "Images and files the user dropped on the board have `absPath`: the copied file, read it there.",
       schema: getSchema,
       replies: true,
    },

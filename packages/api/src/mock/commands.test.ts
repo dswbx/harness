@@ -90,6 +90,12 @@ const table: Record<Command["type"], () => Command> = {
    FrontendWrite: () => ({ type: "FrontendWrite", session_id: S, path: "a.txt", content: "x" }),
    FrontendReadFile: () => ({ type: "FrontendReadFile", session_id: S, path: "a.txt" }),
    FrontendList: () => ({ type: "FrontendList", session_id: S }),
+   AddCanvasFiles: () => ({
+      type: "AddCanvasFiles",
+      session_id: S,
+      files: [{ type: "data", name: "a.png", mime: "image/png", data: "eA==" }],
+   }),
+   OpenCanvasFile: () => ({ type: "OpenCanvasFile", session_id: S, path: "canvas/files/a.png" }),
    ListBranches: () => ({ type: "ListBranches", folder: "/tmp/x" }),
    FolderGitDiff: () => ({ type: "FolderGitDiff", folder: "/tmp/x", from: null, to: null }),
    FolderGitLog: () => ({ type: "FolderGitLog", folder: "/tmp/x" }),
@@ -237,4 +243,58 @@ describe("MockTransport handles every Command", () => {
       },
       10_000,
    );
+});
+
+describe("mock canvas files", () => {
+   const add = (mock: MockTransport, ...files: { name: string; mime: string; data: string }[]) =>
+      mock.execute({
+         type: "AddCanvasFiles",
+         session_id: S,
+         files: files.map((f) => ({ type: "data" as const, ...f })),
+      });
+
+   it("copies with a suffix on a clash, reads images back and opens only its files", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      const r = await add(
+         mock,
+         { name: "shot.png", mime: "image/png", data: "eA==" },
+         { name: "shot.png", mime: "image/png", data: "eQ==" },
+         { name: "Notes 1.md", mime: "", data: "eA==" },
+      );
+      expect(
+         r.type === "CanvasFiles" && r.files.map((f) => [f.path, f.name, f.mime, f.size]),
+      ).toEqual([
+         ["canvas/files/shot.png", "shot.png", "image/png", 1],
+         ["canvas/files/shot-2.png", "shot.png", "image/png", 1],
+         ["canvas/files/Notes_1.md", "Notes 1.md", "text/markdown", 1],
+      ]);
+      const img = await mock.execute({
+         type: "FrontendReadImage",
+         session_id: S,
+         path: "canvas/files/shot-2.png",
+      });
+      expect(img).toEqual({ type: "Attachment", mime: "image/png", data: "eQ==" });
+      await mock.execute({
+         type: "OpenCanvasFile",
+         session_id: S,
+         path: "canvas/files/Notes_1.md",
+      });
+      expect(mock.openedCanvasFiles).toEqual([`${S}/canvas/files/Notes_1.md`]);
+      await expect(
+         mock.execute({ type: "OpenCanvasFile", session_id: S, path: "canvas.json" }),
+      ).rejects.toThrow("not a file of the canvas");
+   });
+
+   it("refuses all files when one is too large", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      const big = "A".repeat(Math.ceil((20 * 1024 * 1024 + 3) / 3) * 4);
+      await expect(
+         add(
+            mock,
+            { name: "a.txt", mime: "text/plain", data: "eA==" },
+            { name: "b.png", mime: "image/png", data: big },
+         ),
+      ).rejects.toThrow("b.png is too large: images can be at most 20 MB");
+      expect(mock.canvasFiles.size).toBe(0);
+   });
 });

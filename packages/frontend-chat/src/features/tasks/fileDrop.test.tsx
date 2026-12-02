@@ -70,7 +70,8 @@ describe("window file drops", () => {
       expect(zone.over).toHaveBeenLastCalledWith(true);
       expect(prompt.over).toHaveBeenLastCalledWith(false);
       fire({ type: "drop", paths: ["/a.txt"], position: at });
-      expect(zone.drop).toHaveBeenCalledWith(["/a.txt"]);
+      // A zone also gets the point (the canvas places files there).
+      expect(zone.drop).toHaveBeenCalledWith(["/a.txt"], at);
       expect(prompt.drop).not.toHaveBeenCalled();
       expect(zone.over).toHaveBeenLastCalledWith(false);
 

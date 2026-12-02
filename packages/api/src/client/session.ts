@@ -1,5 +1,6 @@
 import type {
    AttachmentInput,
+   CanvasFile,
    CommentSide,
    Commit,
    Diff,
@@ -215,7 +216,7 @@ export interface SessionApi {
     * A file of `frontend/` with its hash (sha256): `content` null and `hash` `""` when it does not
     * exist. Starts the watch that sends `frontendFileChanged`.
     */
-   frontendReadFile(path: string): Promise<{ content: string | null; hash: string }>;
+   frontendReadFile(path: string): Promise<{ content: string | null; hash: string; path: string }>;
    /**
     * Calls back with the path (relative to `frontend/`) of each file that changed, once per burst of
     * writes, the app's own writes included: compare hashes to skip those. Needs a `frontendReadFile` first.
@@ -223,6 +224,14 @@ export interface SessionApi {
    frontendFileChanged(onChange: (path: string) => void): Promise<Unsubscribe>;
    /** Files under `dir` (recursive, relative to `frontend/`). */
    frontendList(dir?: string): Promise<string[]>;
+   /**
+    * Copies files dropped or pasted on the canvas into `frontend/canvas/files/` (never overwrites: a
+    * clashing name gets a suffix). Images up to 20 MB, other files up to 100 MB; one refused file
+    * refuses all. One `CanvasFile` per input, in order.
+    */
+   addCanvasFiles(files: AttachmentInput[]): Promise<CanvasFile[]>;
+   /** Opens a file of `frontend/canvas/files/` (`path` relative to `frontend/`) in its default app. */
+   openCanvasFile(path: string): Promise<void>;
    /** For an AuthRequired method of kind "agent": the Agent runs its own sign-in (often a browser). */
    authenticate(methodId: string): Promise<void>;
    /** For an AuthRequired method of kind "terminal": opens Terminal.app running the Agent's login (the fallback to `authInTerminal`). */

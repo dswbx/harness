@@ -564,11 +564,11 @@ async fn frontend_write_checks_base_hash() {
     };
 
     // A missing file reads as no content and an empty hash; "" as base expects it to be missing.
-    let CommandResult::FrontendFile { content, hash } = read().await.unwrap() else { panic!() };
+    let CommandResult::FrontendFile { content, hash, .. } = read().await.unwrap() else { panic!() };
     assert_eq!((content, hash.as_str()), (None, ""));
     let h1 = hash_of(write("one", Some("")).await.unwrap());
     assert_eq!(h1.len(), 64);
-    let CommandResult::FrontendFile { content, hash } = read().await.unwrap() else { panic!() };
+    let CommandResult::FrontendFile { content, hash, .. } = read().await.unwrap() else { panic!() };
     assert_eq!((content.as_deref(), hash.as_str()), (Some("one"), h1.as_str()));
 
     // A matching hash is accepted; a stale one is refused and the file keeps the newer content.
@@ -581,9 +581,46 @@ async fn frontend_write_checks_base_hash() {
 
     // Without a base hash the write always wins.
     let h3 = hash_of(write("four", None).await.unwrap());
-    let CommandResult::FrontendFile { content, hash } = read().await.unwrap() else { panic!() };
+    let CommandResult::FrontendFile { content, hash, .. } = read().await.unwrap() else { panic!() };
     assert_eq!((content.as_deref(), hash), (Some("four"), h3));
     assert!(h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "../session.json".into() }).await.is_err());
+}
+
+#[tokio::test]
+async fn canvas_files_are_copied_read_and_opened_only_from_their_folder() {
+    use base64::Engine;
+    use harness_core::api::{AttachmentInput, ErrorCode};
+    let (_dir, repo, data) = repo();
+    let h = harness(&data);
+    let sid = create(&h, &repo, None, false).await.unwrap();
+    let fe = data.join("sessions").join(&sid).join("frontend");
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x01\x40\0\0\0\xf0\x08\x06\0\0\0";
+    let input = AttachmentInput::Data { name: "shot.png".into(), mime: "image/png".into(), data: base64::engine::general_purpose::STANDARD.encode(png) };
+    let CommandResult::CanvasFiles { files } = h.execute(Command::AddCanvasFiles { session_id: sid.clone(), files: vec![input] }).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!((files[0].path.as_str(), files[0].natural_w, files[0].natural_h), ("canvas/files/shot.png", Some(320), Some(240)));
+    let CommandResult::Attachment { mime, .. } = h.execute(Command::FrontendReadImage { session_id: sid.clone(), path: files[0].path.clone() }).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(mime, "image/png");
+
+    // The store learns where `frontend/` is from a read.
+    let CommandResult::FrontendFile { path, .. } = h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "canvas.json".into() }).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(std::path::Path::new(&path), fe.join("canvas.json"));
+
+    // Only files directly in `canvas/files/` open (the success path runs `open`: not tested here).
+    std::fs::write(fe.join("canvas.json"), "{}").unwrap();
+    for bad in ["canvas.json", "canvas/files", "canvas/files/missing.png"] {
+        let e = h.execute(Command::OpenCanvasFile { session_id: sid.clone(), path: bad.into() }).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound, "{bad}: {e}");
+    }
+    let e = h.execute(Command::OpenCanvasFile { session_id: sid.clone(), path: "../session.json".into() }).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::PolicyDenied, "{e}");
 }
 
 #[tokio::test]

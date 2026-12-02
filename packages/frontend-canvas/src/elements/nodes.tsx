@@ -1,11 +1,13 @@
 import { cn } from "@harness/ui";
 import { Handle, type NodeProps, NodeResizeControl, NodeResizer, Position } from "@xyflow/react";
-import { File, Image, StickyNote, Terminal } from "lucide-react";
+import { File, ImageOff, StickyNote, Terminal } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { CanvasElement } from "../doc/schema";
 import { type Board, newGestureKey, useBoard } from "../view/board";
 import type { FlowNode } from "../view/flow";
 import { useUi } from "../view/uiState";
 import { EditableText } from "./EditableText";
+import { FileCard } from "./FileCard";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "./look";
 import { TEXT_PAD } from "./make";
 
@@ -149,14 +151,72 @@ export function PointNode() {
    return <HiddenHandle />;
 }
 
-const PLACEHOLDER_ICON = {
-   note: StickyNote,
-   terminal: Terminal,
-   image: Image,
-   file: File,
-} as const;
+/** An image of the board as a data URL (null while it loads, `false` when it cannot be read). */
+function useImage(board: Board, path: string): string | null | false {
+   const [url, setUrl] = useState<string | null | false>(() => board.store.imageNow(path) ?? null);
+   useEffect(() => {
+      let live = true;
+      const now = board.store.imageNow(path);
+      if (now) return setUrl(now);
+      board.store.image(path).then(
+         (u) => live && setUrl(u),
+         () => live && setUrl(false),
+      );
+      return () => {
+         live = false;
+      };
+   }, [board, path]);
+   return url;
+}
 
-/** Element types this version does not draw yet (note, terminal, image, file): a labeled box. */
+/** An `image` element: the copied image, resized with its aspect ratio kept. */
+export function ImageNode({ id, data, selected }: NodeProps<FlowNode>) {
+   const board = useBoard();
+   const el = data.el as Extract<CanvasElement, { type: "image" }>;
+   const { single } = useNodeUi(board, id);
+   const url = useImage(board, el.path);
+   const name = el.path.split("/").pop() ?? el.path;
+   return (
+      <div className="relative h-full w-full">
+         <HiddenHandle />
+         {url ? (
+            <img
+               src={url}
+               alt={name}
+               draggable={false}
+               className="pointer-events-none block h-full w-full rounded-sm object-contain select-none"
+            />
+         ) : (
+            <div className="flex h-full w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-2 text-xs text-muted-foreground">
+               {url === false && <ImageOff className="size-4 shrink-0" />}
+               <span className="truncate">{url === false ? `${name} cannot be read` : name}</span>
+            </div>
+         )}
+         <NodeResizer
+            isVisible={selected && single}
+            keepAspectRatio
+            minWidth={16}
+            minHeight={16}
+            {...resizeGesture(board)}
+            {...resizerLook}
+         />
+      </div>
+   );
+}
+
+/** A `file` element: icon, name and size. Double-click opens it in its default app. */
+export function FileNode({ data }: NodeProps<FlowNode>) {
+   return (
+      <div className="h-full w-full">
+         <HiddenHandle />
+         <FileCard el={data.el as Extract<CanvasElement, { type: "file" }>} />
+      </div>
+   );
+}
+
+const PLACEHOLDER_ICON = { note: StickyNote, terminal: Terminal } as const;
+
+/** Element types this version does not draw yet (note, terminal): a labeled box. */
 export function PlaceholderNode({ data }: NodeProps<FlowNode>) {
    const el = data.el;
    const Icon = PLACEHOLDER_ICON[el.type as keyof typeof PLACEHOLDER_ICON] ?? File;

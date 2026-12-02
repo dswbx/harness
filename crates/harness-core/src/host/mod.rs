@@ -458,6 +458,8 @@ impl Harness {
             Command::DeletePanel { session_id, item_id } => self.cmd_delete_panel(session_id, item_id).await,
             Command::FrontendWrite { session_id, path, content, base_hash } => self.cmd_frontend_write(session_id, path, content, base_hash).await,
             Command::FrontendList { session_id, dir } => self.cmd_frontend_list(session_id, dir),
+            Command::AddCanvasFiles { session_id, files } => self.cmd_add_canvas_files(session_id, files).await,
+            Command::OpenCanvasFile { session_id, path } => self.cmd_open_canvas_file(session_id, path).await,
             Command::ListBranches { folder } => self.cmd_list_branches(folder).await,
             Command::FolderGitDiff { folder, from, to } => self.cmd_folder_git_diff(folder, from, to).await,
             Command::FolderGitLog { folder } => self.cmd_folder_git_log(folder).await,

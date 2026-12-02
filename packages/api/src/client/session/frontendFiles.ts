@@ -10,6 +10,8 @@ type FrontendFiles = Pick<
    | "frontendReadFile"
    | "frontendFileChanged"
    | "frontendList"
+   | "addCanvasFiles"
+   | "openCanvasFile"
    | "panelSourceRead"
    | "panelSourceChanged"
    | "getState"
@@ -80,12 +82,22 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
          { type: "FrontendReadFile", session_id: sessionId, path },
          "FrontendFile",
       );
-      return { content: r.content, hash: r.hash };
+      return { content: r.content, hash: r.hash, path: r.path };
    },
    frontendFileChanged: (onChange) =>
       transport.subscribeApp(
          (e) => e.type === "FrontendFileChanged" && e.session_id === sessionId && onChange(e.path),
       ),
+   addCanvasFiles: async (files) =>
+      (
+         await expectResult(
+            transport,
+            { type: "AddCanvasFiles", session_id: sessionId, files },
+            "CanvasFiles",
+         )
+      ).files,
+   openCanvasFile: (path) =>
+      run(transport, { type: "OpenCanvasFile", session_id: sessionId, path }),
    frontendList: async (dir) =>
       (await expectResult(transport, { type: "FrontendList", session_id: sessionId, dir }, "Files"))
          .files,

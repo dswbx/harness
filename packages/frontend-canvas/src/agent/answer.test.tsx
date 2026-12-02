@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { receiptsOf } from "../chat/receipts";
 import { parse, serialize } from "../doc/parse";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { fileElements } from "../elements/files";
 import { CANVAS_FILE, CanvasStore } from "../store";
 import { answerCanvas } from "./answer";
 import { VIEW_MARGIN, viewArea, viewZoom } from "./area";
@@ -104,6 +105,44 @@ describe("canvas tools through the store", () => {
       const r = JSON.parse((await ask("canvas_get", { query: "far" })).text!);
       expect(r.elements.map((e: CanvasElement) => e.id)).toEqual(["far"]);
       await expect(ask("canvas_get", { idz: [] })).rejects.toThrow(/invalid input for canvas_get/);
+   });
+
+   it("canvas_get gives dropped images and files their absolute path; canvas_view draws them", async () => {
+      await store.load();
+      const [img, file] = await store.addFiles([
+         { type: "data", name: "map.png", mime: "image/png", data: btoa("png") },
+         { type: "data", name: "route.pdf", mime: "application/pdf", data: btoa("pdf") },
+      ]);
+      store.apply(
+         fileElements([img!, file!], { x: 600, y: 0 }).map((element) => ({
+            op: "create",
+            element,
+         })),
+      );
+      const r = JSON.parse((await ask("canvas_get", { query: "route" })).text!);
+      expect(r.elements).toMatchObject([
+         {
+            type: "file",
+            path: "canvas/files/route.pdf",
+            absPath: `/Users/mock/.harness-dev/sessions/${sid}/frontend/canvas/files/route.pdf`,
+         },
+      ]);
+      const all = JSON.parse((await ask("canvas_get", {})).text!).elements;
+      expect(all.find((e: CanvasElement) => e.type === "image").absPath).toMatch(
+         /frontend\/canvas\/files\/map\.png$/,
+      );
+      expect(all.find((e: CanvasElement) => e.type === "rect").absPath).toBeUndefined();
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = render(content as ReactNode).container;
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      };
+      await ask("canvas_view", { area: { x: 0, y: -200, w: 1200, h: 400 } }, shoot);
+      expect(drawn!.querySelector("img")?.getAttribute("src")).toBe(
+         `data:image/png;base64,${btoa("png")}`,
+      );
+      expect(drawn!.textContent).toContain("route.pdf");
    });
 
    it("refuses while the board file is broken", async () => {

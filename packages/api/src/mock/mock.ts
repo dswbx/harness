@@ -69,6 +69,10 @@ export class MockTransport implements Transport {
    mcp: McpServerDef[] = [];
    /** Per-session Frontend state files. @internal */
    frontendFiles = new Map<string, Map<string, string>>();
+   /** Files copied onto a canvas (`AddCanvasFiles`) by `${session}/${path}`; `data` is base64, empty for a path input. @internal */
+   canvasFiles = new Map<string, { mime: string; data: string }>();
+   /** Canvas files "opened in the default app" (`OpenCanvasFile`), as `${session}/${path}` (tests). */
+   openedCanvasFiles: string[] = [];
    /** Per-session panel source files written with `__harnessMockPanelWrite` (else `MOCK_PANEL_SOURCES`). @internal */
    panelFiles = new Map<string, Map<string, string>>();
    /** When each of them was written, by `${session}/${name}`. @internal */

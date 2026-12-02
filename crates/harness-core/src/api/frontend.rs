@@ -40,6 +40,22 @@ pub struct FrontendAnswer {
     pub error: Option<String>,
 }
 
+/// A file copied onto the canvas (`AddCanvasFiles`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CanvasFile {
+    /// Relative to `frontend/`, in `canvas/files/`.
+    pub path: String,
+    /// The original file name.
+    pub name: String,
+    /// Bytes.
+    #[specta(type = specta_typescript::Number)]
+    pub size: u64,
+    pub mime: String,
+    /// An image's size in px as shown (PNG, JPEG, GIF, WebP); null for other files or an unreadable header.
+    pub natural_w: Option<u32>,
+    pub natural_h: Option<u32>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct FrontendImage {
     pub mime: String,

@@ -1,4 +1,12 @@
-import { ArrowDownToLine, ArrowUpToLine, Copy, MessageCirclePlus, Trash } from "lucide-react";
+import {
+   ArrowDownToLine,
+   ArrowUpToLine,
+   Copy,
+   ExternalLink,
+   FolderSearch,
+   MessageCirclePlus,
+   Trash,
+} from "lucide-react";
 import type { Board } from "./board";
 
 /**
@@ -12,7 +20,15 @@ export type MenuEntry = {
    icon: typeof Copy;
    shortcut?: string;
    destructive?: boolean;
+   /** Shown only when this is true for the selection (default: always). */
+   when?: (board: Board) => boolean;
    run: (board: Board) => void;
+};
+
+/** Runs `fn` with the file or image selected alone. */
+const onFile = (fn: (b: Board, id: string) => void) => (b: Board) => {
+   const el = b.selectedFile();
+   if (el) fn(b, el.id);
 };
 
 export const ELEMENT_MENU: MenuEntry[] = [
@@ -23,6 +39,22 @@ export const ELEMENT_MENU: MenuEntry[] = [
       icon: MessageCirclePlus,
       shortcut: "⌘ double-click",
       run: (b) => b.sideChatOnSelection(),
+   },
+   {
+      id: "open",
+      group: "file",
+      label: "Open",
+      icon: ExternalLink,
+      when: (b) => !!b.selectedFile(),
+      run: onFile((b, id) => b.openFile(id)),
+   },
+   {
+      id: "reveal",
+      group: "file",
+      label: "Show in Finder",
+      icon: FolderSearch,
+      when: (b) => !!b.selectedFile(),
+      run: onFile((b, id) => b.revealFile(id)),
    },
    {
       id: "front",

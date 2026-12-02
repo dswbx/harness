@@ -295,6 +295,18 @@ pub enum Command {
         #[serde(default)]
         base_hash: Option<String>,
     },
+    /// Copies files dropped or pasted on the canvas into `frontend/canvas/files/` (returns
+    /// `CanvasFiles`). A clashing name gets a suffix (`a-2.png`): never overwrites. Images (PNG,
+    /// JPEG, GIF, WebP) up to 20 MB, other files up to 100 MB; one refused file refuses all.
+    AddCanvasFiles {
+        session_id: SessionId,
+        files: Vec<AttachmentInput>,
+    },
+    /// Opens a file of `frontend/canvas/files/` (`path` relative to `frontend/`) in its default app.
+    OpenCanvasFile {
+        session_id: SessionId,
+        path: String,
+    },
     /// Files under `dir` (recursive, relative to `frontend/`).
     FrontendList {
         session_id: SessionId,

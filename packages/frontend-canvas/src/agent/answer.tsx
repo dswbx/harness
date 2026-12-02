@@ -11,7 +11,7 @@ import {
    type ViewInput,
    viewSchema,
 } from "../tools";
-import { VIEW_MAX_EDGE, viewArea, viewZoom } from "./area";
+import { boundsOf, touches, VIEW_MAX_EDGE, viewArea, viewZoom } from "./area";
 import { EditError, editAnswer, planEdit } from "./edit";
 import { canvasGet } from "./get";
 import { StaticBoard } from "./StaticBoard";
@@ -59,7 +59,14 @@ export async function answerCanvas(
    const doc = snap.doc;
    switch (request.tool) {
       case CANVAS_GET:
-         return reply(canvasGet(doc, checked<GetInput>(getSchema, request.input, request.tool)));
+         return reply(
+            canvasGet(
+               doc,
+               checked<GetInput>(getSchema, request.input, request.tool),
+               undefined,
+               (p) => store.absPath(p),
+            ),
+         );
       case CANVAS_EDIT: {
          const ops = (request.input as { ops?: unknown } | null)?.ops;
          if (!Array.isArray(ops) || !ops.length)
@@ -76,9 +83,24 @@ export async function answerCanvas(
          const input = checked<ViewInput>(viewSchema, request.input, request.tool);
          const area = viewArea(doc, input);
          const zoom = viewZoom(area);
+         // Images in the area, read first: the picture is taken off screen, at once.
+         const paths = new Set(
+            doc.elements.flatMap((e) =>
+               e.type === "image" && touches(boundsOf(doc, e), area) ? [e.path] : [],
+            ),
+         );
+         const images = new Map<string, string>();
+         await Promise.all(
+            [...paths].map((p) =>
+               store.image(p).then(
+                  (url) => void images.set(p, url),
+                  () => {},
+               ),
+            ),
+         );
          let maxEdge = VIEW_MAX_EDGE;
          const draw = () =>
-            shoot(<StaticBoard doc={doc} area={area} zoom={zoom} />, {
+            shoot(<StaticBoard doc={doc} area={area} zoom={zoom} images={images} />, {
                width: Math.ceil(area.w * zoom) + STAGE_PAD * 2,
                maxEdge,
             });

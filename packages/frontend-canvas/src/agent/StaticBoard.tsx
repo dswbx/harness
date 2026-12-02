@@ -1,5 +1,6 @@
 import { File, Image, StickyNote, Terminal } from "lucide-react";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
+import { FileCard } from "../elements/FileCard";
 import { arrowGeo } from "../elements/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../elements/look";
 import { TEXT_PAD } from "../elements/make";
@@ -128,6 +129,12 @@ function Placeholder({ el }: { el: CanvasElement }) {
    );
 }
 
+/** An image as on the board, or a box with its name when it could not be read. */
+function ImageShot({ el, url }: { el: Extract<CanvasElement, { type: "image" }>; url?: string }) {
+   if (!url) return <Placeholder el={el} />;
+   return <img src={url} alt="" className="block h-full w-full rounded-sm object-contain" />;
+}
+
 /** A side chat's pin: the marker only, as on the board. */
 function PinMark({ box }: { box: Area }) {
    return (
@@ -138,8 +145,21 @@ function PinMark({ box }: { box: Area }) {
    );
 }
 
-/** `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. */
-export function StaticBoard({ doc, area, zoom }: { doc: CanvasDoc; area: Area; zoom: number }) {
+/**
+ * `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. `images`:
+ * data URLs of the images by path (read before; one missing is drawn as a box with its name).
+ */
+export function StaticBoard({
+   doc,
+   area,
+   zoom,
+   images = new Map(),
+}: {
+   doc: CanvasDoc;
+   area: Area;
+   zoom: number;
+   images?: ReadonlyMap<string, string>;
+}) {
    const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
    return (
       <div
@@ -174,6 +194,10 @@ export function StaticBoard({ doc, area, zoom }: { doc: CanvasDoc; area: Area; z
                         <Shape el={el} />
                      ) : el.type === "text" ? (
                         <Text el={el} />
+                     ) : el.type === "image" ? (
+                        <ImageShot el={el} url={images.get(el.path)} />
+                     ) : el.type === "file" ? (
+                        <FileCard el={el} />
                      ) : (
                         <Placeholder el={el} />
                      )}

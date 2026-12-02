@@ -15,6 +15,8 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    rect: "rect",
    ellipse: "ellipse",
    text: "text",
+   image: "image",
+   file: "file",
 };
 
 const POINT_SEP = "::";

@@ -32,6 +32,10 @@ export type UiState = {
    side: SideOpen | null;
    /** Resolved side chats show their pins (faded). */
    showResolved: boolean;
+   /** Files are dragged over the board. */
+   fileOver: boolean;
+   /** A short message over the board (a refused drop), cleared after a moment. */
+   notice: string | null;
 };
 
 export class UiStore {
@@ -47,6 +51,8 @@ export class UiStore {
       flash: [],
       side: null,
       showResolved: false,
+      fileOver: false,
+      notice: null,
    };
    private readonly listeners = new Set<() => void>();
 

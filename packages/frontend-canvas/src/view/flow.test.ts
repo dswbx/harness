@@ -21,8 +21,8 @@ describe("toFlow", () => {
          ["a2::to", "point", 4],
          ["n1", "placeholder", 5],
          ["x1", "placeholder", 6],
-         ["i1", "placeholder", 7],
-         ["f1", "placeholder", 8],
+         ["i1", "image", 7],
+         ["f1", "file", 8],
          // Pins are not nodes: the side chat layer draws them.
       ]);
       expect(edges.map((e) => [e.id, e.source, e.target, e.zIndex])).toEqual([

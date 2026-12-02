@@ -13,8 +13,17 @@ const textOf = (e: Record<string, unknown>) =>
       .filter((v): v is string => typeof v === "string")
       .join("\n");
 
-/** Answers `canvas_get`: the matching elements as JSON, in z-order (bottom first), cut at `maxChars`. */
-export function canvasGet(doc: CanvasDoc, input: GetInput, maxChars = GET_MAX_CHARS): string {
+/**
+ * Answers `canvas_get`: the matching elements as JSON, in z-order (bottom first), cut at `maxChars`.
+ * `absPath` turns an image's or file's `path` (relative to `frontend/`) into the file's absolute path,
+ * given as `absPath` so the Agent can read it.
+ */
+export function canvasGet(
+   doc: CanvasDoc,
+   input: GetInput,
+   maxChars = GET_MAX_CHARS,
+   absPath: (path: string) => string | null = () => null,
+): string {
    let els = doc.elements;
    const missing: string[] = [];
    if (input.ids) {
@@ -43,7 +52,9 @@ export function canvasGet(doc: CanvasDoc, input: GetInput, maxChars = GET_MAX_CH
    for (const e of els) {
       const arrows = arrowsOf.get(e.id);
       // A pin on an element follows it: its box is where it is now.
-      const el = e.type === "pin" ? { ...e, ...pinBox(doc, e) } : e;
+      const abs = e.type === "image" || e.type === "file" ? absPath(e.path) : null;
+      const el =
+         e.type === "pin" ? { ...e, ...pinBox(doc, e) } : abs !== null ? { ...e, absPath: abs } : e;
       const item = arrows ? { ...el, arrows } : el;
       const len = JSON.stringify(item).length + 1;
       if (chars + len > maxChars) break;

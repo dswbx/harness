@@ -1,4 +1,11 @@
-import { errText, isCommandError, type SessionApi } from "@harness/api";
+import {
+   type AttachmentInput,
+   type CanvasFile,
+   errText,
+   isCommandError,
+   type SessionApi,
+} from "@harness/api";
+import { cachedImage, cachedImageNow } from "@harness/frontend-kit";
 import { useSyncExternalStore } from "react";
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
@@ -14,7 +21,13 @@ const MAX_TRIES = 3;
 
 type CanvasApi = Pick<
    SessionApi,
-   "sessionId" | "frontendReadFile" | "frontendWrite" | "frontendFileChanged"
+   | "sessionId"
+   | "frontendReadFile"
+   | "frontendWrite"
+   | "frontendFileChanged"
+   | "frontendReadImage"
+   | "addCanvasFiles"
+   | "openCanvasFile"
 >;
 
 /**
@@ -88,6 +101,8 @@ export class CanvasStore {
    /** Per origin: bumped when its Agent's undo step ends (`endAgentStep`). */
    private readonly agentSteps = new Map<string, number>();
    private readonly agentListeners = new Set<(g: AgentGroup) => void>();
+   /** The absolute path of `frontend/`, known after the first read. */
+   private dir: string | null = null;
 
    constructor(
       private readonly api: CanvasApi,
@@ -213,6 +228,35 @@ export class CanvasStore {
       });
    }
 
+   // Files on the board (images and files): copied into `frontend/canvas/files/` by the core.
+
+   /** Copies dropped or pasted files into the Session (see `SessionApi.addCanvasFiles`). */
+   addFiles(files: AttachmentInput[]): Promise<CanvasFile[]> {
+      return this.api.addCanvasFiles(files);
+   }
+
+   /** Opens a file of the board (`path` relative to `frontend/`) in its default app. */
+   openFile(path: string): Promise<void> {
+      return this.api.openCanvasFile(path);
+   }
+
+   /** The absolute path of a file in `frontend/`; null before the first read. */
+   absPath(path: string): string | null {
+      return this.dir === null ? null : `${this.dir}/${path}`;
+   }
+
+   private imageKey = (path: string) => `canvas:${this.api.sessionId}:${path}`;
+
+   /** An image of the board as a data URL, read once (a copied file never changes). */
+   image(path: string): Promise<string> {
+      return cachedImage(this.imageKey(path), () => this.api.frontendReadImage(path));
+   }
+
+   /** The image's data URL when it was read already. */
+   imageNow(path: string): string | undefined {
+      return cachedImageNow(this.imageKey(path))?.url;
+   }
+
    /** Stops listening and drops a scheduled write (tests; a store otherwise lives with the webview). */
    dispose() {
       clearTimeout(this.timer);
@@ -257,13 +301,15 @@ export class CanvasStore {
     * write). Else the file becomes the document, with the unwritten ops applied on top.
     */
    private async reload() {
-      let file: { content: string | null; hash: string };
+      let file: { content: string | null; hash: string; path: string };
       try {
          file = await this.api.frontendReadFile(CANVAS_FILE);
       } catch (e) {
          if (this.snap.status === "loading") this.set({ status: "unreadable", error: errText(e) });
          return;
       }
+      if (file.path.endsWith(`/${CANVAS_FILE}`))
+         this.dir = file.path.slice(0, -CANVAS_FILE.length - 1);
       if (this.snap.status === "ready" && file.hash === this.baseHash) return;
       if (file.content === null) {
          this.baseHash = "";

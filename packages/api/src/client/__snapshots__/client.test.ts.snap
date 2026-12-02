@@ -166,6 +166,13 @@ exports[`HarnessClient wire shape > sends these Commands 1`] = `
 
 exports[`createSessionApi wire shape > sends these Commands 1`] = `
 {
+  "addCanvasFiles": [
+    {
+      "files": [],
+      "session_id": "s1",
+      "type": "AddCanvasFiles",
+    },
+  ],
   "addComment": [
     {
       "code": "c",
@@ -466,6 +473,13 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "method_id": "m",
       "session_id": "s1",
       "type": "OpenAuthTerminal",
+    },
+  ],
+  "openCanvasFile": [
+    {
+      "path": "canvas/files/a.png",
+      "session_id": "s1",
+      "type": "OpenCanvasFile",
     },
   ],
   "openInEditor": [
