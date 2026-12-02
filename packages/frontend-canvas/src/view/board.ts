@@ -1,0 +1,300 @@
+import { createContext, useContext, useSyncExternalStore } from "react";
+import { type Applied, type Op, OpError } from "../doc/ops";
+import { type CanvasDoc, type CanvasElement, isArrow } from "../doc/schema";
+import { arrowBounds, arrowGeo, type Sizes } from "../elements/geometry";
+import { FONT, STROKE, type StyleDefaults, styleOf } from "../elements/look";
+import { CanvasNotReady, type CanvasStore } from "../store";
+import { fromClipboard, toClipboard } from "./clipboard";
+import { type Tool, UiStore } from "./uiState";
+
+/** How far a paste or duplicate is moved from the copied elements, per repeat. */
+const PASTE_STEP = 24;
+/** Quiet time before measured sizes are written to the document. */
+const MEASURE_MS = 400;
+
+/** A style patch from the style panel: element style fields and arrow and text fields. */
+export type StylePatch = Partial<StyleDefaults> & { bend?: number };
+
+let gestures = 0;
+/** A new undo key: everything recorded under it is one undo step. */
+export const newGestureKey = (what: string) => `${what}:${++gestures}`;
+
+/**
+ * One board on screen: the Session's `CanvasStore` (the document, undo, persistence) and the UI
+ * state around it. Every change goes through `apply`, as ops, so undo and writes work.
+ */
+export class Board {
+   readonly ui = new UiStore();
+   /** Sizes React Flow measured, by element id (a text's real height). */
+   readonly sizes = new Map<string, { w: number; h: number }>();
+   private measureTimer: ReturnType<typeof setTimeout> | undefined;
+   private clip: { text: string; pastes: number } | null = null;
+
+   constructor(readonly store: CanvasStore) {}
+
+   doc = (): CanvasDoc => this.store.getSnapshot().doc;
+
+   find = (id: string): CanvasElement | undefined => this.doc().elements.find((e) => e.id === id);
+
+   /**
+    * Applies ops as one change. An op that no longer applies (the element went away, e.g. the file
+    * changed outside) changes nothing: it is reported in the console, not thrown.
+    */
+   apply(ops: Op[], opts: { undoKey?: string; undoable?: boolean } = {}): Applied | null {
+      if (!ops.length) return null;
+      try {
+         return this.store.apply(ops, opts);
+      } catch (e) {
+         if (e instanceof OpError || e instanceof CanvasNotReady) {
+            console.warn("canvas: change not applied:", e.message);
+            return null;
+         }
+         throw e;
+      }
+   }
+
+   // Selection, tools, edit mode
+
+   select = (ids: readonly string[]) => this.ui.select(ids);
+
+   setTool = (tool: Tool) => {
+      this.stopEditing();
+      this.ui.set({ tool, ...(tool === "select" ? {} : { selection: [] }) });
+   };
+
+   /** Edit mode for a label or text; `key` and `created` when the edit started with a new element. */
+   startEditing(id: string, opts: { key?: string; created?: boolean } = {}) {
+      const el = this.find(id);
+      if (
+         !el ||
+         !(el.type === "rect" || el.type === "ellipse" || el.type === "text" || isArrow(el))
+      )
+         return;
+      this.stopEditing();
+      this.ui.set({
+         editing: { id, key: opts.key ?? newGestureKey("edit"), created: !!opts.created },
+         selection: [id],
+      });
+   }
+
+   /** Leaves edit mode. A text left empty is removed (and a new one leaves no undo step). */
+   stopEditing = () => {
+      const editing = this.ui.get().editing;
+      if (!editing) return;
+      this.ui.set({ editing: null });
+      const el = this.find(editing.id);
+      if (el?.type === "text" && !el.text.trim()) {
+         this.apply([{ op: "delete", ids: [el.id] }], { undoKey: editing.key });
+         if (editing.created) this.store.dropUndo(editing.key);
+         this.select(this.ui.get().selection.filter((id) => id !== el.id));
+      }
+   };
+
+   /** Sets an edited text or label (one undo step per edit). */
+   setText(id: string, field: "text" | "label", value: string) {
+      const key = this.ui.get().editing?.key;
+      this.apply([{ op: "update", id, patch: { [field]: value } }], { undoKey: key });
+   }
+
+   // Selection actions
+
+   private selected(): string[] {
+      const ids = new Set(this.doc().elements.map((e) => e.id));
+      return this.ui.get().selection.filter((id) => ids.has(id));
+   }
+
+   deleteSelection = () => {
+      const ids = this.selected();
+      if (!ids.length) return;
+      this.apply([{ op: "delete", ids }]);
+      this.select([]);
+   };
+
+   reorder = (to: "front" | "back") => {
+      const ids = this.selected();
+      if (ids.length) this.apply([{ op: "reorder", ids, to }]);
+   };
+
+   selectAll = () => this.select(this.doc().elements.map((e) => e.id));
+
+   // Clipboard
+
+   /** The clipboard text of the selection (null: nothing selected); later pastes start over. */
+   copy = (): string | null => {
+      const text = toClipboard(this.doc(), this.selected());
+      if (text) this.clip = { text, pastes: 0 };
+      return text;
+   };
+
+   /** Pastes clipboard text; false when it is not elements of a board. */
+   paste = (text: string): boolean => {
+      const same = this.clip?.text === text;
+      const pastes = same && this.clip ? this.clip.pastes + 1 : 1;
+      const els = fromClipboard(text, PASTE_STEP * pastes);
+      if (!els?.length) return false;
+      this.clip = { text, pastes };
+      this.apply(els.map((element) => ({ op: "create", element })));
+      this.ui.set({ tool: "select" });
+      this.select(els.map((e) => e.id));
+      return true;
+   };
+
+   /** The text last copied in this board, for a paste when the system clipboard gives nothing. */
+   lastCopied = () => this.clip?.text ?? null;
+
+   duplicate = () => {
+      const text = toClipboard(this.doc(), this.selected());
+      if (!text) return;
+      const els = fromClipboard(text, PASTE_STEP);
+      if (!els?.length) return;
+      this.apply(els.map((element) => ({ op: "create", element })));
+      this.select(els.map((e) => e.id));
+   };
+
+   // Undo
+
+   undo = () => {
+      this.stopEditing();
+      this.store.undo();
+      this.dropGone();
+   };
+
+   redo = () => {
+      this.stopEditing();
+      this.store.redo();
+      this.dropGone();
+   };
+
+   /** Removes ids that are no longer in the document from the selection. */
+   dropGone() {
+      const ids = this.selected();
+      if (ids.length !== this.ui.get().selection.length) this.select(ids);
+   }
+
+   // Style
+
+   /** Applies a style to the selection (to the elements that have it) and keeps it as the default. */
+   applyStyle = (patch: StylePatch) => {
+      const { bend, ...defaults } = patch;
+      this.ui.set({ style: { ...this.ui.get().style, ...defaults } });
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el) continue;
+         const p = elementStylePatch(el, patch);
+         if (Object.keys(p).length) ops.push({ op: "update", id, patch: p });
+      }
+      this.apply(ops);
+   };
+
+   // Measured sizes
+
+   /** Notes a size React Flow measured; written to the document a moment later, not as an undo step. */
+   measured(id: string, w: number, h: number) {
+      const prev = this.sizes.get(id);
+      if (prev && Math.abs(prev.w - w) < 0.5 && Math.abs(prev.h - h) < 0.5) return false;
+      this.sizes.set(id, { w, h });
+      clearTimeout(this.measureTimer);
+      this.measureTimer = setTimeout(() => this.writeMeasured(), MEASURE_MS);
+      return true;
+   }
+
+   /** Writes measured sizes (`measured`) and arrow bounds that changed. */
+   writeMeasured() {
+      if (this.store.getSnapshot().status !== "ready") return;
+      const doc = this.doc();
+      const ops = measuredOps(doc, this.sizes);
+      if (ops.length) this.apply(ops, { undoable: false });
+   }
+
+   dispose() {
+      clearTimeout(this.measureTimer);
+   }
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
+const round = (v: number) => Math.round(v * 100) / 100;
+
+/** The updates that bring `measured` and arrow bounds in line with what the View drew. */
+export function measuredOps(doc: CanvasDoc, sizes: Sizes): Op[] {
+   const ops: Op[] = [];
+   for (const el of doc.elements) {
+      if (isArrow(el)) {
+         const b = arrowBounds(arrowGeo(doc, el, STROKE[styleOf(el).strokeWidth], sizes));
+         if (!near(b.x, el.x) || !near(b.y, el.y) || !near(b.w, el.w) || !near(b.h, el.h))
+            ops.push({ op: "update", id: el.id, patch: b });
+         continue;
+      }
+      const m = sizes.get(el.id);
+      if (!m) continue;
+      const cur = el.measured ?? { w: el.w, h: el.h };
+      if (!near(cur.w, m.w) || !near(cur.h, m.h))
+         ops.push({
+            op: "update",
+            id: el.id,
+            patch: { measured: { w: round(m.w), h: round(m.h) } },
+         });
+   }
+   return ops;
+}
+
+/** The fields of `patch` that apply to `el`. */
+function elementStylePatch(el: CanvasElement, patch: StylePatch): Record<string, unknown> {
+   const out: Record<string, unknown> = {};
+   const style: Record<string, unknown> = { ...el.style };
+   let styleChanged = false;
+   const setStyle = (k: string, v: unknown) => {
+      if (v === undefined || style[k] === v) return;
+      style[k] = v;
+      styleChanged = true;
+   };
+   switch (el.type) {
+      case "rect":
+      case "ellipse":
+         setStyle("color", patch.color);
+         setStyle("fill", patch.fill);
+         setStyle("strokeWidth", patch.strokeWidth);
+         setStyle("size", patch.size);
+         break;
+      case "text":
+         setStyle("color", patch.color);
+         if (patch.size && FONT[patch.size] !== el.fontSize) out.fontSize = FONT[patch.size];
+         if (patch.weight && patch.weight !== el.weight) out.weight = patch.weight;
+         if (patch.align && patch.align !== el.align) out.align = patch.align;
+         break;
+      case "arrow":
+         setStyle("color", patch.color);
+         setStyle("strokeWidth", patch.strokeWidth);
+         if (patch.heads && patch.heads !== el.heads) out.heads = patch.heads;
+         if (patch.bend !== undefined && patch.bend !== el.bend) out.bend = patch.bend;
+         break;
+   }
+   if (styleChanged) out.style = style;
+   return out;
+}
+
+export const BoardContext = createContext<Board | null>(null);
+
+export function useBoard(): Board {
+   const b = useContext(BoardContext);
+   if (!b) throw new Error("useBoard outside a board");
+   return b;
+}
+
+/** The board's document, for React. */
+export function useDoc(board: Board): CanvasDoc {
+   return useSyncExternalStore(board.store.subscribe, board.doc);
+}
+
+/**
+ * After a drag of our own (a creation gesture, an arrow handle) the browser fires a click on the
+ * pane, which would clear the selection: the next click is dropped.
+ */
+export function swallowNextClick() {
+   const eat = (e: MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+   };
+   window.addEventListener("click", eat, { capture: true, once: true });
+   setTimeout(() => window.removeEventListener("click", eat, { capture: true }), 0);
+}

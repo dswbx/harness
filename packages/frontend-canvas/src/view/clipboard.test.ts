@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import v1 from "../doc/fixtures/v1.json?raw";
+import { applyOps } from "../doc/ops";
+import { parse } from "../doc/parse";
+import type { ArrowElement, CanvasDoc } from "../doc/schema";
+import { fromClipboard, toClipboard } from "./clipboard";
+
+const fixture = (): CanvasDoc => {
+   const r = parse(v1);
+   if (!r.ok) throw new Error(r.error);
+   return r.doc;
+};
+
+describe("clipboard", () => {
+   it("round trip: new ids, moved by the offset, arrows bound to the copies", () => {
+      const doc = fixture();
+      const text = toClipboard(doc, ["a1", "e1", "r1"])!;
+      const els = fromClipboard(text, 24)!;
+      // z-order of the document, not of the selection.
+      expect(els.map((e) => e.type)).toEqual(["rect", "ellipse", "arrow"]);
+      const [r, e, a] = els as [CanvasDoc["elements"][0], CanvasDoc["elements"][0], ArrowElement];
+      for (const el of els) {
+         expect(doc.elements.some((x) => x.id === el.id)).toBe(false);
+         expect(el.createdBy).toBe("user");
+      }
+      expect(r).toMatchObject({ type: "rect", x: 104, y: 104, w: 200, label: "Garden plan" });
+      expect(e).toMatchObject({ type: "ellipse", x: 444, y: 84 });
+      expect(a.from).toEqual({ element: r.id });
+      expect(a.to).toEqual({ element: e.id });
+      // The copies apply to the document as they are.
+      const next = applyOps(
+         doc,
+         els.map((element) => ({ op: "create" as const, element })),
+      ).doc;
+      expect(next.elements).toHaveLength(doc.elements.length + 3);
+   });
+
+   it("an end bound to an element not copied becomes loose where its center was", () => {
+      const doc = fixture();
+      const [a] = fromClipboard(toClipboard(doc, ["a2"])!, 10) as [ArrowElement];
+      // e1 is 420,60 180x140: center 510,130, plus the offset.
+      expect(a.from).toEqual({ x: 520, y: 140 });
+      expect(a.to).toEqual({ x: 730, y: 310 });
+   });
+
+   it("does not copy pins (a pin is a side chat's place)", () => {
+      const els = fromClipboard(toClipboard(fixture(), ["r1", "p1"])!, 0)!;
+      expect(els.map((e) => e.type)).toEqual(["rect"]);
+   });
+
+   it("each paste gets new ids", () => {
+      const text = toClipboard(fixture(), ["r1"])!;
+      expect(fromClipboard(text, 24)![0]!.id).not.toBe(fromClipboard(text, 48)![0]!.id);
+   });
+
+   it("ignores text that is not board elements", () => {
+      expect(toClipboard(fixture(), [])).toBeNull();
+      expect(toClipboard(fixture(), ["gone"])).toBeNull();
+      expect(fromClipboard("hello", 0)).toBeNull();
+      expect(fromClipboard('{"elements": []}', 0)).toBeNull();
+      expect(fromClipboard('{"harness-canvas": 1, "elements": [{"type": "rect"}]}', 0)).toBeNull();
+   });
+});

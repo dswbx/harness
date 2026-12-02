@@ -129,6 +129,13 @@ Work happens in these folders:
 - Shortcuts as in the spike. Use `storedValue` for per-Session view state (camera, Finder open, filter). Never use `localStorage` directly.
 - Terminal at zoom: fix mouse selection. Render xterm at `fontSize × zoom` inside a wrapper scaled by `1/zoom`, and refit when the zoom stops.
 - Leave room for a selection toolbar above the selection, with "Ask Main Thread" and "Side chat".
+- Built (step 3):
+  - `src/view/`: `BoardView` (React Flow setup, gestures, keys, clipboard events, context menu), `board.ts` (`Board`: every change goes through `CanvasStore.apply` as ops; one undo key per gesture or edit), `flow.ts` (document to nodes and edges, node reuse), `keys.ts` (shortcuts, no shortcut while typing), `clipboard.ts`, `camera.ts`, toolbar, style panel, zoom bar, element menu (`menu.ts`: a list of entries, so later steps add "Ask Main Thread" and "Side chat here").
+  - `src/elements/`: rect, ellipse, text, arrow (`geometry.ts` from the spike). Note, terminal, image, file and pin show a placeholder box until their steps.
+  - A text with `w` 0 has auto width. The View writes `measured` and arrow bounds (`x`, `y`, `w`, `h`) back, not as undo steps.
+  - Camera per Session: storage key `harness.canvas.view.{session}`.
+  - Copy and paste: JSON text `{ "harness-canvas": 1, elements }` on the clipboard. Pins are not copied.
+  - The browser mock has a canvas Session, "Trip board" (`mock-canvas`). The mock keeps files in memory: a page reload resets the board.
 
 ## 6. Master chat
 

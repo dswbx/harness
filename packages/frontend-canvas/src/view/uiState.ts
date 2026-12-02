@@ -1,0 +1,59 @@
+import { useSyncExternalStore } from "react";
+import { DEFAULT_STYLE, type StyleDefaults } from "../elements/look";
+
+export type Tool = "select" | "hand" | "rect" | "ellipse" | "text" | "arrow" | "area";
+
+/** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
+export type Editing = { id: string; key: string; created: boolean };
+
+/** The board's state that is not in the document: tool, selection, edit mode, style defaults. */
+export type UiState = {
+   tool: Tool;
+   selection: readonly string[];
+   editing: Editing | null;
+   /** The element shown as a drop target while an arrow end is dragged. */
+   hoverTarget: string | null;
+   style: StyleDefaults;
+   /** Space is held: drag pans. */
+   space: boolean;
+   /** Bumped when a measured size changes, so arrows clip to the new size. */
+   measureTick: number;
+   /** The undo key of the drag or resize in progress: one undo step per gesture. */
+   gesture: string | null;
+};
+
+export class UiStore {
+   private state: UiState = {
+      tool: "select",
+      selection: [],
+      editing: null,
+      hoverTarget: null,
+      style: DEFAULT_STYLE,
+      space: false,
+      measureTick: 0,
+      gesture: null,
+   };
+   private readonly listeners = new Set<() => void>();
+
+   readonly subscribe = (l: () => void) => {
+      this.listeners.add(l);
+      return () => void this.listeners.delete(l);
+   };
+
+   readonly get = () => this.state;
+
+   set(patch: Partial<UiState>) {
+      this.state = { ...this.state, ...patch };
+      for (const l of this.listeners) l();
+   }
+
+   select(ids: readonly string[]) {
+      const cur = this.state.selection;
+      if (ids.length === cur.length && ids.every((id, i) => id === cur[i])) return;
+      this.set({ selection: ids });
+   }
+}
+
+export function useUi<T>(ui: UiStore, pick: (s: UiState) => T): T {
+   return useSyncExternalStore(ui.subscribe, () => pick(ui.get()));
+}

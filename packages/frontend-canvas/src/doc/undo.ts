@@ -37,6 +37,16 @@ export class UndoHistory {
       if (this.past.length > LIMIT) this.past.shift();
    }
 
+   /**
+    * Drops the last step when it has `key` (and no redo step came after it): for a gesture that
+    * ended as no change, e.g. a new text left empty, which is removed again.
+    */
+   drop(key: string): boolean {
+      if (this.past.at(-1)?.key !== key) return false;
+      this.past.pop();
+      return true;
+   }
+
    /** Undoes the last step: the new document and the ops it applied, or null when there is none. */
    undo(doc: CanvasDoc): { doc: CanvasDoc; ops: Op[] } | null {
       const step = this.past.pop();

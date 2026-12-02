@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
+import {
+   arrowBounds,
+   arrowGeo,
+   arrowGeometry,
+   bendFromPoint,
+   hitTest,
+   liveBox,
+   resolveEnd,
+} from "./geometry";
+
+const shape = (
+   id: string,
+   type: "rect" | "ellipse",
+   x: number,
+   y: number,
+   w: number,
+   h: number,
+): CanvasElement => ({
+   id,
+   type,
+   x,
+   y,
+   w,
+   h,
+   style: {},
+   createdAt: 1,
+   createdBy: "user",
+   label: "",
+});
+
+const arrow = (from: ArrowElement["from"], to: ArrowElement["to"], bend = 0): ArrowElement => ({
+   id: "a",
+   type: "arrow",
+   x: 0,
+   y: 0,
+   w: 0,
+   h: 0,
+   style: {},
+   createdAt: 1,
+   createdBy: "user",
+   from,
+   to,
+   bend,
+   heads: "end",
+   label: "",
+});
+
+// A rect at 0..100 x 0..100 and an ellipse at 300..400 x 0..100, on one line.
+const doc: CanvasDoc = {
+   version: 1,
+   elements: [shape("r", "rect", 0, 0, 100, 100), shape("e", "ellipse", 300, 0, 100, 100)],
+};
+
+const close = (p: { x: number; y: number }, x: number, y: number) => {
+   expect(p.x).toBeCloseTo(x, 5);
+   expect(p.y).toBeCloseTo(y, 5);
+};
+
+describe("arrow geometry", () => {
+   it("clips bound ends to the outline, with a 6 px gap", () => {
+      const g = arrowGeo(doc, arrow({ element: "r" }, { element: "e" }), 2);
+      close(g.a, 106, 50); // the rect's right side
+      close(g.b, 294, 50); // the ellipse's left point
+      expect(g.path).toBe("M 106 50 L 294 50");
+   });
+
+   it("clips to an ellipse along the line to its center", () => {
+      // From a point up and left of the ellipse: the end is on the ellipse (plus gap), not its box.
+      const g = arrowGeo(doc, arrow({ x: 250, y: -50 }, { element: "e" }), 2);
+      const c = { x: 350, y: 50 };
+      const r = 50 + 6;
+      expect(((g.b.x - c.x) / r) ** 2 + ((g.b.y - c.y) / r) ** 2).toBeCloseTo(1, 5);
+      // On the line from the start to the center: a 45° line.
+      expect(g.b.x - 250).toBeCloseTo(g.b.y + 50, 5);
+   });
+
+   it("keeps loose ends where they are", () => {
+      const g = arrowGeo(doc, arrow({ x: 10, y: 200 }, { x: 110, y: 200 }), 2);
+      close(g.a, 10, 200);
+      close(g.b, 110, 200);
+      close(g.mid, 60, 200);
+   });
+
+   it("bends through a point `bend` px off the middle", () => {
+      const g = arrowGeo(doc, arrow({ x: 0, y: 200 }, { x: 100, y: 200 }, 40), 2);
+      // Perpendicular of a left-to-right line points down (+y).
+      close(g.mid, 50, 240);
+      expect(g.path.startsWith("M 0 200 Q ")).toBe(true);
+      // The quadratic curve passes through mid at t = 0.5.
+      const at = (t: number) => ({
+         x: (1 - t) ** 2 * g.a.x + 2 * (1 - t) * t * g.ctrl.x + t ** 2 * g.b.x,
+         y: (1 - t) ** 2 * g.a.y + 2 * (1 - t) * t * g.ctrl.y + t ** 2 * g.b.y,
+      });
+      close(at(0.5), 50, 240);
+   });
+
+   it("draws heads at the ends the arrow asks for", () => {
+      const ends = [
+         { kind: "point" as const, p: { x: 0, y: 0 } },
+         { kind: "point" as const, p: { x: 100, y: 0 } },
+      ];
+      const heads = (h: ArrowElement["heads"]) =>
+         arrowGeometry(ends[0]!, ends[1]!, { bend: 0, heads: h }, 2).heads.split("M").length - 1;
+      expect(heads("none")).toBe(0);
+      expect(heads("end")).toBe(1);
+      expect(heads("start")).toBe(1);
+      expect(heads("both")).toBe(2);
+      // The end head's tip is the end point.
+      expect(arrowGeometry(ends[0]!, ends[1]!, { bend: 0, heads: "end" }, 2).heads).toContain(
+         "L 100 0",
+      );
+   });
+
+   it("an end inside its own element, or bound to a missing one, does not break", () => {
+      expect(resolveEnd(doc, { element: "gone" })).toEqual({ kind: "point", p: { x: 0, y: 0 } });
+      const g = arrowGeo(doc, arrow({ element: "r" }, { x: 50, y: 50 }), 2);
+      close(g.a, 50, 50);
+   });
+
+   it("uses measured sizes over the document's", () => {
+      const sizes = new Map([["r", { w: 200, h: 100 }]]);
+      expect(liveBox(doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 200, h: 100 });
+      const g = arrowGeo(doc, arrow({ element: "r" }, { element: "e" }), 2, sizes);
+      close(g.a, 206, 50);
+   });
+
+   it("bounds cover the curve", () => {
+      const g = arrowGeo(doc, arrow({ x: 0, y: 200 }, { x: 100, y: 200 }, 40), 2);
+      expect(arrowBounds(g)).toEqual({ x: 0, y: 200, w: 100, h: 40 });
+   });
+});
+
+describe("bendFromPoint", () => {
+   it("is the signed distance from the straight line, 0 near it", () => {
+      const a = { x: 0, y: 0 };
+      const b = { x: 100, y: 0 };
+      expect(bendFromPoint(a, b, { x: 50, y: 30 })).toBe(30);
+      expect(bendFromPoint(a, b, { x: 50, y: -30 })).toBe(-30);
+      expect(bendFromPoint(a, b, { x: 50, y: 4 })).toBe(0);
+   });
+});
+
+describe("hitTest", () => {
+   it("finds the top-most bindable element, with ellipses hit by their shape", () => {
+      const over: CanvasDoc = {
+         version: 1,
+         elements: [...doc.elements, shape("top", "rect", 50, 0, 100, 100)],
+      };
+      expect(hitTest(over, { x: 60, y: 50 })).toBe("top");
+      expect(hitTest(over, { x: 20, y: 50 })).toBe("r");
+      expect(hitTest(over, { x: 60, y: 50 }, new Set(["top"]))).toBe("r");
+      // The ellipse's box corner is outside the ellipse.
+      expect(hitTest(doc, { x: 305, y: 5 })).toBeNull();
+      expect(hitTest(doc, { x: 350, y: 50 })).toBe("e");
+      expect(hitTest(doc, { x: 200, y: 50 })).toBeNull();
+   });
+
+   it("skips arrows and pins", () => {
+      const withArrow: CanvasDoc = {
+         version: 1,
+         elements: [
+            ...doc.elements,
+            { ...arrow({ x: 0, y: 0 }, { x: 100, y: 100 }), w: 100, h: 100 },
+         ],
+      };
+      expect(hitTest(withArrow, { x: 20, y: 50 })).toBe("r");
+   });
+});

@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { isTyping, shortcutFor } from "./keys";
+
+type Key = Parameters<typeof shortcutFor>[0];
+const key = (k: string, o: Partial<Key> = {}): Key => ({
+   key: k,
+   code: o.code ?? "",
+   metaKey: false,
+   ctrlKey: false,
+   shiftKey: false,
+   altKey: false,
+   target: document.body,
+   ...o,
+});
+
+function el(html: string, pick = "*"): HTMLElement {
+   const host = document.createElement("div");
+   host.innerHTML = html;
+   document.body.append(host);
+   return host.querySelector(pick) as HTMLElement;
+}
+
+describe("isTyping", () => {
+   it("is true in inputs, textareas and editable text, also inside it", () => {
+      expect(isTyping(el("<input />", "input"))).toBe(true);
+      expect(isTyping(el("<textarea></textarea>", "textarea"))).toBe(true);
+      expect(isTyping(el('<div contenteditable="plaintext-only">x</div>', "div"))).toBe(true);
+      expect(isTyping(el('<div contenteditable="true"><span>x</span></div>', "span"))).toBe(true);
+      expect(isTyping(el('<div class="xterm"><textarea></textarea></div>', "textarea"))).toBe(true);
+   });
+
+   it("is false elsewhere", () => {
+      expect(isTyping(document.body)).toBe(false);
+      expect(isTyping(el("<button>b</button>", "button"))).toBe(false);
+      expect(isTyping(el('<div contenteditable="false"><span>x</span></div>', "span"))).toBe(false);
+      expect(isTyping(null)).toBe(false);
+   });
+});
+
+describe("shortcutFor", () => {
+   it("maps the board keys", () => {
+      expect(shortcutFor(key("r"), false)).toEqual({ kind: "tool", tool: "rect" });
+      expect(shortcutFor(key("V"), false)).toEqual({ kind: "tool", tool: "select" });
+      expect(shortcutFor(key("Backspace"), false)).toEqual({ kind: "delete" });
+      expect(shortcutFor(key("z", { metaKey: true }), false)).toEqual({ kind: "undo" });
+      expect(shortcutFor(key("z", { metaKey: true, shiftKey: true }), false)).toEqual({
+         kind: "redo",
+      });
+      expect(shortcutFor(key("d", { metaKey: true }), false)).toEqual({ kind: "duplicate" });
+      expect(shortcutFor(key("]"), false)).toEqual({ kind: "front" });
+      expect(shortcutFor(key("["), false)).toEqual({ kind: "back" });
+      expect(shortcutFor(key("!", { shiftKey: true, code: "Digit1" }), false)).toEqual({
+         kind: "zoomFit",
+      });
+      expect(shortcutFor(key(")", { shiftKey: true, code: "Digit0" }), false)).toEqual({
+         kind: "zoom100",
+      });
+      expect(shortcutFor(key("Escape"), false)).toEqual({ kind: "escape" });
+   });
+
+   it("takes no key while the user types", () => {
+      const input = el("<input />", "input");
+      const text = el('<div contenteditable="plaintext-only">x</div>', "div");
+      for (const target of [input, text]) {
+         for (const k of [
+            key("r", { target }),
+            key("Backspace", { target }),
+            key("z", { metaKey: true, target }),
+            key("a", { metaKey: true, target }),
+            key("[", { target }),
+            key("Escape", { target }),
+         ])
+            expect(shortcutFor(k, false)).toBeNull();
+      }
+   });
+
+   it("in edit mode, only Escape and Cmd+Enter (both leave it)", () => {
+      const target = el('<div contenteditable="plaintext-only">x</div>', "div");
+      expect(shortcutFor(key("Escape", { target }), true)).toEqual({ kind: "escape" });
+      expect(shortcutFor(key("Enter", { metaKey: true, target }), true)).toEqual({
+         kind: "escape",
+      });
+      expect(shortcutFor(key("Enter", { target }), true)).toBeNull();
+      expect(shortcutFor(key("z", { metaKey: true, target }), true)).toBeNull();
+      expect(shortcutFor(key("Delete", { target }), true)).toBeNull();
+   });
+
+   it("leaves the host app's keys alone", () => {
+      // Settings, back/forward, the Terminal, quit.
+      for (const k of [",", "[", "]", "j", "q"])
+         expect(shortcutFor(key(k, { metaKey: true }), false)).toBeNull();
+      expect(shortcutFor(key("ArrowLeft", { metaKey: true, altKey: true }), false)).toBeNull();
+      // Letters with Alt or Shift are not tool keys.
+      expect(shortcutFor(key("r", { altKey: true }), false)).toBeNull();
+      expect(shortcutFor(key("R", { shiftKey: true }), false)).toBeNull();
+   });
+});

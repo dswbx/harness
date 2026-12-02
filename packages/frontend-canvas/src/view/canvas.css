@@ -1,0 +1,130 @@
+/*
+ * The board: element colors for light and dark mode, and React Flow made to look like a whiteboard,
+ * not a node graph. Loaded after React Flow's base.css. Theme colors come from the app's tokens.
+ */
+.harness-canvas {
+   /* Selection blue (tldraw-like): the same in both modes. */
+   --cv-sel: #4f8cff;
+   --cv-white: #1d1d1d;
+   --cv-grey: #8a8f98;
+   --cv-violet: #8f5cd6;
+   --cv-blue: #3b6fd9;
+   --cv-lightblue: #1d9bd1;
+   --cv-green: #2a9d63;
+   --cv-yellow: #cf9a00;
+   --cv-orange: #e2791f;
+   --cv-red: #e03131;
+   --cv-pink: #d6449e;
+}
+
+:root.dark .harness-canvas {
+   --cv-white: #e8e8e8;
+   --cv-grey: #9398a0;
+   --cv-violet: #b48cf2;
+   --cv-blue: #6c9cf7;
+   --cv-lightblue: #5fc8f0;
+   --cv-green: #5dc792;
+   --cv-yellow: #f2c94c;
+   --cv-orange: #f2994a;
+   --cv-red: #f06a6a;
+   --cv-pink: #ee82c8;
+}
+
+.harness-canvas .react-flow {
+   --xy-background-color: transparent;
+   background: transparent;
+}
+
+.harness-canvas .react-flow__node {
+   border: none;
+   background: transparent;
+   padding: 0;
+   border-radius: 0;
+   cursor: default;
+}
+
+.harness-canvas .react-flow__node.selected:not(.is-editing) {
+   outline: 1.5px solid var(--cv-sel);
+   outline-offset: 0;
+}
+
+.harness-canvas .react-flow__node.cv-point {
+   pointer-events: none !important;
+   outline: none !important;
+}
+
+.harness-canvas .cv-handle {
+   opacity: 0;
+   pointer-events: none;
+   width: 1px !important;
+   height: 1px !important;
+   min-width: 0 !important;
+   min-height: 0 !important;
+   border: 0 !important;
+   top: 50% !important;
+   left: 50% !important;
+}
+
+.harness-canvas .react-flow__selection {
+   background: color-mix(in oklab, var(--cv-sel) 10%, transparent);
+   border: 1px solid var(--cv-sel);
+}
+
+.harness-canvas .react-flow__nodesselection-rect {
+   background: transparent;
+   border: 1.5px solid var(--cv-sel);
+   cursor: move;
+}
+
+/* Resize handles like tldraw: small squares, thin blue lines. */
+.harness-canvas .react-flow__resize-control.cv-resize {
+   width: 9px;
+   height: 9px;
+   border-radius: 2px;
+   background: var(--background);
+   border: 1.5px solid var(--cv-sel);
+}
+
+.harness-canvas .react-flow__resize-control.cv-resize-side {
+   width: 8px;
+   height: 22px;
+   border-radius: 4px;
+   top: 50%;
+}
+
+.harness-canvas .react-flow__resize-control.line.cv-line {
+   border-color: var(--cv-sel);
+}
+
+.harness-canvas .cv-drop-target {
+   filter: drop-shadow(0 0 6px color-mix(in oklab, var(--cv-sel) 80%, transparent));
+}
+
+.harness-canvas .react-flow__edge.selected .react-flow__edge-path,
+.harness-canvas .react-flow__edge:focus .react-flow__edge-path {
+   stroke: inherit;
+}
+
+.harness-canvas .cv-arrow-handle {
+   position: absolute;
+   width: 12px;
+   height: 12px;
+   border-radius: 999px;
+   background: var(--background);
+   border: 2px solid var(--cv-sel);
+   pointer-events: all;
+   cursor: grab;
+   z-index: 2;
+}
+
+.harness-canvas .cv-arrow-handle.is-mid {
+   width: 10px;
+   height: 10px;
+   background: var(--cv-sel);
+   border-color: var(--background);
+}
+
+/* Arrow labels and handles sit above all elements (edges get their z-index from the document order). */
+.harness-canvas .react-flow__edgelabel-renderer {
+   z-index: 100000;
+}

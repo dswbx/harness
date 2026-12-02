@@ -1,0 +1,549 @@
+import "@xyflow/react/dist/base.css";
+import "./canvas.css";
+import { ContextMenu, ContextMenuTrigger } from "@harness/ui";
+import {
+   ConnectionMode,
+   type EdgeChangeset,
+   type EdgeTypes,
+   type NodeChangeset,
+   type NodeTypes,
+   ReactFlow,
+   ReactFlowProvider,
+   SelectionMode,
+   useReactFlow,
+   type Viewport,
+} from "@xyflow/react";
+import {
+   type MouseEvent as ReactMouseEvent,
+   type PointerEvent as ReactPointerEvent,
+   useEffect,
+   useMemo,
+   useRef,
+   useState,
+   useSyncExternalStore,
+} from "react";
+import type { Op } from "../doc/ops";
+import { type ArrowEnd, type CanvasElement, isArrow } from "../doc/schema";
+import { ArrowEdge } from "../elements/ArrowEdge";
+import { arrowBounds, arrowGeo, hitTest } from "../elements/geometry";
+import { STROKE } from "../elements/look";
+import { DEFAULT_SIZE, makeArrow, makeShape, type ShapeType } from "../elements/make";
+import { GeoNode, PlaceholderNode, PointNode, TextNode } from "../elements/nodes";
+import type { CanvasStore } from "../store";
+import { Board, BoardContext, newGestureKey, swallowNextClick } from "./board";
+import { cameraStore } from "./camera";
+import { FIT_MAX_ZOOM, FIT_PADDING } from "./chrome";
+import { ElementMenu } from "./ElementMenu";
+import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf, pointEnd } from "./flow";
+import { isTyping, shortcutFor } from "./keys";
+import { StylePanel } from "./StylePanel";
+import { Toolbar } from "./Toolbar";
+import { type Tool, useUi } from "./uiState";
+import { ZoomBar } from "./ZoomBar";
+
+const nodeTypes: NodeTypes = {
+   rect: GeoNode,
+   ellipse: GeoNode,
+   text: TextNode,
+   point: PointNode,
+   placeholder: PlaceholderNode,
+};
+const edgeTypes: EdgeTypes = { arrow: ArrowEdge };
+
+/** Tools that draw on a drag (or click) instead of selecting. */
+const GESTURE_TOOLS = new Set<Tool>(["rect", "ellipse", "text", "arrow"]);
+/** Under this many screen px a press is a click, not a drag. */
+const DRAG_MIN = 4;
+
+type Gesture = { tool: Tool; sx: number; sy: number; cx: number; cy: number };
+
+const round = (v: number) => Math.round(v * 100) / 100;
+
+/** The board of one Session: React Flow drawing the Canvas Document of `store`. */
+export function BoardView({ sessionId, store }: { sessionId: string; store: CanvasStore }) {
+   const board = useMemo(() => new Board(store), [store]);
+   useEffect(() => () => board.dispose(), [board]);
+   return (
+      <BoardContext.Provider value={board}>
+         <ReactFlowProvider>
+            <BoardInner board={board} sessionId={sessionId} />
+         </ReactFlowProvider>
+      </BoardContext.Provider>
+   );
+}
+
+function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
+   const snap = useSyncExternalStore(board.store.subscribe, board.store.getSnapshot);
+   const doc = snap.doc;
+   const selection = useUi(board.ui, (s) => s.selection);
+   const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
+   const tool = useUi(board.ui, (s) => s.tool);
+   const space = useUi(board.ui, (s) => s.space);
+   const rf = useReactFlow<FlowNode, FlowEdge>();
+   const wrap = useRef<HTMLDivElement>(null);
+   const [gesture, setGesture] = useState<Gesture | null>(null);
+   const camera = useMemo(() => cameraStore(sessionId), [sessionId]);
+   const toFlow = useMemo(createFlowMapper, []);
+   const { nodes, edges } = useMemo(
+      () => toFlow(doc, selection, editingId),
+      [toFlow, doc, selection, editingId],
+   );
+
+   // The document changed (undo, a reload): drop selected ids that are gone.
+   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on document change
+   useEffect(() => board.dropGone(), [board, doc]);
+
+   // React Flow -> document
+
+   const onNodesChange = (changes: NodeChangeset<FlowNode>) => {
+      const cur = board.doc();
+      const byId = new Map(cur.elements.map((e) => [e.id, e]));
+      const positions = new Map<string, { x: number; y: number }>();
+      const resized = new Map<string, { w: number; h: number }>();
+      const on = new Set<string>();
+      const off = new Set<string>();
+      let measuredChanged = false;
+      for (const ch of changes) {
+         if (ch.type === "position" && ch.position) positions.set(ch.id, ch.position);
+         else if (ch.type === "dimensions" && ch.dimensions) {
+            const { width: w, height: h } = ch.dimensions;
+            if (!pointEnd(ch.id) && board.measured(ch.id, w, h)) measuredChanged = true;
+            if (ch.resizing || ch.setAttributes) resized.set(ch.id, { w, h });
+         } else if (ch.type === "select") (ch.selected ? on : off).add(ownerOf(ch.id));
+      }
+      const ops: Op[] = [];
+      // Resizes: position (left or top handle) and size in one update.
+      for (const [id, size] of resized) {
+         const el = byId.get(id);
+         if (!el || isArrow(el)) continue;
+         const p = positions.get(id);
+         const patch: Record<string, unknown> =
+            el.type === "text"
+               ? { w: Math.round(size.w) }
+               : { w: Math.round(size.w), h: Math.round(size.h) };
+         if (p) Object.assign(patch, { x: round(p.x), y: round(p.y) });
+         if (el.measured && el.type !== "text")
+            patch.measured = { w: Math.round(size.w), h: Math.round(size.h) };
+         ops.push({ op: "update", id, patch });
+      }
+      // Moves: one op per shared delta; a moved loose arrow end moves its arrow.
+      const moves = new Map<string, { dx: number; dy: number; ids: Set<string> }>();
+      for (const [nodeId, p] of positions) {
+         if (resized.has(nodeId)) continue;
+         const end = pointEnd(nodeId);
+         const owner = byId.get(ownerOf(nodeId));
+         if (!owner) continue;
+         let from: { x: number; y: number };
+         if (end && isArrow(owner)) {
+            const e = owner[end];
+            if ("element" in e) continue;
+            from = e;
+         } else from = owner;
+         const dx = round(p.x) - from.x;
+         const dy = round(p.y) - from.y;
+         if (!dx && !dy) continue;
+         const k = `${dx},${dy}`;
+         const m = moves.get(k) ?? { dx, dy, ids: new Set<string>() };
+         m.ids.add(owner.id);
+         moves.set(k, m);
+      }
+      for (const m of moves.values()) ops.push({ op: "move", ids: [...m.ids], dx: m.dx, dy: m.dy });
+      if (ops.length)
+         board.apply(ops, { undoKey: board.ui.get().gesture ?? newGestureKey("move") });
+      if (on.size || off.size) {
+         const cur = board.ui.get().selection;
+         board.select([...new Set([...cur.filter((id) => !off.has(id) || on.has(id)), ...on])]);
+      }
+      if (measuredChanged) board.ui.set({ measureTick: board.ui.get().measureTick + 1 });
+   };
+
+   const onEdgesChange = (changes: EdgeChangeset<FlowEdge>) => {
+      const on = new Set<string>();
+      const off = new Set<string>();
+      for (const ch of changes) if (ch.type === "select") (ch.selected ? on : off).add(ch.id);
+      if (!on.size && !off.size) return;
+      const cur = board.ui.get().selection;
+      board.select([...new Set([...cur.filter((id) => !off.has(id) || on.has(id)), ...on])]);
+   };
+
+   // Drawing: shape tools and arrows
+
+   const toFlowPt = (x: number, y: number) => rf.screenToFlowPosition({ x, y });
+
+   const create = (el: CanvasElement, key: string) => {
+      board.apply([{ op: "create", element: el }], { undoKey: key });
+      board.ui.set({ tool: "select" });
+      board.select([el.id]);
+   };
+
+   const finishGesture = (g: Gesture) => {
+      const doc = board.doc();
+      const style = board.ui.get().style;
+      const key = newGestureKey("create");
+      const dragged = Math.hypot(g.cx - g.sx, g.cy - g.sy) > DRAG_MIN;
+      const a = toFlowPt(g.sx, g.sy);
+      const b = toFlowPt(g.cx, g.cy);
+      const box = {
+         x: round(Math.min(a.x, b.x)),
+         y: round(Math.min(a.y, b.y)),
+         w: Math.round(Math.abs(b.x - a.x)),
+         h: Math.round(Math.abs(b.y - a.y)),
+      };
+      if (g.tool === "arrow") {
+         board.ui.set({ hoverTarget: null });
+         if (!dragged) return;
+         const fromHit = hitTest(doc, a, undefined, board.sizes);
+         const toHit = hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes);
+         const end = (hit: string | null, p: { x: number; y: number }): ArrowEnd =>
+            hit ? { element: hit } : { x: round(p.x), y: round(p.y) };
+         const arrow = makeArrow(end(fromHit, a), end(toHit, b), style);
+         Object.assign(
+            arrow,
+            arrowBounds(arrowGeo(doc, arrow, STROKE[style.strokeWidth], board.sizes)),
+         );
+         return create(arrow, key);
+      }
+      const type = g.tool as ShapeType;
+      if (type === "text") {
+         const w = dragged && box.w > 24 ? box.w : 0;
+         const el = makeShape("text", { x: round(a.x), y: round(a.y - 16), w, h: 0 }, style);
+         create(el, key);
+         return board.startEditing(el.id, { key, created: true });
+      }
+      const [dw, dh] = DEFAULT_SIZE[type];
+      const el = dragged
+         ? makeShape(type, { ...box, w: Math.max(box.w, 16), h: Math.max(box.h, 16) }, style)
+         : makeShape(type, { x: round(a.x - dw / 2), y: round(a.y - dh / 2), w: dw, h: dh }, style);
+      create(el, key);
+   };
+
+   const inBoard = (t: EventTarget | null) =>
+      t instanceof Node && !!wrap.current?.contains(t) && !(t as Element).closest?.(".cv-ui");
+
+   const onPointerDownCapture = (e: ReactPointerEvent) => {
+      // Keys go to the board once the user works in it.
+      const root = wrap.current;
+      if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
+      if (!GESTURE_TOOLS.has(tool) || e.button !== 0 || space || !inBoard(e.target)) return;
+      e.nativeEvent.stopPropagation();
+      e.preventDefault();
+      const g: Gesture = { tool, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY };
+      setGesture(g);
+      const move = (ev: PointerEvent) => {
+         g.cx = ev.clientX;
+         g.cy = ev.clientY;
+         if (g.tool === "arrow")
+            board.ui.set({
+               hoverTarget: hitTest(
+                  board.doc(),
+                  toFlowPt(ev.clientX, ev.clientY),
+                  undefined,
+                  board.sizes,
+               ),
+            });
+         setGesture({ ...g });
+      };
+      const up = () => {
+         window.removeEventListener("pointermove", move);
+         window.removeEventListener("pointerup", up);
+         setGesture(null);
+         swallowNextClick();
+         finishGesture(g);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+   };
+   // d3-zoom listens to mousedown: stop it too, so the pane does not pan or start a marquee.
+   const onMouseDownCapture = (e: ReactMouseEvent) => {
+      if (GESTURE_TOOLS.has(tool) && e.button === 0 && !space && inBoard(e.target))
+         e.nativeEvent.stopPropagation();
+   };
+
+   // Like tldraw: a double-click on empty canvas makes a text. Cmd + double-click stays free for
+   // side chats.
+   const onDoubleClick = (e: ReactMouseEvent) => {
+      if (tool !== "select" || e.metaKey || e.ctrlKey) return;
+      if (!(e.target as HTMLElement).classList.contains("react-flow__pane")) return;
+      const p = toFlowPt(e.clientX, e.clientY);
+      const key = newGestureKey("create");
+      const el = makeShape(
+         "text",
+         { x: round(p.x), y: round(p.y - 16), w: 0, h: 0 },
+         board.ui.get().style,
+      );
+      create(el, key);
+      board.startEditing(el.id, { key, created: true });
+   };
+
+   // A press outside the element in edit mode leaves edit mode.
+   useEffect(() => {
+      const down = (e: PointerEvent) => {
+         const id = board.ui.get().editing?.id;
+         if (!id) return;
+         const t = e.target as Element;
+         const sel = CSS.escape(id);
+         if (t.closest?.(`[data-id="${sel}"], [data-element="${sel}"], .cv-ui`)) return;
+         board.stopEditing();
+      };
+      window.addEventListener("pointerdown", down, true);
+      return () => window.removeEventListener("pointerdown", down, true);
+   }, [board]);
+
+   // Keyboard and clipboard
+
+   useEffect(() => {
+      /** The board takes keys while the focus is in it (or nowhere), not in the sidebar or a dialog. */
+      const focused = () => {
+         const a = document.activeElement;
+         return !a || a === document.body || !!wrap.current?.contains(a);
+      };
+      let pasteFallback: ReturnType<typeof setTimeout> | undefined;
+      const keydown = (e: KeyboardEvent) => {
+         if (!focused()) return;
+         const ui = board.ui.get();
+         if (e.code === "Space" && !ui.editing && !isTyping(e.target) && !e.metaKey && !e.ctrlKey) {
+            if (!ui.space) board.ui.set({ space: true });
+            return;
+         }
+         const sc = shortcutFor(e, !!ui.editing);
+         if (!sc) return;
+         const prevent = () => e.preventDefault();
+         switch (sc.kind) {
+            case "escape":
+               if (ui.editing) {
+                  prevent();
+                  e.stopPropagation();
+                  board.stopEditing();
+                  wrap.current?.focus({ preventScroll: true });
+               } else if (ui.tool !== "select") board.setTool("select");
+               else board.select([]);
+               return;
+            case "tool":
+               return board.setTool(sc.tool);
+            case "delete":
+               prevent();
+               return board.deleteSelection();
+            case "undo":
+               prevent();
+               return board.undo();
+            case "redo":
+               prevent();
+               return board.redo();
+            case "copy": {
+               // The copy event writes the clipboard; this also covers a webview that sends none.
+               const text = board.copy();
+               if (text) void navigator.clipboard?.writeText(text).catch(() => {});
+               return;
+            }
+            case "paste":
+               // The paste event brings the clipboard; without one, paste what this board copied.
+               clearTimeout(pasteFallback);
+               pasteFallback = setTimeout(() => {
+                  const text = board.lastCopied();
+                  if (text) board.paste(text);
+               }, 100);
+               return;
+            case "duplicate":
+               prevent();
+               return board.duplicate();
+            case "selectAll":
+               prevent();
+               return board.selectAll();
+            case "front":
+               return board.reorder("front");
+            case "back":
+               return board.reorder("back");
+            case "edit": {
+               const sel = ui.selection;
+               if (sel.length !== 1) return;
+               prevent();
+               return board.startEditing(sel[0]!);
+            }
+            case "zoomFit":
+               prevent();
+               return void rf.fitView({
+                  padding: FIT_PADDING,
+                  maxZoom: FIT_MAX_ZOOM,
+                  duration: 200,
+               });
+            case "zoom100":
+               prevent();
+               return void rf.zoomTo(1, { duration: 200 });
+         }
+      };
+      const keyup = (e: KeyboardEvent) => {
+         if (e.code === "Space" && board.ui.get().space) board.ui.set({ space: false });
+      };
+      const blur = () => {
+         if (board.ui.get().space) board.ui.set({ space: false });
+      };
+      const ours = (e: Event) => focused() && !isTyping(e.target) && !board.ui.get().editing;
+      // WebKit enables the menu's Copy and Paste only when the page asks for them.
+      const before = (e: Event) => {
+         if (ours(e)) e.preventDefault();
+      };
+      const copy = (e: ClipboardEvent) => {
+         if (!ours(e)) return;
+         const text = board.copy();
+         if (!text || !e.clipboardData) return;
+         e.clipboardData.setData("text/plain", text);
+         e.preventDefault();
+      };
+      const paste = (e: ClipboardEvent) => {
+         if (!ours(e)) return;
+         clearTimeout(pasteFallback);
+         const text = e.clipboardData?.getData("text/plain");
+         if (text && board.paste(text)) e.preventDefault();
+      };
+      window.addEventListener("keydown", keydown, true);
+      window.addEventListener("keyup", keyup);
+      window.addEventListener("blur", blur);
+      document.addEventListener("beforecopy", before);
+      document.addEventListener("beforepaste", before);
+      document.addEventListener("copy", copy);
+      document.addEventListener("paste", paste);
+      return () => {
+         clearTimeout(pasteFallback);
+         window.removeEventListener("keydown", keydown, true);
+         window.removeEventListener("keyup", keyup);
+         window.removeEventListener("blur", blur);
+         document.removeEventListener("beforecopy", before);
+         document.removeEventListener("beforepaste", before);
+         document.removeEventListener("copy", copy);
+         document.removeEventListener("paste", paste);
+      };
+   }, [board, rf]);
+
+   // Context menu: right-click on an element selects it (unless it is in the selection).
+   const onContextMenu = (e: ReactMouseEvent) => {
+      const t = e.target as Element;
+      const hit = t.closest?.(".react-flow__node, .react-flow__edge, [data-element]");
+      const raw = hit?.getAttribute("data-id") ?? hit?.getAttribute("data-element");
+      const id = raw ? ownerOf(raw) : null;
+      if (!id || !board.find(id) || board.ui.get().editing) {
+         // No menu on empty canvas or while editing.
+         e.preventDefault();
+         return;
+      }
+      if (!board.ui.get().selection.includes(id)) board.select([id]);
+   };
+
+   // Camera: where the user last looked, else fit the elements.
+   const initial = useMemo(() => camera.get(), [camera]);
+   const onInit = () => {
+      if (!initial && board.doc().elements.length)
+         void rf.fitView({ padding: FIT_PADDING, maxZoom: 1 });
+   };
+   const onMoveEnd = (_: unknown, v: Viewport) =>
+      camera.set({ x: round(v.x), y: round(v.y), zoom: v.zoom });
+
+   const isSelect = tool === "select" && !space;
+   const cursor =
+      space || tool === "hand" ? "grab" : GESTURE_TOOLS.has(tool) ? "crosshair" : undefined;
+   const preview =
+      gesture && Math.hypot(gesture.cx - gesture.sx, gesture.cy - gesture.sy) > DRAG_MIN
+         ? gesture
+         : null;
+   const rect = wrap.current?.getBoundingClientRect();
+
+   return (
+      <ContextMenu>
+         <ContextMenuTrigger asChild>
+            <div
+               ref={wrap}
+               tabIndex={-1}
+               className="harness-canvas relative h-full w-full overflow-hidden bg-background outline-none"
+               style={{ cursor }}
+               onPointerDownCapture={onPointerDownCapture}
+               onMouseDownCapture={onMouseDownCapture}
+               onDoubleClick={onDoubleClick}
+               onContextMenu={onContextMenu}
+            >
+               <ReactFlow<FlowNode, FlowEdge>
+                  nodes={nodes}
+                  edges={edges}
+                  nodeTypes={nodeTypes}
+                  edgeTypes={edgeTypes}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onNodeDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
+                  onSelectionDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
+                  onNodeDragStop={() => board.ui.set({ gesture: null })}
+                  onSelectionDragStop={() => board.ui.set({ gesture: null })}
+                  onNodeDoubleClick={(e, n) => {
+                     if (!e.metaKey && !e.ctrlKey) board.startEditing(ownerOf(n.id));
+                  }}
+                  onEdgeDoubleClick={(e, edge) => {
+                     if (!e.metaKey && !e.ctrlKey) board.startEditing(edge.id);
+                  }}
+                  onInit={onInit}
+                  onMoveEnd={onMoveEnd}
+                  proOptions={{ hideAttribution: true }}
+                  zIndexMode="manual"
+                  minZoom={0.1}
+                  maxZoom={8}
+                  defaultViewport={initial ?? { x: 0, y: 0, zoom: 1 }}
+                  // Navigation like tldraw: wheel pans, pinch or Cmd+wheel zooms, Space+drag pans.
+                  panOnScroll
+                  zoomOnScroll={false}
+                  zoomOnPinch
+                  zoomActivationKeyCode="Meta"
+                  zoomOnDoubleClick={false}
+                  panActivationKeyCode="Space"
+                  panOnDrag={tool === "hand" ? true : [1]}
+                  selectionOnDrag={isSelect}
+                  selectionMode={SelectionMode.Partial}
+                  selectionKeyCode={null}
+                  multiSelectionKeyCode="Shift"
+                  deleteKeyCode={null}
+                  elementsSelectable={isSelect}
+                  nodesDraggable={isSelect}
+                  nodesConnectable={false}
+                  connectionMode={ConnectionMode.Loose}
+                  edgesReconnectable={false}
+                  nodeDragThreshold={2}
+                  paneDragThreshold={2}
+                  autoPanOnNodeFocus={false}
+                  nodesFocusable={false}
+                  edgesFocusable={false}
+                  disableKeyboardA11y
+               />
+               {preview && rect && <GesturePreview g={preview} ox={rect.left} oy={rect.top} />}
+               <div className="cv-ui pointer-events-none absolute inset-0">
+                  <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
+                  <StylePanel board={board} />
+                  <ZoomBar />
+               </div>
+            </div>
+         </ContextMenuTrigger>
+         <ElementMenu board={board} />
+      </ContextMenu>
+   );
+}
+
+function GesturePreview({ g, ox, oy }: { g: Gesture; ox: number; oy: number }) {
+   const x = Math.min(g.sx, g.cx) - ox;
+   const y = Math.min(g.sy, g.cy) - oy;
+   const w = Math.abs(g.cx - g.sx);
+   const h = Math.abs(g.cy - g.sy);
+   if (g.tool === "arrow")
+      return (
+         <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+            <line
+               x1={g.sx - ox}
+               y1={g.sy - oy}
+               x2={g.cx - ox}
+               y2={g.cy - oy}
+               stroke="var(--cv-sel)"
+               strokeWidth={2}
+               strokeDasharray="6 4"
+            />
+         </svg>
+      );
+   return (
+      <div
+         className={`pointer-events-none absolute border border-[var(--cv-sel)] ${g.tool === "ellipse" ? "rounded-[50%]" : "rounded-md"}`}
+         style={{ left: x, top: y, width: w, height: h }}
+      />
+   );
+}

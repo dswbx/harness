@@ -82,4 +82,14 @@ describe("UndoHistory", () => {
       const u = h.undo(doc)!;
       expect(u.doc).toEqual(emptyDoc());
    });
+
+   it("drops the last step only when it has the key", () => {
+      const h = new UndoHistory();
+      const doc = apply(h, emptyDoc(), [{ op: "create", element: rect("a") }], "one");
+      apply(h, doc, [{ op: "create", element: rect("b") }], "two");
+      expect(h.drop("one")).toBe(false);
+      expect(h.drop("two")).toBe(true);
+      expect(h.drop("two")).toBe(false);
+      expect(h.canUndo).toBe(true);
+   });
 });

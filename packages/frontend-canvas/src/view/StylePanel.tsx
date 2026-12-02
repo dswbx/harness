@@ -1,0 +1,236 @@
+import { cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
+import type { ReactNode } from "react";
+import { type CanvasElement, COLORS } from "../doc/schema";
+import {
+   COLOR_LABEL,
+   type ColorName,
+   type Heads,
+   type Size,
+   type StyleDefaults,
+   sizeOfFont,
+   strokeColor,
+   styleOf,
+} from "../elements/look";
+import { type Board, type StylePatch, useDoc } from "./board";
+import { PANEL } from "./chrome";
+import { useUi } from "./uiState";
+
+const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+   <div className="flex flex-col gap-1">
+      <div className="px-0.5 text-[11px] font-medium text-muted-foreground">{label}</div>
+      {children}
+   </div>
+);
+
+function Seg<T extends string>({
+   label,
+   value,
+   options,
+   onPick,
+}: {
+   label: string;
+   value: string | undefined;
+   options: [T, ReactNode][];
+   onPick: (v: T) => void;
+}) {
+   return (
+      <ToggleGroup
+         type="single"
+         aria-label={label}
+         value={value ?? ""}
+         onValueChange={(v) => {
+            if (v) onPick(v as T);
+         }}
+         className="flex w-full rounded-lg"
+      >
+         {options.map(([v, text]) => (
+            <ToggleGroupItem key={v} value={v} className="flex-1 rounded-md px-1.5">
+               {text}
+            </ToggleGroupItem>
+         ))}
+      </ToggleGroup>
+   );
+}
+
+/** A style value of an element, in the panel's terms (a text's font size as a size key). */
+function styleValue(e: CanvasElement, key: keyof StyleDefaults | "bend"): string | undefined {
+   const st = styleOf(e);
+   switch (key) {
+      case "color":
+         return st.color;
+      case "fill":
+         return e.type === "rect" || e.type === "ellipse" ? st.fill : undefined;
+      case "strokeWidth":
+         return e.type === "rect" || e.type === "ellipse" || e.type === "arrow"
+            ? st.strokeWidth
+            : undefined;
+      case "size":
+         return e.type === "text"
+            ? sizeOfFont(e.fontSize)
+            : e.type === "rect" || e.type === "ellipse"
+              ? st.size
+              : undefined;
+      case "weight":
+         return e.type === "text" ? e.weight : undefined;
+      case "align":
+         return e.type === "text" ? e.align : undefined;
+      case "heads":
+         return e.type === "arrow" ? e.heads : undefined;
+      case "bend":
+         return e.type === "arrow" ? (e.bend === 0 ? "straight" : "curved") : undefined;
+   }
+}
+
+/** The value the selection shares, or undefined when it is mixed. */
+function common(els: CanvasElement[], key: keyof StyleDefaults | "bend"): string | undefined {
+   const vals = new Set(els.map((e) => styleValue(e, key)).filter((v) => v !== undefined));
+   return vals.size === 1 ? [...vals][0] : undefined;
+}
+
+const SIZES: [Size, string][] = [
+   ["s", "S"],
+   ["m", "M"],
+   ["l", "L"],
+   ["xl", "XL"],
+];
+
+/** Style of the selection; with nothing selected, the style of new elements. */
+export function StylePanel({ board }: { board: Board }) {
+   const selection = useUi(board.ui, (s) => s.selection);
+   const defaults = useUi(board.ui, (s) => s.style);
+   const doc = useDoc(board);
+   const sel = new Set(selection);
+   const els = doc.elements.filter((e) => sel.has(e.id));
+   const none = els.length === 0;
+   const types = new Set(els.map((e) => e.type));
+   const has = (...t: CanvasElement["type"][]) => none || t.some((x) => types.has(x));
+   const pick = (key: keyof StyleDefaults | "bend") =>
+      none ? (key === "bend" ? undefined : defaults[key]) : common(els, key);
+   const apply = (p: StylePatch) => board.applyStyle(p);
+   if (!none && !has("rect", "ellipse", "text", "arrow")) return null;
+
+   return (
+      <div className={cn(PANEL, "absolute top-3 right-3 flex w-52 flex-col gap-3 p-3")}>
+         <div className="text-xs text-muted-foreground">
+            {none ? "Style for new elements" : `${els.length} selected`}
+         </div>
+         <Row label="Color">
+            <ToggleGroup
+               type="single"
+               aria-label="Color"
+               value={pick("color") ?? ""}
+               onValueChange={(v) => {
+                  if (v) apply({ color: v as ColorName });
+               }}
+               className="grid h-auto grid-cols-5 gap-1 rounded-none border-0 bg-transparent p-0"
+            >
+               {COLORS.map((c) => (
+                  <Tooltip key={c} content={COLOR_LABEL[c]}>
+                     <ToggleGroupItem
+                        value={c}
+                        aria-label={COLOR_LABEL[c]}
+                        className="size-8 rounded-md px-0 aria-checked:bg-accent"
+                     >
+                        <span
+                           className="size-4 rounded-full"
+                           style={{ background: strokeColor(c) }}
+                        />
+                     </ToggleGroupItem>
+                  </Tooltip>
+               ))}
+            </ToggleGroup>
+         </Row>
+         {has("rect", "ellipse") && (
+            <Row label="Fill">
+               <Seg
+                  label="Fill"
+                  value={pick("fill")}
+                  options={[
+                     ["none", "None"],
+                     ["semi", "Semi"],
+                     ["solid", "Solid"],
+                  ]}
+                  onPick={(fill) => apply({ fill })}
+               />
+            </Row>
+         )}
+         {has("rect", "ellipse", "arrow") && (
+            <Row label="Stroke">
+               <Seg
+                  label="Stroke"
+                  value={pick("strokeWidth")}
+                  options={SIZES}
+                  onPick={(strokeWidth) => apply({ strokeWidth })}
+               />
+            </Row>
+         )}
+         {has("rect", "ellipse", "text") && (
+            <Row label="Font size">
+               <Seg
+                  label="Font size"
+                  value={pick("size")}
+                  options={SIZES}
+                  onPick={(size) => apply({ size })}
+               />
+            </Row>
+         )}
+         {has("text") && (
+            <>
+               <Row label="Weight">
+                  <Seg
+                     label="Weight"
+                     value={pick("weight")}
+                     options={[
+                        ["normal", "Regular"],
+                        ["bold", <b key="b">Bold</b>],
+                     ]}
+                     onPick={(weight) => apply({ weight })}
+                  />
+               </Row>
+               <Row label="Align">
+                  <Seg
+                     label="Align"
+                     value={pick("align")}
+                     options={[
+                        ["start", "Left"],
+                        ["middle", "Center"],
+                        ["end", "Right"],
+                     ]}
+                     onPick={(align) => apply({ align })}
+                  />
+               </Row>
+            </>
+         )}
+         {has("arrow") && (
+            <>
+               {!none && (
+                  <Row label="Line">
+                     <Seg
+                        label="Line"
+                        value={pick("bend")}
+                        options={[
+                           ["straight", "Straight"],
+                           ["curved", "Curved"],
+                        ]}
+                        onPick={(v) => apply({ bend: v === "straight" ? 0 : 60 })}
+                     />
+                  </Row>
+               )}
+               <Row label="Heads">
+                  <Seg<Heads>
+                     label="Heads"
+                     value={pick("heads")}
+                     options={[
+                        ["none", "None"],
+                        ["start", "←"],
+                        ["end", "→"],
+                        ["both", "↔"],
+                     ]}
+                     onPick={(heads) => apply({ heads })}
+                  />
+               </Row>
+            </>
+         )}
+      </div>
+   );
+}

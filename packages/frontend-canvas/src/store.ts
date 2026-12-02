@@ -119,6 +119,11 @@ export class CanvasStore {
       return this.step(this.history.redo.bind(this.history));
    }
 
+   /** Drops the last undo step when it has `undoKey` (see `UndoHistory.drop`). */
+   dropUndo(undoKey: string) {
+      if (this.history.drop(undoKey)) this.set({});
+   }
+
    /** Writes unwritten changes now; resolves when the file has them (or the write failed). */
    flush(): Promise<void> {
       clearTimeout(this.timer);
