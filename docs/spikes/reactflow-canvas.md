@@ -117,6 +117,14 @@ Looks fine, but mouse selection is wrong at any zoom other than 100%.
 - This happens with any CSS-transform canvas, tldraw included.
 - Possible fixes (not built): (a) counter-scale: render xterm with `fontSize × zoom` inside a wrapper with `transform: scale(1/zoom)`, and refit when zooming ends; (b) render the terminal in an overlay outside the transformed viewport and position it with `flowToScreenPosition`; (c) on interact, zoom the canvas to 100% around the terminal.
 
+## Checks against the exploration
+
+`docs/explorations/2026-11-27-canvas-frontend.md` (branch `dswbx/canvas-frontend-tldraw-39f270`) lists some guesses. This spike checks two of them:
+
+- "CSS scaling breaks xterm's fit addon": not seen. Fit stays correct at every zoom level, because it uses layout pixels. What breaks is mouse selection (see hard part 3). The WebGL renderer was not tested; the default DOM renderer is crisp.
+- "Wheel and keys inside a shape fight canvas pan and shortcuts, so shapes need an interact mode": confirmed. The interact mode here (double-click in, Escape or click outside out, `nodrag nowheel nopan` while active, a cover layer while inactive) fixes it.
+- Size: the exploration guesses 6 to 7k lines for an own canvas, and about 40% less on React Flow. This spike is about 2,160 lines, without freehand, snapping, groups, rotation, export or a document version and migration story.
+
 ## Agent-editable format
 
 The demo doc is 13 shapes and 2.2 kB of JSON. Shapes are flat objects with short, plain fields. Arrows bind by shape id, so an agent can connect things without knowing coordinates. An agent still has to pick `x`/`y` for new shapes; there is no auto-layout.
