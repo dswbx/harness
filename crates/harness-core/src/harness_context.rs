@@ -11,6 +11,12 @@ use crate::api::ThreadId;
 use crate::session::Session;
 
 const HARNESS: &str = include_str!("../prompts/harness.md");
+const APPS: &str = include_str!("../prompts/apps.md");
+
+/// The App build guide (`prompts/apps.md`, or `<data dir>/prompts/apps.md`), added to the `app_create` result.
+pub fn apps_guide(prompts_dir: &Path) -> String {
+    read(prompts_dir, "apps").unwrap_or_else(|| APPS.trim().to_owned())
+}
 
 /// The full block for a new Agent Session of `thread` (plus the Side Thread note, if it is one).
 pub fn build(session: &Session, thread: &ThreadId) -> String {

@@ -83,10 +83,12 @@ pub(super) async fn run_app_create(session: &Arc<Session>, _: &ThreadId, args: &
     let (def, created) = session.define_app(new)?;
     let folder = session.app_folder(&def)?;
     session.shared().app_events.emit(crate::api::AppEvent::AppsChanged { session_id: session.id() });
-    Ok(serde_json::to_string_pretty(&json!({
+    let result = serde_json::to_string_pretty(&json!({
         "id": def.id, "created": created, "folder": folder.display().to_string(), "command": def.command, "port": def.port,
         "next": "Write the app in `folder` (it must listen on $PORT, host 127.0.0.1), then call app_start.",
-    }))?)
+    }))?;
+    let guide = crate::harness_context::apps_guide(&session.shared().prompts_dir);
+    Ok(format!("{result}\n\n## How to build an App\n\n{guide}"))
 }
 
 async fn started(session: &Arc<Session>, id: &str, restart: bool) -> anyhow::Result<String> {

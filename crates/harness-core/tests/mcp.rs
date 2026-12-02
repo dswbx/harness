@@ -2146,3 +2146,20 @@ async fn a_reply_is_found_when_another_turn_of_the_thread_still_streams() {
     let info = mcp_json(&h, &sid, "harness_info {}").await;
     assert!(info.is_object(), "{info}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_create_returns_the_build_guide_and_a_data_dir_file_overrides_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let h = harness(&data, &[]);
+    let sid = create(&h, dir.path(), vec![]).await;
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Guide","command":"bun run dev"}"#, Some("allow")).await;
+    assert!(r.contains("## How to build an App") && r.contains("--strictPort"), "{r}");
+    let r = ask(&h, &sid, r#"mcp app_list {}"#, Some("allow")).await;
+    assert!(!r.contains("How to build an App"), "{r}");
+
+    std::fs::create_dir_all(data.join("prompts")).unwrap();
+    std::fs::write(data.join("prompts/apps.md"), "Custom app guide.").unwrap();
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Guide2","command":"bun run dev"}"#, Some("allow")).await;
+    assert!(r.contains("## How to build an App\n\nCustom app guide.") && !r.contains("--strictPort"), "{r}");
+}
