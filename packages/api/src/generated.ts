@@ -278,8 +278,14 @@ mcp_servers?: string[] } | { type: "ListMcpServers" } |
 /**  Saves an app setting; null removes it. */
 { type: "SetAppSetting"; key: AppSettingKey; value: unknown | null } | 
 /**
- *  Answers a `FrontendRequest` AppEvent. The first answer wins; an answer for an unknown
- *  `request_id` does nothing (several windows may answer).
+ *  A window takes on a `FrontendRequest` AppEvent before it runs the Frontend's handler
+ *  (returns `Claimed`): `claimed` is true for the first window only, and only that window
+ *  answers. False for an unknown `request_id` (answered or timed out).
+ */
+{ type: "ClaimFrontendRequest"; session_id: string; request_id: string } | 
+/**
+ *  Answers a `FrontendRequest` AppEvent (after `ClaimFrontendRequest`). The first answer wins;
+ *  an answer for an unknown `request_id` does nothing.
  */
 { type: "AnswerFrontendRequest"; session_id: string; request_id: string; answer: FrontendAnswer } | 
 /**  Reads the JSON at an https URL, e.g. a theme's shadcn registry item (tweakcn), for the app to import. */
@@ -615,6 +621,8 @@ export type CommandResult = { type: "Ok" } |
 { type: "FrontendFile"; content: string | null; hash: string; path: string } | 
 /**  `AddCanvasFiles`: one per file, in the order given. */
 { type: "CanvasFiles"; files: CanvasFile[] } | 
+/**  `ClaimFrontendRequest`: true when this window answers the request. */
+{ type: "Claimed"; claimed: boolean } | 
 /**  The hash of a Frontend file just written (`FrontendWrite`), as `FrontendFile::hash`. */
 { type: "FrontendHash"; hash: string } | 
 /**

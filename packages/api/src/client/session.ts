@@ -208,7 +208,13 @@ export interface SessionApi {
    editPanel(itemId: string, title: string | null, icon: string | null): Promise<void>;
    /** Deletes a `render_ui` panel and its file in `panels/` (`DeletePanel`). Not for a Shared Artifact (use `detachShared`). */
    deletePanel(itemId: string): Promise<void>;
-   /** Answers a `FrontendRequest` AppEvent. The first answer wins; later ones do nothing. */
+   /**
+    * Takes on a `FrontendRequest` AppEvent before running its handler: true for the first window
+    * only, and only that window answers (a `canvas_edit` applies once). False when the request is
+    * unknown (answered or timed out).
+    */
+   claimFrontendRequest(requestId: string): Promise<boolean>;
+   /** Answers a `FrontendRequest` AppEvent the window claimed. The first answer wins; later ones do nothing. */
    answerFrontendRequest(requestId: string, answer: FrontendAnswer): Promise<void>;
    /** An image in `frontend/` as base64, e.g. a Frontend Tool call's copied image. */
    frontendReadImage(path: string): Promise<{ mime: string; data: string }>;

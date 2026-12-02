@@ -136,7 +136,10 @@ export class MockTransport implements Transport {
    sideFresh = new Set<string>();
    private appSubs = new Set<(e: AppEvent) => void>();
    /** @internal */
-   frontendRequests = new Map<string, (answer: FrontendAnswer) => void>();
+   frontendRequests = new Map<
+      string,
+      { resolve: (answer: FrontendAnswer) => void; claimed: boolean }
+   >();
    /** A pretend shell per Terminal tab (key `session:id`): echoes input, `exit` ends it. */
    /** @internal */
    terminals = new Map<string, Set<(o: TerminalOutput) => void>>();
@@ -267,7 +270,7 @@ export class MockTransport implements Transport {
    private frontendRequest(sessionId: string, tool: string, input: unknown, threadId?: string) {
       const request_id = `mock-request-${++this.n}`;
       return new Promise<FrontendAnswer>((resolve) => {
-         this.frontendRequests.set(request_id, resolve);
+         this.frontendRequests.set(request_id, { resolve, claimed: false });
          this.emitApp({
             type: "FrontendRequest",
             session_id: sessionId,

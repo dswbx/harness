@@ -453,6 +453,7 @@ impl Harness {
             Command::GetState { session_id } => self.cmd_get_state(session_id),
             Command::PatchState { session_id, ops } => self.cmd_patch_state(session_id, ops),
             Command::ReportFrontendError { session_id, tool, item, message } => self.cmd_report_frontend_error(session_id, tool, item, message),
+            Command::ClaimFrontendRequest { session_id, request_id } => self.cmd_claim_frontend_request(session_id, request_id),
             Command::AnswerFrontendRequest { session_id, request_id, answer } => self.cmd_answer_frontend_request(session_id, request_id, answer),
             Command::FrontendReadImage { session_id, path } => self.cmd_frontend_read_image(session_id, path),
             Command::EditPanel { session_id, item_id, title, icon } => self.cmd_edit_panel(session_id, item_id, title, icon),

@@ -20,6 +20,7 @@ type FrontendFiles = Pick<
    | "reportFrontendError"
    | "editPanel"
    | "deletePanel"
+   | "claimFrontendRequest"
    | "answerFrontendRequest"
 >;
 
@@ -62,6 +63,14 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
       run(transport, { type: "EditPanel", session_id: sessionId, item_id, title, icon }),
    deletePanel: (item_id) =>
       run(transport, { type: "DeletePanel", session_id: sessionId, item_id }),
+   claimFrontendRequest: async (request_id) =>
+      (
+         await expectResult(
+            transport,
+            { type: "ClaimFrontendRequest", session_id: sessionId, request_id },
+            "Claimed",
+         )
+      ).claimed,
    answerFrontendRequest: (request_id, answer) =>
       run(transport, {
          type: "AnswerFrontendRequest",

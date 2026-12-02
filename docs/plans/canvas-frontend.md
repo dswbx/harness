@@ -205,7 +205,7 @@ Work happens in these folders:
   - `src/tools.ts` (schemas, descriptions; `gen-manifests` reads it). `src/agent/`: `get.ts` (filters, `arrows` per element, cut at 40k chars), `edit.ts` (agent ops to doc ops, `ref`s, all or nothing with the op's index), `area.ts` + `StaticBoard.tsx` (`canvas_view` draws the board without React Flow, off screen with the kit's `useCapture`, longest side 1568 px), `answer.tsx`, `Request.tsx`.
   - Core: `FrontendRequest` has `thread_id` (the calling Thread: `canvas_edit` applies with it as `origin`) and `frontend_id`. The host takes the `Request` of the Session's own Frontend (`requestView`). Frontend Tools were already per Session Frontend: a canvas Session gets no `render_ui`.
   - `harness.md` unchanged: `instructions.md` says its `render_ui` panel words do not apply.
-  - Open: every window that mounts `FrontendRequests` (main and a pop-out of the same Session) answers; for `canvas_edit` both would apply the change. v1 assumes one window per Session (Decision 6).
+  - One window answers each request: every window that mounts `FrontendRequests` claims it first (`ClaimFrontendRequest`), the core gives it to the first claim only, and only that window runs the `Request`. A window that shows the Session claims at once, others after 400 ms, so the window with the board on screen gets the undo step and receipt. A window that claims and closes before it answers leaves the Agent waiting until the 60 s timeout.
 
 ## 9. Drop and paste images and files
 

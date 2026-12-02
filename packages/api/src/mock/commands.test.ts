@@ -50,6 +50,7 @@ const table: Record<Command["type"], () => Command> = {
    }),
    GetAppSetting: () => ({ type: "GetAppSetting", key: "appearance" }),
    SetAppSetting: () => ({ type: "SetAppSetting", key: "appearance", value: {} }),
+   ClaimFrontendRequest: () => ({ type: "ClaimFrontendRequest", session_id: S, request_id: "r" }),
    AnswerFrontendRequest: () => ({
       type: "AnswerFrontendRequest",
       session_id: S,

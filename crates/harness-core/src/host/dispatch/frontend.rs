@@ -67,6 +67,10 @@ impl Harness {
         Ok(CommandResult::Ok)
     }
 
+    pub(in crate::host) fn cmd_claim_frontend_request(&self, session_id: SessionId, request_id: String) -> anyhow::Result<CommandResult> {
+        Ok(CommandResult::Claimed { claimed: self.session(&session_id)?.claim_frontend_request(&request_id) })
+    }
+
     pub(in crate::host) fn cmd_answer_frontend_request(
         &self,
         session_id: SessionId,

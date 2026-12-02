@@ -345,8 +345,9 @@ async fn frontend_tool_is_validated_and_stored() {
     assert!(h.execute(Command::FrontendWrite { session_id: sid.clone(), path: "/tmp/x".into(), content: "".into(), base_hash: None }).await.is_err());
 }
 
-/// Registers a Frontend Tool that `replies`, and answers each `FrontendRequest` with all of `answers`
-/// in order (several windows). Returns the requests seen and the newest log `seq` at each of them.
+/// Registers a Frontend Tool that `replies`, and lets one window per entry of `answers` take on each
+/// `FrontendRequest` in order: each claims it, and only the window whose claim wins (the first)
+/// answers. Returns the requests seen and the newest log `seq` at each of them.
 fn answer_requests(h: &Arc<Harness>, answers: Vec<FrontendAnswer>) -> Arc<Mutex<Vec<(AppEvent, u64)>>> {
     h.register_frontend(FrontendManifest {
         id: "chat".into(),
@@ -378,9 +379,14 @@ fn answer_requests(h: &Arc<Harness>, answers: Vec<FrontendAnswer>) -> Arc<Mutex<
         while let Some(e) = rx.recv().await {
             let AppEvent::FrontendRequest { session_id, request_id, .. } = &e else { unreachable!() };
             let newest = events(&h, session_id).last().unwrap().seq;
-            for answer in &answers {
-                let cmd = Command::AnswerFrontendRequest { session_id: session_id.clone(), request_id: request_id.clone(), answer: answer.clone() };
-                assert!(matches!(h.execute(cmd).await, Ok(CommandResult::Ok)));
+            for (window, answer) in answers.iter().enumerate() {
+                let claim = Command::ClaimFrontendRequest { session_id: session_id.clone(), request_id: request_id.clone() };
+                let Ok(CommandResult::Claimed { claimed }) = h.execute(claim).await else { panic!() };
+                assert_eq!(claimed, window == 0, "only the first window claims it");
+                if claimed {
+                    let cmd = Command::AnswerFrontendRequest { session_id: session_id.clone(), request_id: request_id.clone(), answer: answer.clone() };
+                    assert!(matches!(h.execute(cmd).await, Ok(CommandResult::Ok)));
+                }
             }
             log.lock().unwrap().push((e, newest));
         }
@@ -403,7 +409,7 @@ async fn frontend_answer_returns_to_the_agent_without_a_log_entry() {
     assert!(seen.lock().unwrap().is_empty(), "invalid input asks no window");
 
     let reply = ask(&h, &sid, r#"mcp snapshot {"id":"chart"}"#, None).await;
-    assert_eq!(reply, "mcp: Rendered.\nimage image/png cG5n", "text, then the image; the second answer is ignored");
+    assert_eq!(reply, "mcp: Rendered.\nimage image/png cG5n", "text, then the image; the second window does not answer");
 
     {
         let seen = seen.lock().unwrap();
@@ -420,6 +426,8 @@ async fn frontend_answer_returns_to_the_agent_without_a_log_entry() {
 
     let unknown = Command::AnswerFrontendRequest { session_id: sid.clone(), request_id: "nope".into(), answer: FrontendAnswer::default() };
     assert!(matches!(h.execute(unknown).await, Ok(CommandResult::Ok)));
+    let unknown = Command::ClaimFrontendRequest { session_id: sid.clone(), request_id: "nope".into() };
+    assert!(matches!(h.execute(unknown).await, Ok(CommandResult::Claimed { claimed: false })));
 }
 
 fn main_thread(h: &Harness, sid: &str) -> String {
@@ -465,6 +473,10 @@ async fn canvas_session_gets_only_canvas_tools_and_canvas_edit_reaches_its_front
     let seen = tokio::spawn(async move {
         let e = rx.recv().await.unwrap();
         let AppEvent::FrontendRequest { session_id, request_id, .. } = &e else { unreachable!() };
+        // Two windows: only the first claim runs the edit.
+        let claim = || Command::ClaimFrontendRequest { session_id: session_id.clone(), request_id: request_id.clone() };
+        assert!(matches!(h2.execute(claim()).await, Ok(CommandResult::Claimed { claimed: true })));
+        assert!(matches!(h2.execute(claim()).await, Ok(CommandResult::Claimed { claimed: false })));
         let answer = FrontendAnswer { text: Some(r#"{"created":{"a":"rect_1"}}"#.into()), ..Default::default() };
         h2.execute(Command::AnswerFrontendRequest { session_id: session_id.clone(), request_id: request_id.clone(), answer }).await.unwrap();
         e

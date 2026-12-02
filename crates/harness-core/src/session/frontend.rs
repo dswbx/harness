@@ -60,9 +60,15 @@ pub struct FrontendErrorEntry {
 /// How long a Frontend Tool that `replies` waits for a window.
 const FRONTEND_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// A Frontend request waiting for its answer: who waits, and whether a window took it on.
+struct Waiting {
+    tx: tokio::sync::oneshot::Sender<crate::api::FrontendAnswer>,
+    claimed: bool,
+}
+
 /// Frontend requests waiting for their answer: request id -> who waits.
 #[derive(Default)]
-pub(super) struct FrontendRequests(parking_lot::Mutex<HashMap<String, tokio::sync::oneshot::Sender<crate::api::FrontendAnswer>>>);
+pub(super) struct FrontendRequests(parking_lot::Mutex<HashMap<String, Waiting>>);
 
 /// Removes a request from `FrontendRequests` when the wait ends in any way, also when the future is dropped.
 struct PendingFrontendRequest<'a>(&'a FrontendRequests, String);
@@ -78,7 +84,7 @@ impl FrontendRequests {
     async fn wait(&self, timeout: Duration, emit: impl FnOnce(String)) -> anyhow::Result<crate::api::FrontendAnswer> {
         let request_id = uuid::Uuid::now_v7().to_string();
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.0.lock().insert(request_id.clone(), tx);
+        self.0.lock().insert(request_id.clone(), Waiting { tx, claimed: false });
         let _pending = PendingFrontendRequest(self, request_id.clone());
         emit(request_id);
         match tokio::time::timeout(timeout, rx).await {
@@ -87,10 +93,16 @@ impl FrontendRequests {
         }
     }
 
+    /// True for the first claim of a waiting request only: that window answers it, the others
+    /// leave it. False for an unknown id (answered, timed out, or never made).
+    fn claim(&self, request_id: &str) -> bool {
+        self.0.lock().get_mut(request_id).is_some_and(|w| !std::mem::replace(&mut w.claimed, true))
+    }
+
     /// The first answer wins; later ones and unknown ids do nothing.
     fn answer(&self, request_id: &str, answer: crate::api::FrontendAnswer) {
-        if let Some(tx) = self.0.lock().remove(request_id) {
-            let _ = tx.send(answer);
+        if let Some(w) = self.0.lock().remove(request_id) {
+            let _ = w.tx.send(answer);
         }
     }
 }
@@ -126,6 +138,13 @@ impl Session {
                 });
             })
             .await
+    }
+
+    /// A window takes on a Frontend request before it answers: true for the first window only, so
+    /// exactly one runs the Frontend's handler (a `canvas_edit` applies once). A window that claims
+    /// and then closes leaves the Agent waiting until the request times out.
+    pub fn claim_frontend_request(&self, request_id: &str) -> bool {
+        self.frontend_requests.claim(request_id)
     }
 
     pub fn answer_frontend_request(&self, request_id: &str, answer: crate::api::FrontendAnswer) {
@@ -415,6 +434,39 @@ mod frontend_request_tests {
 
         let wait = requests.wait(Duration::from_secs(60), |_| {});
         assert!(tokio::time::timeout(Duration::from_millis(1), wait).await.is_err());
+        assert!(requests.0.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_the_first_claim_wins_and_a_claimed_request_still_times_out() {
+        let requests = FrontendRequests::default();
+        let id = parking_lot::Mutex::new(String::new());
+        let err = requests
+            .wait(Duration::from_millis(50), |r| {
+                *id.lock() = r.clone();
+                assert!(requests.claim(&r), "the first claim");
+                assert!(!requests.claim(&r), "a second window");
+            })
+            .await
+            .unwrap_err();
+        // The claiming window never answered (it closed): the wait still ends.
+        assert!(err.to_string().starts_with("No app window answered in time"), "{err}");
+        assert!(!requests.claim(&id.lock()), "gone after the timeout");
+        assert!(!requests.claim("unknown"));
+    }
+
+    #[tokio::test]
+    async fn a_claimed_request_takes_its_answer() {
+        let requests = std::sync::Arc::new(FrontendRequests::default());
+        let r2 = requests.clone();
+        let answer = requests
+            .wait(Duration::from_secs(5), move |id| {
+                assert!(r2.claim(&id));
+                r2.answer(&id, crate::api::FrontendAnswer { text: Some("ok".into()), ..Default::default() });
+            })
+            .await
+            .unwrap();
+        assert_eq!(answer.text.as_deref(), Some("ok"));
         assert!(requests.0.lock().is_empty());
     }
 }

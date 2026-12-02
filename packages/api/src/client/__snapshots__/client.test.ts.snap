@@ -257,6 +257,13 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "Cancel",
     },
   ],
+  "claimFrontendRequest": [
+    {
+      "request_id": "r",
+      "session_id": "s1",
+      "type": "ClaimFrontendRequest",
+    },
+  ],
   "continueWithSummary": [
     {
       "attachments": [],

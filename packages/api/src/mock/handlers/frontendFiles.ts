@@ -114,8 +114,15 @@ export const frontendFilesHandlers = {
       mock.emit(cmd.session_id, { type: "PanelDeleted", tool: "render_ui", id: cmd.item_id });
       return { type: "Ok" };
    },
+   ClaimFrontendRequest: (mock, cmd) => {
+      // As the core: true for the first claim of a waiting request only.
+      const waiting = mock.frontendRequests.get(cmd.request_id);
+      const claimed = !!waiting && !waiting.claimed;
+      if (waiting) waiting.claimed = true;
+      return { type: "Claimed", claimed };
+   },
    AnswerFrontendRequest: (mock, cmd) => {
-      mock.frontendRequests.get(cmd.request_id)?.(cmd.answer);
+      mock.frontendRequests.get(cmd.request_id)?.resolve(cmd.answer);
       mock.frontendRequests.delete(cmd.request_id);
       return { type: "Ok" };
    },

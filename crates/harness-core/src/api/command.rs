@@ -162,8 +162,15 @@ pub enum Command {
         #[specta(type = Option<specta_typescript::Unknown>)]
         value: Option<Json>,
     },
-    /// Answers a `FrontendRequest` AppEvent. The first answer wins; an answer for an unknown
-    /// `request_id` does nothing (several windows may answer).
+    /// A window takes on a `FrontendRequest` AppEvent before it runs the Frontend's handler
+    /// (returns `Claimed`): `claimed` is true for the first window only, and only that window
+    /// answers. False for an unknown `request_id` (answered or timed out).
+    ClaimFrontendRequest {
+        session_id: SessionId,
+        request_id: String,
+    },
+    /// Answers a `FrontendRequest` AppEvent (after `ClaimFrontendRequest`). The first answer wins;
+    /// an answer for an unknown `request_id` does nothing.
     AnswerFrontendRequest {
         session_id: SessionId,
         request_id: String,

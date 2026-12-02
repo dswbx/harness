@@ -102,6 +102,10 @@ pub enum CommandResult {
     CanvasFiles {
         files: Vec<CanvasFile>,
     },
+    /// `ClaimFrontendRequest`: true when this window answers the request.
+    Claimed {
+        claimed: bool,
+    },
     /// The hash of a Frontend file just written (`FrontendWrite`), as `FrontendFile::hash`.
     FrontendHash {
         hash: String,
