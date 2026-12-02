@@ -1,0 +1,7 @@
+{
+  "id": "canvas",
+  "name": "Canvas",
+  "version": "0.1.0",
+  "frontend_tools": [],
+  "instructions": "This Session uses the canvas Frontend: the user thinks on an infinite board of shapes, text, arrows and notes.\nYou work with the user on that board. Tools to read and change the board come later; until then, answer in the chat."
+}

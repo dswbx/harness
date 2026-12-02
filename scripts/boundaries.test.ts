@@ -122,6 +122,7 @@ describe("importViolation", () => {
          "../d",
          "@harness/api",
          "@harness/ui",
+         "@harness/frontend-kit",
          "react",
          "react-dom",
          "react/jsx-runtime",
@@ -129,6 +130,16 @@ describe("importViolation", () => {
          "@lexical/react/LexicalComposer",
       ])
          expect(check(s), s).toBeNull();
+   });
+
+   it("rejects another Frontend, deep paths and declared ones too", () => {
+      const withChat = new Set([...declared, "@harness/frontend-chat"]);
+      for (const s of [
+         "@harness/frontend-chat",
+         "@harness/frontend-chat/src/features/markdown/Markdown",
+         "@harness/frontend-inspector/src/View",
+      ])
+         expect(importViolation(s, file, root, withChat), s).not.toBeNull();
    });
 
    it("rejects everything else", () => {

@@ -2,7 +2,17 @@
 import { dirname, resolve } from "node:path";
 
 /** Imports every Frontend may use besides its own files and the deps its package.json declares. */
-const ALWAYS = new Set(["@harness/api", "@harness/ui", "react", "react-dom", "react/jsx-runtime"]);
+const ALWAYS = new Set([
+   "@harness/api",
+   "@harness/ui",
+   "@harness/frontend-kit",
+   "react",
+   "react-dom",
+   "react/jsx-runtime",
+]);
+
+/** The one `@harness/frontend-*` package a Frontend may import: the code Frontends share. */
+const KIT = "@harness/frontend-kit";
 
 /** The package name of a bare import: `@a/b/c` -> `@a/b`, `a/b` -> `a`. */
 function packageName(spec: string): string {
@@ -24,9 +34,12 @@ export function importViolation(
    }
    if (spec.startsWith("@harness/api/"))
       return "@harness/api subpaths (the mock) are for tests only";
-   if (ALWAYS.has(spec) || ALWAYS.has(packageName(spec))) return null;
-   if (declared.has(packageName(spec))) return null;
-   return "not @harness/api, @harness/ui, react or a dependency declared in this package.json";
+   const pkg = packageName(spec);
+   if (pkg.startsWith("@harness/frontend-") && pkg !== KIT)
+      return "a Frontend must not import another Frontend (deep paths too), share code through @harness/frontend-kit";
+   if (ALWAYS.has(spec) || ALWAYS.has(pkg)) return null;
+   if (declared.has(pkg)) return null;
+   return "not @harness/api, @harness/ui, @harness/frontend-kit, react or a dependency declared in this package.json";
 }
 
 /** Source without `//` and block comments (strings are not parsed: good enough for a guard). */
