@@ -7,6 +7,7 @@ import {
    importedNames,
    importSpecs,
    importViolation,
+   kitViolation,
    knownDuplicates,
    layerViolation,
    leaks,
@@ -54,6 +55,21 @@ describe("importViolation: @harness/api subpaths", () => {
    it("rejects @harness/api/mock in Frontend source", () => {
       expect(importViolation("@harness/api/mock", "/r/src/a.ts", "/r", new Set())).not.toBeNull();
       expect(importViolation("@harness/api", "/r/src/a.ts", "/r", new Set())).toBeNull();
+   });
+});
+
+describe("kitViolation", () => {
+   it("rejects every Frontend package, the kit's own entry too", () => {
+      for (const s of [
+         "@harness/frontend-chat",
+         "@harness/frontend-canvas/src/x",
+         "@harness/frontend-kit",
+      ])
+         expect(kitViolation(s), s).not.toBeNull();
+   });
+   it("allows the rest", () => {
+      for (const s of ["@harness/api", "@harness/ui", "react", "./x", "lucide-react"])
+         expect(kitViolation(s), s).toBeNull();
    });
 });
 

@@ -9,6 +9,7 @@ Desktop host for ACP Agents with pluggable Frontends. Read first: [GLOSSARY.md](
 - `crates/fake-agent`: scripted ACP agent for deterministic tests.
 - `packages/api`: `@harness/api`; `src/generated.ts` is generated from Rust, never edit by hand. Folders: `transport/`, `client/`, `contract/` (the Frontend contract), `platform/` (storage, files, window), `react/`, `derive/` (pure derivations over Events), `github/`, `mock/` (browser mock). `@harness/api/mock` is the mock and `@harness/api/testing` shared test cases, both for tests and the browser mock only.
 - `packages/ui` (`@harness/ui`), `packages/frontend-chat` (`shell/` the chat arrangement, `state/` reducer slices, `panels/` the Panel contract, `features/*`, `lib/`), `packages/frontend-inspector`, `app/` (feature folders under `app/src`): TS side.
+- `packages/frontend-kit` (`@harness/frontend-kit`): code both Frontends share (ADR 0033, plan `docs/plans/canvas-frontend.md` section 3). It imports only `@harness/api`, `@harness/ui`, `react` and its declared dependencies, never a Frontend. Kit files import each other by relative path; Frontends import the kit's root entry.
 - `packages/frontend-canvas` (`@harness/frontend-canvas`): the canvas Frontend, a board on React Flow with a Master Chat (ADR 0033, plan `docs/plans/canvas-frontend.md`).
 - `spikes/`: M0 throwaway code, kept for reference only.
 

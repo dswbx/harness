@@ -42,6 +42,16 @@ export function importViolation(
    return "not @harness/api, @harness/ui, @harness/frontend-kit, react or a dependency declared in this package.json";
 }
 
+/**
+ * Why `@harness/frontend-kit` may not import `spec`; null when it may (on top of `importViolation`).
+ * The kit is what Frontends share: it imports no Frontend, and not itself by name.
+ */
+export function kitViolation(spec: string): string | null {
+   return packageName(spec).startsWith("@harness/frontend-")
+      ? "@harness/frontend-kit must not import a Frontend or its own entry (use a relative path)"
+      : null;
+}
+
 /** Source without `//` and block comments (strings are not parsed: good enough for a guard). */
 export function stripComments(src: string): string {
    return src

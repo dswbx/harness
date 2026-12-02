@@ -145,6 +145,13 @@
         "react": "^19",
       },
     },
+    "packages/frontend-kit": {
+      "name": "@harness/frontend-kit",
+      "version": "0.1.0",
+      "devDependencies": {
+        "vite": "^8",
+      },
+    },
     "packages/ui": {
       "name": "@harness/ui",
       "version": "0.1.0",
@@ -352,6 +359,8 @@
     "@harness/frontend-chat": ["@harness/frontend-chat@workspace:packages/frontend-chat"],
 
     "@harness/frontend-inspector": ["@harness/frontend-inspector@workspace:packages/frontend-inspector"],
+
+    "@harness/frontend-kit": ["@harness/frontend-kit@workspace:packages/frontend-kit"],
 
     "@harness/ui": ["@harness/ui@workspace:packages/ui"],
 

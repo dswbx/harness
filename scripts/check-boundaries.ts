@@ -9,6 +9,7 @@ import {
    importedNames,
    importSpecs,
    importViolation,
+   kitViolation,
    knownDuplicates,
    layerViolation,
    leaks,
@@ -67,7 +68,9 @@ for (const pkg of readdirSync("packages").filter((d) => d.startsWith("frontend-"
       // Tests are not shipped: they may use vitest and read raw payloads.
       if (/\.test\.tsx?$/.test(file)) continue;
       for (const spec of importSpecs(src)) {
-         const why = importViolation(spec, file, root, declared);
+         const why =
+            importViolation(spec, file, root, declared) ??
+            (pkg === "frontend-kit" ? kitViolation(spec) : null);
          if (why) {
             console.error(`${file}: forbidden import "${spec}": ${why}`);
             bad++;

@@ -19,6 +19,10 @@
          "ignore": ["**/*.test.{ts,tsx}", "src/state/syntheticLog.ts"],
          "ignoreDependencies": ["@lexical/headless", "remark-parse", "remark-rehype", "unified"]
       },
+      "packages/frontend-kit": {
+         "project": ["src/**/*.{ts,tsx}"],
+         "ignore": ["**/*.test.{ts,tsx}"]
+      },
       "packages/frontend-canvas": {
          "project": ["src/**/*.{ts,tsx}"],
          "ignore": ["**/*.test.{ts,tsx}"]
