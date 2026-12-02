@@ -166,6 +166,32 @@ describe("useComposerCatalog", () => {
       expect(hook.result.current.accountByHand).toBe(false);
    });
 
+   it("each open drops the account picked by hand: it follows the folder again", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      mock.seedAgents("demo");
+      const client = new HarnessClient(mock);
+      const hook = renderHook(
+         (p: { isOpen: boolean }) =>
+            useComposerCatalog({
+               client,
+               isOpen: p.isOpen,
+               agentsVersion: 0,
+               mcpVersion: 0,
+               sessions: [],
+               folder: "/Users/me/work/app",
+               setError: vi.fn(),
+            }),
+         { initialProps: { isOpen: true } },
+      );
+      await waitFor(() => expect(hook.result.current.agents.length).toBeGreaterThan(0));
+      act(() => hook.result.current.pickAgent("claude-acp", "personal"));
+      expect(hook.result.current).toMatchObject({ accountId: "personal", accountByHand: true });
+      hook.rerender({ isOpen: false });
+      hook.rerender({ isOpen: true });
+      expect(hook.result.current.accountByHand).toBe(false);
+      await waitFor(() => expect(hook.result.current.accountId).toBe("work"));
+   });
+
    it("reports a failed Agent load", async () => {
       const client = mk();
       vi.spyOn(client, "listAgents").mockRejectedValue(new Error("nope"));

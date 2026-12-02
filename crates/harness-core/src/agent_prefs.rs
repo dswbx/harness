@@ -65,6 +65,10 @@ pub struct AgentPrefs {
     /// Folder Rules, first match wins.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<StoredRule>,
+    /// Ids of removed accounts: never given to a new account, so an archived Session of a removed
+    /// account does not start on another one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub removed_accounts: Vec<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -77,6 +81,7 @@ impl AgentPrefs {
             && self.accounts.is_empty()
             && self.default_account.is_none()
             && self.rules.is_empty()
+            && self.removed_accounts.is_empty()
             && self.extra.is_empty()
     }
 
@@ -333,7 +338,11 @@ impl Prefs {
                 anyhow::ensure!(valid_account_id(&acc.id) && safe(&spec.id), "bad account id {:?}", acc.id);
                 Some(self.data_dir.join(HOMES_DIR).join(&spec.id).join(&acc.id))
             }
-            AccountHome::Folder { path } => Some(crate::permissions::expand_home(path)),
+            AccountHome::Folder { path } => {
+                let folder = crate::permissions::expand_home(path);
+                anyhow::ensure!(folder.is_absolute(), crate::error::invalid(format!("the account folder {path:?} is not an absolute path")));
+                Some(folder)
+            }
         })
     }
 
@@ -368,8 +377,12 @@ impl Prefs {
         let home = match account.home {
             AccountHome::Folder { path } if path.trim().is_empty() => return Err(crate::error::invalid("pick a folder for the account")),
             AccountHome::Folder { path } => {
+                let folder = crate::permissions::expand_home(path.trim());
+                if !folder.is_absolute() {
+                    return Err(crate::error::invalid(format!("the account folder must be a full path (/... or ~/...), not {:?}", path.trim())));
+                }
                 let own = default_home_of(spec).map(crate::permissions::expand_home);
-                if own.is_some_and(|own| same_folder(&own, &crate::permissions::expand_home(path.trim()))) {
+                if own.is_some_and(|own| same_folder(&own, &folder)) {
                     AccountHome::Inherit
                 } else {
                     AccountHome::Folder { path: path.trim().trim_end_matches('/').to_owned() }
@@ -381,12 +394,13 @@ impl Prefs {
             return Err(crate::error::invalid(format!("{} has no known config folder: its accounts can only set env vars", spec.name)));
         }
         let accounts = self.accounts(&spec.id);
+        let removed = self.agent(&spec.id).removed_accounts;
         let id = if account.id.is_empty() {
             let base = crate::git::slug(&name);
             let base = if base == "session" && !name.to_lowercase().starts_with("session") { "account".to_owned() } else { base };
             (1..)
                 .map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
-                .find(|c| c != DEFAULT_ACCOUNT && !accounts.iter().any(|a| &a.id == c))
+                .find(|c| c != DEFAULT_ACCOUNT && !accounts.iter().any(|a| &a.id == c) && !removed.contains(c))
                 .unwrap_or(base)
         } else {
             anyhow::ensure!(accounts.iter().any(|a| a.id == account.id), crate::error::not_found(format!("no account {}", account.id)));
@@ -426,6 +440,9 @@ impl Prefs {
                 p.accounts = accounts;
             }
             p.accounts.retain(|a| a.id != id);
+            if !p.removed_accounts.iter().any(|r| r == id) {
+                p.removed_accounts.push(id.to_owned());
+            }
             p.rules.retain(|r| r.account_id != id);
             p.env.retain(|r| r.account.as_deref() != Some(id));
             if p.default_account.as_deref() == Some(id) {
@@ -480,10 +497,11 @@ impl Prefs {
         self.edit_settings(|s| s.agents.entry(agent_id.to_owned()).or_default().rules = rules)
     }
 
-    /// Notes an account's sign-in as seen in a Session (`None`: the implicit `default`). Returns
-    /// whether it changed; only a change is written.
+    /// Notes an account's sign-in as seen in a Session. Returns whether it changed; only a change
+    /// is written. A Session with no account (from before accounts) notes nothing: it uses the
+    /// Agent's own folder, which may not be the folder of any account.
     pub fn note_auth(&self, agent_id: &str, account: Option<&str>, state: AccountAuth) -> anyhow::Result<bool> {
-        let id = account.unwrap_or(DEFAULT_ACCOUNT).to_owned();
+        let Some(id) = account.map(str::to_owned) else { return Ok(false) };
         if self.state.read().auth.get(agent_id).and_then(|a| a.get(&id)).is_some_and(|s| s.state == state) {
             return Ok(false);
         }
@@ -966,11 +984,65 @@ mod tests {
     fn auth_is_noted_only_on_change() {
         let d = tempfile::tempdir().unwrap();
         let p = open(d.path());
-        assert!(p.note_auth("a", None, AccountAuth::NeedsSignIn).unwrap());
-        assert!(!p.note_auth("a", None, AccountAuth::NeedsSignIn).unwrap());
+        assert!(p.note_auth("a", Some("default"), AccountAuth::NeedsSignIn).unwrap());
+        assert!(!p.note_auth("a", Some("default"), AccountAuth::NeedsSignIn).unwrap());
         assert_eq!(p.state().auth["a"]["default"].state, AccountAuth::NeedsSignIn);
-        assert!(p.note_auth("a", None, AccountAuth::Ready).unwrap());
+        assert!(p.note_auth("a", Some("default"), AccountAuth::Ready).unwrap());
         let info = p.accounts_info(&spec("a", Some("claude-acp")), &BTreeMap::new());
         assert_eq!((info.accounts[0].auth, info.accounts[0].implicit, info.home_env.is_some()), (AccountAuth::Ready, true, true));
+    }
+
+    #[test]
+    fn a_session_without_an_account_notes_no_sign_in() {
+        let d = tempfile::tempdir().unwrap();
+        let p = open(d.path());
+        assert!(!p.note_auth("a", None, AccountAuth::NeedsSignIn).unwrap());
+        assert!(p.state().auth.is_empty());
+        assert!(!d.path().join(STATE_FILE).exists());
+        let info = p.accounts_info(&spec("a", Some("claude-acp")), &BTreeMap::new());
+        assert_eq!(info.accounts[0].auth, AccountAuth::default());
+    }
+
+    #[test]
+    fn an_account_folder_must_be_a_full_path() {
+        let d = tempfile::tempdir().unwrap();
+        let p = open(d.path());
+        let a = spec("a", Some("claude-acp"));
+        for bad in ["relative/dir", "./x", "~someone/x", "~x"] {
+            let e = p.save_account(&a, account("", "W", AccountHome::Folder { path: bad.into() })).unwrap_err();
+            assert!(e.to_string().contains("full path"), "{bad}: {e}");
+        }
+        assert!(p.settings().agents.is_empty(), "nothing saved");
+        let abs = d.path().join("w").display().to_string();
+        let id = p.save_account(&a, account("", "W", AccountHome::Folder { path: abs.clone() })).unwrap();
+        assert_eq!(p.layers(&a, Some(&id)).unwrap().account[0].1, abs);
+        p.save_account(&a, account("", "H", AccountHome::Folder { path: "~/elsewhere".into() })).unwrap();
+        // A relative folder an older build stored is refused at launch, not used against the cwd.
+        std::fs::write(
+            d.path().join(SETTINGS_FILE),
+            r#"{"agents":{"a":{"accounts":[{"id":"default","name":"D","home":{"type":"inherit"}},{"id":"rel","name":"R","home":{"type":"folder","path":"rel/dir"}}]}}}"#,
+        )
+        .unwrap();
+        let p = open(d.path());
+        assert!(p.layers(&a, Some("rel")).unwrap_err().to_string().contains("not an absolute path"));
+    }
+
+    #[test]
+    fn a_removed_account_id_is_not_given_out_again() {
+        let d = tempfile::tempdir().unwrap();
+        // A file from before `removed_accounts` loads.
+        std::fs::write(d.path().join(SETTINGS_FILE), r#"{"agents":{"a":{"accounts":[{"id":"default","name":"D"},{"id":"work","name":"Work"}]}}}"#).unwrap();
+        let p = open(d.path());
+        let a = spec("a", Some("claude-acp"));
+        p.remove_account("a", "work").unwrap();
+        assert_eq!(p.save_account(&a, account("", "Work", AccountHome::Managed)).unwrap(), "work-2");
+        // Kept on disk across a restart.
+        let p = open(d.path());
+        assert_eq!(p.settings().agents["a"].removed_accounts, ["work"]);
+        assert_eq!(p.save_account(&a, account("", "Work", AccountHome::Managed)).unwrap(), "work-3");
+        assert!(
+            p.layers(&a, Some("work")).unwrap_err().to_string().contains("account was removed"),
+            "an old Session of `work` does not start on another account"
+        );
     }
 }

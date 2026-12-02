@@ -23,7 +23,7 @@ import {
    Textarea,
 } from "@harness/ui";
 import { ClipboardPaste, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ENV_NAME, looksSecret, parseDotenv } from "../dotenv";
 
 /** Saves the whole row list; `secrets` holds new secret values by `"<account or *>/<NAME>"`. */
@@ -39,6 +39,49 @@ const toRow = (r: EnvVarView): EnvVar => ({
    secret: r.secret,
    account: r.account,
 });
+
+/** A row's identity: its account and name (`secretSlot` form). */
+const keyOf = (r: EnvVarView) => secretSlot(r.name, r.account);
+
+/**
+ * Rows that change at once and save one after another. Each change builds on the rows of the saves
+ * before it, not on `saved` (which updates only when a save returns), so quick edits are not lost
+ * and a value moved to the Keychain is the current one. A failed save drops the saves queued behind
+ * it (they built on it); once none are pending, the rows are `saved` again.
+ */
+function useSaveQueue(saved: EnvVarView[], onSave: SaveEnv) {
+   const [pending, setPending] = useState<EnvVarView[] | null>(null);
+   const latest = useRef<EnvVarView[] | null>(null);
+   const queue = useRef<Promise<unknown>>(Promise.resolve());
+   const count = useRef(0);
+   /** Bumps on a failed save: saves queued before it are skipped. */
+   const run = useRef(0);
+   const save = (rows: EnvVarView[], secrets?: Record<string, string>): Promise<boolean> => {
+      latest.current = rows;
+      setPending(rows);
+      count.current++;
+      const at = run.current;
+      const done = queue.current.then(async () => {
+         if (at !== run.current) return false;
+         const ok = await onSave(rows.map(toRow), secrets).catch(() => false);
+         if (!ok) run.current++;
+         return ok;
+      });
+      queue.current = done.finally(() => {
+         if (--count.current) return;
+         latest.current = null;
+         setPending(null);
+      });
+      return done;
+   };
+   return {
+      /** What the table shows: the latest change while saves are pending. */
+      rows: pending ?? saved,
+      /** The rows to build the next change on. */
+      latest: () => latest.current ?? saved,
+      save,
+   };
+}
 
 /** Why `name` cannot be added for `account` (null: all accounts), or null. */
 function nameProblem(name: string, taken: EnvVarView[], account: string | null): string | null {
@@ -68,41 +111,53 @@ export function EnvTable({
    /** The account to show first; null: every row. */
    view?: string | null;
 }) {
-   const rows = s.env;
-   const list = () => rows.map(toRow);
+   const sync = useSaveQueue(s.env, onSave);
+   const rows = sync.rows;
    const [adding, setAdding] = useState(false);
    const [pasting, setPasting] = useState(false);
    const [wanted, setView] = useState<string | null>(initialView);
    const many = accounts.length > 1;
    // An account that was removed meanwhile: back to every row.
    const view = many && accounts.some((a) => a.id === wanted) ? wanted : null;
-   const shown = rows
-      .map((r, i) => ({ r, i }))
-      .filter(({ r }) => view === null || r.account === null || r.account === view);
+   const shown = rows.filter((r) => view === null || r.account === null || r.account === view);
 
-   const setValue = (i: number, value: string) => {
-      const r = rows[i];
+   /** Changes the row with `key` in the latest rows (pending saves included) and saves them. */
+   const edit = (
+      key: string,
+      change: (r: EnvVarView) => EnvVarView | null,
+      secrets?: (r: EnvVarView) => Record<string, string>,
+   ) => {
+      const cur = sync.latest();
+      const r = cur.find((x) => keyOf(x) === key);
       if (!r) return;
-      if (r.secret) {
-         if (value) void onSave(list(), { [secretSlot(r.name, r.account)]: value });
-         return;
-      }
-      if (value !== r.value) void onSave(list().map((x, j) => (j === i ? { ...x, value } : x)));
+      const next = change(r);
+      if (next === r) return;
+      void sync.save(
+         cur.flatMap((x) => (x !== r ? [x] : next ? [next] : [])),
+         secrets?.(r),
+      );
    };
-   const toggleSecret = (i: number) => {
-      const r = rows[i];
-      if (!r) return;
-      const env = list().map((x, j) => (j === i ? { ...x, secret: !r.secret, value: "" } : x));
-      // A plain value moves into the Keychain; a secret's value is not shown, so it starts empty.
-      void onSave(env, !r.secret && r.value ? { [secretSlot(r.name, r.account)]: r.value } : {});
-   };
-   const remove = (i: number) => void onSave(list().filter((_, j) => j !== i));
-   const setScope = (i: number, account: string | null) => {
-      const r = rows[i];
-      if (!r || r.account === account) return;
-      // A secret's value is kept per account: under the new scope it starts empty.
-      void onSave(list().map((x, j) => (j === i ? { ...x, account } : x)));
-   };
+   const setValue = (key: string, value: string) =>
+      edit(
+         key,
+         (r) => {
+            // An empty secret field keeps the Keychain value.
+            if (r.secret) return value ? { ...r, has_value: true } : r;
+            return value === r.value ? r : { ...r, value };
+         },
+         (r) => (r.secret ? { [secretSlot(r.name, r.account)]: value } : {}),
+      );
+   // A plain value moves into the Keychain; a secret's value is not shown, so it starts empty.
+   const toggleSecret = (key: string) =>
+      edit(
+         key,
+         (r) => ({ ...r, secret: !r.secret, value: "", has_value: r.secret || !!r.value }),
+         (r) => (!r.secret && r.value ? { [secretSlot(r.name, r.account)]: r.value } : {}),
+      );
+   const remove = (key: string) => edit(key, () => null);
+   // A secret's value is kept per account: under the new scope it starts empty.
+   const setScope = (key: string, account: string | null) =>
+      edit(key, (r) => (r.account === account ? r : { ...r, account, has_value: !r.secret }));
 
    return (
       <section className="grid gap-3" aria-label="Environment variables">
@@ -155,13 +210,13 @@ export function EnvTable({
                   </TableRow>
                </TableHeader>
                <TableBody>
-                  {shown.map(({ r, i }) => (
+                  {shown.map((r) => (
                      <EnvRow
-                        key={`${r.account ?? "*"}/${r.name}`}
+                        key={keyOf(r)}
                         row={r}
                         accounts={accounts}
                         taken={rows}
-                        onScope={(a) => setScope(i, a)}
+                        onScope={(a) => setScope(keyOf(r), a)}
                         note={
                            r.name in s.harness_env
                               ? "Overrides a Harness default"
@@ -169,9 +224,9 @@ export function EnvTable({
                                 ? "Overrides the Agent definition"
                                 : null
                         }
-                        onValue={(v) => setValue(i, v)}
-                        onToggleSecret={() => toggleSecret(i)}
-                        onRemove={() => remove(i)}
+                        onValue={(v) => setValue(keyOf(r), v)}
+                        onToggleSecret={() => toggleSecret(keyOf(r))}
+                        onRemove={() => remove(keyOf(r))}
                      />
                   ))}
                   {adding && (
@@ -180,8 +235,8 @@ export function EnvTable({
                         account={view}
                         onCancel={() => setAdding(false)}
                         onAdd={async (row, secret) => {
-                           const ok = await onSave(
-                              [...list(), row],
+                           const ok = await sync.save(
+                              [...sync.latest(), { ...row, has_value: !row.secret || !!secret }],
                               row.secret && secret
                                  ? { [secretSlot(row.name, row.account)]: secret }
                                  : {},
@@ -210,18 +265,24 @@ export function EnvTable({
          <PasteDialog
             open={pasting}
             onOpenChange={setPasting}
-            onAdd={async (vars) => {
-               const env = list();
+            onAdd={(vars) => {
+               const env = [...sync.latest()];
                const secrets: Record<string, string> = {};
                for (const v of vars) {
                   const i = env.findIndex((r) => r.name === v.name && (r.account ?? null) === view);
                   const secret = looksSecret(v.name) || !!env[i]?.secret;
-                  const row = { name: v.name, value: secret ? "" : v.value, secret, account: view };
+                  const row = {
+                     name: v.name,
+                     value: secret ? "" : v.value,
+                     secret,
+                     has_value: true,
+                     account: view,
+                  };
                   if (secret) secrets[secretSlot(v.name, view)] = v.value;
                   if (i >= 0) env[i] = row;
                   else env.push(row);
                }
-               if (await onSave(env, secrets)) setPasting(false);
+               return sync.save(env, secrets);
             }}
          />
       </section>
@@ -367,7 +428,7 @@ function NewRow({
    rows: EnvVarView[];
    /** The account it is added for; null: all accounts. */
    account: string | null;
-   onAdd: (row: EnvVar, secret: string) => Promise<void>;
+   onAdd: (row: Omit<EnvVarView, "has_value">, secret: string) => Promise<void>;
    onCancel: () => void;
 }) {
    const [name, setName] = useState("");
@@ -435,9 +496,15 @@ function PasteDialog({
 }: {
    open: boolean;
    onOpenChange: (open: boolean) => void;
-   onAdd: (vars: { name: string; value: string }[]) => Promise<void>;
+   /** Resolves true when the rows are saved: the dialog closes. */
+   onAdd: (vars: { name: string; value: string }[]) => Promise<boolean>;
 }) {
    const [text, setText] = useState("");
+   // The text can hold secrets: it is cleared on every close, so it never shows again.
+   const close = () => {
+      setText("");
+      onOpenChange(false);
+   };
    const parsed = useMemo(() => {
       const r = parseDotenv(text);
       const path = r.vars.filter((v) => v.name === "PATH");
@@ -451,13 +518,7 @@ function PasteDialog({
    }, [text]);
    const secrets = parsed.vars.filter((v) => looksSecret(v.name)).length;
    return (
-      <Dialog
-         open={open}
-         onOpenChange={(o) => {
-            onOpenChange(o);
-            if (!o) setText("");
-         }}
-      >
+      <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
          <DialogContent>
             <DialogHeader>
                <DialogTitle>Paste from .env</DialogTitle>
@@ -491,10 +552,13 @@ function PasteDialog({
                </div>
             )}
             <DialogFooter>
-               <Button variant="outline" onClick={() => onOpenChange(false)}>
+               <Button variant="outline" onClick={close}>
                   Cancel
                </Button>
-               <Button disabled={!parsed.vars.length} onClick={() => void onAdd(parsed.vars)}>
+               <Button
+                  disabled={!parsed.vars.length}
+                  onClick={() => void onAdd(parsed.vars).then((ok) => ok && close())}
+               >
                   Add {parsed.vars.length || ""}
                </Button>
             </DialogFooter>

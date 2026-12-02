@@ -39,4 +39,23 @@ describe("mock Agent settings", () => {
       await expect(client.setAgentEnv("claude-acp", [row("PATH")])).rejects.toThrow();
       await expect(client.setAgentOptions("claude-acp", { nope: "1" })).rejects.toThrow();
    });
+
+   it("like the core: refuses a row of an unknown account and a secret for no secret row", async () => {
+      const { client } = demo();
+      const before = await client.getAgentSettings("claude-acp");
+      const row = { name: "A_URL", value: "x", secret: false, account: "nope" };
+      await expect(client.setAgentEnv("claude-acp", [row])).rejects.toThrow(/no account nope/);
+      const plain = { ...row, account: "work" };
+      await expect(
+         client.setAgentEnv("claude-acp", [plain], { "work/A_URL": "x" }),
+      ).rejects.toThrow(/not a secret row/);
+      await expect(
+         client.setAgentEnv("claude-acp", [{ ...plain, secret: true }], { "*/A_URL": "x" }),
+      ).rejects.toThrow(/not a secret row/);
+      expect(await client.getAgentSettings("claude-acp")).toEqual(before);
+      await client.setAgentEnv("claude-acp", [{ ...plain, secret: true }], { "work/A_URL": "x" });
+      expect((await client.getAgentSettings("claude-acp")).env).toEqual([
+         { name: "A_URL", value: "", secret: true, has_value: true, account: "work" },
+      ]);
+   });
 });

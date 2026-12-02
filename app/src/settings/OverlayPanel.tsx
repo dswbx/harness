@@ -69,7 +69,8 @@ function QuickAgentField({ client }: { client: HarnessClient }) {
       let live = true;
       Promise.all([
          client.listAgents(),
-         client.listAgentAccounts(),
+         // Without them the choices are the Agents alone.
+         client.listAgentAccounts().catch((): AgentAccountsInfo[] => []),
          client.getAppSetting("quick_agent"),
       ]).then(
          ([agents, accounts, stored]) => {

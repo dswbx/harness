@@ -60,6 +60,8 @@ export function AgentDetail({
 }) {
    /** The account whose env rows the Settings tab shows first ("Edit in Settings" on a card). */
    const [envAccount, setEnvAccount] = useState<string | null>(null);
+   // Only for the visit "Edit in Settings" starts: a later visit shows every row.
+   if (tab !== "settings" && envAccount !== null) setEnvAccount(null);
    const accounts = data.accounts.of(a.id);
    const reg = registryEntry(a, data.registry);
    const update = updateFor(a, data.registry);

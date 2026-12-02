@@ -502,6 +502,8 @@ async fn an_older_session_without_an_account_sets_no_folder_var() {
     add_account(&h, "Work", AccountHome::Managed).await;
     let sid = create_on(&h, dir.path(), None, false).await;
     assert!(!reply(&h, &sid, "hi").await.is_empty());
+    // Flush first: a late write of `session.json` would put `account` back (flaky otherwise).
+    h.shutdown().await;
     drop(h);
     // As an older build wrote it: no `account`.
     let path = data.join("sessions").join(&sid).join("session.json");

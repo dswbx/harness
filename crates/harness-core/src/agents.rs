@@ -311,23 +311,44 @@ impl Agents {
             }
         }
         let dir = self.data_dir.join("agents").join(&entry.id).join(&entry.version);
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
+        let key = (entry.id.clone(), entry.version.clone());
+        let previous = existing.as_ref().and_then(|c| c.install.previous.clone()).filter(|p| p.version == entry.version);
         // The directory held the rollback target (after a rollback): that target is gone now.
-        let dir_was_previous = existing.as_ref().is_some_and(|c| c.install.previous.as_ref().is_some_and(|p| p.version == entry.version));
-        self.in_use.orphans.lock().remove(&(entry.id.clone(), entry.version.clone()));
-        std::fs::create_dir_all(&dir)?;
-        on_step(InstallStep::Download { percent: None });
-        let result = self.install_into(&entry, &dir, allow_unverified, &on_step).await;
-        let installed = match result {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = std::fs::remove_dir_all(&dir);
-                if dir_was_previous {
-                    self.drop_previous(&entry.id);
+        let dir_was_previous = previous.is_some();
+        // Running Agent processes use this version's files: never delete them under those. The
+        // rollback target's files are reused as they are; any other such directory waits.
+        let reuse = if dir.exists() && self.in_use.counts.lock().contains_key(&key) {
+            match previous.filter(|p| Path::new(&p.command).exists()) {
+                Some(p) => Some(Installed { command: p.command.into(), args: p.args, env: p.env, sha256: p.sha256, unverified: p.unverified }),
+                None => {
+                    return Err(crate::error::conflict(format!(
+                        "{} v{} is still used by running Sessions; update again once they end",
+                        entry.name, entry.version
+                    )));
                 }
-                return Err(e.context(format!("installing {}", entry.name)));
+            }
+        } else {
+            None
+        };
+        self.in_use.orphans.lock().remove(&key);
+        let installed = match reuse {
+            Some(r) => r,
+            None => {
+                if dir.exists() {
+                    std::fs::remove_dir_all(&dir)?;
+                }
+                std::fs::create_dir_all(&dir)?;
+                on_step(InstallStep::Download { percent: None });
+                match self.install_into(&entry, &dir, allow_unverified, &on_step).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        self.discard(&key, &dir);
+                        if dir_was_previous {
+                            self.drop_previous(&entry.id);
+                        }
+                        return Err(e.context(format!("installing {}", entry.name)));
+                    }
+                }
             }
         };
         let mut agent = AgentInfo {
@@ -344,7 +365,7 @@ impl Agents {
         on_step(InstallStep::Check);
         let check = crate::conformance::check(&agent, &self.toolchain.path(), crate::conformance::CHECK_TIMEOUT).await;
         if !check.passed {
-            let _ = std::fs::remove_dir_all(&dir);
+            self.discard(&key, &dir);
             let why = check.error.clone().unwrap_or_default();
             if let Some(mut cur) = existing {
                 // Keep the current version, and show why the update was refused.
@@ -383,18 +404,21 @@ impl Agents {
     /// goes when its last process exits.
     fn prune(&self, id: &str, keep: &[String]) {
         let Ok(entries) = std::fs::read_dir(self.data_dir.join("agents").join(id)) else { return };
-        let counts = self.in_use.counts.lock();
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if keep.contains(&name) {
-                continue;
+            if !keep.contains(&name) {
+                self.discard(&(id.to_owned(), name), &e.path());
             }
-            let key = (id.to_owned(), name);
-            if counts.contains_key(&key) {
-                self.in_use.orphans.lock().insert(key, e.path());
-            } else {
-                let _ = std::fs::remove_dir_all(e.path());
-            }
+        }
+    }
+
+    /// Removes the directory of version `key` now, or when its last process exits.
+    fn discard(&self, key: &(String, String), dir: &Path) {
+        let counts = self.in_use.counts.lock();
+        if counts.contains_key(key) {
+            self.in_use.orphans.lock().insert(key.clone(), dir.to_owned());
+        } else {
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 
@@ -536,11 +560,12 @@ impl Agents {
 }
 
 /// Whether version `a` is newer than `b`: dotted numbers compared in order (`1.10.0` > `1.9.2`); a
-/// pre-release suffix (`-beta.1`) is older than the plain version. Versions that do not parse count
-/// as newer when they differ.
+/// pre-release suffix (`-beta.1`) is older than the plain version, and two suffixes compare by
+/// their dot-separated parts as semver does (`beta.2` > `beta.1`, `rc.10` > `rc.9`, `beta` > `alpha`).
+/// Build metadata (`+abc`) is ignored. Versions that do not parse count as newer when they differ.
 pub fn newer(a: &str, b: &str) -> bool {
     match (parse_version(a), parse_version(b)) {
-        (Some(x), Some(y)) => x.key(y.nums.len()) > y.key(x.nums.len()),
+        (Some(x), Some(y)) => x.cmp_to(&y) == std::cmp::Ordering::Greater,
         _ => a != b,
     }
 }
@@ -548,31 +573,57 @@ pub fn newer(a: &str, b: &str) -> bool {
 /// `true` when `a` and `b` have the same major.minor (`1.2.3` and `1.2.9`).
 pub fn same_minor(a: &str, b: &str) -> bool {
     match (parse_version(a), parse_version(b)) {
-        (Some(x), Some(y)) => x.key(2).0[..2] == y.key(2).0[..2],
+        (Some(x), Some(y)) => x.padded(2)[..2] == y.padded(2)[..2],
         _ => false,
     }
 }
 
-/// `1.2.3` (a leading `v` allowed) and whether it has a pre-release suffix.
+/// `1.2.3` (a leading `v` allowed) and its pre-release parts (`None`: a release).
 struct Version {
     nums: Vec<u64>,
-    pre: bool,
+    pre: Option<Vec<String>>,
 }
 
 impl Version {
-    /// The numbers padded with zeros to at least `len`, then "is a release".
-    fn key(&self, len: usize) -> (Vec<u64>, bool) {
+    /// The numbers padded with zeros to at least `len`.
+    fn padded(&self, len: usize) -> Vec<u64> {
         let mut n = self.nums.clone();
         n.resize(n.len().max(len), 0);
-        (n, !self.pre)
+        n
+    }
+
+    fn cmp_to(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        let len = self.nums.len().max(other.nums.len());
+        self.padded(len).cmp(&other.padded(len)).then_with(|| match (&self.pre, &other.pre) {
+            (None, None) => Ordering::Equal,
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (Some(x), Some(y)) => {
+                for (p, q) in x.iter().zip(y) {
+                    let o = match (p.parse::<u64>(), q.parse::<u64>()) {
+                        (Ok(p), Ok(q)) => p.cmp(&q),
+                        // A numeric part is lower than a word.
+                        (Ok(_), Err(_)) => Ordering::Less,
+                        (Err(_), Ok(_)) => Ordering::Greater,
+                        (Err(_), Err(_)) => p.cmp(q),
+                    };
+                    if o != Ordering::Equal {
+                        return o;
+                    }
+                }
+                x.len().cmp(&y.len())
+            }
+        })
     }
 }
 
 fn parse_version(v: &str) -> Option<Version> {
     let v = v.trim().trim_start_matches('v');
-    let (core, pre) = match v.find(['-', '+']) {
-        Some(i) => (&v[..i], v.as_bytes()[i] == b'-'),
-        None => (v, false),
+    let v = v.split('+').next().unwrap_or(v);
+    let (core, pre) = match v.split_once('-') {
+        Some((core, pre)) => (core, Some(pre.split('.').map(str::to_owned).collect())),
+        None => (v, None),
     };
     let nums = core.split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<_>>>()?;
     Some(Version { nums, pre })
@@ -735,10 +786,24 @@ mod tests {
         assert!(!newer("1.2.3", "1.2.4"));
         assert!(newer("1.2.3", "1.2.3-beta.1"));
         assert!(!newer("1.2.3-beta.1", "1.2.3"));
+        assert!(!newer("1.2.3+build.5", "1.2.3") && !newer("1.2.3", "1.2.3+build.5"), "build metadata is ignored");
+        assert!(newer("1.2.4-beta.1", "1.2.3"), "a pre-release of a higher version is newer");
         assert!(newer("v1.3", "1.2.9"));
         assert!(newer("nightly-2", "nightly-1"), "unparsable and different");
         assert!(!newer("x", "x"));
         assert!(same_minor("1.2.3", "1.2.4") && !same_minor("1.2.3", "1.3.0") && same_minor("1.0", "1.0.1"));
+    }
+
+    #[test]
+    fn pre_releases_compare_by_their_parts() {
+        assert!(newer("1.2.3-beta.2", "1.2.3-beta.1"));
+        assert!(!newer("1.2.3-beta.1", "1.2.3-beta.2"));
+        assert!(!newer("1.2.3-beta.1", "v1.2.3-beta.1"), "equal");
+        assert!(newer("1.2.3-rc.10", "1.2.3-rc.9"), "numeric parts compare as numbers");
+        assert!(newer("1.2.3-beta", "1.2.3-alpha.9"), "words compare as text");
+        assert!(newer("1.2.3-alpha.beta", "1.2.3-alpha.1"), "a word is higher than a number");
+        assert!(newer("1.2.3-alpha.1", "1.2.3-alpha"), "more parts are higher when the rest is equal");
+        assert!(newer("1.2.3-rc.1", "1.2-rc.0"), "trailing zeros do not count");
     }
 
     #[test]

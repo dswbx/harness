@@ -106,6 +106,21 @@ describe("AgentsPanel", () => {
       ).toBe("true");
    });
 
+   it("Edit in Settings shows one account's rows; a later visit shows every row", async () => {
+      setup({ agentId: "claude-acp", tab: "accounts" });
+      const edit = await screen.findAllByRole("button", { name: "Edit in Settings" });
+      fireEvent.click(edit[0]!);
+      const filter = await screen.findByRole("combobox", { name: "Edit values for" });
+      expect(filter.textContent).toBe("Work");
+      pickTab("Overview");
+      pickTab("Settings");
+      await waitFor(() =>
+         expect(screen.getByRole("combobox", { name: "Edit values for" }).textContent).toBe(
+            "All accounts",
+         ),
+      );
+   });
+
    it("the tabs switch between overview and versions", async () => {
       setup({ agentId: "codex-acp" });
       await screen.findByText("Sessions using it");

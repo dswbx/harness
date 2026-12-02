@@ -127,6 +127,83 @@ describe("SettingsTab", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
    });
 
+   it("the pasted text is cleared on Add and on Cancel: it never shows again", async () => {
+      await setup();
+      const open = () => {
+         fireEvent.click(screen.getByRole("button", { name: "Paste from .env" }));
+         return screen.getByRole("textbox", { name: ".env text" }) as HTMLTextAreaElement;
+      };
+      fireEvent.change(open(), { target: { value: "API_KEY=abc" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add 1" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(open().value).toBe("");
+      fireEvent.change(screen.getByRole("textbox", { name: ".env text" }), {
+         target: { value: "OTHER_TOKEN=xyz" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(open().value).toBe("");
+   });
+
+   it("quick changes save one after another, each on the latest rows", async () => {
+      const { client, setEnv } = await setup();
+      // Holds the first save until released, like a slow Keychain write.
+      let release = () => {};
+      const held = new Promise<void>((r) => {
+         release = r;
+      });
+      const real = HarnessClient.prototype.setAgentEnv;
+      setEnv.mockImplementationOnce(async (...args) => {
+         await held;
+         return real.apply(client, args);
+      });
+      const value = within(rowOf("HTTPS_PROXY")).getByLabelText("HTTPS_PROXY value");
+      fireEvent.change(value, { target: { value: "http://new-proxy.example.test" } });
+      fireEvent.blur(value);
+      fireEvent.click(screen.getByRole("button", { name: "Store HTTPS_PROXY as a secret" }));
+      // The lock shows at once; the second save waits for the first.
+      expect(screen.getByRole("button", { name: "Store HTTPS_PROXY as plain text" })).toBeTruthy();
+      await waitFor(() => expect(setEnv).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(setEnv).toHaveBeenCalledTimes(1);
+      release();
+      await waitFor(() => expect(setEnv).toHaveBeenCalledTimes(2));
+      const [, first] = setEnv.mock.calls[0]!;
+      expect(first.find((r) => r.name === "HTTPS_PROXY")).toMatchObject({
+         value: "http://new-proxy.example.test",
+         secret: false,
+      });
+      // The edited value goes to the Keychain, not the old one.
+      const [, env, secrets] = setEnv.mock.calls[1]!;
+      expect(env.find((r) => r.name === "HTTPS_PROXY")).toMatchObject({ secret: true, value: "" });
+      expect(secrets).toEqual({ "*/HTTPS_PROXY": "http://new-proxy.example.test" });
+      await waitFor(async () =>
+         expect(
+            (await client.getAgentSettings("claude-acp")).env.find((r) => r.name === "HTTPS_PROXY"),
+         ).toMatchObject({ secret: true, has_value: true }),
+      );
+   });
+
+   it("a failed save drops the changes queued behind it and shows the saved rows", async () => {
+      const { setEnv } = await setup();
+      let fail = () => {};
+      setEnv.mockImplementationOnce(
+         () =>
+            new Promise((_, reject) => {
+               fail = () => reject(new Error("Keychain locked"));
+            }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Store HTTPS_PROXY as a secret" }));
+      fireEvent.click(screen.getByRole("button", { name: "Remove EXAMPLE_API_TOKEN" }));
+      expect(screen.queryByText("EXAMPLE_API_TOKEN", { selector: "div" })).toBeNull();
+      await waitFor(() => expect(setEnv).toHaveBeenCalledTimes(1));
+      fail();
+      expect((await screen.findByRole("alert")).textContent).toContain("Keychain locked");
+      expect(setEnv).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText("EXAMPLE_API_TOKEN", { selector: "div" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Store HTTPS_PROXY as a secret" })).toBeTruthy();
+   });
+
    it("names the stale running sessions and restarts them; a working one is skipped", async () => {
       const { restart } = await setup();
       const note = screen.getByRole("status");

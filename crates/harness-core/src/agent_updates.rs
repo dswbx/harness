@@ -208,35 +208,54 @@ impl AgentUpdater {
         self.emit(shared, None)
     }
 
-    /// Runs queued jobs one at a time until the queue is empty.
+    /// Runs queued jobs one at a time until the queue is empty. Each round takes the first job that
+    /// may run (asked `now`, or no Session of its Agent works); the others wait, so a waiting job
+    /// never holds up the ones behind it. A job of an Agent held since it was queued is dropped.
     async fn work(&self, shared: &Arc<Shared>) {
         loop {
-            let id = {
+            let queued: Vec<(String, bool)> = {
                 let mut s = self.state.lock();
-                let next = if shared.closing.load(std::sync::atomic::Ordering::SeqCst) { None } else { s.queue.pop_front() };
-                let Some(id) = next else {
+                if shared.closing.load(std::sync::atomic::Ordering::SeqCst) || s.queue.is_empty() {
                     s.worker = false;
                     return;
-                };
-                id
+                }
+                s.queue.iter().map(|id| (id.clone(), s.jobs.get(id).is_none_or(|j| j.now))).collect()
             };
-            loop {
-                let now = self.state.lock().jobs.get(&id).is_none_or(|j| j.now);
-                let sessions = if now { 0 } else { shared.host().map_or(0, |h| h.working_sessions(&id)) };
-                if sessions == 0 || shared.closing.load(std::sync::atomic::Ordering::SeqCst) {
+            let host = shared.host().ok();
+            let (mut next, mut waiting, mut held) = (None, vec![], vec![]);
+            for (id, now) in queued {
+                if shared.agents.get(&id).is_some_and(|a| a.install.held) {
+                    held.push(id);
+                    continue;
+                }
+                let sessions = if now { 0 } else { host.as_ref().map_or(0, |h| h.working_sessions(&id)) };
+                if sessions == 0 {
+                    next = Some(id);
                     break;
                 }
-                if self.set(&id, AgentUpdateState::Waiting { sessions }) {
-                    self.emit(shared, None);
+                waiting.push((id, sessions));
+            }
+            let mut changed = false;
+            {
+                let mut s = self.state.lock();
+                s.queue.retain(|q| !held.contains(q) && next.as_ref() != Some(q));
+                for id in &held {
+                    changed |= s.jobs.remove(id).is_some();
                 }
+            }
+            for (id, sessions) in waiting {
+                changed |= self.set(&id, AgentUpdateState::Waiting { sessions });
+            }
+            if changed {
+                self.emit(shared, None);
+            }
+            let Some(id) = next else {
                 tokio::select! {
                     () = tokio::time::sleep(self.poll) => {}
                     () = self.job_wake.notified() => {}
                 }
-            }
-            if shared.closing.load(std::sync::atomic::Ordering::SeqCst) {
                 continue;
-            }
+            };
             let Some(agent) = shared.agents.get(&id) else {
                 self.state.lock().jobs.remove(&id);
                 continue;
@@ -266,7 +285,11 @@ impl AgentUpdater {
         let current = shared.agents.list().into_iter().find(|a| matches!(&a.source, AgentSource::Registry { registry_id: r } if r == registry_id));
         let latest = shared.agents.cached_entries().and_then(|e| e.into_iter().find(|e| e.id == registry_id)).map(|e| e.version);
         let tracked = match (&current, latest) {
-            (Some(a), Some(latest)) if let Some(from) = a.version.clone() => {
+            // A held Agent is refused below; that is not a failed update.
+            (Some(a), Some(latest))
+                if !a.install.held
+                    && let Some(from) = a.version.clone() =>
+            {
                 let mut s = self.state.lock();
                 let now = s.jobs.get(&a.id).is_some_and(|j| j.now && !j.finished());
                 let state = AgentUpdateState::Downloading { percent: None };
@@ -309,6 +332,11 @@ impl AgentUpdater {
                 }) {
                     tracing::warn!("saving the agent update state: {e:#}");
                 }
+            }
+            // A hold set while the update ran: the Agent stays where it is, and the update shows
+            // again (held) instead of as failed.
+            Err(e) if crate::error::code_of(e) == Some(crate::api::ErrorCode::Conflict) && shared.agents.get(&id).is_some_and(|a| a.install.held) => {
+                self.state.lock().jobs.remove(&id);
             }
             Err(e) => {
                 let error = format!("{e:#}");

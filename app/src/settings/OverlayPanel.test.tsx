@@ -6,10 +6,11 @@ import { OverlayPanel } from "./OverlayPanel";
 
 afterEach(cleanup);
 
-async function setup(stored?: unknown) {
+async function setup(stored?: unknown, before?: (client: HarnessClient) => void) {
    const transport = new MockTransport([], []);
    transport.seedAgents("demo");
    const client = new HarnessClient(transport);
+   before?.(client);
    if (stored) await client.setAppSetting("quick_agent", stored);
    const save = vi.spyOn(client, "setAppSetting");
    render(<OverlayPanel client={client} />);
@@ -50,6 +51,16 @@ describe("OverlayPanel: Agent for quick sessions", () => {
       fireEvent.keyDown(field, { key: "Enter" });
       fireEvent.click(await screen.findByRole("option", { name: "Last used" }));
       await waitFor(() => expect(save).toHaveBeenLastCalledWith("quick_agent", { mode: "last" }));
+   });
+
+   it("accounts that fail to load: the Agents alone, the field still works", async () => {
+      const { field } = await setup(undefined, (c) =>
+         vi.spyOn(c, "listAgentAccounts").mockRejectedValue(new Error("down")),
+      );
+      fireEvent.keyDown(field, { key: "Enter" });
+      const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
+      expect(options).toEqual(["Last used", "Claude", "Codex"]);
+      expect(screen.queryByRole("alert")).toBeNull();
    });
 
    it("shows the stored choice", async () => {

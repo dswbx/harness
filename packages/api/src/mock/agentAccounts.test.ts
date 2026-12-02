@@ -38,6 +38,27 @@ describe("mock Agent Accounts", () => {
       await expect(client.removeAgentAccount("claude-acp", "work")).rejects.toThrow(/1 Session/);
    });
 
+   it("a Session with an unknown account is refused before it exists", async () => {
+      const { client } = demo();
+      const before = (await client.listSessions()).length;
+      await expect(
+         client.createSession({
+            folder: "/Users/me/app",
+            agentId: "claude-acp",
+            frontendId: "chat",
+            accountId: "nope",
+         }),
+      ).rejects.toThrow(/no account nope/);
+      await expect(
+         client.createQuickSession({
+            agentId: "claude-acp",
+            frontendId: "chat",
+            accountId: "nope",
+         }),
+      ).rejects.toThrow(/no account nope/);
+      expect((await client.listSessions()).length).toBe(before);
+   });
+
    it("adding the first account keeps the implicit one; the own folder is stored as inherit", async () => {
       const { client } = demo();
       const all = await client.saveAgentAccount("codex-acp", {

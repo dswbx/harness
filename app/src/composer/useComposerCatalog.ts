@@ -68,6 +68,16 @@ export function useComposerCatalog({
    const [handAccount, setHandAccount] = useState<string | null>(null);
    /** The account the Folder Rules gave, and for which Agent and folder. */
    const [resolved, setResolved] = useState<{ for: string; accountId: string } | null>(null);
+   // The Composer stays mounted: each open starts with the account following the folder again
+   // (the rules may have changed meanwhile).
+   const [wasOpen, setWasOpen] = useState(isOpen);
+   if (wasOpen !== isOpen) {
+      setWasOpen(isOpen);
+      if (isOpen) {
+         setHandAccount(null);
+         setResolved(null);
+      }
+   }
 
    // biome-ignore lint/correctness/useExhaustiveDependencies: setError is a stable state setter
    useEffect(() => {

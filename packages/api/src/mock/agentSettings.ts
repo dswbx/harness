@@ -6,6 +6,7 @@ import type {
    EnvVar,
    EnvVarView,
 } from "../generated";
+import { checkAccount } from "./agentAccounts";
 import type { MockTransport } from "./mock";
 
 /** A made-up option catalog, shaped like the core's `agent-options.json`. */
@@ -155,9 +156,15 @@ export function setEnv(
       if (!NAME.test(r.name)) throw new CommandError("invalid", `"${r.name}" is not a valid name`);
       if (r.name === "PATH") throw new CommandError("invalid", "PATH cannot be set");
       const k = `${r.account ?? "*"}/${r.name}`;
+      if (r.account) checkAccount(mock, agentId, r.account);
       if (seen.has(k)) throw new CommandError("invalid", `${r.name} is set twice`);
       seen.add(k);
    }
+   const secretRows = new Set(
+      env.filter((r) => r.secret).map((r) => `${r.account ?? "*"}/${r.name}`),
+   );
+   const stray = Object.keys(secrets).find((k) => !secretRows.has(k));
+   if (stray) throw new CommandError("invalid", `${stray} is not a secret row`);
    const s = mock.agentSettings;
    for (const r of env)
       if (r.secret) {
