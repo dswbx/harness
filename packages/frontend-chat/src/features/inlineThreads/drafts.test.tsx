@@ -1,12 +1,11 @@
 import type { SessionApi, ThreadInfo } from "@harness/api";
-import { type ChatState, initialState } from "@harness/frontend-kit";
+import type { PendingMessage } from "@harness/frontend-kit";
+import { type ChatState, composerKey, initialState } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDraft, setDraft } from "../prompt/drafts";
-import type { PendingMessage } from "../prompt/pendingMessages";
 import type { UiEnv } from "../renderUi/RenderUi";
-import { composerKey } from "../review/reviewComments";
 import { AnchorRegistry } from "./anchors";
 import { InlinePopover } from "./InlinePopover";
 import { type InlineModel, useInlineThreads } from "./model";

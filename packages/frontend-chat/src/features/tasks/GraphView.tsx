@@ -6,7 +6,14 @@ import {
    type TaskSummary,
    useStoredValue,
 } from "@harness/api";
-import { InlineMarkdown } from "@harness/frontend-kit";
+import {
+   COLORED_STATUSES,
+   InlineMarkdown,
+   PriorityIcon,
+   STATUS_COLOR,
+   STATUS_LABEL,
+   StatusIcon,
+} from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -36,8 +43,6 @@ import {
    layoutGraph,
    MIN_WIDTH,
 } from "./graphLayout";
-import { PriorityIcon } from "./PriorityMenu";
-import { COLORED_STATUSES, STATUS_COLOR, STATUS_LABEL, StatusIcon } from "./StatusMenu";
 import { type Sessions, sessionTitle } from "./sessionTitle";
 import { WaitsOnChip } from "./TaskRow";
 import { underSheet } from "./TaskSheet";

@@ -1,5 +1,5 @@
 import type { ChatState } from "@harness/frontend-kit";
-import { Markdown } from "@harness/frontend-kit";
+import { composerKey, Markdown, plural } from "@harness/frontend-kit";
 import {
    Button,
    Collapsible,
@@ -11,9 +11,7 @@ import {
 } from "@harness/ui";
 import { ChevronRight, PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { plural } from "../../lib/plural";
 import { getDraft } from "../prompt/drafts";
-import { composerKey } from "../review/reviewComments";
 import { type InlineModel, type InlineThread, lastReply } from "./model";
 
 /** The plain text of a saved composer draft (Lexical JSON): its text nodes, joined. */

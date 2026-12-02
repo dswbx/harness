@@ -1,12 +1,12 @@
 import { errText } from "@harness/api";
-import { useEffect, useRef } from "react";
 import {
    hasArrived,
    nextBase,
    type PendingMessage,
    updatePendingMessages,
    usePendingMessages,
-} from "./pendingMessages";
+} from "@harness/frontend-kit";
+import { useEffect, useRef } from "react";
 
 /**
  * The send flow of a prompt box's pending messages (see `pendingMessages.ts`): `deliver` shows a message

@@ -1,5 +1,6 @@
 import { errText, pickFiles, type SessionApi } from "@harness/api";
 import type { ChatState } from "@harness/frontend-kit";
+import { fromFile, fromPickedPath, type PendingAttachment } from "@harness/frontend-kit";
 import {
    type ChangeEvent,
    type ClipboardEvent,
@@ -9,7 +10,6 @@ import {
    useRef,
    useState,
 } from "react";
-import { fromFile, fromPickedPath, type PendingAttachment } from "./attachments";
 import { useDraftAttachments } from "./drafts";
 import { registerDropTarget } from "./fileDropTargets";
 

@@ -1,7 +1,7 @@
+import { FIELD_CHIP } from "@harness/frontend-kit";
 import { Button, cn, Input, Tooltip } from "@harness/ui";
 import { Plus, X } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
-import { FIELD_CHIP } from "./chips";
 
 /** Rules of ADR 0029 (as the core's `clean_props`). */
 const MAX_PROPS = 16;

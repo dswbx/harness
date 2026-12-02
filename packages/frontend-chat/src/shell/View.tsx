@@ -13,10 +13,17 @@ import {
    type ViewVariant,
 } from "@harness/api";
 import {
+   ArchivedNotice,
    FileRefProvider,
    FileViewProvider,
+   OpenStep,
+   OpenTask,
+   OpenTerminal,
+   type PendingMessage,
    PrRefProvider,
+   ScrollUnder,
    ShareBlock,
+   usePendingMessages,
 } from "@harness/frontend-kit";
 import { MenuButton, Portal, type VirtualListHandle } from "@harness/ui";
 import { RotateCcw } from "lucide-react";
@@ -26,16 +33,13 @@ import type { ArtifactsModel } from "../features/artifacts/panel";
 import { useSharedMetas } from "../features/artifacts/useSharedMetas";
 import type { DiffScope } from "../features/changes/DiffPanel";
 import { changesPanel } from "../features/changes/panel";
-import { ArchivedNotice } from "../features/conversation/ArchivedNotice";
 import { MessageList, useRows } from "../features/conversation/MessageList";
-import { ScrollUnder } from "../features/conversation/ScrollUnder";
 import type { FileTarget } from "../features/files/FilesPanel";
 import { filesPanel } from "../features/files/panel";
 import { AnchorRegistry, InlineAnchorsProvider } from "../features/inlineThreads/anchors";
 import { InlinePopover } from "../features/inlineThreads/InlinePopover";
 import { planPanel } from "../features/plan/panel";
 import { PromptBox, type PromptBoxHandle } from "../features/prompt/PromptBox";
-import { type PendingMessage, usePendingMessages } from "../features/prompt/pendingMessages";
 import { Env } from "../features/renderUi/runtime";
 import { SlotStrip } from "../features/renderUi/SlotStrip";
 import { slotPanels } from "../features/renderUi/slotPanels";
@@ -43,11 +47,8 @@ import { sharedRef } from "../features/renderUi/tools";
 import { useUiEnv } from "../features/renderUi/useUiEnv";
 import { SelectionComment } from "../features/review/SelectionComment";
 import type { SideChatsModel } from "../features/sideChats/panel";
-import { OpenTask } from "../features/tasks/openTask";
 import { tasksPanel } from "../features/tasks/panel";
-import { OpenTerminal } from "../features/terminal/openTerminal";
 import { terminalPanel } from "../features/terminal/panel";
-import { OpenStep } from "../features/toolDisplay/openStep";
 import {
    createPanelMenus,
    PanelMenusContext,

@@ -1,9 +1,15 @@
 import type { Event, EventKind } from "@harness/api";
-import { type Item, initialState } from "@harness/frontend-kit";
+import {
+   chatRows,
+   chatRowsOf,
+   type Item,
+   initialState,
+   stabilizeRows,
+} from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { reduce } from "../renderUi/chatReducer";
+import { renderUiOf } from "../renderUi/renderUiOf";
 import { splitRenderUi } from "../renderUi/slots";
-import { chatRows, chatRowsOf, renderUiOf, stabilizeRows } from "./chatRows";
 
 type Tool = Extract<Item, { type: "tool" }>;
 type Perm = Extract<Item, { type: "permission" }>;
@@ -52,7 +58,7 @@ const agent = (id: string, parent: string | null = null): Item => ({
 });
 
 const rowIds = (items: Item[], ui = splitRenderUi(items)) =>
-   chatRows(items, ui).rows.map((r) =>
+   chatRows(items, ui.inline).rows.map((r) =>
       r.type === "tools"
          ? `tools:${[...r.steps, ...r.approvals].map((s) => s.id).join("+")}`
          : r.id,
@@ -137,7 +143,7 @@ describe("chatRows", () => {
       ).toEqual(["tools:p1"]);
       const rows = chatRows(
          [tool("t1", { kind: "execute" }), perm("p1", { stepId: "t1" })],
-         splitRenderUi([]),
+         splitRenderUi([]).inline,
       ).rows;
       expect(rows[0]).toMatchObject({
          type: "tools",
@@ -200,7 +206,7 @@ describe("chatRows", () => {
             agent("a1", "task"),
             agent("a2"),
          ];
-         const r = chatRows(items, splitRenderUi(items));
+         const r = chatRows(items, splitRenderUi(items).inline);
          expect(r.rows.map((x) => x.id)).toEqual(["task", "a2"]);
          expect(r.subagents.get("task")?.steps.map((s) => s.id)).toEqual(["c1", "a1"]);
       });
@@ -218,21 +224,21 @@ describe("shared computation", () => {
          tool("task", { subagentPrompt: "do it" }),
          tool("c1", { parent: "task" }),
       ];
-      const a = chatRowsOf(items, renderUiOf(items, undefined));
-      const b = chatRowsOf(items, renderUiOf(items, undefined));
+      const a = chatRowsOf(items, renderUiOf(items, undefined).inline);
+      const b = chatRowsOf(items, renderUiOf(items, undefined).inline);
       expect(b).toBe(a);
    });
    it("recomputes for other items, or another attached list", () => {
       const items: Item[] = [tool("t1")];
-      const a = chatRowsOf(items, renderUiOf(items, []));
-      expect(chatRowsOf(items, renderUiOf(items, [{ id: "x", ts: 1 }]))).not.toBe(a);
+      const a = chatRowsOf(items, renderUiOf(items, []).inline);
+      expect(chatRowsOf(items, renderUiOf(items, [{ id: "x", ts: 1 }]).inline)).not.toBe(a);
       const other = [...items];
-      expect(chatRowsOf(other, renderUiOf(other, []))).not.toBe(a);
+      expect(chatRowsOf(other, renderUiOf(other, []).inline)).not.toBe(a);
    });
 });
 
 describe("stabilizeRows", () => {
-   const rowsOf = (items: Item[]) => chatRows(items, splitRenderUi(items));
+   const rowsOf = (items: Item[]) => chatRows(items, splitRenderUi(items).inline);
    const task = tool("task", { subagentPrompt: "do it" });
    const c1 = tool("c1", { parent: "task" });
 

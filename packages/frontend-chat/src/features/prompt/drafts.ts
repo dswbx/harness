@@ -1,6 +1,6 @@
 import { draftStorageKey, parseDraftKey, storedValue } from "@harness/api";
+import type { PendingAttachment } from "@harness/frontend-kit";
 import { useCallback, useSyncExternalStore } from "react";
-import type { PendingAttachment } from "./attachments";
 import type { PromptSnapshot } from "./promptMarkdown";
 
 /**

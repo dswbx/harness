@@ -28,7 +28,7 @@ const RAW_ALLOWED: Record<string, string> = {
       "folds Events: stores raw_input/raw_output for the raw JSON view, and hands raw_input to the @harness/api fallback for old logs",
    "frontend-chat/src/state/syntheticLog.ts":
       "test helper (builds a synthetic log for the reducer benchmark and equivalence tests), not shipped",
-   "frontend-chat/src/features/toolDisplay/raw.ts":
+   "frontend-kit/src/toolDisplay/raw.ts":
       "the raw JSON viewers (a call's Input and Output folds) read rawInput/rawOutput as the Agent sent them",
 };
 

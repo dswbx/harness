@@ -21,8 +21,10 @@
       "vite": "^8"
    },
    "dependencies": {
+      "@git-diff-view/react": "^0.1.8",
       "@harness/api": "workspace:*",
       "@harness/ui": "workspace:*",
+      "lexical": "^0.53.0",
       "lowlight": "^3.3.0",
       "lucide-react": "^1.0.0",
       "mermaid": "^11.17.2",

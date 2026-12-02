@@ -1,15 +1,20 @@
 import type { SessionApi } from "@harness/api";
 import type { ChatState } from "@harness/frontend-kit";
+import {
+   composerKey,
+   hasArrived,
+   PendingRow,
+   parseReviewComments,
+   Row,
+   usePendingMessages,
+   Working,
+   withReviewComments,
+} from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
 import { useMemo } from "react";
 import type { DiffScope } from "../changes/DiffPanel";
-import { useRows } from "../conversation/MessageList";
-import { Row } from "../conversation/Row";
-import { Working } from "../conversation/Working";
-import { PendingRow } from "../prompt/pending/PendingRow";
-import { hasArrived, usePendingMessages } from "../prompt/pendingMessages";
+import { useChatSlots, useRows } from "../conversation/MessageList";
 import type { UiEnv } from "../renderUi/RenderUi";
-import { composerKey, parseReviewComments, withReviewComments } from "../review/reviewComments";
 
 /** A prompt without the Anchor's quote that leads the first one (the highlight shows it). */
 function withoutQuote(text: string, quote: string): string {
@@ -38,6 +43,7 @@ export function InlineMessages({
    onOpenDiff: (s: DiffScope) => void;
 }) {
    const { ui, rows: all, subagents } = useRows(thread.items);
+   const slots = useChatSlots(env);
    const rows = useMemo(
       () =>
          all.map((r) => {
@@ -67,7 +73,7 @@ export function InlineMessages({
                   key={row.id}
                   item={row}
                   api={api}
-                  env={env}
+                  slots={slots}
                   view={ui.inline.get(row.id)}
                   onOpenDiff={onOpenDiff}
                   subagents={subagents}

@@ -1,5 +1,5 @@
 import type { TaskSummary } from "@harness/api";
-import { InlineMarkdown } from "@harness/frontend-kit";
+import { FIELD_CHIP, InlineMarkdown, StatusIcon } from "@harness/frontend-kit";
 import {
    cn,
    noAutocorrect,
@@ -10,9 +10,7 @@ import {
 } from "@harness/ui";
 import { Check, CornerDownRight, Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { FIELD_CHIP } from "./chips";
 import { parentCandidates } from "./listModel";
-import { StatusIcon } from "./StatusMenu";
 
 /** Picks the task's parent from all tasks (not itself or one of its subtasks), or none. */
 export function ParentPicker({

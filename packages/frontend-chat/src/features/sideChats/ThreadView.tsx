@@ -1,13 +1,17 @@
 import type { AttachmentInput, SessionApi, SlashCommand } from "@harness/api";
-import { type ChatState, groupConfigOptions, initialState } from "@harness/frontend-kit";
+import type { PendingMessage } from "@harness/frontend-kit";
+import {
+   type ChatState,
+   groupConfigOptions,
+   initialState,
+   ScrollUnder,
+} from "@harness/frontend-kit";
 import { ScrollArea, ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { MessagesSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DiffScope } from "../changes/DiffPanel";
 import { MessageList, useRows } from "../conversation/MessageList";
-import { ScrollUnder } from "../conversation/ScrollUnder";
 import { PromptBox, type PromptBoxHandle } from "../prompt/PromptBox";
-import type { PendingMessage } from "../prompt/pendingMessages";
 import type { UiEnv } from "../renderUi/RenderUi";
 
 /** A Side Thread in the right panel: its messages (opening with how it started) and its own prompt box. */

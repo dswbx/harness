@@ -1,12 +1,12 @@
 import type { Event } from "@harness/api";
 import { listSubagents } from "@harness/api";
-import { type ChatState, initialState } from "@harness/frontend-kit";
+import { type ChatState, chatRowsOf, initialState, stabilizeRows } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { syntheticLog } from "../../state/syntheticLog";
 import { collectArtifacts } from "../artifacts/artifacts";
 import { collectReferences } from "../references/references";
 import { reduceBatch } from "../renderUi/chatReducer";
-import { chatRowsOf, renderUiOf, stabilizeRows } from "./chatRows";
+import { renderUiOf } from "../renderUi/renderUiOf";
 
 const chunk = (seq: number): Event => ({
    v: 1,
@@ -83,7 +83,7 @@ function derive(state: ChatState) {
    const ui = timed("renderUi", () => renderUiOf(state.items, state.sharedAttached));
    const { rows, subagents } = timed(
       "rows",
-      () => (last = stabilizeRows(last, chatRowsOf(state.items, ui))),
+      () => (last = stabilizeRows(last, chatRowsOf(state.items, ui.inline))),
    );
    const artifacts = timed("artifacts", () => collectArtifacts(state.items));
    // The References panel, once opened.

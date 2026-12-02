@@ -1,5 +1,10 @@
 import type { SessionApi, TextAnchor, ThreadInfo, ViewVariant } from "@harness/api";
-import { type ChatState, initialState } from "@harness/frontend-kit";
+import {
+   type ChatState,
+   composerKey,
+   getPendingMessages,
+   initialState,
+} from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -10,8 +15,6 @@ import { usePanelHost } from "../../shell/usePanelHost";
 import { InlineList } from "../inlineThreads/InlineList";
 import type { InlineModel, InlineThread } from "../inlineThreads/model";
 import { setDraft } from "../prompt/drafts";
-import { getPendingMessages } from "../prompt/pendingMessages";
-import { composerKey } from "../review/reviewComments";
 import { type SideChatsModel, sideChatsPanel } from "./panel";
 import { INLINE_TAB } from "./threadTabs";
 

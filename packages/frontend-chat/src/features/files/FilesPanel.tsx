@@ -14,6 +14,9 @@ import {
    type WorkspaceInfo,
 } from "@harness/api";
 import {
+   activeCommentsOn,
+   CommentCount,
+   fileViewComments,
    LockedNotice,
    Markdown,
    ScopeBadge,
@@ -45,10 +48,8 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { type PanelTab, PanelTabs } from "../../panels/PanelTabs";
-import { CommentCount } from "../changes/DiffViewer";
 import { dirRowKey, FileTreeList, fileRowKey, navRow } from "../fileTree/FileTreeList";
 import { ancestorKeys, fileTree, folderStatus } from "../fileTree/fileTree";
-import { activeCommentsOn, fileViewComments } from "../review/reviewComments";
 import { useLineComments } from "../review/useLineComments";
 import { FileView, type LineRange } from "./FileView";
 import {

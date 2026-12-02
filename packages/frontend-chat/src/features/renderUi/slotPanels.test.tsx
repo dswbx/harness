@@ -10,7 +10,7 @@ import { type Slot, slotRef } from "./slots";
 
 let slots: { left: Slot[]; right: Slot[] } = { left: [], right: [] };
 // The family reads the render_ui split of the Session's items; the tests hand it slots directly.
-vi.mock("../conversation/chatRows", () => ({
+vi.mock("./renderUiOf", () => ({
    renderUiOf: () => ({ inline: new Map(), slots: { top: [], bottom: [], ...slots } }),
 }));
 

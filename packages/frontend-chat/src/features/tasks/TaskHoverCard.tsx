@@ -1,10 +1,14 @@
 import { isOpen, isOverdue, type SessionApi, type TaskSummary } from "@harness/api";
-import { InlineMarkdown } from "@harness/frontend-kit";
+import {
+   InlineMarkdown,
+   PRIORITY_LABEL,
+   PriorityIcon,
+   STATUS_LABEL,
+   StatusIcon,
+} from "@harness/frontend-kit";
 import { cn, Tooltip } from "@harness/ui";
 import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import { dueTone, formatDue } from "./DuePicker";
-import { PRIORITY_LABEL, PriorityIcon } from "./PriorityMenu";
-import { STATUS_LABEL, StatusIcon } from "./StatusMenu";
 import { type Sessions, sessionTitle } from "./sessionTitle";
 import { upstreamText } from "./UpstreamField";
 

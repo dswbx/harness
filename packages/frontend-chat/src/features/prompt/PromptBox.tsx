@@ -7,23 +7,25 @@ import type {
 } from "@harness/api";
 import { errText } from "@harness/api";
 import type { ChatState, ReviewComment } from "@harness/frontend-kit";
-import { cn, Tooltip } from "@harness/ui";
-import { Paperclip } from "lucide-react";
-import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { RecoveryCard } from "../interaction/RecoveryCard";
-import { CommentChips } from "../review/CommentChip";
 import {
+   CommentChips,
    composerKey,
    getQuotes,
    lineCommentIds,
    lineToReview,
    migrateStoredLineComments,
+   type PendingMessage,
    type QuoteComment,
+   RecoveryCard,
    removeReviewComment,
    setQuotes,
+   updatePendingMessages,
    useQuotes,
    withReviewComments,
-} from "../review/reviewComments";
+} from "@harness/frontend-kit";
+import { cn, Tooltip } from "@harness/ui";
+import { Paperclip } from "lucide-react";
+import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { ConfigBar, type MenuSide } from "./ConfigBar";
 import { AttachmentChips } from "./chips/AttachmentChips";
 import { ContextChip } from "./chips/ContextChip";
@@ -33,7 +35,6 @@ import { ContextRing } from "./footer/ContextRing";
 import { SendStopButton } from "./footer/SendStopButton";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { PrMenuPopup } from "./PromptMenu";
-import { type PendingMessage, updatePendingMessages } from "./pendingMessages";
 import { lineCount } from "./promptMarkdown";
 import { SlashMenu } from "./SlashMenu";
 import { useAttachments } from "./useAttachments";

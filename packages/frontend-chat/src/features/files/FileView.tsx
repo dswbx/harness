@@ -1,9 +1,16 @@
 import { anchorLine, type LineCommentState, type SessionApi } from "@harness/api";
-import { highlightLines, languageOf, type Run, useCodeFontSize, WRAP } from "@harness/frontend-kit";
+import {
+   CommentForm,
+   CommentList,
+   highlightLines,
+   languageOf,
+   type Run,
+   useCodeFontSize,
+   WRAP,
+} from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CommentForm, CommentList } from "../review/ReviewCommentWidgets";
 
 /** Above this many lines the file shows plain: highlighting it would block the window. */
 export const MAX_HIGHLIGHT_LINES = 5000;

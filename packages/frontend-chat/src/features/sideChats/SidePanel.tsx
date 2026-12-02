@@ -1,5 +1,6 @@
 import type { AttachmentInput, SessionApi, ThreadInfo } from "@harness/api";
 import { formatAge } from "@harness/api";
+import type { PendingMessage } from "@harness/frontend-kit";
 import { type ChatState, initialState } from "@harness/frontend-kit";
 import {
    Button,
@@ -17,7 +18,6 @@ import { type PanelTab, PanelTabs } from "../../panels/PanelTabs";
 import type { DiffScope } from "../changes/DiffPanel";
 import { InlineList } from "../inlineThreads/InlineList";
 import type { InlineModel } from "../inlineThreads/model";
-import type { PendingMessage } from "../prompt/pendingMessages";
 import type { UiEnv } from "../renderUi/RenderUi";
 import { SideDraft, type SideStart, ThreadView } from "./ThreadView";
 import { INLINE_TAB, isDraftThread } from "./threadTabs";

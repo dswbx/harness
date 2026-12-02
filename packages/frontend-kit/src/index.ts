@@ -13,6 +13,20 @@ export {
 } from "./artifacts/exportFormats";
 export { markdownArtifacts, plain } from "./artifacts/markdownArtifacts";
 export { dataUrl, svgToPng } from "./artifacts/toPng";
+export { CommentCount, DiffViewer, type FileContents } from "./changes/DiffViewer";
+export { diffLines, type FilePatch, splitPatch } from "./changes/diff";
+export { ArchivedNotice } from "./conversation/ArchivedNotice";
+export {
+   chatRows,
+   chatRowsOf,
+   type InlineView,
+   type InlineViews,
+   stabilizeRows,
+} from "./conversation/chatRows";
+export { Row, type TranscriptSlots } from "./conversation/Row";
+export { ScrollUnder } from "./conversation/ScrollUnder";
+export { Transcript, TranscriptList, useThreadRows } from "./conversation/Transcript";
+export { Working } from "./conversation/Working";
 export {
    FilePreview,
    type FileReader,
@@ -21,7 +35,6 @@ export {
    LockedNotice,
    ScopeBadge,
    useFileRefs,
-   useFileView,
 } from "./files/FileRef";
 export {
    type FileRef,
@@ -31,17 +44,22 @@ export {
    parseFileRef,
    refWindow,
 } from "./files/fileRefs";
+export { RecoveryCard } from "./interaction/RecoveryCard";
+export { ImageDialog } from "./lib/ImageDialog";
 export { cachedImage, cachedImageNow } from "./lib/imageCache";
 export { localPref } from "./lib/localPref";
 export { lru } from "./lib/lru";
+export { OpenInstructions } from "./lib/OpenInstructions";
+export { OpenSession } from "./lib/OpenSession";
+export { OpenTerminal } from "./lib/openTerminal";
+export { plural } from "./lib/plural";
 export { describeRange, findQuote, type TextQuote } from "./lib/textQuote";
-export { useCodeFontSize, useIsDark } from "./lib/theme";
+export { useCodeFontSize } from "./lib/theme";
 export { formatDuration, formatRelativeTime, fullMessageTime, useNow } from "./lib/time";
 export { AnsiText } from "./markdown/AnsiText";
 export {
    CopyButton,
    Frame,
-   LinkButton,
    setWrapCode,
    useWrapCode,
    WRAP,
@@ -49,10 +67,28 @@ export {
 } from "./markdown/CodeBlock";
 export { Expandable, InExpanded, ShareBlock } from "./markdown/Expandable";
 export { Highlighted } from "./markdown/Highlighted";
-export { highlight, highlightLines, isLanguage, languageOf, type Run } from "./markdown/highlight";
+export { highlight, highlightLines, languageOf, type Run } from "./markdown/highlight";
 export { InlineMarkdown } from "./markdown/InlineMarkdown";
 export { setGuessInlineCode, useGuessInlineCode } from "./markdown/inlineCode";
 export { Markdown } from "./markdown/Markdown";
+export { PlanActions } from "./plan/PlanActions";
+export { approvedMeta } from "./plan/PlanNote";
+export { defaultApproveOption, planToAutoOpen } from "./plan/plans";
+export { fromFile, fromPickedPath, inside, type PendingAttachment } from "./prompt/attachments";
+export { PendingRow } from "./prompt/pending/PendingRow";
+export {
+   getPendingMessages,
+   hasArrived,
+   nextBase,
+   type PendingActions,
+   type PendingMessage,
+   pendingActions,
+   removePendingActions,
+   setPendingActions,
+   updatePendingMessages,
+   usePendingMessages,
+   useSlow,
+} from "./prompt/pendingMessages";
 export {
    PrChipView,
    PrRefProvider,
@@ -61,6 +97,24 @@ export {
    usePrRefs,
 } from "./prRefs/prRefs";
 export { prStateVisual } from "./prRefs/prState";
+export { CommentChips } from "./review/CommentChip";
+export { QUOTABLE, quotableAttrs } from "./review/quotable";
+export { CommentForm, CommentList } from "./review/ReviewCommentWidgets";
+export {
+   activeCommentsOn,
+   addReviewComment,
+   composerKey,
+   fileViewComments,
+   getQuotes,
+   getReviewComments,
+   lineCommentIds,
+   lineToReview,
+   migrateStoredLineComments,
+   removeReviewComment,
+   setQuotes,
+   setReviewComments,
+   useQuotes,
+} from "./review/reviewComments";
 export {
    type ConfigGroups,
    chipLabel,
@@ -70,29 +124,19 @@ export {
    toggleKind,
    valueName,
 } from "./state/configGroups";
-export { planSteps, planTitle } from "./state/planText";
 export {
    type BackgroundJobInfo,
-   blockText,
    type ChatState,
    type ConfigOption,
-   type ContentBlock,
    createReducer,
    type Item,
    initialState,
    type PanelEdits,
    type PlanEntry,
    permissionTitle,
-   type SubagentMeta,
    type ToolDecoder,
 } from "./state/reducer";
 export {
-   CORE_ID,
-   type DiffComment,
-   type FileComment,
-   formatReviewComments,
-   isLineComment,
-   type NewComment,
    parseReviewComments,
    type QuoteComment,
    type ReviewComment,
@@ -101,3 +145,18 @@ export {
 export { threadState } from "./state/threads";
 export type { DecodedRenderUi } from "./state/types";
 export { waitsForUser } from "./state/waiting";
+export { FIELD_CHIP, META_CHIP } from "./tasks/chips";
+export { OpenTask } from "./tasks/openTask";
+export { PRIORITY_LABEL, PriorityIcon, PriorityMenu } from "./tasks/PriorityMenu";
+export {
+   COLORED_STATUSES,
+   STATUS_COLOR,
+   STATUS_LABEL,
+   StatusIcon,
+   StatusMenu,
+} from "./tasks/StatusMenu";
+export type { ChatSubagent } from "./toolDisplay";
+export { Diff } from "./toolDisplay/blocks";
+export { CodeFrame } from "./toolDisplay/CodeFrame";
+export { placeSteps } from "./toolDisplay/group";
+export { OpenStep, type OpenStepRequest } from "./toolDisplay/openStep";

@@ -1,8 +1,8 @@
 import { isOverdue, localDay } from "@harness/api";
+import { FIELD_CHIP } from "@harness/frontend-kit";
 import { Button, Calendar, cn, Popover, PopoverContent, PopoverTrigger } from "@harness/ui";
 import { CalendarDays } from "lucide-react";
 import { useState } from "react";
-import { FIELD_CHIP } from "./chips";
 
 /** A `YYYY-MM-DD` as a local Date (midnight). */
 export function dayDate(day: string): Date {

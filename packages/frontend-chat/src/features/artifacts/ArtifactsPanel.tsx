@@ -7,6 +7,7 @@ import {
    fileName,
    fullMessageTime,
    Highlighted,
+   quotableAttrs,
    useCapture,
    useExport,
    useNow,
@@ -58,7 +59,6 @@ import type { UiEnv } from "../renderUi/RenderUi";
 import { parseTree, sharedSourceText, useSharedArtifact } from "../renderUi/sharedSource";
 import { sourceLang, usePanelSource, useSourceStamps } from "../renderUi/source";
 import { sharedNode } from "../renderUi/tools";
-import { quotableAttrs } from "../review/SelectionComment";
 import { ArtifactImage, ArtifactPreview, artifactFormats } from "./ArtifactExport";
 import {
    type Artifact,

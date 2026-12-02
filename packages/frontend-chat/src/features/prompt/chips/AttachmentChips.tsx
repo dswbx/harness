@@ -1,8 +1,8 @@
+import type { PendingAttachment } from "@harness/frontend-kit";
+import { ImageDialog } from "@harness/frontend-kit";
 import { Tooltip } from "@harness/ui";
 import { FileText, X } from "lucide-react";
 import { useState } from "react";
-import { ImageDialog } from "../../../lib/ImageDialog";
-import type { PendingAttachment } from "../attachments";
 
 /** Files and images waiting to be sent: image thumbnails (pasted ones) or name chips. */
 export function AttachmentChips({

@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
 import type { Event, EventKind } from "@harness/api";
-import { type ChatState, initialState, permissionTitle } from "@harness/frontend-kit";
+import {
+   type ChatState,
+   defaultApproveOption,
+   diffLines,
+   initialState,
+   permissionTitle,
+} from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
-import { diffLines } from "../features/changes/diff";
-import { defaultApproveOption } from "../features/plan/plans";
 import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
 
 /** The state of a Thread: the Main Thread is `state` itself. Null for an unknown id. */

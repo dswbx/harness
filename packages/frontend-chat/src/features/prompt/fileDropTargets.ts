@@ -1,5 +1,5 @@
 import { type DropPoint, onFileDrop } from "@harness/api";
-import { inside } from "./attachments";
+import { inside } from "@harness/frontend-kit";
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 

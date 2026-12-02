@@ -1,10 +1,15 @@
 import type { SessionApi, TextAnchor, ThreadInfo } from "@harness/api";
-import { type ChatState, initialState } from "@harness/frontend-kit";
+import type { PendingMessage } from "@harness/frontend-kit";
+import {
+   type ChatState,
+   composerKey,
+   initialState,
+   setQuotes,
+   withReviewComments,
+} from "@harness/frontend-kit";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDraft, setDraft, updateDraftAttachments } from "../prompt/drafts";
-import type { PendingMessage } from "../prompt/pendingMessages";
-import { composerKey, setQuotes, withReviewComments } from "../review/reviewComments";
 import { type InlineModel, useInlineThreads } from "./model";
 
 const SID = "s1";

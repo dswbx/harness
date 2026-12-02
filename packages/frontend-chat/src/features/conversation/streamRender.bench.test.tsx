@@ -1,19 +1,17 @@
 // @vitest-environment happy-dom
 import type { Event, SessionApi } from "@harness/api";
-import { type ChatState, initialState } from "@harness/frontend-kit";
+import { type ChatState, initialState, Row } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syntheticLog } from "../../state/syntheticLog";
 import { reduceBatch } from "../renderUi/chatReducer";
-import type { UiEnv } from "../renderUi/RenderUi";
 import { useRows } from "./MessageList";
-import { Row } from "./Row";
 
-// Counts what a row costs: every `<Markdown>` render is a parse of its text.
+// Counts what a row costs: every `<Markdown>` render is a parse of its text. The rows (kit) import
+// Markdown inside the kit, so the kit's module is mocked by its path (tests may reach into packages).
 const renders = vi.hoisted(() => ({ n: 0, texts: [] as string[] }));
-vi.mock("@harness/frontend-kit", async (orig) => ({
-   ...(await orig<object>()),
+vi.mock("../../../../frontend-kit/src/markdown/Markdown", () => ({
    Markdown: ({ children }: { children: string }) => {
       renders.n++;
       renders.texts.push(children);
@@ -25,7 +23,6 @@ afterEach(cleanup);
 
 const VISIBLE = 25;
 const api = { sessionId: "s" } as unknown as SessionApi;
-const env = {} as UiEnv;
 const noop = () => {};
 
 const chunk = (seq: number): Event => ({
@@ -48,7 +45,6 @@ function Rows({ state }: { state: ChatState }) {
                key={r.id}
                item={r}
                api={api}
-               env={env}
                view={ui.inline.get(r.id)}
                onOpenDiff={noop}
                subagents={subagents}

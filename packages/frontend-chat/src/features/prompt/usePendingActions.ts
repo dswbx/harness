@@ -1,5 +1,9 @@
+import {
+   type PendingActions,
+   removePendingActions,
+   setPendingActions,
+} from "@harness/frontend-kit";
 import { useEffect, useRef } from "react";
-import { type PendingActions, removePendingActions, setPendingActions } from "./pendingMessages";
 
 /**
  * Registers what the pending messages' Retry and Edit buttons do for this composer (`key`) while it is

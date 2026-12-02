@@ -10,6 +10,14 @@ import {
    type SessionApi,
    storedNumber,
 } from "@harness/api";
+import {
+   activeCommentsOn,
+   CommentCount,
+   DiffViewer,
+   type FileContents,
+   type FilePatch,
+   splitPatch,
+} from "@harness/frontend-kit";
 import { Button, cn, ResizeHandle, Tooltip, useResizableWidth } from "@harness/ui";
 import {
    ArrowDown,
@@ -29,11 +37,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileTreeList, fileRowKey, type NavRow, navRow } from "../fileTree/FileTreeList";
 import { ancestorKeys, fileTree } from "../fileTree/fileTree";
-import { activeCommentsOn } from "../review/reviewComments";
 import { useLineComments } from "../review/useLineComments";
 import { CommitInfo, CommitsPane, useCommits } from "./CommitsPane";
-import { CommentCount, DiffViewer, type FileContents } from "./DiffViewer";
-import { type FilePatch, splitPatch } from "./diff";
 import { type FileView, viewStore, wrapStore } from "./diffPrefs";
 import { type DiffScope, selectionScope } from "./scope";
 
