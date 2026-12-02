@@ -1,5 +1,5 @@
-import type { ArrowElement, ArrowEnd, CanvasElement } from "../doc/schema";
 import { FONT, LEADING, type StyleDefaults } from "./look";
+import type { ArrowElement, ArrowEnd, CanvasElement } from "./schema";
 
 /** Types the user can draw from the toolbar. */
 export type ShapeType = "rect" | "ellipse" | "text";

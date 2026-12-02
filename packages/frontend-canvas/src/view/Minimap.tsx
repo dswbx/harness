@@ -2,11 +2,11 @@ import { Button, cn, Tooltip } from "@harness/ui";
 import { MiniMap } from "@xyflow/react";
 import { Map as MapIcon } from "lucide-react";
 import { useEffect, useMemo } from "react";
-import type { Board } from "./board";
-import { PANEL } from "./chrome";
-import type { FlowNode } from "./flow";
+import type { Board } from "../board/board";
+import { PANEL } from "../board/chrome";
+import type { FlowNode } from "../board/flow";
+import { useUi } from "../board/uiState";
 import { MINIMAP, minimapColor, minimapStore } from "./minimapState";
-import { useUi } from "./uiState";
 
 /** The minimap's button, in the bottom-right row before the Finder button. */
 export function MinimapButton({ board }: { board: Board }) {

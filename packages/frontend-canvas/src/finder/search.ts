@@ -1,7 +1,7 @@
 import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
+import { type Box, liveBox, type Sizes } from "../doc/geometry";
+import { anchorBox, pinBox } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
-import { type Box, liveBox, type Sizes } from "../elements/geometry";
-import { anchorBox, pinBox } from "../elements/pin";
 
 // The Finder: a floating panel that lists and searches the board's elements. A side chat is an element
 // (its pin); the Main Thread is not on the board, so it is not listed. Pure parts here, for tests.

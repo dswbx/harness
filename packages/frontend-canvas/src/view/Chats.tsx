@@ -1,8 +1,8 @@
 import type { SessionApi } from "@harness/api";
 import { FileRefProvider, PrRefProvider, useChatLog } from "@harness/frontend-kit";
+import { MasterChat } from "../chat/MasterChat";
+import { canvasReducer } from "../chat/reducer";
 import { SideChats } from "../side/SideChats";
-import { MasterChat } from "./MasterChat";
-import { canvasReducer } from "./reducer";
 
 /**
  * The chats over the board: the side chats' pins and popover, and the Master Chat. One fold of the

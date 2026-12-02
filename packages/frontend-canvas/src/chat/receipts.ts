@@ -1,16 +1,5 @@
-import { type ChangeCounts, countChanges } from "../doc/changes";
+import { type ChangeCounts, countChanges, receiptLabel } from "../doc/changes";
 import type { AgentGroup, CanvasStore } from "../store";
-
-/** "Canvas: +2 elements, moved 3", or null when nothing changed. */
-export function receiptLabel(c: ChangeCounts): string | null {
-   const parts: string[] = [];
-   if (c.created.length)
-      parts.push(`+${c.created.length} ${c.created.length === 1 ? "element" : "elements"}`);
-   if (c.moved.length) parts.push(`moved ${c.moved.length}`);
-   if (c.edited.length) parts.push(`edited ${c.edited.length}`);
-   if (c.deleted.length) parts.push(`deleted ${c.deleted.length}`);
-   return parts.length ? `Canvas: ${parts.join(", ")}` : null;
-}
 
 /**
  * One Turn's changes to the board. `anchor`: the transcript row it shows under (the Turn's last

@@ -3,7 +3,9 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
    apiEntryViolation,
+   apiViolation,
    appViolation,
+   canvasLayerViolation,
    importedNames,
    importSpecs,
    importViolation,
@@ -39,6 +41,58 @@ describe("layerViolation", () => {
       expect(layerViolation("panels/P.tsx", "lib/time")).toBeNull();
       expect(layerViolation("state/reducer.ts", "lib/time")).toBeNull();
       expect(layerViolation("index.ts", "shell/View")).toBeNull();
+   });
+});
+
+describe("canvasLayerViolation", () => {
+   it("keeps doc/ free of the rest of the package", () => {
+      for (const t of [
+         "store",
+         "notes",
+         "tools",
+         "board/board",
+         "elements/nodes",
+         "view/BoardView",
+      ])
+         expect(canvasLayerViolation("doc/ops.ts", t), t).not.toBeNull();
+      expect(canvasLayerViolation("doc/ops.ts", "doc/schema")).toBeNull();
+   });
+
+   it("keeps store, notes, board/ and agent/ out of view/", () => {
+      for (const f of ["store.ts", "notes.ts", "board/board.ts", "agent/edit.ts"])
+         expect(canvasLayerViolation(f, "view/BoardView"), f).not.toBeNull();
+   });
+
+   it("rejects upward and sideways imports", () => {
+      expect(canvasLayerViolation("store.ts", "board/board")).not.toBeNull();
+      expect(canvasLayerViolation("notes.ts", "store")).not.toBeNull();
+      expect(canvasLayerViolation("board/board.ts", "elements/nodes")).not.toBeNull();
+      expect(canvasLayerViolation("agent/edit.ts", "chat/receipts")).not.toBeNull();
+      expect(canvasLayerViolation("chat/Chats.tsx", "side/SideChats")).not.toBeNull();
+      expect(canvasLayerViolation("side/nearby.ts", "finder/search")).not.toBeNull();
+      expect(canvasLayerViolation("finder/Finder.tsx", "side/SideChats")).not.toBeNull();
+   });
+
+   it("allows downward imports and the root files above all", () => {
+      expect(canvasLayerViolation("store.ts", "doc/ops")).toBeNull();
+      expect(canvasLayerViolation("store.ts", "notes")).toBeNull();
+      expect(canvasLayerViolation("index.ts", "../manifest.json")).toBeNull();
+      expect(canvasLayerViolation("board/board.ts", "store")).toBeNull();
+      expect(canvasLayerViolation("elements/nodes.tsx", "board/board")).toBeNull();
+      expect(canvasLayerViolation("agent/StaticBoard.tsx", "elements/FileCard")).toBeNull();
+      expect(canvasLayerViolation("side/PinChat.tsx", "chat/ReceiptRow")).toBeNull();
+      expect(canvasLayerViolation("view/BoardView.tsx", "side/SideChats")).toBeNull();
+      expect(canvasLayerViolation("View.tsx", "view/BoardView")).toBeNull();
+      expect(canvasLayerViolation("index.ts", "agent/Request")).toBeNull();
+      expect(canvasLayerViolation("view/BoardView.tsx", "View")).not.toBeNull();
+   });
+});
+
+describe("apiViolation", () => {
+   it("rejects the kit and every Frontend, allows the rest", () => {
+      for (const s of ["@harness/frontend-kit", "@harness/frontend-chat/src/x"])
+         expect(apiViolation(s), s).not.toBeNull();
+      for (const s of ["@harness/ui", "react", "./x"]) expect(apiViolation(s), s).toBeNull();
    });
 });
 

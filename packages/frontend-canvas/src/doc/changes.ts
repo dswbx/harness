@@ -68,3 +68,14 @@ export function countChanges(ops: readonly Op[]): ChangeCounts {
 
 /** The elements to show and outline: made, moved and edited (deleted ones are gone). */
 export const changedIds = (c: ChangeCounts): string[] => [...c.created, ...c.moved, ...c.edited];
+
+/** "Canvas: +2 elements, moved 3", or null when nothing changed. */
+export function receiptLabel(c: ChangeCounts): string | null {
+   const parts: string[] = [];
+   if (c.created.length)
+      parts.push(`+${c.created.length} ${c.created.length === 1 ? "element" : "elements"}`);
+   if (c.moved.length) parts.push(`moved ${c.moved.length}`);
+   if (c.edited.length) parts.push(`edited ${c.edited.length}`);
+   if (c.deleted.length) parts.push(`deleted ${c.deleted.length}`);
+   return parts.length ? `Canvas: ${parts.join(", ")}` : null;
+}

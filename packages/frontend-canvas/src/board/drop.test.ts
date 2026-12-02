@@ -1,8 +1,8 @@
 import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_STYLE } from "../elements/look";
-import { makeShape } from "../elements/make";
+import { DEFAULT_STYLE } from "../doc/look";
+import { makeShape } from "../doc/make";
 import { CanvasStore } from "../store";
 import { Board } from "./board";
 

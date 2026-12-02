@@ -1,12 +1,12 @@
 import { type AttachmentInput, errText, inTauri, revealPath } from "@harness/api";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
+import { fileElements, inputsOf } from "../doc/files";
+import { arrowBounds, arrowGeo, bindable, type Sizes } from "../doc/geometry";
+import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
+import { makeNote, makeTerminal } from "../doc/make";
 import { type Applied, type Op, OpError } from "../doc/ops";
 import { type CanvasDoc, type CanvasElement, isArrow, type PinAnchor } from "../doc/schema";
-import { fileElements, inputsOf } from "../elements/files";
-import { arrowBounds, arrowGeo, bindable, type Sizes } from "../elements/geometry";
-import { FONT, STROKE, type StyleDefaults, styleOf } from "../elements/look";
-import { makeNote, makeTerminal } from "../elements/make";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { fromClipboard, toClipboard } from "./clipboard";
 import { type Tool, UiStore } from "./uiState";

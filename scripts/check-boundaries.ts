@@ -5,7 +5,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import {
    apiEntryViolation,
+   apiViolation,
    appViolation,
+   canvasLayerViolation,
    importedNames,
    importSpecs,
    importViolation,
@@ -76,13 +78,19 @@ for (const pkg of readdirSync("packages").filter((d) => d.startsWith("frontend-"
             bad++;
          }
       }
-      if (pkg === "frontend-chat") {
+      const layers =
+         pkg === "frontend-chat"
+            ? layerViolation
+            : pkg === "frontend-canvas"
+              ? canvasLayerViolation
+              : null;
+      if (layers) {
          const srcDir = resolve(root, "src");
          for (const spec of importSpecs(src)) {
             if (!spec.startsWith(".")) continue;
             const from = relative(srcDir, file);
             const to = relative(srcDir, resolve(dirname(file), spec));
-            const why = layerViolation(from, to);
+            const why = layers(from, to);
             if (why) {
                console.error(`${from} -> ${to}: ${why}`);
                bad++;
@@ -116,6 +124,18 @@ for (const file of walk(resolve("packages/ui/src"))) {
    if (/\.test\.tsx?$/.test(file)) continue;
    for (const spec of importSpecs(readFileSync(file, "utf8"))) {
       const why = uiViolation(spec);
+      if (why) {
+         console.error(`${file}: forbidden import "${spec}": ${why}`);
+         bad++;
+      }
+   }
+}
+
+// The API imports no Frontend and not the kit (the kit builds on it).
+for (const file of walk(resolve("packages/api/src"))) {
+   if (/\.test\.tsx?$/.test(file)) continue;
+   for (const spec of importSpecs(readFileSync(file, "utf8"))) {
+      const why = apiViolation(spec);
       if (why) {
          console.error(`${file}: forbidden import "${spec}": ${why}`);
          bad++;

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { DEFAULT_STYLE, type StyleDefaults } from "../doc/look";
 import type { PinAnchor } from "../doc/schema";
-import { DEFAULT_STYLE, type StyleDefaults } from "../elements/look";
 
 export type Tool = "select" | "hand" | "rect" | "ellipse" | "text" | "arrow" | "area";
 

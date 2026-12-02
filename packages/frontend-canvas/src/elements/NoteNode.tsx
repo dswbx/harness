@@ -3,11 +3,11 @@ import { Markdown, MarkdownEditor } from "@harness/frontend-kit";
 import { cn, ScrollArea } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useBoard } from "../board/board";
+import type { FlowNode } from "../board/flow";
+import { useUi } from "../board/uiState";
 import type { CanvasElement } from "../doc/schema";
 import type { NoteFile, NoteFiles } from "../notes";
-import { useBoard } from "../view/board";
-import type { FlowNode } from "../view/flow";
-import { useUi } from "../view/uiState";
 import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
 
 /** The note's file, kept current (the Agent's edits arrive through `panelSourceChanged`). */

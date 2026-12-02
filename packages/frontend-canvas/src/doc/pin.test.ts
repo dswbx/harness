@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyOps } from "../doc/ops";
-import { parseValue } from "../doc/parse";
-import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { applyOps } from "./ops";
+import { parseValue } from "./parse";
 import { makePin, PIN_SIZE, pinBox, pinSpot } from "./pin";
+import type { CanvasDoc, CanvasElement } from "./schema";
 
 const r1: CanvasElement = {
    id: "r1",

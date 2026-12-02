@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import type { CanvasDoc, CanvasElement } from "./schema";
 import {
    elementName,
    selectedElements,

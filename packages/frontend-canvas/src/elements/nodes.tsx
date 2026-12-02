@@ -2,14 +2,14 @@ import { cn } from "@harness/ui";
 import { type NodeProps, NodeResizeControl, NodeResizer } from "@xyflow/react";
 import { File, ImageOff } from "lucide-react";
 import { useEffect, useState } from "react";
+import { type Board, useBoard } from "../board/board";
+import type { FlowNode } from "../board/flow";
+import { useUi } from "../board/uiState";
+import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../doc/look";
+import { TEXT_PAD } from "../doc/make";
 import type { CanvasElement } from "../doc/schema";
-import { type Board, useBoard } from "../view/board";
-import type { FlowNode } from "../view/flow";
-import { useUi } from "../view/uiState";
 import { EditableText } from "./EditableText";
 import { FileCard } from "./FileCard";
-import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "./look";
-import { TEXT_PAD } from "./make";
 import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
 
 function useNodeUi(board: Board, id: string) {

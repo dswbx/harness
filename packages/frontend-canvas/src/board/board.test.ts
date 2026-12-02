@@ -1,9 +1,9 @@
 import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_STYLE } from "../doc/look";
+import { makeArrow, makeNote, makeShape } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
-import { DEFAULT_STYLE } from "../elements/look";
-import { makeArrow, makeNote, makeShape } from "../elements/make";
 import { CanvasStore } from "../store";
 import { Board, measuredOps, newGestureKey } from "./board";
 

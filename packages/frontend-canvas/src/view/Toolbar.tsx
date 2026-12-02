@@ -12,10 +12,10 @@ import {
    Type,
    Undo2,
 } from "lucide-react";
-import type { Board } from "./board";
-import { PANEL } from "./chrome";
-import type { Insertable } from "./keys";
-import { type Tool, useUi } from "./uiState";
+import type { Board } from "../board/board";
+import { PANEL } from "../board/chrome";
+import type { Insertable } from "../board/keys";
+import { type Tool, useUi } from "../board/uiState";
 
 const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["select", "Select", "V", MousePointer2],

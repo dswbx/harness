@@ -1,6 +1,6 @@
 import { codec, type Stored, storedValue } from "@harness/api";
+import { strokeColor, styleOf } from "../doc/look";
 import type { CanvasElement } from "../doc/schema";
-import { strokeColor, styleOf } from "../elements/look";
 
 // The minimap: a small view of the whole board above the zoom bar. Pure parts here, for tests.
 

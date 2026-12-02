@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { cameraFor } from "../board/camera";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
-import { cameraFor } from "../view/camera";
 import {
    DEFAULT_FINDER,
    finderBox,

@@ -3,14 +3,14 @@ import { Button, cn } from "@harness/ui";
 import { useReactFlow, useViewportStore } from "@xyflow/react";
 import { Shapes } from "lucide-react";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useBoard } from "../board/board";
+import { cameraFor } from "../board/camera";
+import { FIT_MAX_ZOOM } from "../board/chrome";
 import { changedIds } from "../doc/changes";
 import { boxOf } from "../doc/schema";
-import { useBoard } from "../view/board";
-import { cameraFor } from "../view/camera";
-import { FIT_MAX_ZOOM } from "../view/chrome";
+import { selectedElements } from "../doc/selection";
 import { chatLayoutStore, frameOf, freeArea } from "./layout";
 import { type Receipt, receiptsOf, turnAnchors } from "./receipts";
-import { selectedElements } from "./selection";
 
 /** Room (screen px) around elements a receipt's Show zooms to. */
 const SHOW_PAD = 80;

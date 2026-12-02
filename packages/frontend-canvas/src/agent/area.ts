@@ -1,7 +1,7 @@
+import { arrowBounds, arrowGeo, type Box, liveBox, type Sizes } from "../doc/geometry";
+import { STROKE, styleOf } from "../doc/look";
+import { pinBox } from "../doc/pin";
 import { type CanvasDoc, type CanvasElement, isArrow } from "../doc/schema";
-import { arrowBounds, arrowGeo, type Box, liveBox, type Sizes } from "../elements/geometry";
-import { STROKE, styleOf } from "../elements/look";
-import { pinBox } from "../elements/pin";
 import type { Area } from "../tools";
 
 /**

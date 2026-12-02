@@ -1,4 +1,4 @@
-import type { CanvasElement, COLORS } from "../doc/schema";
+import type { CanvasElement, COLORS } from "./schema";
 
 // How elements look: the palette, stroke widths and font sizes. Colors are CSS variables
 // (`canvas.css`), so they follow the app's light and dark mode.

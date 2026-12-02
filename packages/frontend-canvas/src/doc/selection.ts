@@ -6,7 +6,7 @@ import {
    type CanvasElement,
    isArrow,
    isBound,
-} from "../doc/schema";
+} from "./schema";
 
 // The board's selection as context for the Main Thread: a chip in the prompt box, and a Markdown file
 // sent with each message while the chip shows.

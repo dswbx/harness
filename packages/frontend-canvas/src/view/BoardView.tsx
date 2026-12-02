@@ -25,12 +25,18 @@ import {
    useState,
    useSyncExternalStore,
 } from "react";
+import { Board, BoardContext, newGestureKey, swallowNextClick } from "../board/board";
+import { cameraStore } from "../board/camera";
+import { FIT_MAX_ZOOM, FIT_PADDING } from "../board/chrome";
+import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf, pointEnd } from "../board/flow";
+import { type Insertable, isTyping, shortcutFor } from "../board/keys";
+import { type Tool, useUi } from "../board/uiState";
+import { arrowBounds, arrowGeo, hitTest } from "../doc/geometry";
+import { STROKE } from "../doc/look";
+import { DEFAULT_SIZE, makeArrow, makeShape, type ShapeType } from "../doc/make";
 import type { Op } from "../doc/ops";
 import { type ArrowEnd, type CanvasElement, isArrow } from "../doc/schema";
 import { ArrowEdge } from "../elements/ArrowEdge";
-import { arrowBounds, arrowGeo, hitTest } from "../elements/geometry";
-import { STROKE } from "../elements/look";
-import { DEFAULT_SIZE, makeArrow, makeShape, type ShapeType } from "../elements/make";
 import { NoteNode } from "../elements/NoteNode";
 import {
    FileNode,
@@ -45,17 +51,11 @@ import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
 import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
-import { Board, BoardContext, newGestureKey, swallowNextClick } from "./board";
-import { cameraStore } from "./camera";
-import { FIT_MAX_ZOOM, FIT_PADDING } from "./chrome";
 import { ElementMenu } from "./ElementMenu";
-import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf, pointEnd } from "./flow";
-import { type Insertable, isTyping, shortcutFor } from "./keys";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
-import { type Tool, useUi } from "./uiState";
 import { ZoomBar } from "./ZoomBar";
 
 const nodeTypes: NodeTypes = {

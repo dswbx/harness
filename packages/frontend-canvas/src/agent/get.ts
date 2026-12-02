@@ -1,5 +1,5 @@
+import { pinBox } from "../doc/pin";
 import { type ArrowElement, type CanvasDoc, isArrow, isBound } from "../doc/schema";
-import { pinBox } from "../elements/pin";
 import type { GetInput } from "../tools";
 import { boundsOf, touches, union } from "./area";
 

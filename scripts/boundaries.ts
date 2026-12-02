@@ -193,6 +193,55 @@ export function layerViolation(file: string, target: string): string | null {
 }
 
 /**
+ * Layers inside `frontend-canvas/src`, lowest first: a unit imports only its own files and lower
+ * layers (no sideways imports either, so the folders have no cycles). `doc/` is the Canvas Document
+ * and pure helpers over it; `notes` the note files, `tools` the tool definitions, `store` the
+ * document's file; `board/` the board's state (`Board`, `UiStore`, camera, keys) every part uses;
+ * `elements/` the element views; `agent/` the canvas tools' answers; `chat/` the Master Chat;
+ * `side/` and `finder/` the side chats and the finder; `view/` the board's arrangement. A root file
+ * not listed (`View.tsx`, `index.ts`) is above all.
+ */
+const CANVAS_LAYERS: Record<string, number> = {
+   doc: 0,
+   notes: 1,
+   tools: 1,
+   store: 2,
+   board: 3,
+   elements: 4,
+   agent: 5,
+   chat: 6,
+   side: 7,
+   finder: 7,
+   view: 8,
+};
+
+/** The layer unit of a path relative to `src`: its folder, or a root file's name without extension. */
+const canvasUnit = (path: string): string =>
+   path.includes("/") ? path.split("/")[0]! : path.replace(/\.[^.]*$/, "");
+
+/**
+ * Why `file` may not import `target` inside `frontend-canvas/src` (both relative to `src`, target
+ * without extension); null when it may. See `CANVAS_LAYERS`.
+ */
+export function canvasLayerViolation(file: string, target: string): string | null {
+   if (target.startsWith("..")) return null; // Outside `src` (the manifest): not a layer.
+   const from = canvasUnit(file);
+   const to = canvasUnit(target);
+   if (from === to || !(from in CANVAS_LAYERS)) return null;
+   const rank = (u: string) => CANVAS_LAYERS[u] ?? Number.POSITIVE_INFINITY;
+   return rank(to) < rank(from)
+      ? null
+      : `${from} must not import ${to} (canvas layers, lowest first: doc, notes/tools, store, board, elements, agent, chat, side/finder, view)`;
+}
+
+/** Why a file in `packages/api/src` may not import `spec`; null when it may. The API knows no Frontend and not the kit. */
+export function apiViolation(spec: string): string | null {
+   return packageName(spec).startsWith("@harness/frontend-")
+      ? "@harness/api must not import @harness/frontend-kit or a Frontend"
+      : null;
+}
+
+/**
  * Pure Frontend modules that could move to `@harness/api` (paths relative to `packages/`, then
  * `<package>/src/`): no React, nothing from `state/`. Only the files where this holds.
  */

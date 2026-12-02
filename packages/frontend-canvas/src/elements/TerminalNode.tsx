@@ -4,10 +4,10 @@ import { Button, cn, Spinner } from "@harness/ui";
 import { type NodeProps, NodeResizer, useViewportStore } from "@xyflow/react";
 import { SquareTerminal } from "lucide-react";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useBoard } from "../board/board";
+import type { FlowNode } from "../board/flow";
+import { useUi } from "../board/uiState";
 import { type CanvasElement, NO_TERMINAL } from "../doc/schema";
-import { useBoard } from "../view/board";
-import type { FlowNode } from "../view/flow";
-import { useUi } from "../view/uiState";
 import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
 
 /** Quiet time after a zoom before the terminal is drawn again at the new zoom. */

@@ -5,7 +5,7 @@ import {
    type CanvasDoc,
    type CanvasElement,
    isBound,
-} from "../doc/schema";
+} from "./schema";
 
 // Arrow geometry, from the document, not from React Flow's handles: ends clip to the outline of the
 // element they are bound to (rectangle or ellipse) with a small gap; a curve is a quadratic bezier

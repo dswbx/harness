@@ -8,8 +8,8 @@ import {
    FileText,
    FileVideo,
 } from "lucide-react";
+import { formatBytes } from "../doc/files";
 import type { CanvasElement } from "../doc/schema";
-import { formatBytes } from "./files";
 
 /** An icon for a file type. */
 function iconOf(mime: string, name: string) {

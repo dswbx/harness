@@ -17,10 +17,10 @@ import {
 } from "@harness/frontend-kit";
 import { ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { elementName } from "../chat/selection";
+import { newGestureKey, useBoard, useDoc } from "../board/board";
+import { makePin } from "../doc/pin";
 import type { PinAnchor } from "../doc/schema";
-import { makePin } from "../elements/pin";
-import { newGestureKey, useBoard, useDoc } from "../view/board";
+import { elementName } from "../doc/selection";
 import { anchorLabel, nearbyAttachment, nearbyOf } from "./nearby";
 
 /** The composer's key while no Thread exists yet: one draft at a time. */

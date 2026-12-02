@@ -1,5 +1,5 @@
 import { Handle, Position } from "@xyflow/react";
-import { type Board, newGestureKey } from "../view/board";
+import { type Board, newGestureKey } from "../board/board";
 
 /** An edge needs a handle on the nodes at both ends. This one is invisible and not connectable. */
 export const HiddenHandle = () => (

@@ -21,11 +21,11 @@ import {
 } from "@harness/ui";
 import { Check, CornerDownLeft, Ellipsis, RotateCcw, Trash, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useBoard, useDoc } from "../board/board";
 import { chatLayoutStore } from "../chat/layout";
 import { useReceiptSlots } from "../chat/ReceiptRow";
-import { elementName } from "../chat/selection";
-import type { PinElement } from "../elements/pin";
-import { useBoard, useDoc } from "../view/board";
+import type { PinElement } from "../doc/pin";
+import { elementName } from "../doc/selection";
 import { anchorLabel, nearbyOf } from "./nearby";
 import { lastReply, type PinStatus, pinStatus } from "./pinState";
 

@@ -1,11 +1,11 @@
 import { EdgeLabelRenderer, type EdgeProps, useReactFlow } from "@xyflow/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { newGestureKey, swallowNextClick, useBoard, useDoc } from "../board/board";
+import { useUi } from "../board/uiState";
+import { arrowGeo, bendFromPoint, hitTest } from "../doc/geometry";
+import { FONT, STROKE, strokeColor, styleOf } from "../doc/look";
 import { type ArrowElement, isArrow, isBound } from "../doc/schema";
-import { newGestureKey, swallowNextClick, useBoard, useDoc } from "../view/board";
-import { useUi } from "../view/uiState";
 import { EditableText } from "./EditableText";
-import { arrowGeo, bendFromPoint, hitTest } from "./geometry";
-import { FONT, STROKE, strokeColor, styleOf } from "./look";
 
 /**
  * An arrow. Its line comes from the document (`geometry.ts`), not from React Flow's handles. When

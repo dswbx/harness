@@ -31,13 +31,13 @@ import {
    useState,
    useSyncExternalStore,
 } from "react";
+import { type Board, useDoc } from "../board/board";
+import { cameraFor } from "../board/camera";
+import { PANEL } from "../board/chrome";
+import { isFinderKey } from "../board/keys";
+import { useUi } from "../board/uiState";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
 import type { CanvasElement } from "../doc/schema";
-import { type Board, useDoc } from "../view/board";
-import { cameraFor } from "../view/camera";
-import { PANEL } from "../view/chrome";
-import { isFinderKey } from "../view/keys";
-import { useUi } from "../view/uiState";
 import {
    FINDER_FILTERS,
    type FinderFilter,

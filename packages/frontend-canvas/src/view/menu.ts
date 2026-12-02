@@ -7,7 +7,7 @@ import {
    MessageCirclePlus,
    Trash,
 } from "lucide-react";
-import type { Board } from "./board";
+import type { Board } from "../board/board";
 
 /**
  * One entry of the element menu. Entries with the same `group` sit together, groups are split by a

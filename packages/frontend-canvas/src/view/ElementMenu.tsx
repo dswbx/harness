@@ -1,8 +1,8 @@
 import { ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "@harness/ui";
 import { Fragment } from "react";
-import type { Board } from "./board";
+import type { Board } from "../board/board";
+import { useUi } from "../board/uiState";
 import { ELEMENT_MENU } from "./menu";
-import { useUi } from "./uiState";
 
 /** The menu for the selected elements (the board selects what was right-clicked first). */
 export function ElementMenu({ board }: { board: Board }) {

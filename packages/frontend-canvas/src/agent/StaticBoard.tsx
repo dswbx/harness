@@ -1,11 +1,11 @@
 import { baseName } from "@harness/api";
 import { Markdown } from "@harness/frontend-kit";
 import { File, Image, StickyNote, Terminal } from "lucide-react";
+import { arrowGeo } from "../doc/geometry";
+import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../doc/look";
+import { TEXT_PAD } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { FileCard } from "../elements/FileCard";
-import { arrowGeo } from "../elements/geometry";
-import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../elements/look";
-import { TEXT_PAD } from "../elements/make";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
 

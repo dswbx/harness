@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import {
    arrowBounds,
    arrowGeo,
@@ -9,6 +8,7 @@ import {
    liveBox,
    resolveEnd,
 } from "./geometry";
+import type { ArrowElement, CanvasDoc, CanvasElement } from "./schema";
 
 const shape = (
    id: string,

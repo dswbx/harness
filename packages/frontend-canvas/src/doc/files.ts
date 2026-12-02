@@ -1,6 +1,6 @@
 import type { AddedFile, AttachmentInput } from "@harness/api";
-import type { CanvasElement } from "../doc/schema";
 import { newId } from "./make";
+import type { CanvasElement } from "./schema";
 
 // Files dropped on or pasted into the board (plan section 9): the core copies them into the Session
 // (`AddAddedFiles`), and each becomes an `image` or a `file` element. Pure, so it is tested alone.

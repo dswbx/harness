@@ -1,7 +1,7 @@
 import { Button, cn, Tooltip } from "@harness/ui";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { Minus, Plus } from "lucide-react";
-import { FIT_MAX_ZOOM, FIT_PADDING, PANEL } from "./chrome";
+import { FIT_MAX_ZOOM, FIT_PADDING, PANEL } from "../board/chrome";
 
 const BTN = "h-8 min-w-8 rounded-md px-2 text-xs text-muted-foreground [&_svg]:size-4";
 

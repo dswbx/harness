@@ -1,9 +1,9 @@
 import type { SessionApi } from "@harness/api";
 import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@harness/ui";
 import { type CSSProperties, type ReactNode, useState } from "react";
-import { Chats } from "./chat/Chats";
 import { useCanvas } from "./store";
 import { BoardView } from "./view/BoardView";
+import { Chats } from "./view/Chats";
 
 /**
  * Islands layout: the board is one island, like the chat's: rounded on the ground, one gap from the

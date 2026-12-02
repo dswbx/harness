@@ -1,6 +1,6 @@
-import type { CanvasDoc, CanvasElement, PinAnchor } from "../doc/schema";
 import { type Box, bindable, liveBox, type Pt, type Sizes } from "./geometry";
 import { newId } from "./make";
+import type { CanvasDoc, CanvasElement, PinAnchor } from "./schema";
 
 // A pin is a side chat's place on the board. Its tip (bottom left corner) is at its spot: the top
 // right corner of the element or area it is pinned to, or its point. A pin on an element follows it.

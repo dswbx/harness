@@ -1,6 +1,7 @@
 import type { AttachmentInput } from "@harness/api";
 import { touches } from "../agent/area";
-import { areaText, base64, elementLines, elementName } from "../chat/selection";
+import { type Box, liveBox, type Sizes } from "../doc/geometry";
+import { anchorBox, isPin } from "../doc/pin";
 import {
    type CanvasDoc,
    type CanvasElement,
@@ -8,8 +9,7 @@ import {
    isBound,
    type PinAnchor,
 } from "../doc/schema";
-import { type Box, liveBox, type Sizes } from "../elements/geometry";
-import { anchorBox, isPin } from "../elements/pin";
+import { areaText, base64, elementLines, elementName } from "../doc/selection";
 
 // The context a new side chat starts with: what is near its pin. Sent once, as a Markdown file with
 // the first message; later messages carry none (the Agent can call `canvas_get`).

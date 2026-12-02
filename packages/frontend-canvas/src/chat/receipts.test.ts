@@ -1,11 +1,11 @@
 import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { changedIds, countChanges } from "../doc/changes";
+import { changedIds, countChanges, receiptLabel } from "../doc/changes";
 import type { Op } from "../doc/ops";
 import type { CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
-import { Receipts, receiptLabel, turnAnchors } from "./receipts";
+import { Receipts, turnAnchors } from "./receipts";
 
 const rect = (id: string): CanvasElement => ({
    id,

@@ -1,10 +1,9 @@
-import { receiptLabel } from "../chat/receipts";
-import { countChanges } from "../doc/changes";
+import { countChanges, receiptLabel } from "../doc/changes";
+import { arrowBounds, arrowGeo } from "../doc/geometry";
+import { FONT, LEADING, STROKE, styleOf } from "../doc/look";
+import { DEFAULT_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
 import type { ArrowEnd, CanvasDoc, CanvasElement } from "../doc/schema";
-import { arrowBounds, arrowGeo } from "../elements/geometry";
-import { FONT, LEADING, STROKE, styleOf } from "../elements/look";
-import { DEFAULT_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../elements/make";
 import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";
 

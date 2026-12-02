@@ -2,7 +2,9 @@ import { localPref } from "@harness/frontend-kit";
 import { cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useCallback } from "react";
-import { type CanvasElement, COLORS } from "../doc/schema";
+import { type Board, type StylePatch, useDoc } from "../board/board";
+import { PANEL } from "../board/chrome";
+import { useUi } from "../board/uiState";
 import {
    COLOR_LABEL,
    type ColorName,
@@ -12,11 +14,9 @@ import {
    sizeOfFont,
    strokeColor,
    styleOf,
-} from "../elements/look";
-import { type Board, type StylePatch, useDoc } from "./board";
-import { PANEL } from "./chrome";
+} from "../doc/look";
+import { type CanvasElement, COLORS } from "../doc/schema";
 import { MINIMAP } from "./minimapState";
-import { useUi } from "./uiState";
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
    <div className="flex flex-col gap-1">

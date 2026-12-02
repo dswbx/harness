@@ -22,8 +22,15 @@ import {
    useState,
    useSyncExternalStore,
 } from "react";
-import { useBoard } from "../view/board";
-import { useUi } from "../view/uiState";
+import { useBoard } from "../board/board";
+import { useUi } from "../board/uiState";
+import {
+   type Area,
+   elementName,
+   selectedElements,
+   selectionAttachment,
+   selectionLabel,
+} from "../doc/selection";
 import {
    type ChatLayout,
    chatLayoutStore,
@@ -36,13 +43,6 @@ import {
    snapSpot,
 } from "./layout";
 import { useReceiptSlots } from "./ReceiptRow";
-import {
-   type Area,
-   elementName,
-   selectedElements,
-   selectionAttachment,
-   selectionLabel,
-} from "./selection";
 
 type Status = "working" | "waiting" | "idle";
 

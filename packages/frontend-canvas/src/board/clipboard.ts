@@ -1,3 +1,4 @@
+import { newId } from "../doc/make";
 import { parseValue } from "../doc/parse";
 import {
    type ArrowEnd,
@@ -8,7 +9,6 @@ import {
    isBound,
    NO_TERMINAL,
 } from "../doc/schema";
-import { newId } from "../elements/make";
 
 // Copy and paste inside a board: the copied elements as JSON text on the clipboard. Arrows between
 // copied elements stay bound to the copies; an end bound to an element that was not copied becomes
