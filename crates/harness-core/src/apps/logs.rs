@@ -8,6 +8,8 @@ use crate::api::{AppLogLine, AppLogSource};
 const CAP: usize = 256 * 1024;
 /// Longer lines are cut.
 const MAX_LINE: usize = 8 * 1024;
+/// What each line costs beyond its text, so empty lines also count toward `CAP`.
+const LINE_COST: usize = 64;
 
 #[derive(Default)]
 pub(super) struct Logs {
@@ -26,13 +28,13 @@ impl Logs {
             text.truncate(text.floor_char_boundary(MAX_LINE));
             text.push_str(" [cut]");
         }
-        self.bytes += text.len();
+        self.bytes += text.len() + LINE_COST;
         self.lines.push_back(AppLogLine { seq: self.next, source, text });
         self.next += 1;
         while self.bytes > CAP
             && let Some(old) = self.lines.pop_front()
         {
-            self.bytes -= old.text.len();
+            self.bytes -= old.text.len() + LINE_COST;
         }
     }
 
@@ -113,5 +115,15 @@ mod tests {
         assert_eq!(logs.tail(5, Some(AppLogSource::Harness)).iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["done"]);
         logs.push(AppLogSource::Stdout, "10%\r50%\r100%");
         assert_eq!(logs.tail(1, None)[0].text, "100%");
+    }
+
+    #[test]
+    fn empty_and_color_only_lines_count_toward_the_cap() {
+        let mut logs = Logs::default();
+        for _ in 0..100_000 {
+            logs.push(AppLogSource::Stdout, "\x1b[0m");
+        }
+        assert!(logs.lines.len() <= CAP / LINE_COST, "{}", logs.lines.len());
+        assert_eq!(logs.read(0).1, 100_000);
     }
 }

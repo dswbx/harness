@@ -116,8 +116,23 @@ fn set_state(app: &App, run: u64, state: AppState) -> bool {
     true
 }
 
+/// Whether `run` is still the current run (no stop or newer start came in between).
+fn current(app: &App, run: u64) -> bool {
+    app.st.lock().run == run
+}
+
 async fn spawn(config: &Config, app: &Arc<App>, def: &AppDef, folder: &Path, run: u64) -> anyhow::Result<()> {
     start_proxy(app).await?;
+    if !current(app, run) {
+        // Stopped while the proxy started: the stop did not see this proxy.
+        let mut st = app.st.lock();
+        if st.state == AppState::Stopped
+            && let Some(p) = st.proxy.take()
+        {
+            p.abort();
+        }
+        return Ok(());
+    }
     let Some(command) = def.command.clone() else {
         // Port-only: a server the Harness does not run. Starting it checks the port.
         let port = def.port.ok_or_else(|| anyhow::anyhow!("the app has no command and no port"))?;
@@ -163,14 +178,33 @@ async fn spawn(config: &Config, app: &Arc<App>, def: &AppDef, folder: &Path, run
     let mut child = cmd.spawn()?;
     let pgid = i32::try_from(child.id().ok_or_else(|| anyhow::anyhow!("the process ended at once"))?)?;
     let (tx, rx) = tokio::sync::watch::channel(false);
-    {
+    let superseded = {
         let mut st = app.st.lock();
-        st.pgid = Some(pgid);
-        st.app_port = Some(port);
-        st.exited = Some(rx);
+        if st.run == run {
+            st.pgid = Some(pgid);
+            st.app_port = Some(port);
+            st.exited = Some(rx);
+        }
+        st.run != run
+    };
+    if superseded {
+        // A stop came in after the run began: nobody else knows this process.
+        tokio::spawn(async move {
+            stop_group(pgid, GRACE).await;
+            let _ = child.wait().await;
+        });
+        return Ok(());
     }
     app.log(AppLogSource::Harness, &format!("$ {command}   (PORT={port}, in {})", folder.display()));
     write_pid_file(config, app, pgid, &command).await;
+    if !current(app, run) {
+        // `stop` may have removed the file before it was written: remove it when it is still ours.
+        let path = pid_file(config, app);
+        let ours = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).is_some_and(|f| f["pgid"] == pgid);
+        if ours {
+            let _ = std::fs::remove_file(path);
+        }
+    }
     if let Some(out) = child.stdout.take() {
         tokio::spawn(read_lines(app.clone(), out, AppLogSource::Stdout));
     }
@@ -193,8 +227,8 @@ async fn spawn(config: &Config, app: &Arc<App>, def: &AppDef, folder: &Path, run
         if !current {
             return;
         }
-        // What it started and left behind goes with it.
-        let _ = killpg(Pid::from_raw(pgid), Signal::SIGTERM);
+        // What it started and left behind goes with it (SIGTERM, then SIGKILL after the grace).
+        tokio::spawn(stop_group(pgid, GRACE));
         let _ = std::fs::remove_file(pid_file);
         let code = status.ok().and_then(|s| s.code());
         watcher.log(AppLogSource::Harness, &format!("exited{}", code.map(|c| format!(" with code {c}")).unwrap_or_default()));
@@ -205,14 +239,45 @@ async fn spawn(config: &Config, app: &Arc<App>, def: &AppDef, folder: &Path, run
     Ok(())
 }
 
+/// The most of one line `read_lines` keeps; the rest, up to the newline, is dropped.
+const MAX_READ_LINE: usize = 16 * 1024;
+
+/// Logs each line of `r`, keeping at most `MAX_READ_LINE` bytes of a line in memory.
 async fn read_lines(app: Arc<App>, r: impl AsyncRead + Unpin, source: AppLogSource) {
+    read_capped_lines(r, |line| app.log(source, line)).await;
+}
+
+async fn read_capped_lines(r: impl AsyncRead + Unpin, mut emit: impl FnMut(&str)) {
     let mut r = BufReader::new(r);
     let mut line = Vec::new();
-    loop {
+    let mut cut = false;
+    let mut flush = |line: &mut Vec<u8>, cut: &mut bool| {
+        let mut text = String::from_utf8_lossy(line).into_owned();
+        if std::mem::take(cut) {
+            text.push_str(" [cut]");
+        }
+        emit(&text);
         line.clear();
-        match r.read_until(b'\n', &mut line).await {
-            Ok(0) | Err(_) => return,
-            Ok(_) => app.log(source, &String::from_utf8_lossy(&line)),
+    };
+    loop {
+        let Ok(buf) = r.fill_buf().await else { return };
+        if buf.is_empty() {
+            if !line.is_empty() || cut {
+                flush(&mut line, &mut cut);
+            }
+            return;
+        }
+        let (part, ended) = match buf.iter().position(|b| *b == b'\n') {
+            Some(i) => (&buf[..i], true),
+            None => (buf, false),
+        };
+        let room = MAX_READ_LINE.saturating_sub(line.len());
+        line.extend_from_slice(&part[..part.len().min(room)]);
+        cut |= part.len() > room;
+        let used = part.len() + usize::from(ended);
+        r.consume(used);
+        if ended {
+            flush(&mut line, &mut cut);
         }
     }
 }
@@ -322,25 +387,29 @@ async fn write_pid_file(config: &Config, app: &App, pgid: i32, command: &str) {
     }
 }
 
-/// The pid files a crashed Harness left, read before any App of this run starts.
-pub(super) fn left_over(run_dir: &Path) -> Vec<std::path::PathBuf> {
+/// The groups (pgid, `ps` line) of the pid files a crashed Harness left. Reads and removes the
+/// files at once, before any App of this run starts, so a new App's file is never taken for one.
+pub(super) fn left_over(run_dir: &Path) -> Vec<(i32, String)> {
     let Ok(entries) = std::fs::read_dir(run_dir) else { return vec![] };
-    entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect()
+    let files: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    files
+        .into_iter()
+        .filter_map(|path| {
+            let file = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+            let _ = std::fs::remove_file(&path);
+            let f = file?;
+            Some((i32::try_from(f["pgid"].as_i64()?).ok()?, f["ps"].as_str()?.to_owned()))
+        })
+        .collect()
 }
 
-/// Ends the App groups of `files` (pid files a crashed Harness left) when `ps` shows the same
-/// process (start time and command), then removes the files.
-pub(super) async fn sweep(files: Vec<std::path::PathBuf>) {
-    for path in files {
-        let file = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-        if let Some((pgid, ps)) = file.as_ref().and_then(|f| Some((i32::try_from(f["pgid"].as_i64()?).ok()?, f["ps"].as_str()?.to_owned())))
-            && pgid > 1
-            && ps_line(pgid).await.is_some_and(|now| now == ps)
-        {
+/// Ends the App groups `left_over` found when `ps` shows the same process (start time and command).
+pub(super) async fn sweep(groups: Vec<(i32, String)>) {
+    for (pgid, ps) in groups {
+        if pgid > 1 && ps_line(pgid).await.is_some_and(|now| now == ps) {
             tracing::info!("ending app process group {pgid} left by an earlier run");
             let _ = killpg(Pid::from_raw(pgid), Signal::SIGKILL);
         }
-        let _ = std::fs::remove_file(&path);
     }
 }
 
@@ -363,5 +432,33 @@ mod tests {
         assert!(tokio::time::timeout(Duration::from_secs(5), left.wait()).await.is_ok(), "the left-over group ends");
         assert!(other.try_wait().unwrap().is_none(), "another process is not touched");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn sweep_leaves_an_app_started_after_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        // The earlier run's file names a process that is gone.
+        std::fs::write(dir.path().join("s-a.json"), serde_json::json!({ "pgid": 999_999, "ps": "Mon Jan  1 00:00:00 2024 sleep 60" }).to_string()).unwrap();
+        let found = left_over(dir.path());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "read and removed at launch");
+        // The same App starts again before the sweep runs, and writes its file under the same name.
+        let mut new = tokio::process::Command::new("sleep").arg("60").process_group(0).kill_on_drop(true).spawn().unwrap();
+        let pgid = new.id().unwrap() as i32;
+        std::fs::write(dir.path().join("s-a.json"), serde_json::json!({ "pgid": pgid, "ps": ps_line(pgid).await.unwrap() }).to_string()).unwrap();
+        sweep(found).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(new.try_wait().unwrap().is_none(), "the new App runs on");
+        assert!(dir.path().join("s-a.json").exists(), "its pid file stays");
+    }
+
+    #[tokio::test]
+    async fn a_long_line_is_cut_without_holding_it_all() {
+        let mut input = "x".repeat(100 * 1024).into_bytes();
+        input.extend_from_slice(b"\nok\n\ntail");
+        let mut lines = Vec::new();
+        read_capped_lines(&input[..], |l| lines.push(l.to_owned())).await;
+        assert_eq!(lines.len(), 4, "{:?}", lines.iter().map(String::len).collect::<Vec<_>>());
+        assert_eq!(lines[0], format!("{} [cut]", "x".repeat(MAX_READ_LINE)));
+        assert_eq!(lines[1..], ["ok", "", "tail"]);
     }
 }

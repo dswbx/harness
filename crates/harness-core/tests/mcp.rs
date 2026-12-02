@@ -2163,3 +2163,29 @@ async fn app_create_returns_the_build_guide_and_a_data_dir_file_overrides_it() {
     let r = ask(&h, &sid, r#"mcp app_create {"name":"Guide2","command":"bun run dev"}"#, Some("allow")).await;
     assert!(r.contains("## How to build an App\n\nCustom app guide.") && !r.contains("--strictPort"), "{r}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_always_allowed_app_command_does_not_cover_other_env_and_the_title_shows_env_and_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), &[]);
+    let sid = create(&h, dir.path(), vec![]).await;
+    // The fake Agent starts in its auto mode; the asking mode shows what the Policy decides.
+    set_mode(&h, &sid, "default").await;
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Web","command":"bun run dev"}"#, Some("always")).await;
+    assert!(r.contains("\"created\": true"), "{r}");
+    // The rule covers the same command: no answer needed.
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Web","command":"bun run dev"}"#, None).await;
+    assert!(r.contains("\"created\": false"), "{r}");
+    // The same command with extra env is asked again.
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Web","command":"bun run dev","env":{"NODE_OPTIONS":"--require ./x.js"}}"#, Some("reject")).await;
+    assert!(r.contains("denied"), "{r}");
+    let title = events(&h, &sid)
+        .into_iter()
+        .rev()
+        .find_map(|e| match e.kind {
+            EventKind::PermissionRequested { tool_call, .. } => tool_call["title"].as_str().map(str::to_owned),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(title, "Create app Web in apps/web: NODE_OPTIONS='--require ./x.js' bun run dev");
+}

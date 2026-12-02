@@ -29,18 +29,52 @@ const MAX_HTML: usize = 8 * 1024 * 1024;
 const MAX_CONSOLE: usize = 256 * 1024;
 const MAX_CONSOLE_LINES: usize = 200;
 
-/// Serves connections until the task is aborted; aborting also ends open connections.
+/// What each request of one proxy needs: the App, the proxy's own port, and a receiver that
+/// closes when the proxy ends (WebSocket tunnels end with it).
+#[derive(Clone)]
+struct Ctx {
+    app: Arc<App>,
+    port: u16,
+    alive: tokio::sync::watch::Receiver<()>,
+}
+
+/// Serves connections until the task is aborted; aborting also ends open connections and tunnels.
 pub(super) async fn serve(listener: TcpListener, app: Arc<App>) {
+    let Ok(port) = listener.local_addr().map(|a| a.port()) else { return };
+    // Dropped with this task: every tunnel waits on it.
+    let (_alive, rx) = tokio::sync::watch::channel(());
+    let cx = Ctx { app, port, alive: rx };
     let mut conns = tokio::task::JoinSet::new();
     loop {
         while conns.try_join_next().is_some() {}
-        let Ok((stream, _)) = listener.accept().await else { continue };
-        let app = app.clone();
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(_) => {
+                // Out of file descriptors and the like: do not spin.
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let cx = cx.clone();
         conns.spawn(async move {
-            let svc = hyper::service::service_fn(move |req| handle(app.clone(), req));
+            let svc = hyper::service::service_fn(move |req| handle(cx.clone(), req));
             let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), svc).with_upgrades().await;
         });
     }
+}
+
+/// Whether `host` (a `Host` header) names this proxy on loopback; anything else may be a
+/// DNS-rebinding page.
+fn own_host(host: &str, port: u16) -> bool {
+    let Some((name, p)) = host.rsplit_once(':') else { return false };
+    p.parse::<u16>().ok() == Some(port)
+        && p.bytes().all(|b| b.is_ascii_digit())
+        && ["localhost", "127.0.0.1", "[::1]"].iter().any(|n| name.eq_ignore_ascii_case(n))
+}
+
+/// Whether `origin` is the proxy's own origin (a page it served).
+fn own_origin(origin: &str, port: u16) -> bool {
+    origin.strip_prefix("http://").is_some_and(|host| own_host(host, port))
 }
 
 /// TCP to the App's port on loopback: IPv4 first, then IPv6 (a dev server bound to `localhost` may listen only there).
@@ -62,7 +96,13 @@ fn plain(status: StatusCode, text: String) -> Response<Body> {
     r
 }
 
-async fn handle(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Body>, Infallible> {
+async fn handle(cx: Ctx, req: Request<Incoming>) -> Result<Response<Body>, Infallible> {
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    if !own_host(host, cx.port) {
+        return Ok(plain(StatusCode::FORBIDDEN, "unknown host".to_owned()));
+    }
+    let foreign = req.headers().get(header::ORIGIN).is_some_and(|o| o.to_str().map_or(true, |o| !own_origin(o, cx.port)));
+    let app = &cx.app;
     let path = req.uri().path();
     if path == BRIDGE_PATH {
         let mut r = Response::new(full(BRIDGE));
@@ -71,10 +111,15 @@ async fn handle(app: Arc<App>, req: Request<Incoming>) -> Result<Response<Body>,
         return Ok(r);
     }
     if path == CONSOLE_PATH && req.method() == http::Method::POST {
-        console(&app, req).await;
+        if foreign {
+            // Read the body first: closing with unread bytes resets the connection before the answer.
+            let _ = http_body_util::Limited::new(req.into_body(), MAX_CONSOLE).collect().await;
+            return Ok(plain(StatusCode::FORBIDDEN, "foreign origin".to_owned()));
+        }
+        console(app, req).await;
         return Ok(plain(StatusCode::NO_CONTENT, String::new()));
     }
-    Ok(match forward(&app, req).await {
+    Ok(match forward(&cx, req).await {
         Ok(r) => r,
         Err(e) => plain(StatusCode::BAD_GATEWAY, format!("The app does not answer: {e:#}")),
     })
@@ -96,7 +141,8 @@ fn is_upgrade(req: &Request<Incoming>) -> bool {
         && req.headers().contains_key(header::UPGRADE)
 }
 
-async fn forward(app: &App, mut req: Request<Incoming>) -> anyhow::Result<Response<Body>> {
+async fn forward(cx: &Ctx, mut req: Request<Incoming>) -> anyhow::Result<Response<Body>> {
+    let app = &cx.app;
     let port = app.app_port().ok_or_else(|| anyhow::anyhow!("it has no port"))?;
     let stream = connect(port).await.map_err(|e| anyhow::anyhow!("nothing listens on port {port} ({e})"))?;
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
@@ -110,19 +156,28 @@ async fn forward(app: &App, mut req: Request<Incoming>) -> anyhow::Result<Respon
     parts.headers.insert(header::HOST, HeaderValue::from_str(&app_host)?);
     // The page must be readable to add the bridge.
     parts.headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-    // Dev servers check the Origin of WebSocket and API calls against their own.
-    if parts.headers.contains_key(header::ORIGIN) {
+    // Dev servers check the Origin of WebSocket and API calls against their own: the proxy's own
+    // origin becomes the App's; any other origin goes on as it is, for the dev server to judge.
+    if parts.headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()).is_some_and(|o| own_origin(o, cx.port)) {
         parts.headers.insert(header::ORIGIN, HeaderValue::from_str(&format!("http://{app_host}"))?);
     }
     let mut resp = sender.send_request(Request::from_parts(parts, body)).await?;
-    fix_headers(resp.headers_mut(), port, app.proxy_port());
+    fix_headers(resp.headers_mut(), port, Some(cx.port));
     if resp.status() == StatusCode::SWITCHING_PROTOCOLS
         && let Some(server) = upgrade
     {
         let client = hyper::upgrade::on(&mut resp);
+        let mut alive = cx.alive.clone();
         tokio::spawn(async move {
-            let (Ok(a), Ok(b)) = tokio::join!(server, client) else { return };
-            let _ = tokio::io::copy_bidirectional(&mut TokioIo::new(a), &mut TokioIo::new(b)).await;
+            let tunnel = async {
+                let (Ok(a), Ok(b)) = tokio::join!(server, client) else { return };
+                let _ = tokio::io::copy_bidirectional(&mut TokioIo::new(a), &mut TokioIo::new(b)).await;
+            };
+            // `changed` fails once the proxy task is gone: the tunnel ends with it.
+            tokio::select! {
+                () = tunnel => {}
+                _ = alive.changed() => {}
+            }
         });
         let (parts, _) = resp.into_parts();
         return Ok(Response::from_parts(parts, full(Bytes::new())));
@@ -175,15 +230,26 @@ fn fix_headers(h: &mut http::HeaderMap, app_port: u16, proxy_port: Option<u16>) 
             }
         }
     }
-    if let (Some(proxy), Some(loc)) = (proxy_port, h.get(header::LOCATION).and_then(|v| v.to_str().ok())) {
-        let mut moved = loc.to_owned();
-        for host in ["localhost", "127.0.0.1"] {
-            moved = moved.replace(&format!("//{host}:{app_port}"), &format!("//localhost:{proxy}"));
-        }
-        if let Ok(v) = HeaderValue::from_str(&moved) {
-            h.insert(header::LOCATION, v);
-        }
+    if let (Some(proxy), Some(loc)) = (proxy_port, h.get(header::LOCATION).and_then(|v| v.to_str().ok()))
+        && let Some(moved) = moved_location(loc, app_port, proxy)
+        && let Ok(v) = HeaderValue::from_str(&moved)
+    {
+        h.insert(header::LOCATION, v);
     }
+}
+
+/// `http://localhost:<app_port>/x` (or `127.0.0.1`, `[::1]`, or scheme-relative `//...`) as the
+/// same place on the proxy; `None` for any other host or port.
+fn moved_location(loc: &str, app_port: u16, proxy: u16) -> Option<String> {
+    let (scheme, rest) = match loc.get(..7) {
+        Some(s) if s.eq_ignore_ascii_case("http://") => (&loc[..7], &loc[7..]),
+        _ => ("//", loc.strip_prefix("//")?),
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (host, port) = rest[..end].rsplit_once(':')?;
+    let local = ["localhost", "127.0.0.1", "[::1]"].iter().any(|n| host.eq_ignore_ascii_case(n));
+    (local && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().ok() == Some(app_port))
+        .then(|| format!("{scheme}localhost:{proxy}{}", &rest[end..]))
 }
 
 /// Adds the bridge script after `<head ...>`, else after `<html ...>` or the doctype, else first.
@@ -241,5 +307,30 @@ mod tests {
         assert!(!h.contains_key("x-frame-options"));
         assert_eq!(h.get_all("content-security-policy").iter().collect::<Vec<_>>(), [HeaderValue::from_static("default-src 'self'")]);
         assert_eq!(h[header::LOCATION], "http://localhost:40001/login");
+    }
+
+    #[test]
+    fn moves_only_redirects_to_the_exact_app_port() {
+        let m = |loc| moved_location(loc, 3000, 40001);
+        assert_eq!(m("http://localhost:3000/a?b#c").as_deref(), Some("http://localhost:40001/a?b#c"));
+        assert_eq!(m("http://127.0.0.1:3000").as_deref(), Some("http://localhost:40001"));
+        assert_eq!(m("//localhost:3000/x").as_deref(), Some("//localhost:40001/x"));
+        assert_eq!(m("http://localhost:30001/x"), None);
+        assert_eq!(m("http://localhost:300/x"), None);
+        assert_eq!(m("http://evil.test:3000/x"), None);
+        assert_eq!(m("http://localhost.evil.test:3000/x"), None);
+        assert_eq!(m("http://user@localhost:3000/x"), None);
+        assert_eq!(m("/login"), None);
+        assert_eq!(m("https://example.test/?next=http://localhost:3000/"), None);
+    }
+
+    #[test]
+    fn only_its_own_host_and_origin() {
+        assert!(own_host("localhost:40001", 40001) && own_host("127.0.0.1:40001", 40001) && own_host("[::1]:40001", 40001));
+        assert!(
+            !own_host("evil.test:40001", 40001) && !own_host("localhost:40002", 40001) && !own_host("localhost", 40001) && !own_host("localhost:+40001", 40001)
+        );
+        assert!(own_origin("http://localhost:40001", 40001));
+        assert!(!own_origin("https://localhost:40001", 40001) && !own_origin("http://evil.test:40001", 40001) && !own_origin("null", 40001));
     }
 }

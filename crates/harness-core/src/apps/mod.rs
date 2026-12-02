@@ -66,10 +66,6 @@ impl App {
         self.st.lock().app_port
     }
 
-    pub(crate) fn proxy_port(&self) -> Option<u16> {
-        self.st.lock().proxy_port
-    }
-
     /// Adds a log line; `AppLogChanged` follows within `LOG_DEBOUNCE`.
     pub(crate) fn log(&self, source: AppLogSource, text: &str) {
         self.logs.lock().push(source, text);

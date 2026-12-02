@@ -160,6 +160,16 @@ async fn http(port: u16, head: &str, body: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A raw request to the proxy; the raw response bytes.
+async fn raw(port: u16, request: &str) -> Vec<u8> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(request.as_bytes()).await.unwrap();
+    let mut out = Vec::new();
+    tokio::time::timeout(WAIT, s.read_to_end(&mut out)).await.unwrap().unwrap();
+    out
+}
+
 fn split(resp: &[u8]) -> (String, Vec<u8>) {
     let at = resp.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
     (String::from_utf8_lossy(&resp[..at]).to_ascii_lowercase(), resp[at + 4..].to_vec())
@@ -194,6 +204,14 @@ async fn an_app_runs_behind_the_proxy_and_stop_ends_what_it_started() {
     assert_eq!(bytes, b"\x00\x01<head>\xff\xfe");
     let (_, host) = split(&http(proxy, "GET /host HTTP/1.1", b"").await);
     assert_eq!(String::from_utf8(host).unwrap(), format!("localhost:{app_port}"));
+    // Its own origin becomes the App's; another origin goes on as it is.
+    let (_, origin) = split(&http(proxy, &format!("GET /origin HTTP/1.1\r\nOrigin: http://localhost:{proxy}"), b"").await);
+    assert_eq!(String::from_utf8(origin).unwrap(), format!("http://localhost:{app_port}"));
+    let (_, origin) = split(&http(proxy, "GET /origin HTTP/1.1\r\nOrigin: http://evil.test", b"").await);
+    assert_eq!(String::from_utf8(origin).unwrap(), "http://evil.test");
+    // Another Host (a DNS-rebinding page) is refused.
+    let refused = raw(proxy, &format!("GET / HTTP/1.1\r\nHost: evil.test:{proxy}\r\nConnection: close\r\n\r\n")).await;
+    assert!(String::from_utf8_lossy(&refused).starts_with("HTTP/1.1 403"), "{}", String::from_utf8_lossy(&refused));
     let (head, bridge) = split(&http(proxy, "GET /__harness/bridge.js HTTP/1.1", b"").await);
     assert!(head.contains("javascript") && String::from_utf8(bridge).unwrap().contains("__harness/console"));
 
@@ -201,7 +219,12 @@ async fn an_app_runs_behind_the_proxy_and_stop_ends_what_it_started() {
     {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut s = tokio::net::TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
-        s.write_all(b"GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n").await.unwrap();
+        s.write_all(
+            format!("GET /ws HTTP/1.1\r\nHost: localhost:{proxy}\r\nOrigin: http://localhost:{proxy}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
             let mut b = [0u8; 1];
@@ -223,9 +246,15 @@ async fn an_app_runs_behind_the_proxy_and_stop_ends_what_it_started() {
     )
     .await;
     assert!(String::from_utf8_lossy(&posted).starts_with("HTTP/1.1 204"));
+    // From another origin, console lines are refused.
+    let posted = http(proxy, "POST /__harness/console HTTP/1.1\r\nOrigin: http://evil.test", br#"[{"level":"log","text":"forged"}]"#).await;
+    assert!(String::from_utf8_lossy(&posted).starts_with("HTTP/1.1 403"), "{}", String::from_utf8_lossy(&posted));
+    let posted = http(proxy, &format!("POST /__harness/console HTTP/1.1\r\nOrigin: http://127.0.0.1:{proxy}"), br#"[{"level":"log","text":"own"}]"#).await;
+    assert!(String::from_utf8_lossy(&posted).starts_with("HTTP/1.1 204"));
     let lines = log(&h, &sid, &id).await;
     assert!(lines.contains(&(AppLogSource::Console, "error: Uncaught TypeError: x is undefined".into())), "{lines:?}");
     assert!(lines.contains(&(AppLogSource::Stderr, "warming up".into())), "{lines:?}");
+    assert!(lines.contains(&(AppLogSource::Console, "log: own".into())) && !lines.iter().any(|(_, t)| t.contains("forged")), "{lines:?}");
 
     let child = grandchild(&h, &sid, &id).await;
     assert!(alive(child));
@@ -353,4 +382,59 @@ fn the_supervisor_ends_the_group_when_its_parent_is_killed() {
     // The App held the pipe; it is closed now.
     let mut rest = String::new();
     let _ = out.read_to_string(&mut rest);
+}
+
+/// A server outside the Harness that answers every request with an upgrade and echoes.
+async fn echo_server() -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    let mut b = [0u8; 1];
+                    if s.read_exact(&mut b).await.is_err() {
+                        return;
+                    }
+                    head.push(b[0]);
+                }
+                let _ = s.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").await;
+                let (mut r, mut w) = s.split();
+                let _ = tokio::io::copy(&mut r, &mut w).await;
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_closes_the_websocket_tunnels_of_a_port_only_app() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), WAIT);
+    let sid = session(&h, dir.path()).await;
+    let port = echo_server().await;
+    mcp(&h, &sid, "app_create", serde_json::json!({ "name": "Ws", "port": port })).await;
+    h.execute(Command::AppStart { session_id: sid.clone(), app_id: "ws".into() }).await.unwrap();
+    let proxy = wait_state(&h, &sid, "ws", |s| *s == AppState::Running).await.proxy_port.unwrap();
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
+    s.write_all(format!("GET /ws HTTP/1.1\r\nHost: localhost:{proxy}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n").as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut b = [0u8; 1];
+        s.read_exact(&mut b).await.unwrap();
+        head.push(b[0]);
+    }
+    assert!(head.starts_with(b"HTTP/1.1 101"), "{}", String::from_utf8_lossy(&head));
+    s.write_all(b"ping").await.unwrap();
+    let mut echo = [0u8; 4];
+    tokio::time::timeout(WAIT, s.read_exact(&mut echo)).await.unwrap().unwrap();
+    assert_eq!(&echo, b"ping");
+
+    h.execute(Command::AppStop { session_id: sid.clone(), app_id: "ws".into() }).await.unwrap();
+    let mut rest = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut rest)).await;
+    assert!(read.is_ok(), "the tunnel closes with the stop");
 }

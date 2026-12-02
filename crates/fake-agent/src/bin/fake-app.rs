@@ -1,5 +1,5 @@
 //! A scripted App for the Harness App tests: an HTTP server on `$PORT` that serves a page, bytes, the
-//! Host header it got and an upgrade that echoes. It starts a child (`sleep`) and prints its pid,
+//! Host and Origin headers it got and an upgrade that echoes. It starts a child (`sleep`) and prints its pid,
 //! so tests can check that stopping the App ends what it started.
 //!
 //! Flags: `--ignore-port` listens on a port of its own instead; `--never-listen` does not listen.
@@ -61,6 +61,7 @@ fn serve(mut stream: TcpStream) {
         ),
         "/bytes" => respond(&mut stream, "application/octet-stream", "", BYTES),
         "/host" => respond(&mut stream, "text/plain", "", header("host").as_bytes()),
+        "/origin" => respond(&mut stream, "text/plain", "", header("origin").as_bytes()),
         "/ws" if header("upgrade").eq_ignore_ascii_case("websocket") => {
             let _ = stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
             // Bytes the reader already buffered come first.

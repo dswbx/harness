@@ -19,19 +19,75 @@ fn id_arg(args: &Value) -> anyhow::Result<String> {
     args.get("id").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| anyhow::anyhow!("id is required"))
 }
 
-/// The title the user sees when asked, and the arguments the Policy reads: a start names its command.
+/// A shell word as it would be typed: bare when safe, else single-quoted.
+fn quoted(w: &str) -> String {
+    if !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:,@%+=".contains(c)) {
+        w.to_owned()
+    } else {
+        format!("'{}'", w.replace('\'', "'\\''"))
+    }
+}
+
+/// The command as the Policy reads it: `KEY=VALUE ... command`. An assignment prefix never parses
+/// as a plain command (`shell.rs`), so no Execute rule covers an App with extra env: the user is asked.
+fn policy_command<'a>(env: impl IntoIterator<Item = (&'a String, &'a String)>, command: &str) -> String {
+    let mut out: Vec<String> = env.into_iter().map(|(k, v)| format!("{k}={}", quoted(v))).collect();
+    out.push(command.to_owned());
+    out.join(" ")
+}
+
+/// Where the App runs, for the title: `apps/<path>` or `Workspace Folder/<path>`.
+fn place(workspace: bool, path: &str) -> String {
+    let path = path.trim_matches('/');
+    match (workspace, path.is_empty()) {
+        (true, true) => "Workspace Folder".to_owned(),
+        (true, false) => format!("Workspace Folder/{path}"),
+        (false, true) => "apps".to_owned(),
+        (false, false) => format!("apps/{path}"),
+    }
+}
+
+/// The title the user sees when asked, and the arguments the Policy reads: a start names its
+/// command with its env as `KEY=VALUE` prefix, and the title also names the folder.
 pub(super) fn ask(session: &Session, name: &str, args: &Value) -> (String, Value) {
     let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let with_command = |args: &Value, command: Option<String>| {
+        let mut args = args.clone();
+        if let Some(o) = args.as_object_mut() {
+            match command {
+                Some(c) => o.insert("command".into(), json!(c)),
+                None => o.remove("command"),
+            };
+        }
+        args
+    };
     match name {
-        "app_create" => (format!("Create app {}: {}", s("name"), s("command")), args.clone()),
+        "app_create" => {
+            let env: std::collections::BTreeMap<String, String> = args
+                .get("env")
+                .and_then(Value::as_object)
+                .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_owned))).collect())
+                .unwrap_or_default();
+            let command = args.get("command").and_then(Value::as_str).map(|c| policy_command(&env, c));
+            let workspace = s("folder") == "workspace";
+            let path = match s("path") {
+                p if p.is_empty() && !workspace => crate::session::app_slug(&s("name")),
+                p => p,
+            };
+            let at = place(workspace, &path);
+            let shown = command.clone().unwrap_or_else(|| format!("(port {})", args.get("port").map(Value::to_string).unwrap_or_default()));
+            (format!("Create app {} in {at}: {shown}", s("name")), with_command(args, command))
+        }
         "app_start" | "app_restart" => {
             let Ok(def) = session.app(&s("id")) else { return (format!("Start app {}", s("id")), args.clone()) };
-            let mut args = args.clone();
-            if let (Some(c), Some(o)) = (&def.command, args.as_object_mut()) {
-                o.insert("command".into(), json!(c));
-            }
+            let command = def.command.as_deref().map(|c| policy_command(&def.env, c));
+            let at = match &def.folder {
+                crate::api::AppFolder::Workspace { path } => place(true, path),
+                crate::api::AppFolder::Session { path } => place(false, if path.is_empty() { &def.id } else { path }),
+            };
             let verb = if name == "app_start" { "Start" } else { "Restart" };
-            (format!("{verb} app {}: {}", def.name, def.command.as_deref().unwrap_or("(port only)")), args)
+            let shown = command.clone().unwrap_or_else(|| "(port only)".to_owned());
+            (format!("{verb} app {} in {at}: {shown}", def.name), with_command(args, command))
         }
         _ => (String::new(), args.clone()),
     }
@@ -173,4 +229,21 @@ pub(super) async fn run_app_logs(session: &Arc<Session>, _: &ThreadId, args: &Va
     };
     let lines = session.shared().host()?.apps().log_tail(&session.id(), &id, tail, source);
     Ok(if lines.is_empty() { "No log lines yet.".to_owned() } else { untrusted(&lines) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_is_part_of_the_policy_command_and_no_rule_covers_it() {
+        let none = std::collections::BTreeMap::new();
+        assert_eq!(policy_command(&none, "bun run dev"), "bun run dev");
+        assert!(crate::shell::matches_prefix("bun run dev", &policy_command(&none, "bun run dev")));
+        let env = std::collections::BTreeMap::from([("A".to_owned(), "1".to_owned()), ("B".to_owned(), "it's x".to_owned())]);
+        let c = policy_command(&env, "bun run dev");
+        assert_eq!(c, r"A=1 B='it'\''s x' bun run dev");
+        assert!(!crate::shell::matches_prefix("bun run dev", &c));
+        assert!(!crate::shell::matches_prefix(&c, &c), "an always rule for it asks again");
+    }
 }
