@@ -1,8 +1,6 @@
 import {
    type AppDef,
    type AppInfo,
-   codec,
-   openExternalUrl,
    type SessionApi,
    storedValue,
    useStoredValue,
@@ -18,28 +16,34 @@ import {
 } from "@harness/ui";
 import {
    Copy,
-   ExternalLink,
    Globe,
    Play,
    RotateCcw,
    RotateCw,
-   ScrollText,
    Square,
+   SquareTerminal,
    Trash2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { PanelHeader } from "../../panels/PanelHeader";
-import { type WebLocation, WebSurface } from "../web/WebSurface";
+import { WebSurface } from "../web/WebSurface";
 import { AppLogs, LogLines, useAppLog } from "./AppLogs";
-import { appBody, appDot, endedText, hostOf, pathOf } from "./apps";
+import {
+   appBody,
+   appDot,
+   type ConsoleState,
+   endedText,
+   hostOf,
+   parseConsole,
+   portOf,
+} from "./apps";
 
-/** The logs drawer is open (per Session and App). */
 const logsStore = (sessionId: string, appId: string) =>
-   storedValue<boolean>({
+   storedValue<ConsoleState>({
       key: `harness.apps.logs.${sessionId}#${appId}`,
       scope: { session: sessionId },
-      parse: codec.onOff(false),
-      serialize: (v) => (v ? "on" : "off"),
+      parse: parseConsole,
+      serialize: (v) => JSON.stringify({ v: 1, open: v.open, height: v.height }),
    });
 
 const DOT_CLASS = {
@@ -65,25 +69,19 @@ function StateDot({ info }: { info: AppInfo | undefined }) {
 function IconButton({
    label,
    onClick,
-   pressed,
-   disabled,
    children,
 }: {
    label: string;
    onClick: () => void;
-   pressed?: boolean;
-   disabled?: boolean;
    children: ReactNode;
 }) {
    return (
-      <Tooltip content={label} side="bottom">
+      <Tooltip content={label} side="top">
          <Button
             size="icon"
             variant="ghost"
-            className={cn("size-7", pressed && "bg-accent text-accent-foreground")}
+            className="size-6"
             aria-label={label}
-            aria-pressed={pressed}
-            disabled={disabled}
             onClick={onClick}
          >
             {children}
@@ -102,9 +100,10 @@ function Center({ children }: { children: ReactNode }) {
 }
 
 /**
- * An App's panel (ADR 0033): a header with its state, address and controls, and a body by its state:
+ * An App's panel (ADR 0033): a header with its state and menu, a body by its state, and a footer with
+ * the Console toggle, the port and Restart, Reload and Stop. The body:
  * a Start button while stopped, a spinner while starting, its page (through the Harness proxy) while
- * running, the reason and last log lines when it ended. The logs drawer shows at the bottom.
+ * running, the reason and last log lines when it ended. The console drawer sits above the footer.
  */
 export function AppPanel({
    api,
@@ -118,7 +117,7 @@ export function AppPanel({
    const body = appBody(def, info);
    const host = hostOf(info, def);
    const store = useMemo(() => logsStore(api.sessionId, def.id), [api.sessionId, def.id]);
-   const logsOpen = useStoredValue(store);
+   const { open: logsOpen, height } = useStoredValue(store);
    // Starting opens the drawer until the user closes it.
    const [dismissed, setDismissed] = useState(false);
    useEffect(() => {
@@ -127,10 +126,6 @@ export function AppPanel({
    const showLogs = logsOpen || (body === "starting" && !dismissed);
    const lines = useAppLog(api, def.id);
    const [reloadKey, setReloadKey] = useState(0);
-   const [where, setWhere] = useState<WebLocation | null>(null);
-   useEffect(() => {
-      if (body !== "running") setWhere(null);
-   }, [body]);
    const [, copy] = useCopied();
 
    const act = (what: string, f: (id: string) => Promise<void>) => () =>
@@ -139,9 +134,13 @@ export function AppPanel({
    const stop = act("stop", api.appStop);
    const restart = act("restart", api.appRestart);
    const remove = act("remove", api.appRemove);
-   const live = body === "running" || body === "starting";
    const url = info?.url ?? null;
-   const pill = (where && pathOf(where.href)) || host;
+   const state = info?.state.type;
+   const port = portOf(info, def);
+   const canReload = body === "running";
+   const canStop = !!def.command && (state === "starting" || state === "running");
+   const canRestart =
+      !!def.command && (state === "running" || state === "exited" || state === "failed");
 
    return (
       <>
@@ -170,60 +169,11 @@ export function AppPanel({
                   </DropdownMenuItem>
                </>
             }
-         >
-            {/* Only the room the name leaves; hidden when that is too small, so the name wins. */}
-            <div className="@container flex min-w-0 flex-1 basis-0">
-               {pill && (
-                  <span
-                     className="hidden max-w-full min-w-0 truncate @min-[4.5rem]:inline-block rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
-                     title={where?.href ?? host ?? undefined}
-                  >
-                     {pill}
-                  </span>
-               )}
-            </div>
-            <div className="flex shrink-0 items-center gap-0.5">
-               <IconButton
-                  label="Reload"
-                  disabled={body !== "running"}
-                  onClick={() => setReloadKey((k) => k + 1)}
-               >
-                  <RotateCw />
-               </IconButton>
-               <IconButton
-                  label="Open in browser"
-                  disabled={!url}
-                  onClick={() => url && openExternalUrl(url)}
-               >
-                  <ExternalLink />
-               </IconButton>
-               <IconButton label="Restart" onClick={restart}>
-                  <RotateCcw />
-               </IconButton>
-               <IconButton label="Stop" disabled={!live || !def.command} onClick={stop}>
-                  <Square />
-               </IconButton>
-               <IconButton
-                  label={showLogs ? "Hide logs" : "Show logs"}
-                  pressed={showLogs}
-                  onClick={() => {
-                     if (showLogs) setDismissed(true);
-                     store.set(!showLogs);
-                  }}
-               >
-                  <ScrollText />
-               </IconButton>
-            </div>
-         </PanelHeader>
+         />
          <div className="relative flex min-h-0 flex-1 flex-col" data-app-body={body}>
             {body === "running" && url ? (
                <div className="relative min-h-0 flex-1">
-                  <WebSurface
-                     url={url}
-                     title={def.name}
-                     reloadKey={reloadKey}
-                     onLocation={setWhere}
-                  />
+                  <WebSurface url={url} title={def.name} reloadKey={reloadKey} />
                </div>
             ) : body === "loading" ? null : body === "starting" ? (
                <Center>
@@ -265,7 +215,58 @@ export function AppPanel({
                   </Button>
                </Center>
             )}
-            {showLogs && <AppLogs lines={lines} />}
+            {showLogs && (
+               <AppLogs
+                  lines={lines}
+                  height={height}
+                  onHeight={(h) => store.set({ open: logsOpen, height: h })}
+               />
+            )}
+         </div>
+         <div className="flex h-8 shrink-0 items-center gap-1 border-t px-1.5">
+            <Tooltip content={showLogs ? "Hide console" : "Show console"} side="top">
+               <Button
+                  size="sm"
+                  variant="ghost"
+                  className={cn("h-6 gap-1.5 px-1.5 text-xs", showLogs && "bg-accent")}
+                  aria-pressed={showLogs}
+                  onClick={() => {
+                     if (showLogs) setDismissed(true);
+                     store.set({ open: !showLogs, height });
+                  }}
+               >
+                  <SquareTerminal /> Console
+               </Button>
+            </Tooltip>
+            {port != null && (
+               <Tooltip
+                  content={`Listens on localhost:${port}.${
+                     info?.proxy_port != null
+                        ? ` Shown through the Harness proxy on ${info.proxy_port}.`
+                        : ""
+                  }`}
+                  side="top"
+               >
+                  <span className="truncate px-1 text-xs text-muted-foreground">Port {port}</span>
+               </Tooltip>
+            )}
+            <div className="ml-auto flex shrink-0 items-center gap-0.5">
+               {canRestart && (
+                  <IconButton label="Restart" onClick={restart}>
+                     <RotateCcw />
+                  </IconButton>
+               )}
+               {canReload && (
+                  <IconButton label="Reload" onClick={() => setReloadKey((k) => k + 1)}>
+                     <RotateCw />
+                  </IconButton>
+               )}
+               {canStop && (
+                  <IconButton label="Stop" onClick={stop}>
+                     <Square />
+                  </IconButton>
+               )}
+            </div>
          </div>
       </>
    );

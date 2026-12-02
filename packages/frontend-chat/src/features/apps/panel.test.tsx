@@ -2,7 +2,7 @@ import type { AppDef, AppInfo, AppState, DefinedApp, SessionApi } from "@harness
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultLayout, isOpen, type Layout, reconcile } from "../../shell/dock/model";
 import { type PanelPlace, usePanelHost } from "../../shell/usePanelHost";
 import { type ChatState, initialState } from "../../state/reducer";
@@ -10,7 +10,19 @@ import { AppPanel } from "./AppPanel";
 import { appRef } from "./apps";
 import { appPanels } from "./panel";
 
-afterEach(cleanup);
+const mem = new Map<string, string>();
+beforeEach(() => {
+   mem.clear();
+   vi.stubGlobal("localStorage", {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, String(v)),
+      removeItem: (k: string) => void mem.delete(k),
+   });
+});
+afterEach(() => {
+   cleanup();
+   vi.unstubAllGlobals();
+});
 
 const def = (id: string, over: Partial<AppDef> = {}): AppDef => ({
    id,
@@ -215,7 +227,7 @@ describe("AppPanel body", () => {
       await act(async () => {});
       expect(body()).toBe("starting");
       expect(screen.getByText("Waiting for localhost:5173…")).toBeTruthy();
-      expect(screen.getByLabelText("App logs")).toBeTruthy();
+      expect(screen.getByLabelText("App console")).toBeTruthy();
    });
 
    it("running: the page in a sandboxed frame", () => {
@@ -244,5 +256,40 @@ describe("AppPanel body", () => {
       expect(body()).toBe("missing");
       expect(screen.getByText("Nothing listens on localhost:5173")).toBeTruthy();
       expect(screen.getByRole("button", { name: /Retry/ })).toBeTruthy();
+   });
+
+   it("footer: Console toggle, port, and controls by state", async () => {
+      const f = fakeApi([]);
+      const { unmount } = show(
+         def("todo"),
+         info("todo", { type: "running" }, "http://localhost:41000/"),
+         f.api,
+      );
+      expect(screen.getByText("Port 5173")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Open in browser" })).toBeNull();
+      for (const n of ["Restart", "Reload", "Stop"])
+         expect(screen.getByRole("button", { name: n })).toBeTruthy();
+      expect(screen.queryByLabelText("App console")).toBeNull();
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: /Console/ })));
+      expect(screen.getByLabelText("App console")).toBeTruthy();
+      expect(screen.getByRole("separator", { name: "Resize console" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+      expect(f.raw.appStop).toHaveBeenCalledWith("todo");
+      unmount();
+      mem.clear();
+      show(def("todo"), info("todo", { type: "stopped" }));
+      expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
+   });
+
+   it("port-only: Reload only", () => {
+      show(
+         def("docs", { command: null, port: 4321 }),
+         info("docs", { type: "running" }, "http://localhost:41000/"),
+      );
+      expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
    });
 });

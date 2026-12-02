@@ -51,19 +51,13 @@ export function endedText(name: string, info: AppInfo): string {
 
 /** `localhost:<port>` of the App's own port (null: not known yet). */
 export const hostOf = (info: AppInfo | undefined, def: AppDef): string | null => {
-   const port = info?.app_port ?? def.port;
+   const port = info?.app_port ?? def.port ?? null;
    return port == null ? null : `localhost:${port}`;
 };
 
-/** The path and query of `href` (`/todos?x=1#a`), for the header pill; null when it is not a URL. */
-export function pathOf(href: string): string | null {
-   try {
-      const u = new URL(href);
-      return `${u.pathname}${u.search}${u.hash}`;
-   } catch {
-      return null;
-   }
-}
+/** The App's own port (null: not known yet). */
+export const portOf = (info: AppInfo | undefined, def: AppDef): number | null =>
+   info?.app_port ?? def.port ?? null;
 
 /**
  * The App to open by itself: the newest one the Agent created (`AppDefined` with `created`) after the
@@ -76,3 +70,27 @@ export function appToAutoOpen(apps: readonly DefinedApp[], openedAt: number): De
    );
    return newest && newest.created >= openedAt ? newest : null;
 }
+
+/** The console drawer: open, and its height in px (per Session and App). */
+export type ConsoleState = { open: boolean; height: number };
+export const DEFAULT_CONSOLE_HEIGHT = 176;
+
+/** Old builds stored `"on"` / `"off"` (open flag only); now `{"v":1,"open":..,"height":..}`. */
+export const parseConsole = (raw: string | null): ConsoleState => {
+   if (raw === null || raw === "on" || raw === "off")
+      return { open: raw === "on", height: DEFAULT_CONSOLE_HEIGHT };
+   try {
+      const v: unknown = JSON.parse(raw);
+      if (v && typeof v === "object" && (v as { v?: unknown }).v === 1) {
+         const { open, height } = v as { open?: unknown; height?: unknown };
+         return {
+            open: open === true,
+            height:
+               typeof height === "number" && Number.isFinite(height) && height > 0
+                  ? height
+                  : DEFAULT_CONSOLE_HEIGHT,
+         };
+      }
+   } catch {}
+   return { open: false, height: DEFAULT_CONSOLE_HEIGHT };
+};

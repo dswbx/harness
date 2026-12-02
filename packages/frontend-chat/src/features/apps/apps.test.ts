@@ -1,7 +1,7 @@
 import type { AppDef, AppInfo, AppState, DefinedApp } from "@harness/api";
 import { describe, expect, it } from "vitest";
 import { appOfHref } from "./appLinks";
-import { appBody, appDot, appToAutoOpen, endedText, hostOf, pathOf } from "./apps";
+import { appBody, appDot, appToAutoOpen, endedText, hostOf, parseConsole, portOf } from "./apps";
 
 const def = (over: Partial<AppDef> = {}): AppDef => ({
    id: "todo",
@@ -63,8 +63,18 @@ describe("texts", () => {
       expect(hostOf(info({ type: "stopped" }), def())).toBe("localhost:5173");
       expect(hostOf(undefined, def({ port: 4321 }))).toBe("localhost:4321");
       expect(hostOf(undefined, def())).toBeNull();
-      expect(pathOf("http://localhost:41000/todos?a=1#x")).toBe("/todos?a=1#x");
-      expect(pathOf("nope")).toBeNull();
+      expect(portOf(info({ type: "stopped" }), def())).toBe(5173);
+      expect(portOf(undefined, def({ port: 4321 }))).toBe(4321);
+      expect(portOf(undefined, def())).toBeNull();
+   });
+   it("console state: old on/off still loads, new format has a height", () => {
+      expect(parseConsole(null)).toEqual({ open: false, height: 176 });
+      expect(parseConsole("on")).toEqual({ open: true, height: 176 });
+      expect(parseConsole("off")).toEqual({ open: false, height: 176 });
+      expect(parseConsole('{"v":1,"open":true,"height":240}')).toEqual({ open: true, height: 240 });
+      expect(parseConsole('{"v":1,"open":true,"height":-1}')).toEqual({ open: true, height: 176 });
+      expect(parseConsole('{"v":2,"open":true}')).toEqual({ open: false, height: 176 });
+      expect(parseConsole("junk")).toEqual({ open: false, height: 176 });
    });
 });
 
