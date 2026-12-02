@@ -141,6 +141,17 @@ pub enum Command {
         session_id: SessionId,
         name: String,
     },
+    /// Writes a file-backed panel's source as the user (a canvas note); returns its new hash
+    /// (`FrontendHash`). `name` as for `PanelSourceRead`. Refused (`conflict`) when `base_hash` is set
+    /// and the file's hash is no longer it (empty: the file must not exist); without it the write
+    /// always wins.
+    PanelSourceWrite {
+        session_id: SessionId,
+        name: String,
+        content: String,
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
     /// An app setting (appearance, imported themes): JSON the app owns, null until saved.
     GetAppSetting {
         key: AppSettingKey,

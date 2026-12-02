@@ -6,9 +6,13 @@ import { type CanvasDoc, type CanvasElement, isArrow, type PinAnchor } from "../
 import { fileElements, inputsOf } from "../elements/files";
 import { arrowBounds, arrowGeo, bindable, type Sizes } from "../elements/geometry";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../elements/look";
+import { makeNote, makeTerminal } from "../elements/make";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { fromClipboard, toClipboard } from "./clipboard";
 import { type Tool, UiStore } from "./uiState";
+
+/** Element types with an edit (or interact) mode. */
+const EDITABLE = new Set<CanvasElement["type"]>(["rect", "ellipse", "text", "note", "terminal"]);
 
 /** How far a paste or duplicate is moved from the copied elements, per repeat. */
 const PASTE_STEP = 24;
@@ -78,14 +82,15 @@ export class Board {
       this.ui.set({ tool, ...(tool === "select" ? {} : { selection: [] }) });
    };
 
-   /** Edit mode for a label or text; `key` and `created` when the edit started with a new element. */
+   /**
+    * Edit mode for a label or text, or interact mode for a note or terminal (its content takes the
+    * pointer, wheel and keys; Escape or a click outside leaves). `key` and `created` when the edit
+    * started with a new element.
+    */
    startEditing(id: string, opts: { key?: string; created?: boolean } = {}) {
       const el = this.find(id);
-      if (
-         !el ||
-         !(el.type === "rect" || el.type === "ellipse" || el.type === "text" || isArrow(el))
-      )
-         return;
+      if (!el || !(EDITABLE.has(el.type) || isArrow(el))) return;
+      if (this.ui.get().editing?.id === id) return;
       this.stopEditing();
       this.ui.set({
          editing: { id, key: opts.key ?? newGestureKey("edit"), created: !!opts.created },
@@ -222,6 +227,53 @@ export class Board {
          this.select(els.map((e) => e.id));
       } catch (e) {
          this.notify(`The files could not be added: ${errText(e)}`);
+      }
+   };
+
+   // Notes and terminals, inserted from the toolbar
+
+   /**
+    * A new note at `at` (canvas px): its Markdown file is made in `panels/` first, then the element
+    * (one undo step; undo keeps the file), in interact mode.
+    */
+   insertNote = async (at: Point): Promise<void> => {
+      let path: string;
+      try {
+         path = await this.store.notes.create("");
+      } catch (e) {
+         return this.notify(`The note could not be made: ${errText(e)}`);
+      }
+      const el = makeNote(path, at);
+      if (!this.apply([{ op: "create", element: el }])) return;
+      this.ui.set({ tool: "select" });
+      this.startEditing(el.id);
+   };
+
+   /** A new terminal at `at` (canvas px): a new Terminal tab of the Session, shown on the board. */
+   insertTerminal = async (at: Point): Promise<void> => {
+      let id: number;
+      try {
+         id = await this.store.api.terminalOpen();
+      } catch (e) {
+         return this.notify(`The terminal could not be opened: ${errText(e)}`);
+      }
+      const el = makeTerminal(id, at);
+      if (!this.apply([{ op: "create", element: el }])) return;
+      this.stopEditing();
+      this.ui.set({ tool: "select" });
+      this.select([el.id]);
+   };
+
+   /**
+    * A terminal element whose tab is gone (the app restarted: tabs live while it runs) gets a new
+    * tab. Not an undo step: undo would bring back the dead tab.
+    */
+   restartTerminal = async (id: string): Promise<void> => {
+      try {
+         const terminalId = await this.store.api.terminalOpen();
+         this.apply([{ op: "update", id, patch: { terminalId } }], { undoable: false });
+      } catch (e) {
+         this.notify(`The terminal could not be opened: ${errText(e)}`);
       }
    };
 

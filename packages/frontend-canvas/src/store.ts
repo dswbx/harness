@@ -11,6 +11,7 @@ import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
 import type { CanvasDoc } from "./doc/schema";
 import { UndoHistory } from "./doc/undo";
+import { NoteFiles } from "./notes";
 
 /** The Canvas Document's file, relative to `frontend/`. */
 export const CANVAS_FILE = "canvas.json";
@@ -28,6 +29,16 @@ type CanvasApi = Pick<
    | "frontendReadImage"
    | "addCanvasFiles"
    | "openCanvasFile"
+   | "panelSourceRead"
+   | "panelSourceWrite"
+   | "panelSourceChanged"
+   | "terminalOpen"
+   | "terminalList"
+   | "terminalsChanged"
+   | "terminalAttach"
+   | "terminalInput"
+   | "terminalResize"
+   | "terminalAck"
 >;
 
 /**
@@ -103,11 +114,16 @@ export class CanvasStore {
    private readonly agentListeners = new Set<(g: AgentGroup) => void>();
    /** The absolute path of `frontend/`, known after the first read. */
    private dir: string | null = null;
+   /** The Markdown files of the board's notes (in `panels/`). */
+   readonly notes: NoteFiles;
 
    constructor(
-      private readonly api: CanvasApi,
+      /** The Session: also what terminal elements attach with. */
+      readonly api: CanvasApi,
       private readonly debounceMs = DEBOUNCE_MS,
-   ) {}
+   ) {
+      this.notes = new NoteFiles(api);
+   }
 
    readonly subscribe = (listener: () => void) => {
       this.listeners.add(listener);
@@ -260,6 +276,7 @@ export class CanvasStore {
    /** Stops listening and drops a scheduled write (tests; a store otherwise lives with the webview). */
    dispose() {
       clearTimeout(this.timer);
+      this.notes.dispose();
       void this.unsubscribe?.then((off) => off());
    }
 

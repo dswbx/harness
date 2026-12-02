@@ -35,6 +35,18 @@ impl Harness {
         Ok(CommandResult::PanelSource { content, hash, mtime_ms, path })
     }
 
+    pub(in crate::host) async fn cmd_panel_source_write(
+        &self,
+        session_id: SessionId,
+        name: String,
+        content: String,
+        base_hash: Option<String>,
+    ) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let hash = tokio::task::spawn_blocking(move || session.panel_source_write(&name, &content, base_hash.as_deref())).await??;
+        Ok(CommandResult::FrontendHash { hash })
+    }
+
     pub(in crate::host) fn cmd_get_state(&self, session_id: SessionId) -> anyhow::Result<CommandResult> {
         Ok(CommandResult::State { state: self.session(&session_id)?.state()? })
     }

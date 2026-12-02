@@ -1,5 +1,6 @@
 import type { FrontendAnswer, FrontendRequest } from "@harness/api";
 import { dataUrl, type Shoot } from "@harness/frontend-kit";
+import type { CanvasDoc } from "../doc/schema";
 import type { CanvasStore } from "../store";
 import {
    CANVAS_EDIT,
@@ -15,6 +16,10 @@ import { boundsOf, touches, VIEW_MAX_EDGE, viewArea, viewZoom } from "./area";
 import { EditError, editAnswer, planEdit } from "./edit";
 import { canvasGet } from "./get";
 import { StaticBoard } from "./StaticBoard";
+
+/** The note files on the board. */
+const notePaths = (doc: CanvasDoc) =>
+   doc.elements.flatMap((e) => (e.type === "note" ? [e.path] : []));
 
 /** An image over 5 MB is refused: drawn smaller until it fits under this. */
 const MAX_BYTES = 3_500_000;
@@ -58,15 +63,17 @@ export async function answerCanvas(
       );
    const doc = snap.doc;
    switch (request.tool) {
-      case CANVAS_GET:
+      case CANVAS_GET: {
+         const input = checked<GetInput>(getSchema, request.input, request.tool);
+         // Notes are read first: their absolute path, and their text for `query`.
+         await store.notes.load(notePaths(doc));
          return reply(
-            canvasGet(
-               doc,
-               checked<GetInput>(getSchema, request.input, request.tool),
-               undefined,
-               (p) => store.absPath(p),
-            ),
+            canvasGet(doc, input, undefined, (p) => store.absPath(p), {
+               abs: (p) => store.notes.get(p).abs,
+               text: (p) => store.notes.text(p),
+            }),
          );
+      }
       case CANVAS_EDIT: {
          const ops = (request.input as { ops?: unknown } | null)?.ops;
          if (!Array.isArray(ops) || !ops.length)
@@ -75,9 +82,11 @@ export async function answerCanvas(
             );
          const plan = planEdit(doc, { ops }, request.thread_id);
          checked(editSchema, request.input, request.tool);
+         // New notes' files first: when one cannot be made, the board does not change.
+         for (const n of plan.notes) await store.notes.create(n.markdown, n.path);
          store.apply(plan.ops, { origin: request.thread_id });
          await store.flush();
-         return reply(editAnswer(plan));
+         return reply(editAnswer(plan, (p) => store.notes.get(p).abs));
       }
       case CANVAS_VIEW: {
          const input = checked<ViewInput>(viewSchema, request.input, request.tool);
@@ -90,6 +99,12 @@ export async function answerCanvas(
             ),
          );
          const images = new Map<string, string>();
+         // And the notes' text.
+         const notePathsIn = doc.elements.flatMap((e) =>
+            e.type === "note" && touches(boundsOf(doc, e), area) ? [e.path] : [],
+         );
+         await store.notes.load(notePathsIn);
+         const notes = new Map(notePathsIn.map((p) => [p, store.notes.text(p)]));
          await Promise.all(
             [...paths].map((p) =>
                store.image(p).then(
@@ -100,7 +115,7 @@ export async function answerCanvas(
          );
          let maxEdge = VIEW_MAX_EDGE;
          const draw = () =>
-            shoot(<StaticBoard doc={doc} area={area} zoom={zoom} images={images} />, {
+            shoot(<StaticBoard doc={doc} area={area} zoom={zoom} images={images} notes={notes} />, {
                width: Math.ceil(area.w * zoom) + STAGE_PAD * 2,
                maxEdge,
             });

@@ -22,7 +22,15 @@ import {
    SquareTerminal,
    Type,
 } from "lucide-react";
-import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import {
+   type KeyboardEvent,
+   type RefObject,
+   useEffect,
+   useMemo,
+   useRef,
+   useState,
+   useSyncExternalStore,
+} from "react";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
 import type { CanvasElement } from "../doc/schema";
 import { type Board, useDoc } from "../view/board";
@@ -38,6 +46,7 @@ import {
    finderList,
    finderStore,
    finderTitle,
+   type NoteText,
    shortAge,
 } from "./search";
 
@@ -171,7 +180,11 @@ function FinderPanel({
    onClose: () => void;
 }) {
    const doc = useDoc(board);
-   const rows = useMemo(() => finderList(doc, filter, query), [doc, filter, query]);
+   const noteText = useNoteText(board);
+   const rows = useMemo(
+      () => finderList(doc, filter, query, noteText),
+      [doc, filter, query, noteText],
+   );
    const unread = useUi(board.ui, (s) => s.unread);
    const resolvedList = useUi(board.ui, (s) => s.resolved);
    const resolved = useMemo(() => new Set(resolvedList), [resolvedList]);
@@ -277,7 +290,9 @@ function FinderPanel({
                                        : "text-muted-foreground",
                                  )}
                               />
-                              <span className="min-w-0 flex-1 truncate">{finderTitle(el)}</span>
+                              <span className="min-w-0 flex-1 truncate">
+                                 {finderTitle(el, noteText)}
+                              </span>
                               {count > 0 && (
                                  <span
                                     role="img"
@@ -309,10 +324,26 @@ function FinderPanel({
    );
 }
 
+/**
+ * Notes' text for the search, a new function whenever a note changed (so lists compute again). Reads
+ * the board's notes that are not read yet.
+ */
+function useNoteText(board: Board): NoteText {
+   const notes = board.store.notes;
+   const doc = useDoc(board);
+   useEffect(() => {
+      void notes.load(doc.elements.flatMap((e) => (e.type === "note" ? [e.path] : [])));
+   }, [notes, doc]);
+   const tick = useSyncExternalStore(notes.subscribe, notes.version);
+   // biome-ignore lint/correctness/useExhaustiveDependencies: a new function per change of the notes
+   return useMemo(() => (path: string) => notes.text(path), [notes, tick]);
+}
+
 /** Highlights the elements and pins the search matches. */
 function FinderHighlight({ board, query }: { board: Board; query: string }) {
    const doc = useDoc(board);
-   const hits = useMemo(() => finderHits(doc, query), [doc, query]);
+   const noteText = useNoteText(board);
+   const hits = useMemo(() => finderHits(doc, query, noteText), [doc, query, noteText]);
    if (!hits.length) return null;
    const ids = hits.map((id) => `[data-id="${CSS.escape(id)}"]`);
    const nodes = ids.map((s) => `.harness-canvas .react-flow__node${s}`).join(",");

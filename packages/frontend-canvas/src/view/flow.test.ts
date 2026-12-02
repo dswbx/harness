@@ -19,8 +19,8 @@ describe("toFlow", () => {
          ["t1", "text", 2],
          // a2's loose end: a point node centered on it.
          ["a2::to", "point", 4],
-         ["n1", "placeholder", 5],
-         ["x1", "placeholder", 6],
+         ["n1", "note", 5],
+         ["x1", "terminal", 6],
          ["i1", "image", 7],
          ["f1", "file", 8],
          // Pins are not nodes: the side chat layer draws them.

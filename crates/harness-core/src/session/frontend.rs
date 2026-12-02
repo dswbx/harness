@@ -332,6 +332,25 @@ impl Session {
         Ok(hash(content))
     }
 
+    /// Writes a panel source file as the user, e.g. a canvas note (ADR 0023); `name` is checked as
+    /// for `PanelSourceRead`. Refused (`conflict`) when `base_hash` is set and the file's hash is no
+    /// longer it (empty: the file must not exist). Returns the new hash.
+    pub fn panel_source_write(&self, name: &str, content: &str, base_hash: Option<&str>) -> anyhow::Result<String> {
+        if content.len() as u64 > crate::panels::MAX_BYTES {
+            return Err(crate::error::invalid(format!("source {name:?} would be larger than 1 MB")));
+        }
+        let path = crate::panels::source_path(&self.panels_dir(), name)?;
+        let _guard = self.frontend_write_lock.lock();
+        if let Some(base) = base_hash
+            && base != read_hashed(&path)?.1
+        {
+            return Err(crate::error::conflict(format!("{name} changed elsewhere: reload it")));
+        }
+        std::fs::create_dir_all(crate::fsutil::parent_of(&path)?)?;
+        crate::fsutil::write_atomic(&path, content.as_bytes())?;
+        Ok(hash(content))
+    }
+
     /// A file in `frontend/` and its hash; `(None, "")` when it does not exist. Starts watching
     /// `frontend/` so windows hear of changes (`FrontendFileChanged`).
     pub fn frontend_read_file(&self, rel: &str) -> anyhow::Result<(Option<String>, String)> {

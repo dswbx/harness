@@ -7,7 +7,12 @@ export type TerminalApi = Pick<
 >;
 
 /** Lets the owner of a Terminal body fit it, restart its shell and focus it. */
-export type TerminalHandle = { fit: () => void; restart: () => void; focus: () => void };
+export type TerminalHandle = {
+   fit: () => void;
+   restart: () => void;
+   focus: () => void;
+   blur: () => void;
+};
 
 export type TerminalViewProps = {
    api: TerminalApi;
@@ -22,4 +27,13 @@ export type TerminalViewProps = {
    onShortcut?: (key: "t" | "w" | number) => void;
    /** Classes of the outer box (default: fills its positioned parent, with a small padding). */
    className?: string;
+   /**
+    * The zoom of a CSS transform around it (a canvas), default 1. xterm maps the mouse with its own
+    * cell size, which a transform does not change, so selection is off at any zoom but 1. With
+    * `scale`, xterm draws at `fontSize × scale` inside a box scaled by `1 / scale`: on screen it is
+    * at 1 again. Change it when the zoom stops, not on every frame (it refits).
+    */
+   scale?: number;
+   /** Take the focus when it is shown (default true). */
+   autoFocus?: boolean;
 };

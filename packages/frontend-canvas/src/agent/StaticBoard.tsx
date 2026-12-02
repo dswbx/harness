@@ -1,3 +1,5 @@
+import { baseName } from "@harness/api";
+import { Markdown } from "@harness/frontend-kit";
 import { File, Image, StickyNote, Terminal } from "lucide-react";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { FileCard } from "../elements/FileCard";
@@ -135,6 +137,33 @@ function ImageShot({ el, url }: { el: Extract<CanvasElement, { type: "image" }>;
    return <img src={url} alt="" className="block h-full w-full rounded-sm object-contain" />;
 }
 
+/** A note as on the board: its Markdown in the prompt-box card (a box with its path while unread). */
+function NoteShot({ el, text }: { el: Extract<CanvasElement, { type: "note" }>; text?: string }) {
+   if (text === undefined) return <Placeholder el={el} />;
+   return (
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-card px-3 pt-3 pb-2 shadow-sm dark:border-card">
+         <div className="min-h-0 flex-1 overflow-hidden px-1">
+            <Markdown html className="text-sm">
+               {text}
+            </Markdown>
+         </div>
+         <div className="truncate px-1 pt-1 text-xs text-muted-foreground">{baseName(el.path)}</div>
+      </div>
+   );
+}
+
+/** A terminal: its frame with a label (its output is not drawn). */
+function TerminalShot({ el }: { el: Extract<CanvasElement, { type: "terminal" }> }) {
+   return (
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
+         <div className="flex h-7 shrink-0 items-center gap-1.5 border-b px-3 text-xs text-muted-foreground">
+            <Terminal className="size-3.5" />
+            Terminal {el.terminalId}
+         </div>
+      </div>
+   );
+}
+
 /** A side chat's pin: the marker only, as on the board. */
 function PinMark({ box }: { box: Area }) {
    return (
@@ -147,18 +176,21 @@ function PinMark({ box }: { box: Area }) {
 
 /**
  * `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. `images`:
- * data URLs of the images by path (read before; one missing is drawn as a box with its name).
+ * data URLs of the images by path (read before; one missing is drawn as a box with its name). `notes`:
+ * the notes' Markdown by path (read before; one missing is drawn as a box with its path).
  */
 export function StaticBoard({
    doc,
    area,
    zoom,
    images = new Map(),
+   notes = new Map(),
 }: {
    doc: CanvasDoc;
    area: Area;
    zoom: number;
    images?: ReadonlyMap<string, string>;
+   notes?: ReadonlyMap<string, string | undefined>;
 }) {
    const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
    return (
@@ -198,6 +230,10 @@ export function StaticBoard({
                         <ImageShot el={el} url={images.get(el.path)} />
                      ) : el.type === "file" ? (
                         <FileCard el={el} />
+                     ) : el.type === "note" ? (
+                        <NoteShot el={el} text={notes.get(el.path)} />
+                     ) : el.type === "terminal" ? (
+                        <TerminalShot el={el} />
                      ) : (
                         <Placeholder el={el} />
                      )}

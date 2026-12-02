@@ -134,6 +134,20 @@ export const frontendFilesHandlers = {
       const path = `/Users/mock/.harness-dev/sessions/${cmd.session_id}/panels/${cmd.name}`;
       return { type: "PanelSource", content, hash: mockHash(content), mtime_ms, path };
    },
+   PanelSourceWrite: (mock, cmd) => {
+      mock.session(cmd.session_id);
+      if (!/\.(md|html|json)$/.test(cmd.name) || cmd.name.split("/").some((p) => !p || p === ".."))
+         throw new CommandError("policy_denied", `source "${cmd.name}" is outside panels_dir`);
+      if (cmd.base_hash != null) {
+         const cur =
+            mock.panelFiles.get(cmd.session_id)?.get(cmd.name) ?? MOCK_PANEL_SOURCES[cmd.name];
+         if (cmd.base_hash !== (cur === undefined ? "" : mockHash(cur)))
+            throw new CommandError("conflict", `${cmd.name} changed elsewhere: reload it`);
+      }
+      // As the core's watcher: the change event follows the write.
+      mock.writePanelFile(cmd.session_id, cmd.name, cmd.content);
+      return { type: "FrontendHash", hash: mockHash(cmd.content) };
+   },
    GetState: (mock, cmd) => {
       return { type: "State", state: mock.states.get(cmd.session_id) ?? {} };
    },

@@ -10,13 +10,15 @@ export type ElementData = { el: CanvasElement };
 export type FlowNode = Node<ElementData>;
 export type FlowEdge = Edge<Record<string, never>>;
 
-/** Node types per element type; the types this version does not draw yet get a placeholder. */
+/** Node types per element type; a type this version does not know gets a placeholder. */
 const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    rect: "rect",
    ellipse: "ellipse",
    text: "text",
    image: "image",
    file: "file",
+   note: "note",
+   terminal: "terminal",
 };
 
 const POINT_SEP = "::";

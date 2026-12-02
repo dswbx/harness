@@ -13,16 +13,26 @@ const textOf = (e: Record<string, unknown>) =>
       .filter((v): v is string => typeof v === "string")
       .join("\n");
 
+/** What `canvas_get` knows of note files: absolute path and text, once read. */
+export type NoteLookup = {
+   abs: (path: string) => string | null;
+   text: (path: string) => string | undefined;
+};
+
+const NO_NOTES: NoteLookup = { abs: () => null, text: () => undefined };
+
 /**
  * Answers `canvas_get`: the matching elements as JSON, in z-order (bottom first), cut at `maxChars`.
  * `absPath` turns an image's or file's `path` (relative to `frontend/`) into the file's absolute path,
- * given as `absPath` so the Agent can read it.
+ * given as `absPath` so the Agent can read it. A note gets the absolute path of its Markdown file
+ * from `notes`; `query` also searches the note's text (not given: the Agent reads the file).
  */
 export function canvasGet(
    doc: CanvasDoc,
    input: GetInput,
    maxChars = GET_MAX_CHARS,
    absPath: (path: string) => string | null = () => null,
+   notes: NoteLookup = NO_NOTES,
 ): string {
    let els = doc.elements;
    const missing: string[] = [];
@@ -35,7 +45,9 @@ export function canvasGet(
    if (area) els = els.filter((e) => touches(boundsOf(doc, e), area));
    if (input.query) {
       const q = input.query.toLowerCase();
-      els = els.filter((e) => textOf(e).toLowerCase().includes(q));
+      els = els.filter((e) =>
+         (e.type === "note" ? (notes.text(e.path) ?? "") : textOf(e)).toLowerCase().includes(q),
+      );
    }
 
    const arrowsOf = new Map<string, Pick<ArrowElement, "id" | "from" | "to">[]>();
@@ -52,7 +64,12 @@ export function canvasGet(
    for (const e of els) {
       const arrows = arrowsOf.get(e.id);
       // A pin on an element follows it: its box is where it is now.
-      const abs = e.type === "image" || e.type === "file" ? absPath(e.path) : null;
+      const abs =
+         e.type === "image" || e.type === "file"
+            ? absPath(e.path)
+            : e.type === "note"
+              ? notes.abs(e.path)
+              : null;
       const el =
          e.type === "pin" ? { ...e, ...pinBox(doc, e) } : abs !== null ? { ...e, absPath: abs } : e;
       const item = arrows ? { ...el, arrows } : el;

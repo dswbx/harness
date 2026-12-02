@@ -430,6 +430,7 @@ impl Harness {
             Command::FrontendRead { session_id, path } => self.cmd_frontend_read(session_id, path),
             Command::FrontendReadFile { session_id, path } => self.cmd_frontend_read_file(session_id, path).await,
             Command::PanelSourceRead { session_id, name } => self.cmd_panel_source_read(session_id, name).await,
+            Command::PanelSourceWrite { session_id, name, content, base_hash } => self.cmd_panel_source_write(session_id, name, content, base_hash).await,
             Command::GetAppSetting { key } => self.cmd_get_app_setting(key),
             Command::SetAppSetting { key, value } => self.cmd_set_app_setting(key, value),
             Command::FetchJson { url } => self.cmd_fetch_json(url).await,

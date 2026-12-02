@@ -31,6 +31,7 @@ import { ArrowEdge } from "../elements/ArrowEdge";
 import { arrowBounds, arrowGeo, hitTest } from "../elements/geometry";
 import { STROKE } from "../elements/look";
 import { DEFAULT_SIZE, makeArrow, makeShape, type ShapeType } from "../elements/make";
+import { NoteNode } from "../elements/NoteNode";
 import {
    FileNode,
    GeoNode,
@@ -39,6 +40,7 @@ import {
    PointNode,
    TextNode,
 } from "../elements/nodes";
+import { TerminalNode } from "../elements/TerminalNode";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
 import type { CanvasStore } from "../store";
@@ -47,7 +49,7 @@ import { cameraStore } from "./camera";
 import { FIT_MAX_ZOOM, FIT_PADDING } from "./chrome";
 import { ElementMenu } from "./ElementMenu";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf, pointEnd } from "./flow";
-import { isTyping, shortcutFor } from "./keys";
+import { type Insertable, isTyping, shortcutFor } from "./keys";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
 import { type Tool, useUi } from "./uiState";
@@ -59,6 +61,8 @@ const nodeTypes: NodeTypes = {
    text: TextNode,
    image: ImageNode,
    file: FileNode,
+   note: NoteNode,
+   terminal: TerminalNode,
    point: PointNode,
    placeholder: PlaceholderNode,
 };
@@ -359,6 +363,14 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
       return () => window.removeEventListener("pointerdown", down, true);
    }, [board]);
 
+   // Notes and terminals go in the middle of the view.
+   const insertRef = useRef<(what: Insertable) => void>(() => {});
+   insertRef.current = (what) => {
+      const at = viewCenter(rf, wrap.current);
+      void (what === "note" ? board.insertNote(at) : board.insertTerminal(at));
+   };
+   const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
+
    // Keyboard and clipboard
 
    useEffect(() => {
@@ -392,6 +404,9 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                return;
             case "tool":
                return board.setTool(sc.tool);
+            case "insert":
+               prevent();
+               return insert(sc.what);
             case "delete":
                prevent();
                return board.deleteSelection();
@@ -486,7 +501,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
          document.removeEventListener("copy", copy);
          document.removeEventListener("paste", paste);
       };
-   }, [board, rf]);
+   }, [board, rf, insert]);
 
    // Dropped files. Tauri delivers them to the window as paths (a drop zone, so a drop over the board
    // is not taken by the Master Chat's prompt box); a browser sends an HTML5 drop with bytes.
@@ -627,7 +642,12 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
                <div className="cv-ui pointer-events-none absolute inset-0">
-                  <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
+                  <Toolbar
+                     board={board}
+                     canUndo={snap.canUndo}
+                     canRedo={snap.canRedo}
+                     onInsert={insert}
+                  />
                   <StylePanel board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">
                      <FinderButton board={board} />

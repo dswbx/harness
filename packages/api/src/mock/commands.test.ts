@@ -42,6 +42,12 @@ const table: Record<Command["type"], () => Command> = {
    RemoveMcpServer: () => ({ type: "RemoveMcpServer", server_id: "s" }),
    FrontendRead: () => ({ type: "FrontendRead", session_id: S, path: "a.txt" }),
    PanelSourceRead: () => ({ type: "PanelSourceRead", session_id: S, name: "n" }),
+   PanelSourceWrite: () => ({
+      type: "PanelSourceWrite",
+      session_id: S,
+      name: "n.md",
+      content: "x",
+   }),
    GetAppSetting: () => ({ type: "GetAppSetting", key: "appearance" }),
    SetAppSetting: () => ({ type: "SetAppSetting", key: "appearance", value: {} }),
    AnswerFrontendRequest: () => ({

@@ -155,6 +155,12 @@ export interface SessionApi {
    panelSourceRead(
       name: string,
    ): Promise<{ content: string; hash: string; mtime_ms: number; path: string }>;
+   /**
+    * Writes a panel source file as the user (a canvas note) and returns its new hash. `baseHash`: the
+    * `hash` the caller loaded (`""`: the file must not exist); refused (`conflict`) when the file
+    * changed since. Without it the write always wins.
+    */
+   panelSourceWrite(name: string, content: string, baseHash?: string | null): Promise<string>;
    /** Calls back with the name of each panel source file that changed (once per burst of writes). */
    panelSourceChanged(onChange: (name: string) => void): Promise<Unsubscribe>;
    /** Opens the Session's folder, or `path` in it at `line`, in the user's editor (Settings). */

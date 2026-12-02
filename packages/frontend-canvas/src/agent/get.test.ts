@@ -126,6 +126,28 @@ describe("canvas_get", () => {
       expect(r.cut).toMatch(/^Showing \d of 5 elements/);
    });
 
+   it("gives a note its file's absolute path and finds it by its text", () => {
+      const note: CanvasElement = {
+         ...base,
+         id: "n",
+         type: "note",
+         x: 0,
+         y: 600,
+         w: 320,
+         h: 220,
+         path: "canvas/note-a.md",
+      };
+      const notes = {
+         abs: (p: string) => `/s/panels/${p}`,
+         text: (p: string) => (p === "canvas/note-a.md" ? "# Ferry times" : undefined),
+      };
+      const d = { ...doc, elements: [...doc.elements, note] };
+      const r = JSON.parse(canvasGet(d, { query: "ferry" }, undefined, undefined, notes));
+      expect(r.elements).toEqual([{ ...note, absPath: "/s/panels/canvas/note-a.md" }]);
+      // Without the text (not read), a note is not found by a query.
+      expect(JSON.parse(canvasGet(d, { query: "ferry" })).matched).toBe(0);
+   });
+
    it("its schema refuses unknown or wrong arguments", () => {
       expect(getSchema.validate({ ids: ["a"], query: "x" }).valid).toBe(true);
       expect(getSchema.validate({ idz: ["a"] }).valid).toBe(false);

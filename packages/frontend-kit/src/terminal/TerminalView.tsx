@@ -56,20 +56,27 @@ export default function TerminalView({
    onActivity,
    onShortcut,
    className,
+   scale = 1,
+   autoFocus = true,
 }: TerminalViewProps) {
    const host = useRef<HTMLDivElement>(null);
    const handle = useRef<TerminalHandle | null>(null);
    const visibleRef = useRef(visible);
    visibleRef.current = visible;
+   const scaleRef = useRef(scale);
+   scaleRef.current = scale;
+   /** Sets the font for `scaleRef` and fits (the effect below calls it when `scale` changes). */
+   const rescale = useRef<() => void>(() => {});
    const onShortcutRef = useRef(onShortcut);
    onShortcutRef.current = onShortcut;
 
+   // biome-ignore lint/correctness/useExhaustiveDependencies: one xterm per tab: owners pass stable `onHandle` and `onActivity`
    useEffect(() => {
       const el = host.current!;
       // xterm measures the font once per change: start on the system mono until a web font has loaded (`restyle`).
       const initial = fontFrom(el);
       const t = new Terminal({
-         fontSize: initial.fontSize,
+         fontSize: initial.fontSize * scaleRef.current,
          fontFamily: document.fonts.check(`${initial.fontSize}px ${initial.fontFamily}`)
             ? initial.fontFamily
             : "ui-monospace, monospace",
@@ -169,7 +176,7 @@ export default function TerminalView({
          t.reset();
          attach();
       };
-      handle.current = { fit, restart, focus: () => t.focus() };
+      handle.current = { fit, restart, focus: () => t.focus(), blur: () => t.blur() };
       onHandle?.(id, handle.current);
       attach();
 
@@ -226,20 +233,28 @@ export default function TerminalView({
       });
       ro.observe(el);
       // Appearance changes set tokens on <html>. A web font is measured only once loaded, so wait for it.
+      // The font size is the Appearance's times `scale` (see `TerminalViewProps.scale`).
+      let baseSize = initial.fontSize;
       const restyle = () => {
          t.options.theme = themeFrom(el);
          const font = fontFrom(el);
-         if (font.fontFamily === t.options.fontFamily && font.fontSize === t.options.fontSize)
-            return;
+         const size = font.fontSize * scaleRef.current;
+         if (font.fontFamily === t.options.fontFamily && size === t.options.fontSize) return;
          void document.fonts
             .load(`${font.fontSize}px ${font.fontFamily}`)
             .catch(() => {})
             .then(() => {
                if (disposed) return;
+               baseSize = font.fontSize;
                t.options.fontFamily = font.fontFamily;
-               t.options.fontSize = font.fontSize;
+               t.options.fontSize = baseSize * scaleRef.current;
                fit();
             });
+      };
+      rescale.current = () => {
+         const size = baseSize * scaleRef.current;
+         if (t.options.fontSize !== size) t.options.fontSize = size;
+         fit();
       };
       restyle();
       const mo = new MutationObserver(restyle);
@@ -264,14 +279,17 @@ export default function TerminalView({
          handle.current = null;
          t.dispose();
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [api, id]);
 
+   // biome-ignore lint/correctness/useExhaustiveDependencies: on show only, not when `autoFocus` changes
    useEffect(() => {
       if (!visible || !handle.current) return;
       handle.current.fit();
-      handle.current.focus();
+      if (autoFocus) handle.current.focus();
    }, [visible]);
+
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `rescale` reads the new `scale`
+   useEffect(() => rescale.current(), [scale]);
 
    return (
       <div
@@ -280,7 +298,20 @@ export default function TerminalView({
             !visible && "pointer-events-none invisible",
          )}
       >
-         <div ref={host} className="h-full w-full" />
+         <div
+            ref={host}
+            className="h-full w-full"
+            style={
+               scale === 1
+                  ? undefined
+                  : {
+                       width: `${scale * 100}%`,
+                       height: `${scale * 100}%`,
+                       transform: `scale(${1 / scale})`,
+                       transformOrigin: "0 0",
+                    }
+            }
+         />
       </div>
    );
 }

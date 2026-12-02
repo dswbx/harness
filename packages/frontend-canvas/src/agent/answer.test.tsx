@@ -145,6 +145,35 @@ describe("canvas tools through the store", () => {
       expect(drawn!.textContent).toContain("route.pdf");
    });
 
+   it("canvas_edit makes a note's file first; canvas_get gives its path; canvas_view draws its text", async () => {
+      const r = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: [{ op: "create", type: "note", ref: "n", x: 0, y: 200, markdown: "# Ferry" }],
+            })
+         ).text!,
+      );
+      const id = r.refs.n as string;
+      const { path, absPath } = r.notes[id];
+      expect(mock.panelFiles.get(sid)?.get(path)).toBe("# Ferry");
+      expect(absPath).toBe(`/Users/mock/.harness-dev/sessions/${sid}/panels/${path}`);
+      expect(fileDoc()?.elements.find((e) => e.id === id)).toMatchObject({ type: "note", path });
+
+      // The Agent edits the file: canvas_get finds it by the new text.
+      mock.writePanelFile(sid, path, "# Ferry\n\nLeaves at 9");
+      await waitFor(() => expect(store.notes.text(path)).toContain("Leaves at 9"));
+      const got = JSON.parse((await ask("canvas_get", { query: "leaves at" })).text!);
+      expect(got.elements).toMatchObject([{ id, path, absPath }]);
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = render(content as ReactNode).container;
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      };
+      await ask("canvas_view", { ids: [id] }, shoot);
+      expect(drawn!.textContent).toContain("Leaves at 9");
+   });
+
    it("refuses while the board file is broken", async () => {
       mock.frontendFiles.get(sid)!.set(CANVAS_FILE, "{nope");
       await expect(ask("canvas_get", {})).rejects.toThrow(/cannot be used \(broken\)/);

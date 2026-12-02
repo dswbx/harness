@@ -71,3 +71,34 @@ export function makeArrow(from: ArrowEnd, to: ArrowEnd, st: StyleDefaults): Arro
       label: "",
    };
 }
+
+/** Size of a new note and a new terminal. */
+export const NOTE_SIZE: [number, number] = [320, 220];
+export const TERMINAL_SIZE: [number, number] = [560, 340];
+
+/** A new note centered on `at`, showing the Markdown file at `path` (relative to `panels/`). */
+export function makeNote(
+   path: string,
+   at: { x: number; y: number },
+   createdBy = "user",
+): CanvasElement {
+   const [w, h] = NOTE_SIZE;
+   return {
+      ...base("note", Math.round(at.x - w / 2), Math.round(at.y - h / 2), w, h),
+      createdBy,
+      type: "note",
+      style: {},
+      path,
+   };
+}
+
+/** A new terminal centered on `at`, showing the Session's Terminal tab `terminalId`. */
+export function makeTerminal(terminalId: number, at: { x: number; y: number }): CanvasElement {
+   const [w, h] = TERMINAL_SIZE;
+   return {
+      ...base("terminal", Math.round(at.x - w / 2), Math.round(at.y - h / 2), w, h),
+      type: "terminal",
+      style: {},
+      terminalId,
+   };
+}

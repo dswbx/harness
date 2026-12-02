@@ -88,6 +88,10 @@ Work happens in these folders:
   - Transcript: `Transcript` (one Thread, rows computed), `TranscriptList` (rows given), `Row`, `useThreadRows(items, inline)`. `TranscriptSlots` adds Frontend parts: `frontendTool` (chat: `render_ui`) and `AnchoredText` (chat: Inline Thread anchors). `inline` hides rows and gives Frontend Tool views.
   - `PromptBox` takes `PromptThreadState` (the fields it reads), not `ChatState`. `MarkdownEditor` comes from the kit; chat still lends it to the host.
   - Stayed in chat: the `render_ui` split (`renderUiOf`) and chat's wiring (`features/conversation/MessageList.tsx`: `useRows`, `useChatSlots`), `uiFormats`, `collectArtifacts`, SelectionComment, PlanPanel, DiffPanel, the tasks feature. The reducer tests (golden, equivalence, freeze, bench) and the row and stream benches also stayed: they fold through chat's reducer, which adds chat's `render_ui` decoder, and the kit must not import chat. The golden snapshot did not change.
+- Built (step 9, move 5):
+  - Kit `terminal/`: `TerminalView` (one Terminal tab's xterm, no panel; lazy, so xterm.js stays out of the main chunk), `TerminalApi`, `TerminalHandle` (now with `blur`), and the Option-is-Meta setting. The xterm packages moved to the kit's `package.json`.
+  - Chat keeps `TerminalPanel` (tabs, header, restart) on top of it. `onShortcut` (Cmd+T, Cmd+W, Cmd+1..9) is optional: without it, xterm gets those keys.
+  - For the canvas: `scale` (draw at `fontSize × scale` in a box scaled by `1 / scale`) and `autoFocus` (default true, as chat needs).
 
 ## 4. Canvas Document
 
@@ -143,6 +147,17 @@ Work happens in these folders:
   - Camera per Session: storage key `harness.canvas.view.{session}`.
   - Copy and paste: JSON text `{ "harness-canvas": 1, elements }` on the clipboard. Pins are not copied.
   - The browser mock has a canvas Session, "Trip board" (`mock-canvas`). The mock keeps files in memory: a page reload resets the board.
+- Built (step 9, note and terminal):
+  - Interact mode is the board's edit mode (`ui.editing`) for `note` and `terminal`: double-click or Enter enters, Escape (also Cmd+Enter) or a press outside leaves. While active, the content has `nodrag nowheel nopan` and the node does not drag; while not, a cover layer takes the pointer. In a terminal, Escape leaves interact mode, so a program that needs Escape (vim) does not get it.
+  - Toolbar: Note (M) and Terminal (K) after the tools. Each puts one in the middle of the view.
+  - `note` (`elements/NoteNode.tsx`): the prompt box's card. Outside interact mode, the kit's `Markdown` (raw HTML sanitized, as for panels); inside, the kit's `MarkdownEditor` in a `ScrollArea`, with the caret at the end.
+  - `notes.ts` (`NoteFiles`, one per `CanvasStore`): reads with `PanelSourceRead`, writes the user's edits 300 ms after the last change with the new core command `PanelSourceWrite` (`base_hash` as for `FrontendWrite`; `""`: the file must not exist), and reads again on `PanelSourceChanged`. Unsaved edits win until they are written. A write refused with `conflict` (the Agent wrote first) reloads the file: the Agent's text wins, and the footer says so. A change from outside reloads an open editor (`version`).
+  - A new note is a file `panels/canvas/note-<time><random>.md`, made before the element (one undo step). Deleting the element, or undoing its creation, keeps the file. A missing file shows a message; typing makes it again.
+  - `terminal` (`elements/TerminalNode.tsx`): a new Session Terminal tab (`terminalOpen`), drawn by the kit's `TerminalView` with `scale` set to the board's zoom once the zoom has not changed for 150 ms. Interact mode focuses xterm; leaving it blurs xterm. Deleting the element does not close the tab (undo brings it back). Tabs live while the app runs: when the element's tab is gone, the element offers "Start a new shell" (a new tab, not an undo step).
+  - Copy, paste and duplicate copy the element: the copy shows the same file or the same shell.
+  - Agent: `canvas_get` gives a note `absPath` (its file), and `query` searches the note's text. `canvas_edit` creates a note (`type: "note"`, optional `markdown`; the file is made first, and the answer gives `notes: {id: {path, absPath}}`) and moves or resizes notes and terminals with `update`; it does not create terminals. `canvas_view` draws a note's text and a terminal's frame (no output).
+  - Finder: a note is found by its text once read, and its row title is its first line.
+  - Fixes found on the way: in dev (StrictMode), `CanvasRequest` answered each request twice, so a `canvas_edit` applied twice. The browser mock was made twice, so the `window.__harnessMock*` hooks went to the unused one.
 
 ## 6. Master chat
 
@@ -182,7 +197,7 @@ Work happens in these folders:
   - `canvas_get({ ids?, area?, query? })`: elements with their measured sizes, plus pins with their thread ids.
   - `canvas_edit({ ops })`: checked against the schema and applied as one undo group. Returns the new ids.
   - `canvas_view({ area | ids })`: an image of the area, using the capture approach in `explorations/2026-11-04-artifact-image-capture.md`.
-- Notes: a `note` element's markdown is a file in `panels/`, so the agent edits it with its normal Edit tool (ADR 0023). `PanelSourceChanged` updates the board.
+- Notes: a `note` element's markdown is a file in `panels/`, so the agent edits it with its normal Edit tool (ADR 0023). `PanelSourceChanged` updates the board. Built in step 9 (see section 5).
 - `instructions.md` (short): the element types, that positions are canvas px, that the tools exist, and to prefer ops over full rewrites.
 - `crates/harness-core/prompts/harness.md`: no change, unless the panel wording does not fit the canvas.
 - Built (step 5):

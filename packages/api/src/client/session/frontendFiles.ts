@@ -13,6 +13,7 @@ type FrontendFiles = Pick<
    | "addCanvasFiles"
    | "openCanvasFile"
    | "panelSourceRead"
+   | "panelSourceWrite"
    | "panelSourceChanged"
    | "getState"
    | "patchState"
@@ -40,6 +41,14 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
       );
       return { content: r.content, hash: r.hash, mtime_ms: r.mtime_ms, path: r.path };
    },
+   panelSourceWrite: async (name, content, baseHash = null) =>
+      (
+         await expectResult(
+            transport,
+            { type: "PanelSourceWrite", session_id: sessionId, name, content, base_hash: baseHash },
+            "FrontendHash",
+         )
+      ).hash,
    panelSourceChanged: (onChange) =>
       transport.subscribeApp(
          (e) => e.type === "PanelSourceChanged" && e.session_id === sessionId && onChange(e.name),

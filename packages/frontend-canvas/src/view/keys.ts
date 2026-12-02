@@ -14,8 +14,14 @@ export const TOOL_KEYS: Record<string, Tool> = {
    l: "area",
 };
 
+/** What the toolbar inserts (not tools: one press puts one in the middle of the view). */
+export type Insertable = "note" | "terminal";
+
+export const INSERT_KEYS: Record<string, Insertable> = { m: "note", k: "terminal" };
+
 export type Shortcut =
    | { kind: "tool"; tool: Tool }
+   | { kind: "insert"; what: Insertable }
    | {
         kind:
            | "delete"
@@ -83,7 +89,9 @@ export function shortcutFor(e: KeyLike, editing: boolean): Shortcut | null {
    if (e.key === "]") return { kind: "front" };
    if (e.key === "[") return { kind: "back" };
    const tool = TOOL_KEYS[k];
-   return tool ? { kind: "tool", tool } : null;
+   if (tool) return { kind: "tool", tool };
+   const what = INSERT_KEYS[k];
+   return what ? { kind: "insert", what } : null;
 }
 
 /** ⌘F (Ctrl+F): opens the Finder, also while the user types (as ⌘J opens the Master Chat). */

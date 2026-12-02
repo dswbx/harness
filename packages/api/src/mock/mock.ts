@@ -157,13 +157,8 @@ export class MockTransport implements Transport {
       if (typeof window !== "undefined") {
          window.__harnessMockFrontendRequest = (sessionId, tool, input, threadId) =>
             this.frontendRequest(sessionId, tool, input, threadId);
-         window.__harnessMockPanelWrite = (sessionId, name, content) => {
-            const m = this.panelFiles.get(sessionId) ?? new Map<string, string>();
-            m.set(name, content);
-            this.panelFiles.set(sessionId, m);
-            this.panelMtimes.set(`${sessionId}/${name}`, Date.now());
-            this.emitApp({ type: "PanelSourceChanged", session_id: sessionId, name });
-         };
+         window.__harnessMockPanelWrite = (sessionId, name, content) =>
+            this.writePanelFile(sessionId, name, content);
          window.__harnessMockFrontendWrite = (sessionId, path, content) =>
             this.writeFrontendFile(sessionId, path, content);
          window.__harnessMockSharedWrite = (id, content) => {
@@ -318,6 +313,15 @@ export class MockTransport implements Transport {
          c: Command,
       ) => Promise<CommandResult> | CommandResult;
       return handle(this, cmd);
+   }
+
+   /** Writes a panel source file, as the Agent's Write tool or `PanelSourceWrite` would; the watcher's event follows. @internal */
+   writePanelFile(sessionId: string, name: string, content: string) {
+      const m = this.panelFiles.get(sessionId) ?? new Map<string, string>();
+      m.set(name, content);
+      this.panelFiles.set(sessionId, m);
+      this.panelMtimes.set(`${sessionId}/${name}`, Date.now());
+      this.emitApp({ type: "PanelSourceChanged", session_id: sessionId, name });
    }
 
    /**

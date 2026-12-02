@@ -28,8 +28,14 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** The text a search looks at: labels, text boxes, arrow labels, a pin's title (v1: shapes and text only). */
-function searchText(el: CanvasElement): string {
+/** A note's Markdown by its path, when this window has read it. */
+export type NoteText = (path: string) => string | undefined;
+
+/**
+ * The text a search looks at: labels, text boxes, arrow labels, a pin's title and a note's Markdown
+ * (once read). Not file names or terminal output.
+ */
+function searchText(el: CanvasElement, noteText?: NoteText): string {
    switch (el.type) {
       case "rect":
       case "ellipse":
@@ -39,15 +45,17 @@ function searchText(el: CanvasElement): string {
          return el.text;
       case "pin":
          return el.title;
+      case "note":
+         return noteText?.(el.path) ?? "";
       default:
          return "";
    }
 }
 
 /** Whether `el` matches the search `query`: case-insensitive, an empty query matches all. */
-export function finderMatches(el: CanvasElement, query: string): boolean {
+export function finderMatches(el: CanvasElement, query: string, noteText?: NoteText): boolean {
    const q = query.trim().toLowerCase();
-   return !q || searchText(el).toLowerCase().includes(q);
+   return !q || searchText(el, noteText).toLowerCase().includes(q);
 }
 
 const inFilter = (el: CanvasElement, filter: FinderFilter) =>
@@ -57,25 +65,39 @@ const inFilter = (el: CanvasElement, filter: FinderFilter) =>
  * The Finder's rows: the elements in `filter` that match `query`, newest first by `createdAt` (the same
  * time: the one on top of the board first).
  */
-export function finderList(doc: CanvasDoc, filter: FinderFilter, query: string): CanvasElement[] {
+export function finderList(
+   doc: CanvasDoc,
+   filter: FinderFilter,
+   query: string,
+   noteText?: NoteText,
+): CanvasElement[] {
    return doc.elements
       .map((el, z) => ({ el, z }))
-      .filter(({ el }) => inFilter(el, filter) && finderMatches(el, query))
+      .filter(({ el }) => inFilter(el, filter) && finderMatches(el, query, noteText))
       .sort((a, b) => b.el.createdAt - a.el.createdAt || b.z - a.z)
       .map(({ el }) => el);
 }
 
 /** The ids of the elements a search matches (for the board's highlight); none for an empty query. */
-export function finderHits(doc: CanvasDoc, query: string): string[] {
+export function finderHits(doc: CanvasDoc, query: string, noteText?: NoteText): string[] {
    if (!query.trim()) return [];
-   return doc.elements.filter((el) => finderMatches(el, query)).map((el) => el.id);
+   return doc.elements.filter((el) => finderMatches(el, query, noteText)).map((el) => el.id);
 }
 
+/** A note's first line of text, without Markdown marks at its start (`# `, `- `, `> `). */
+const firstLine = (md: string) =>
+   md
+      .split("\n")
+      .map((l) => l.replace(/^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|>\s*|\d+[.)]\s+)/, "").trim())
+      .find(Boolean) ?? "";
+
 /** A row's title: the element's text on one line, else its name or type. */
-export function finderTitle(el: CanvasElement): string {
+export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
    let text: string;
    switch (el.type) {
       case "note":
+         text = firstLine(noteText?.(el.path) ?? "") || baseName(el.path);
+         break;
       case "image":
          text = baseName(el.path);
          break;

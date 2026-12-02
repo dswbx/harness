@@ -151,6 +151,42 @@ describe("canvas_edit", () => {
       }
    });
 
+   it("creates a note with its file to make, and moves notes and terminals but not their content", () => {
+      const p = plan([
+         { op: "create", type: "note", ref: "n", x: 0, y: 300, markdown: "# Plan" },
+         { op: "update", id: "n", set: { w: 400 } },
+      ]);
+      expect(p.notes).toHaveLength(1);
+      const { path, markdown } = p.notes[0]!;
+      expect(markdown).toBe("# Plan");
+      expect(path).toMatch(/^canvas\/note-[a-z0-9]+\.md$/);
+      const d = applyOps(doc, p.ops).doc;
+      expect(find(d, p.created[0]!.id)).toMatchObject({
+         type: "note",
+         path,
+         x: 0,
+         y: 300,
+         w: 400,
+         h: 220,
+         createdBy: "thread-1",
+      });
+      expect(JSON.parse(editAnswer(p, (x) => `/s/panels/${x}`)).notes).toEqual({
+         [p.created[0]!.id]: { path, absPath: `/s/panels/${path}` },
+      });
+      expect(() => plan([{ op: "create", type: "rect", x: 0, y: 0, markdown: "x" }])).toThrow(
+         /markdown is for notes/,
+      );
+      expect(() => plan([{ op: "create", type: "note", x: 0, y: 0, label: "x" }])).toThrow(
+         /label cannot be set on a note/,
+      );
+      expect(
+         editSchema.validate({ ops: [{ op: "create", type: "terminal", x: 0, y: 0 }] }).valid,
+      ).toBe(false);
+      expect(
+         editSchema.validate({ ops: [{ op: "update", id: "n", set: { markdown: "x" } }] }).valid,
+      ).toBe(false);
+   });
+
    it("its schema (what the core checks) takes every op shape and refuses others", () => {
       const ok = {
          ops: [

@@ -1,20 +1,16 @@
 import { cn } from "@harness/ui";
-import { Handle, type NodeProps, NodeResizeControl, NodeResizer, Position } from "@xyflow/react";
-import { File, ImageOff, StickyNote, Terminal } from "lucide-react";
+import { type NodeProps, NodeResizeControl, NodeResizer } from "@xyflow/react";
+import { File, ImageOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CanvasElement } from "../doc/schema";
-import { type Board, newGestureKey, useBoard } from "../view/board";
+import { type Board, useBoard } from "../view/board";
 import type { FlowNode } from "../view/flow";
 import { useUi } from "../view/uiState";
 import { EditableText } from "./EditableText";
 import { FileCard } from "./FileCard";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "./look";
 import { TEXT_PAD } from "./make";
-
-/** An edge needs a handle on the nodes at both ends. This one is invisible and not connectable. */
-const HiddenHandle = () => (
-   <Handle type="source" position={Position.Top} isConnectable={false} className="cv-handle" />
-);
+import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
 
 function useNodeUi(board: Board, id: string) {
    const editing = useUi(board.ui, (s) => s.editing?.id === id);
@@ -22,18 +18,6 @@ function useNodeUi(board: Board, id: string) {
    const hover = useUi(board.ui, (s) => s.hoverTarget === id);
    return { editing, single, hover };
 }
-
-/** A resize is one undo step: a new key while it lasts (the board reads it from `ui`). */
-const resizeGesture = (board: Board) => ({
-   onResizeStart: () => board.ui.set({ gesture: newGestureKey("resize") }),
-   onResizeEnd: () => board.ui.set({ gesture: null }),
-});
-
-const resizerLook = {
-   color: "var(--cv-sel)",
-   handleClassName: "cv-resize",
-   lineClassName: "cv-line",
-};
 
 export function GeoNode({ id, data, selected }: NodeProps<FlowNode>) {
    const board = useBoard();
@@ -214,18 +198,15 @@ export function FileNode({ data }: NodeProps<FlowNode>) {
    );
 }
 
-const PLACEHOLDER_ICON = { note: StickyNote, terminal: Terminal } as const;
-
-/** Element types this version does not draw yet (note, terminal): a labeled box. */
+/** An element type this version does not know (a newer build wrote it): a labeled box. */
 export function PlaceholderNode({ data }: NodeProps<FlowNode>) {
    const el = data.el;
-   const Icon = PLACEHOLDER_ICON[el.type as keyof typeof PLACEHOLDER_ICON] ?? File;
    const name =
       "name" in el ? el.name : "title" in el ? el.title : "path" in el ? el.path : el.type;
    return (
       <div className="flex h-full w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-2 text-xs text-muted-foreground">
          <HiddenHandle />
-         <Icon className="size-4 shrink-0" />
+         <File className="size-4 shrink-0" />
          <span className="truncate">{name}</span>
       </div>
    );

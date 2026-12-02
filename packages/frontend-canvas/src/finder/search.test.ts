@@ -116,6 +116,23 @@ describe("finderTitle", () => {
    });
 });
 
+describe("notes in the Finder", () => {
+   const note: CanvasElement = { ...base("n", 9), type: "note", path: "canvas/note-a.md" };
+   const texts: Record<string, string> = { "canvas/note-a.md": "\n## Snacks\n\n- [ ] trail mix" };
+   const noteText = (p: string) => texts[p];
+
+   it("are found by their Markdown once it was read, and titled by its first line", () => {
+      const d: CanvasDoc = { version: 1, elements: [rect("r", "Tent", 1), note] };
+      expect(finderMatches(note, "TRAIL", noteText)).toBe(true);
+      expect(finderMatches(note, "trail")).toBe(false);
+      expect(finderList(d, "elements", "trail", noteText).map((e) => e.id)).toEqual(["n"]);
+      expect(finderHits(d, "mix", noteText)).toEqual(["n"]);
+      expect(finderTitle(note, noteText)).toBe("Snacks");
+      // Not read yet: the file name.
+      expect(finderTitle(note)).toBe("note-a.md");
+   });
+});
+
 describe("finderBox", () => {
    it("is the element's box, measured sizes first", () => {
       expect(finderBox(doc, doc.elements[0]!)).toEqual({ x: 0, y: 0, w: 100, h: 50 });

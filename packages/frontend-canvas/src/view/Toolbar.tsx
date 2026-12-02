@@ -7,11 +7,14 @@ import {
    Redo2,
    Square,
    SquareDashedMousePointer,
+   SquareTerminal,
+   StickyNote,
    Type,
    Undo2,
 } from "lucide-react";
 import type { Board } from "./board";
 import { PANEL } from "./chrome";
+import type { Insertable } from "./keys";
 import { type Tool, useUi } from "./uiState";
 
 const TOOLS: [Tool, string, string, typeof Hand][] = [
@@ -24,6 +27,11 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["area", "Side chat on an area", "L", SquareDashedMousePointer],
 ];
 
+const INSERTS: [Insertable, string, string, typeof Hand][] = [
+   ["note", "Note", "M", StickyNote],
+   ["terminal", "Terminal", "K", SquareTerminal],
+];
+
 // The tooltip sets `data-state` on its trigger: the selected look keys on `aria-checked`.
 const ITEM =
    "size-8 rounded-lg px-0 [&_svg]:size-[18px] aria-checked:bg-[var(--cv-sel)] aria-checked:text-white aria-checked:hover:text-white";
@@ -32,10 +40,13 @@ export function Toolbar({
    board,
    canUndo,
    canRedo,
+   onInsert,
 }: {
    board: Board;
    canUndo: boolean;
    canRedo: boolean;
+   /** Puts a note or a terminal in the middle of the view. */
+   onInsert: (what: Insertable) => void;
 }) {
    const tool = useUi(board.ui, (s) => s.tool);
    return (
@@ -62,6 +73,20 @@ export function Toolbar({
                </Tooltip>
             ))}
          </ToggleGroup>
+         <span className="mx-1 h-6 w-px bg-border" />
+         {INSERTS.map(([what, label, key, Icon]) => (
+            <Tooltip key={what} content={label} shortcut={[key]} side="bottom">
+               <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={label}
+                  className="size-8 rounded-lg text-muted-foreground [&_svg]:size-[18px]"
+                  onClick={() => onInsert(what)}
+               >
+                  <Icon />
+               </Button>
+            </Tooltip>
+         ))}
          <span className="mx-1 h-6 w-px bg-border" />
          <Tooltip content="Undo" shortcut={["⌘", "Z"]} side="bottom">
             <Button

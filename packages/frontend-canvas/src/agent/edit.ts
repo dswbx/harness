@@ -4,7 +4,8 @@ import { applyOp, type Op, OpError } from "../doc/ops";
 import type { ArrowEnd, CanvasDoc, CanvasElement } from "../doc/schema";
 import { arrowBounds, arrowGeo } from "../elements/geometry";
 import { FONT, LEADING, STROKE, styleOf } from "../elements/look";
-import { DEFAULT_SIZE, newId, TEXT_PAD } from "../elements/make";
+import { DEFAULT_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../elements/make";
+import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";
 
 /** A `canvas_edit` call that cannot apply: nothing changed. */
@@ -22,6 +23,8 @@ export type EditPlan = {
    created: { ref?: string; id: string; type: string }[];
    /** What changed, e.g. "+2 elements, moved 1". */
    summary: string;
+   /** Note files to make (in `panels/`) before the ops apply. */
+   notes: { path: string; markdown: string }[];
 };
 
 /** Fields an op may set, per element type (all types: x, y, w, h, style). */
@@ -30,6 +33,9 @@ const TYPE_FIELDS: Record<string, string[]> = {
    ellipse: ["label"],
    text: ["text", "fontSize", "weight", "align"],
    arrow: ["label", "bend", "heads"],
+   // A note's text is its file (edited with file tools); a terminal is the user's shell.
+   note: [],
+   terminal: [],
 };
 const BOX = ["x", "y", "w", "h", "style"];
 const SET_FIELDS = Object.keys(EDIT_OPS.update.properties.set.properties);
@@ -65,6 +71,7 @@ export function planEdit(
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
+   const notes: EditPlan["notes"] = [];
    const ops: Op[] = [];
    let cur = doc;
    const id = (x: string) => refs.get(x) ?? x;
@@ -91,6 +98,8 @@ export function planEdit(
          case "create": {
             const o = op as Record<string, unknown> & typeof op;
             allowed(op.type, o, SET_FIELDS);
+            if (op.markdown !== undefined && op.type !== "note")
+               fail(`markdown is for notes, not a ${op.type}`);
             if (op.ref !== undefined) {
                if (refs.has(op.ref)) fail(`ref ${op.ref} is used twice`);
                if (cur.elements.some((e) => e.id === op.ref))
@@ -127,7 +136,19 @@ export function planEdit(
             } else {
                if (op.from || op.to) fail(`from and to are for arrows, not a ${op.type}`);
                if (op.x === undefined || op.y === undefined) fail(`a ${op.type} needs x and y`);
-               if (op.type === "text") {
+               if (op.type === "note") {
+                  const path = newNotePath();
+                  notes.push({ path, markdown: op.markdown ?? "" });
+                  el = {
+                     ...base,
+                     type: "note",
+                     x: op.x!,
+                     y: op.y!,
+                     w: op.w ?? NOTE_SIZE[0],
+                     h: op.h ?? NOTE_SIZE[1],
+                     path,
+                  };
+               } else if (op.type === "text") {
                   const text = op.text ?? "";
                   const fontSize = op.fontSize ?? FONT.m;
                   el = {
@@ -228,15 +249,28 @@ export function planEdit(
       ops.push(...step);
    }
    const summary = receiptLabel(countChanges(ops))?.replace(/^Canvas: /, "") ?? "no change";
-   return { ops, created, summary };
+   return { ops, created, summary, notes };
 }
 
-/** The answer to the Agent: new ids by ref, and what changed. */
-export function editAnswer(plan: EditPlan): string {
+/**
+ * The answer to the Agent: new ids by ref, what changed, and the files of new notes (relative to
+ * `panels/`, and absolute when known) by id.
+ */
+export function editAnswer(
+   plan: EditPlan,
+   absNote: (path: string) => string | null = () => null,
+): string {
    const refs = Object.fromEntries(plan.created.filter((c) => c.ref).map((c) => [c.ref, c.id]));
+   const noteIds = plan.ops.flatMap((o) =>
+      o.op === "create" && o.element.type === "note" ? [[o.element.id, o.element.path]] : [],
+   );
+   const notes = Object.fromEntries(
+      noteIds.map(([id, path]) => [id, { path, absPath: absNote(path!) ?? undefined }]),
+   );
    return JSON.stringify({
       summary: plan.summary,
       ...(Object.keys(refs).length ? { refs } : {}),
       created: plan.created.map((c) => c.id),
+      ...(noteIds.length ? { notes } : {}),
    });
 }

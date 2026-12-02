@@ -51,9 +51,11 @@ const fields = {
 export const EDIT_OPS = {
    create: s.strictObject({
       op: s.literal("create"),
-      type: s.string({ enum: ["rect", "ellipse", "text", "arrow"] }),
+      type: s.string({ enum: ["rect", "ellipse", "text", "arrow", "note"] }),
       ref: id().optional(),
       ...fields,
+      /** A note's first Markdown (its file is made with it). */
+      markdown: s.string().optional(),
       from: end.optional(),
       to: end.optional(),
       index: s.integer({ minimum: 0 }).optional(),
@@ -102,7 +104,8 @@ export const frontendTools: {
          "Read the board as JSON. No arguments: all elements (cut when the board is large; the result says so). " +
          "`ids`: these elements. `area` {x, y, w, h}: elements inside or touching it. `query`: elements whose text, label or title contains it (any case). Given filters all apply. " +
          "Each element has all its fields, `measured` (its size on screen, when known) and `arrows` (arrows bound to it: id, from, to). Pins are side chats: `threadId` is their Thread. " +
-         "Images and files the user dropped on the board have `absPath`: the copied file, read it there.",
+         "Images and files the user dropped on the board have `absPath`: the copied file, read it there. " +
+         "A note's Markdown is a file: `path` (in panels_dir) and `absPath`; read and change it with your file tools. A terminal is one of the user's shells (`terminalId`); its output is not given.",
       schema: getSchema,
       replies: true,
    },
@@ -110,8 +113,9 @@ export const frontendTools: {
       name: CANVAS_EDIT,
       description:
          "Change the board: a list of ops, applied in order as one change (all or none). The user can undo it. " +
-         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow", "ref"?: a name for later ops in this call, ...fields}. ' +
+         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note", "ref"?: a name for later ops in this call, ...fields}. ' +
          "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, bend (px off the straight line), heads (default end). " +
+         "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path; later, edit that file). Notes and terminals take x, y, w, h in update. " +
          'An arrow end is {"element": id or ref} (follows that element) or {"x", "y"}. ' +
          'update: {"op": "update", "id", "set": {fields}} (style merges; to move an arrow use move). move: {"op": "move", "ids", "dx", "dy"} (by an offset). ' +
          'connect: {"op": "connect", "id": arrow, "from"?, "to"?}. delete: {"op": "delete", "ids"}. reorder: {"op": "reorder", "ids", "to": "front"|"back"|index}. ' +

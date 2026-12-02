@@ -587,6 +587,43 @@ async fn frontend_write_checks_base_hash() {
 }
 
 #[tokio::test]
+async fn panel_source_write_checks_name_and_base_hash() {
+    use harness_core::api::ErrorCode;
+    let (_dir, repo, data) = repo();
+    let h = harness(&data);
+    let sid = create(&h, &repo, None, false).await.unwrap();
+    let write = |name: &str, content: &str, base_hash: Option<&str>| {
+        h.execute(Command::PanelSourceWrite { session_id: sid.clone(), name: name.into(), content: content.into(), base_hash: base_hash.map(Into::into) })
+    };
+    let hash_of = |r: CommandResult| match r {
+        CommandResult::FrontendHash { hash } => hash,
+        CommandResult::PanelSource { hash, .. } => hash,
+        other => panic!("{other:?}"),
+    };
+
+    // "" as base: the file must not exist; a new subfolder is made.
+    let h1 = hash_of(write("canvas/note-a.md", "# One", Some("")).await.unwrap());
+    let panels = data.join("sessions").join(&sid).join("panels");
+    assert_eq!(std::fs::read_to_string(panels.join("canvas/note-a.md")).unwrap(), "# One");
+    let read = h.execute(Command::PanelSourceRead { session_id: sid.clone(), name: "canvas/note-a.md".into() }).await.unwrap();
+    assert_eq!(hash_of(read), h1);
+    let e = write("canvas/note-a.md", "again", Some("")).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "an existing file is not missing");
+
+    // A stale hash is refused and the file keeps the newer content (e.g. the Agent's edit).
+    std::fs::write(panels.join("canvas/note-a.md"), "# Agent").unwrap();
+    let e = write("canvas/note-a.md", "# Mine", Some(&h1)).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "{e}");
+    assert_eq!(std::fs::read_to_string(panels.join("canvas/note-a.md")).unwrap(), "# Agent");
+    hash_of(write("canvas/note-a.md", "# Mine", None).await.unwrap());
+
+    // Names stay inside panels/ and are source files.
+    assert!(write("../session.json", "{}", None).await.is_err());
+    assert!(write("/tmp/x.md", "x", None).await.is_err());
+    assert!(write("note.txt", "x", None).await.is_err());
+}
+
+#[tokio::test]
 async fn canvas_files_are_copied_read_and_opened_only_from_their_folder() {
     use base64::Engine;
     use harness_core::api::{AttachmentInput, ErrorCode};

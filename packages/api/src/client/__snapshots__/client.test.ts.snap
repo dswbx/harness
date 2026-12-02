@@ -497,6 +497,15 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "PanelSourceRead",
     },
   ],
+  "panelSourceWrite": [
+    {
+      "base_hash": "",
+      "content": "c",
+      "name": "n.md",
+      "session_id": "s1",
+      "type": "PanelSourceWrite",
+    },
+  ],
   "patchArtifactState": [
     {
       "id": "a",
