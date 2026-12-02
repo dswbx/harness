@@ -109,6 +109,15 @@ export class NoteFiles {
       }
    }
 
+   /**
+    * A new note file with the text `path` has now (unsaved edits too; empty when it is missing), for
+    * a copied note element. Returns the new file's path.
+    */
+   async copy(path: string): Promise<string> {
+      await this.load([path]);
+      return this.create(this.files.get(path)?.content ?? "");
+   }
+
    /** The user changed the note: shown at once, written after a short pause. */
    edit(path: string, content: string) {
       const f = this.files.get(path) ?? LOADING;

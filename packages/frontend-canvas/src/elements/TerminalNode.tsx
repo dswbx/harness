@@ -4,7 +4,7 @@ import { Button, cn, Spinner } from "@harness/ui";
 import { type NodeProps, NodeResizer, useViewportStore } from "@xyflow/react";
 import { SquareTerminal } from "lucide-react";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import type { CanvasElement } from "../doc/schema";
+import { type CanvasElement, NO_TERMINAL } from "../doc/schema";
 import { useBoard } from "../view/board";
 import type { FlowNode } from "../view/flow";
 import { useUi } from "../view/uiState";
@@ -56,7 +56,7 @@ function useTerminals(): TerminalInfo[] | null {
  * A `terminal` element: one of the Session's Terminal tabs (ADR 0017), drawn by the kit's terminal
  * body. Double-click (or Enter) enters interact mode: the shell gets the keys and the mouse (select
  * text, scroll). Outside it a cover takes the pointer, so the board drags and selects it. Tabs live
- * while the app runs: after a restart the element offers a new shell.
+ * while the app runs: after a restart (or on a copy, `NO_TERMINAL`) the element offers a new shell.
  */
 export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
    const board = useBoard();
@@ -89,7 +89,10 @@ export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
          <HiddenHandle />
          <div className="flex h-7 shrink-0 items-center gap-1.5 border-b px-3 text-xs text-muted-foreground">
             <SquareTerminal className="size-3.5 shrink-0" />
-            <span className="truncate">{tab?.title ?? `Terminal ${el.terminalId}`}</span>
+            <span className="truncate">
+               {tab?.title ??
+                  (el.terminalId === NO_TERMINAL ? "Terminal" : `Terminal ${el.terminalId}`)}
+            </span>
             {tab?.busy && (
                <span className="size-1.5 shrink-0 rounded-full bg-green-500" aria-label="Running" />
             )}
@@ -99,7 +102,11 @@ export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
          <div className={cn("relative min-h-0 flex-1", editing && "nodrag nowheel nopan")}>
             {tabs && !tab ? (
                <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-xs text-muted-foreground">
-                  <span>This terminal ended (its tab was closed or the app restarted).</span>
+                  <span>
+                     {el.terminalId === NO_TERMINAL
+                        ? "This terminal has no shell yet."
+                        : "This terminal ended (its tab was closed or the app restarted)."}
+                  </span>
                   <Button
                      size="sm"
                      variant="outline"

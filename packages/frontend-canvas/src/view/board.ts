@@ -179,11 +179,30 @@ export class Board {
       const els = fromClipboard(text, PASTE_STEP * pastes);
       if (!els?.length) return false;
       this.clip = { text, pastes };
-      this.apply(els.map((element) => ({ op: "create", element })));
-      this.ui.set({ tool: "select" });
-      this.select(els.map((e) => e.id));
+      void this.placeCopies(els);
       return true;
    };
+
+   /**
+    * Puts copied elements on the board as one undo step and selects them. A copied note gets a new
+    * file with a copy of the text first, so each note is edited alone (undo keeps the file).
+    */
+   private placeCopies(els: CanvasElement[]): Promise<void> {
+      const place = (copies: CanvasElement[]) => {
+         if (!this.apply(copies.map((element) => ({ op: "create", element })))) return;
+         this.ui.set({ tool: "select" });
+         this.select(copies.map((e) => e.id));
+      };
+      if (!els.some((e) => e.type === "note")) {
+         place(els);
+         return Promise.resolve();
+      }
+      return Promise.all(
+         els.map(async (e) =>
+            e.type === "note" ? { ...e, path: await this.store.notes.copy(e.path) } : e,
+         ),
+      ).then(place, (e) => this.notify(`The note could not be copied: ${errText(e)}`));
+   }
 
    /**
     * A paste event's content: board elements from its text first (the board's own copy), else its
@@ -265,8 +284,8 @@ export class Board {
    };
 
    /**
-    * A terminal element whose tab is gone (the app restarted: tabs live while it runs) gets a new
-    * tab. Not an undo step: undo would bring back the dead tab.
+    * A terminal element with no tab (a copy, or the tab is gone: tabs live while the app runs) gets
+    * a new tab. Not an undo step: undo would bring back the dead tab.
     */
    restartTerminal = async (id: string): Promise<void> => {
       try {
@@ -316,9 +335,7 @@ export class Board {
       const text = toClipboard(this.doc(), this.selected());
       if (!text) return;
       const els = fromClipboard(text, PASTE_STEP);
-      if (!els?.length) return;
-      this.apply(els.map((element) => ({ op: "create", element })));
-      this.select(els.map((e) => e.id));
+      if (els?.length) void this.placeCopies(els);
    };
 
    // Undo

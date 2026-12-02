@@ -73,7 +73,13 @@ const arrow = s.object({
 });
 /** A Markdown artifact: `path` relative to the Session's `panels/` folder. */
 const note = s.object({ ...base, type: s.literal("note"), path: s.string({ minLength: 1 }) });
+/**
+ * One of the Session's Terminal tabs. Tabs live while the app runs; `terminalId` 0 (`NO_TERMINAL`)
+ * is none: a copy, or a tab of an earlier run of the app. The element then offers a new shell.
+ */
 const terminal = s.object({ ...base, type: s.literal("terminal"), terminalId: s.integer() });
+/** The `terminalId` of a terminal element with no Terminal tab (tab ids start at 1). */
+export const NO_TERMINAL = 0;
 /** `path` relative to `frontend/`. `crop` is reserved: always null in v1. */
 const image = s.object({
    ...base,

@@ -9,7 +9,7 @@ import { cachedImage, cachedImageNow } from "@harness/frontend-kit";
 import { useSyncExternalStore } from "react";
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
-import type { CanvasDoc } from "./doc/schema";
+import { type CanvasDoc, NO_TERMINAL } from "./doc/schema";
 import { UndoHistory } from "./doc/undo";
 import { NoteFiles } from "./notes";
 
@@ -142,8 +142,33 @@ export class CanvasStore {
             if (path === CANVAS_FILE) void this.run(() => this.reload());
          });
          void this.run(() => this.reload());
+         void this.run(() => this.unlinkEndedTerminals());
       }
       return this.chain;
+   }
+
+   /**
+    * Terminal tabs live while the app runs, and a new run numbers them from 1 again: a terminal
+    * element of an earlier run would show a new tab that got its old id. So on load, every terminal
+    * element whose tab is not open now (not of this run) gets `NO_TERMINAL` (not an undo step).
+    */
+   private async unlinkEndedTerminals() {
+      if (this.snap.status !== "ready") return;
+      const linked = (doc: CanvasDoc) =>
+         doc.elements.filter((e) => e.type === "terminal" && e.terminalId !== NO_TERMINAL);
+      if (!linked(this.snap.doc).length) return;
+      let open: Set<number>;
+      try {
+         open = new Set((await this.api.terminalList()).map((t) => t.id));
+      } catch {
+         return; // Not known: the links stay.
+      }
+      const ops: Op[] = linked(this.snap.doc).flatMap((e) =>
+         e.type === "terminal" && !open.has(e.terminalId)
+            ? [{ op: "update", id: e.id, patch: { terminalId: NO_TERMINAL } }]
+            : [],
+      );
+      if (ops.length) this.apply(ops, { undoable: false });
    }
 
    /**

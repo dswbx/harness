@@ -95,12 +95,17 @@ export function SideChats({
 
    // Unread: replies that came while the pin's chat was closed (not those the log load brings).
    const openPin = side?.kind === "pin" ? pins.find((p) => p.id === side.id) : undefined;
+   // The first settled pass counts every Thread the load brought as seen (the board can mount after
+   // the log loaded); a Thread that starts later starts at 0.
    const seen = useRef(new Map<string, number>());
+   const primed = useRef(false);
    useEffect(() => {
       for (const [id, t] of Object.entries(state.threads)) {
-         if (!settled || openPin?.threadId === id) seen.current.set(id, replyCount(t));
+         if (!settled || !primed.current || openPin?.threadId === id)
+            seen.current.set(id, replyCount(t));
          else if (!seen.current.has(id)) seen.current.set(id, 0);
       }
+      if (settled) primed.current = true;
    }, [state.threads, settled, openPin]);
 
    // The open pin went away (undo, deleted, resolved and hidden): close its chat.

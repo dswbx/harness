@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import v1 from "../doc/fixtures/v1.json?raw";
 import { applyOps } from "../doc/ops";
 import { parse } from "../doc/parse";
-import type { ArrowElement, CanvasDoc } from "../doc/schema";
+import { type ArrowElement, type CanvasDoc, NO_TERMINAL } from "../doc/schema";
 import { fromClipboard, toClipboard } from "./clipboard";
 
 const fixture = (): CanvasDoc => {
@@ -46,6 +46,15 @@ describe("clipboard", () => {
    it("does not copy pins (a pin is a side chat's place)", () => {
       const els = fromClipboard(toClipboard(fixture(), ["r1", "p1"])!, 0)!;
       expect(els.map((e) => e.type)).toEqual(["rect"]);
+   });
+
+   it("a terminal copy gets no shell (the original keeps its own)", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [{ ...fixture().elements[0]!, id: "k1", type: "terminal", terminalId: 3 }],
+      };
+      const [k] = fromClipboard(toClipboard(doc, ["k1"])!, 24)!;
+      expect(k).toMatchObject({ type: "terminal", terminalId: NO_TERMINAL });
    });
 
    it("each paste gets new ids", () => {

@@ -3,7 +3,7 @@ import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { DEFAULT_STYLE } from "../elements/look";
-import { makeArrow, makeShape } from "../elements/make";
+import { makeArrow, makeNote, makeShape } from "../elements/make";
 import { CanvasStore } from "../store";
 import { Board, measuredOps, newGestureKey } from "./board";
 
@@ -99,6 +99,30 @@ describe("Board", () => {
       // The pasted elements are the selection.
       expect(board.ui.get().selection).toEqual(doc.elements.slice(6).map((x) => x.id));
       expect(board.paste("not board elements")).toBe(false);
+   });
+
+   it("a pasted or duplicated note gets its own file with a copy of the text, in one undo step", async () => {
+      const path = await store.notes.create("# Tents");
+      const note = makeNote(path, { x: 0, y: 0 });
+      add(note);
+      board.select([note.id]);
+      board.duplicate();
+      await vi.waitFor(() => expect(els()).toHaveLength(2));
+      const copy = els()[1] as Extract<CanvasElement, { type: "note" }>;
+      expect(copy.path).not.toBe(path);
+      await store.notes.load([copy.path]);
+      expect(store.notes.text(copy.path)).toBe("# Tents");
+      // Editing the copy leaves the original as it was.
+      store.notes.edit(copy.path, "# Tarps");
+      expect(store.notes.get(path).content).toBe("# Tents");
+      expect(board.ui.get().selection).toEqual([copy.id]);
+      board.undo();
+      expect(els().map((e) => e.id)).toEqual([note.id]);
+
+      board.select([note.id]);
+      expect(board.paste(board.copy()!)).toBe(true);
+      await vi.waitFor(() => expect(els()).toHaveLength(2));
+      expect((els()[1] as typeof copy).path).not.toBe(path);
    });
 
    it("delete and reorder act on the selection", () => {

@@ -8,6 +8,7 @@ import { boxOf } from "../doc/schema";
 import { useBoard } from "../view/board";
 import { cameraFor } from "../view/camera";
 import { FIT_MAX_ZOOM } from "../view/chrome";
+import { chatLayoutStore, frameOf, freeArea } from "./layout";
 import { type Receipt, receiptsOf } from "./receipts";
 import { selectedElements } from "./selection";
 
@@ -29,13 +30,13 @@ export function useReceiptSlots(): TranscriptSlots {
       (r: Receipt) => {
          const els = selectedElements(board.doc(), changedIds(r.counts));
          if (!els.length) return;
+         // In the part of the board the Master Chat leaves free, as the Finder's rows.
+         const room = { w: width, h: height };
+         const chat = chatLayoutStore(board.store.api.sessionId).get();
          const cam = cameraFor(
             els.map(boxOf),
-            { w: width, h: height },
-            {
-               pad: SHOW_PAD,
-               maxZoom: FIT_MAX_ZOOM,
-            },
+            freeArea(room, chat.minimized ? null : frameOf(chat, room)),
+            { pad: SHOW_PAD, maxZoom: FIT_MAX_ZOOM },
          );
          if (cam) void rf.setViewport(cam, { duration: 300 });
          board.flash(els.map((e) => e.id));

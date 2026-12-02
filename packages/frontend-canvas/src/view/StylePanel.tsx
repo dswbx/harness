@@ -95,6 +95,40 @@ const SIZES: [Size, string][] = [
 ];
 
 /** Style of the selection; with nothing selected, the style of new elements. */
+/** The Finder's panel (`finder/Finder.tsx`): bottom edge above the board's bottom, least height, px. */
+const FINDER_BOTTOM = 60;
+const FINDER_MIN = 160;
+const GAP = 8;
+
+/**
+ * While the panel shows, keeps the Finder's panel clear of it, with CSS variables on the board's UI
+ * layer: `--cv-finder-max` (its height below this panel) when there is room for it there, else
+ * `--cv-finder-shift` (it moves left of this panel).
+ */
+function keepFinderClear(el: HTMLDivElement | null) {
+   const layer = el?.parentElement;
+   if (!el || !layer) return;
+   const set = () => {
+      const below = layer.clientHeight - FINDER_BOTTOM - (el.offsetTop + el.offsetHeight) - GAP;
+      if (below >= FINDER_MIN) {
+         layer.style.setProperty("--cv-finder-max", `${below}px`);
+         layer.style.removeProperty("--cv-finder-shift");
+      } else {
+         layer.style.removeProperty("--cv-finder-max");
+         layer.style.setProperty("--cv-finder-shift", `${el.offsetWidth + GAP}px`);
+      }
+   };
+   set();
+   const ro = new ResizeObserver(set);
+   ro.observe(el);
+   ro.observe(layer);
+   return () => {
+      ro.disconnect();
+      layer.style.removeProperty("--cv-finder-max");
+      layer.style.removeProperty("--cv-finder-shift");
+   };
+}
+
 export function StylePanel({ board }: { board: Board }) {
    const selection = useUi(board.ui, (s) => s.selection);
    const defaults = useUi(board.ui, (s) => s.style);
@@ -111,6 +145,7 @@ export function StylePanel({ board }: { board: Board }) {
 
    return (
       <div
+         ref={keepFinderClear}
          className={cn(
             PANEL,
             "absolute top-3 right-[calc(0.75rem+var(--cv-chat-right,0px))] flex w-52 flex-col gap-3 p-3",

@@ -3,7 +3,7 @@ import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
-import type { CanvasDoc, CanvasElement } from "./doc/schema";
+import { type CanvasDoc, type CanvasElement, NO_TERMINAL } from "./doc/schema";
 import { CANVAS_FILE, CanvasNotReady, CanvasStore } from "./store";
 
 const rect = (id: string, label = id): CanvasElement => ({
@@ -148,6 +148,25 @@ describe("CanvasStore", () => {
       store.redo();
       await store.flush();
       expect((file() as CanvasDoc).elements[0]?.x).toBe(100);
+   });
+
+   it("on load, a terminal element whose tab is not open (an earlier run) gets no tab", async () => {
+      const term = (id: string, terminalId: number): CanvasElement => ({
+         ...rect(id),
+         type: "terminal",
+         terminalId,
+      });
+      // This run has tab 1 (made on the first list) and tab 2; tab 5 was of an earlier run.
+      await createSessionApi(mock, sid).terminalOpen();
+      await open(serialize({ version: 1, elements: [term("live", 2), term("old", 5)] }));
+      const ids = () =>
+         store.getSnapshot().doc.elements.map((e) => e.type === "terminal" && e.terminalId);
+      expect(ids()).toEqual([2, NO_TERMINAL]);
+      expect(store.getSnapshot().canUndo).toBe(false);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(
+         (file() as CanvasDoc).elements.map((e) => e.type === "terminal" && e.terminalId),
+      ).toEqual([2, NO_TERMINAL]);
    });
 
    it("measured sizes are written but not undoable", async () => {

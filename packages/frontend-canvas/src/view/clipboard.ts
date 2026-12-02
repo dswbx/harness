@@ -6,12 +6,14 @@ import {
    centerOf,
    isArrow,
    isBound,
+   NO_TERMINAL,
 } from "../doc/schema";
 import { newId } from "../elements/make";
 
 // Copy and paste inside a board: the copied elements as JSON text on the clipboard. Arrows between
 // copied elements stay bound to the copies; an end bound to an element that was not copied becomes
-// a loose end where that element's center was.
+// a loose end where that element's center was. A note copy still names the original's file and a
+// terminal copy has no shell: `Board` gives the note a copy of its file before placing it.
 
 /** Marks the clipboard text as elements of a board. */
 const MARK = "harness-canvas";
@@ -68,10 +70,13 @@ export function fromClipboard(text: string, offset: number): CanvasElement[] | n
          createdAt: now,
          createdBy: "user",
       };
+      // A terminal copy gets no shell: the original keeps its own ("Start a new shell" on the copy).
       out.push(
          isArrow(e)
             ? { ...e, ...common, from: shift(e.from), to: shift(e.to) }
-            : { ...e, ...common },
+            : e.type === "terminal"
+              ? { ...e, ...common, terminalId: NO_TERMINAL }
+              : { ...e, ...common },
       );
    }
    return out;

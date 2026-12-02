@@ -224,7 +224,8 @@ function FinderPanel({
          aria-label="Finder"
          className={cn(
             PANEL,
-            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-[3.75rem] z-30 flex max-h-[min(22rem,calc(100%-5rem))] w-72 flex-col gap-2 p-2",
+            // Clear of the style panel: below it, or left of it (`keepFinderClear` in the style panel).
+            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[min(22rem,var(--cv-finder-max,calc(100%-5rem)))] w-72 flex-col gap-2 p-2",
          )}
          onKeyDown={onKeyDown}
       >

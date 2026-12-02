@@ -167,12 +167,16 @@ export function MasterChat({
 
    // Unread: agent messages that came while minimized (not those the log load brings).
    const agentCount = useMemo(() => items.filter((i) => i.type === "agent").length, [items]);
+   // The first settled pass counts what the load brought as seen (it can come with `loaded`).
    const seen = useRef(agentCount);
+   const primed = useRef(false);
    const settled = state.loaded && !inert;
    useEffect(() => {
-      if (!minimized || !settled) seen.current = agentCount;
+      if (!minimized || !settled || !primed.current) seen.current = agentCount;
+      if (settled) primed.current = true;
    }, [minimized, settled, agentCount]);
-   const unread = minimized && settled ? Math.max(0, agentCount - seen.current) : 0;
+   const unread =
+      minimized && settled && primed.current ? Math.max(0, agentCount - seen.current) : 0;
 
    // Turn receipts: when a Turn of the Main Thread ends, its changes to the board.
    const receipts = receiptsOf(board.store);
