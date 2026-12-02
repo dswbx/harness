@@ -81,6 +81,13 @@ Work happens in these folders:
   5. `features/terminal`: a terminal body that works without a panel.
 - Chat keeps `shell/`, the dock, `features/sideChats` tabs, `features/inlineThreads` and `features/renderUi`.
 - Tests move with the code. `bun run typecheck`, `bun run test` and `bun run dead-code` must pass after each move.
+- Built (step 4, moves 1 to 4; terminal waits for step 9):
+  - One entry, `src/index.ts`: Frontends import `@harness/frontend-kit`, kit files import each other by relative path. The kit never imports a `@harness/frontend-*` package (`kitViolation` in `scripts/boundaries.ts`).
+  - Moved with the code above: file and PR refs (`files/`, `prRefs/`), artifact export (`artifacts/`: Capture, ExportMenu, toPng, table and Mermaid formats), the diff viewer and its comment widgets (`changes/`, `review/`), permission and auth cards (`interaction/`), the plan note (`plan/`), task status and priority menus (`tasks/`), and the `Open*` contexts (`lib/`). Storage keys keep their `harness.chat.*` names.
+  - `state/threads.ts`: the Main Thread layout (`adoptMainThread`, `threadCtx`) and `threadState(state, threadId)`, which selects one Thread's state.
+  - Transcript: `Transcript` (one Thread, rows computed), `TranscriptList` (rows given), `Row`, `useThreadRows(items, inline)`. `TranscriptSlots` adds Frontend parts: `frontendTool` (chat: `render_ui`) and `AnchoredText` (chat: Inline Thread anchors). `inline` hides rows and gives Frontend Tool views.
+  - `PromptBox` takes `PromptThreadState` (the fields it reads), not `ChatState`. `MarkdownEditor` comes from the kit; chat still lends it to the host.
+  - Stayed in chat: the `render_ui` split (`renderUiOf`) and chat's wiring (`features/conversation/MessageList.tsx`: `useRows`, `useChatSlots`), `uiFormats`, `collectArtifacts`, SelectionComment, PlanPanel, DiffPanel, the tasks feature. The reducer tests (golden, equivalence, freeze, bench) and the row and stream benches also stayed: they fold through chat's reducer, which adds chat's `render_ui` decoder, and the kit must not import chat. The golden snapshot did not change.
 
 ## 4. Canvas Document
 
