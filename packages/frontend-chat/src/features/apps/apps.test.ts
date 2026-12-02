@@ -63,9 +63,22 @@ describe("texts", () => {
       expect(hostOf(info({ type: "stopped" }), def())).toBe("localhost:5173");
       expect(hostOf(undefined, def({ port: 4321 }))).toBe("localhost:4321");
       expect(hostOf(undefined, def())).toBeNull();
-      expect(portOf(info({ type: "stopped" }), def())).toBe(5173);
-      expect(portOf(undefined, def({ port: 4321 }))).toBe(4321);
-      expect(portOf(undefined, def())).toBeNull();
+   });
+   it("port label only while Starting or Running", () => {
+      expect(portOf(info({ type: "running" }), def())).toBe(5173);
+      expect(portOf(info({ type: "starting" }), def())).toBe(5173);
+      for (const type of ["stopped", "exited", "failed"] as const) {
+         const state =
+            type === "exited"
+               ? { type, code: 1 }
+               : type === "failed"
+                 ? { type, reason: "x" }
+                 : { type };
+         expect(portOf(info(state), def())).toBeNull();
+      }
+      expect(portOf(undefined, def({ port: 4321 }))).toBeNull();
+      expect(portOf(info({ type: "starting" }), def({ command: null, port: 4321 }))).toBeNull();
+      expect(portOf(info({ type: "running" }), def({ command: null, port: 4321 }))).toBe(5173);
    });
    it("console state: old on/off still loads, new format has a height", () => {
       expect(parseConsole(null)).toEqual({ open: false, height: 176 });

@@ -55,9 +55,15 @@ export const hostOf = (info: AppInfo | undefined, def: AppDef): string | null =>
    return port == null ? null : `localhost:${port}`;
 };
 
-/** The App's own port (null: not known yet). */
-export const portOf = (info: AppInfo | undefined, def: AppDef): number | null =>
-   info?.app_port ?? def.port ?? null;
+/**
+ * The App's own port while it is Starting or Running (a port-only App: only while Running, when its
+ * port answers). Null otherwise: a stopped App has no port to show.
+ */
+export const portOf = (info: AppInfo | undefined, def: AppDef): number | null => {
+   const state = info?.state.type;
+   const live = def.command ? state === "starting" || state === "running" : state === "running";
+   return live ? (info?.app_port ?? def.port ?? null) : null;
+};
 
 /**
  * The App to open by itself: the newest one the Agent created (`AppDefined` with `created`) after the
