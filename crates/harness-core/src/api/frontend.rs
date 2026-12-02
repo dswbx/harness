@@ -26,6 +26,27 @@ pub struct FrontendToolDecl {
     /// The Frontend answers the call: the result goes back to the Agent, nothing goes in the Session Log.
     #[serde(default)]
     pub replies: bool,
+    /// What a call that `replies` does: `read` (the default) or `write` (it changes the Frontend's
+    /// state, e.g. `canvas_edit`). The Permission Policy judges it as that kind of request.
+    #[serde(default, skip_serializing_if = "FrontendToolEffect::is_read")]
+    pub effect: FrontendToolEffect,
+}
+
+/// What a Frontend Tool that `replies` does (`FrontendToolDecl::effect`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum FrontendToolEffect {
+    /// Reads only: authorized as kind `read`.
+    #[default]
+    Read,
+    /// Changes the Frontend's own state: authorized as kind `frontend_tool`, as `render_ui` is.
+    Write,
+}
+
+impl FrontendToolEffect {
+    fn is_read(&self) -> bool {
+        *self == Self::Read
+    }
 }
 
 /// A Frontend's answer to a `FrontendRequest`. `error` makes it a tool error for the Agent; else

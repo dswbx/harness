@@ -564,7 +564,8 @@
           "ops"
         ]
       },
-      "replies": true
+      "replies": true,
+      "effect": "write"
     },
     {
       "name": "canvas_view",

@@ -195,7 +195,7 @@ Work happens in these folders:
 
 ## 8. Agent tools and instructions
 
-- Frontend Tools in `src/tools.ts`, all with `replies: true`. The `Request` component answers them through `CanvasStore`, so they work while the board is not on screen.
+- Frontend Tools in `src/tools.ts`, all with `replies: true`; `canvas_edit` also with `effect: "write"` (authorized as kind `frontend_tool`, allowed by default; the reads as kind `read`). The `Request` component answers them through `CanvasStore`, so they work while the board is not on screen.
   - `canvas_get({ ids?, area?, query? })`: elements with their measured sizes, plus pins with their thread ids.
   - `canvas_edit({ ops })`: checked against the schema and applied as one undo group. Returns the new ids.
   - `canvas_view({ area | ids })`: an image of the area, using the capture approach in `explorations/2026-11-04-artifact-image-capture.md`.

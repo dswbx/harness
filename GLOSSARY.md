@@ -241,7 +241,7 @@ A shared capability the Harness owns (e.g. git status, create worktree), offered
 _Avoid_: command, action, API (alone)
 
 **Frontend Tool**:
-A tool a Frontend declares for its Sessions; when the Agent calls it, the Harness records the call's output in the Session Directory and the Frontend interprets it whenever a View renders (e.g. `render_ui`). One that `replies` is a request instead: nothing is recorded, one window of the app claims and answers it, and the Agent gets the answer (e.g. `view_artifact`).
+A tool a Frontend declares for its Sessions; when the Agent calls it, the Harness records the call's output in the Session Directory and the Frontend interprets it whenever a View renders (e.g. `render_ui`). One that `replies` is a request instead: nothing is recorded, one window of the app claims and answers it, and the Agent gets the answer (e.g. `view_artifact`). Its `effect` says whether it reads or writes the Frontend's state (e.g. `canvas_edit`); the Permission Policy judges it as that.
 _Avoid_: custom tool, plugin tool
 
 **Harness MCP**:

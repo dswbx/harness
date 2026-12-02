@@ -57,6 +57,7 @@ fn harness(data: &Path, flags: &[&str]) -> Arc<Harness> {
                 "additionalProperties": false
             }),
             replies: false,
+            effect: Default::default(),
         }],
     });
     h
@@ -364,6 +365,7 @@ fn answer_requests(h: &Arc<Harness>, answers: Vec<FrontendAnswer>) -> Arc<Mutex<
                 "additionalProperties": false
             }),
             replies: true,
+            effect: Default::default(),
         }],
     });
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -504,6 +506,66 @@ async fn canvas_session_gets_only_canvas_tools_and_canvas_edit_reaches_its_front
     assert_eq!(turn_id, Some(last_turn(&h, &sid)), "the Turn that edits: its undo step and receipt");
     let logged = events(&h, &sid);
     assert!(!logged.iter().any(|e| matches!(e.kind, EventKind::PermissionRequested { .. })), "canvas_edit asks no approval");
+}
+
+/// `canvas_edit` declares effect `write`: the Policy judges it as kind `frontend_tool` (allowed by
+/// default, Decision 3), so a rule on that kind applies to it and not to the reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frontend_write_is_judged_as_kind_frontend_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), &[]);
+    let canvas = harness_core::host::builtin_frontends().into_iter().find(|f| f.id == "canvas").unwrap();
+    let effect = |name: &str| canvas.frontend_tools.iter().find(|t| t.name == name).unwrap().effect;
+    assert_eq!(effect("canvas_edit"), harness_core::api::FrontendToolEffect::Write);
+    assert_eq!(effect("canvas_get"), harness_core::api::FrontendToolEffect::Read);
+    h.register_frontend(canvas);
+    let cmd = Command::CreateSession {
+        folder: dir.path().display().to_string(),
+        agent_id: "fake".into(),
+        frontend_id: "canvas".into(),
+        title: None,
+        branch: None,
+        worktree: false,
+        new_branch: None,
+        pr: None,
+        mcp_servers: vec![],
+        task: None,
+    };
+    let Ok(CommandResult::SessionCreated { session_id: sid }) = h.execute(cmd).await else { panic!() };
+    // A window answers whatever it gets.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    h.subscribe_app(Box::new(move |e: &AppEvent| {
+        if let AppEvent::FrontendRequest { session_id, request_id, tool, .. } = e {
+            let _ = tx.send((session_id.clone(), request_id.clone(), tool.clone()));
+        }
+        true
+    }));
+    let h2 = h.clone();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    tokio::spawn(async move {
+        while let Some((session_id, request_id, tool)) = rx.recv().await {
+            seen.lock().unwrap().push(tool);
+            let answer = FrontendAnswer { text: Some("ok".into()), ..Default::default() };
+            h2.execute(Command::AnswerFrontendRequest { session_id, request_id, answer }).await.unwrap();
+        }
+    });
+    let rule = NewPermissionRule { scope: RuleScope::Global, tool_kind: Some("frontend_tool".into()), pattern: None, decision: Decision::Deny };
+    h.execute(Command::AddPermissionRule { rule }).await.unwrap();
+
+    let edit = ask(&h, &sid, r#"mcp canvas_edit {"ops":[{"op":"delete","ids":["a"]}]}"#, None).await;
+    assert_eq!(edit, "mcp error: denied by the Harness Permission Policy");
+    assert_eq!(ask(&h, &sid, "mcp canvas_get {}", None).await, "mcp: ok", "a read is not a frontend_tool");
+    assert_eq!(*asked.lock().unwrap(), vec!["canvas_get".to_owned()], "the denied write asks no window");
+}
+
+#[test]
+fn a_tool_without_an_effect_reads_and_read_is_not_written() {
+    let old: FrontendToolDecl = serde_json::from_str(r#"{"name":"t","description":"","input_schema":{},"replies":true}"#).unwrap();
+    assert_eq!(old.effect, harness_core::api::FrontendToolEffect::Read);
+    assert!(serde_json::to_value(&old).unwrap().get("effect").is_none());
+    let write: FrontendToolDecl = serde_json::from_str(r#"{"name":"t","description":"","input_schema":{},"replies":true,"effect":"write"}"#).unwrap();
+    assert_eq!(serde_json::to_value(&write).unwrap()["effect"], "write");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -966,6 +1028,7 @@ async fn ui_get_returns_latest_panel_input() {
             description: "Render a panel".into(),
             input_schema: serde_json::json!({ "type": "object", "properties": { "id": { "type": "string" } } }),
             replies: false,
+            effect: Default::default(),
         }],
     });
     let sid = create(&h, dir.path(), vec![]).await;
@@ -1000,6 +1063,7 @@ async fn file_backed_panels() {
             description: "Render a panel".into(),
             input_schema: serde_json::json!({ "type": "object", "properties": { "id": { "type": "string" }, "source": { "type": "string" } } }),
             replies: false,
+            effect: Default::default(),
         }],
     });
     let sid = create(&h, dir.path(), vec![]).await;
@@ -1093,6 +1157,7 @@ async fn json_panel_sources_are_checked_trees() {
             description: "Render a panel".into(),
             input_schema: serde_json::json!({ "type": "object", "properties": { "id": { "type": "string" }, "source": { "type": "string" }, "root": node } }),
             replies: false,
+            effect: Default::default(),
         }],
     });
     let sid = create(&h, dir.path(), vec![]).await;
@@ -1145,6 +1210,7 @@ fn shared_harness(data: &Path) -> Arc<Harness> {
                 "root": { "type": "object", "properties": { "image": { "type": "string", "format": "harness-image" } } }
             } }),
             replies: false,
+            effect: Default::default(),
         }],
     });
     h

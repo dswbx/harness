@@ -97,6 +97,8 @@ export const frontendTools: {
    description: string;
    schema: unknown;
    replies?: boolean;
+   /** A replying tool that changes the board is a `write` (the Permission Policy's kind `frontend_tool`). */
+   effect?: "read" | "write";
 }[] = [
    {
       name: CANVAS_GET,
@@ -125,6 +127,7 @@ export const frontendTools: {
          "Returns the new ids (by ref) and a summary.",
       schema: editSchema,
       replies: true,
+      effect: "write",
    },
    {
       name: CANVAS_VIEW,

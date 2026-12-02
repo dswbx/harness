@@ -1001,7 +1001,19 @@ export type FrontendToolDecl = {
 	input_schema: unknown,
 	/**  The Frontend answers the call: the result goes back to the Agent, nothing goes in the Session Log. */
 	replies?: boolean,
+	/**
+	 *  What a call that `replies` does: `read` (the default) or `write` (it changes the Frontend's
+	 *  state, e.g. `canvas_edit`). The Permission Policy judges it as that kind of request.
+	 */
+	effect?: FrontendToolEffect,
 };
+
+/**  What a Frontend Tool that `replies` does (`FrontendToolDecl::effect`). */
+export type FrontendToolEffect = 
+/**  Reads only: authorized as kind `read`. */
+"read" | 
+/**  Changes the Frontend's own state: authorized as kind `frontend_tool`, as `render_ui` is. */
+"write";
 
 /**  Who ran a git action. */
 export type GitActor = "agent" | "user";
