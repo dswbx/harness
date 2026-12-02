@@ -99,6 +99,11 @@ describe("SessionHeader account chip", () => {
       expect((await screen.findByLabelText("Account: Work")).textContent).toBe("Work");
    });
 
+   it("a Session with no account names the one in the Agent's default folder", async () => {
+      show({ agent_id: "claude-acp", account_id: null });
+      expect((await screen.findByLabelText("Account: Personal")).textContent).toBe("Personal");
+   });
+
    it("no chip for an Agent with one account", async () => {
       show({ agent_id: "codex-acp", account_id: "default" });
       // Let the account list load.

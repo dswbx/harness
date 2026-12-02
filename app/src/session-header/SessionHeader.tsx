@@ -298,10 +298,17 @@ export function SessionHeader({
    );
 }
 
-/** The Session's account name, only when its Agent has 2+ accounts (else there is nothing to tell apart). */
+/**
+ * The Session's account name, only when its Agent has 2+ accounts (else there is nothing to tell
+ * apart). A Session with no account (made before it had any) runs in the Agent's own default
+ * folder: the account that uses that folder.
+ */
 function useAccountName(client: HarnessClient, session: SessionSummary): string | null {
    const accounts = useAgentAccounts(client);
    const own = accounts.of(session.agent_id)?.accounts;
-   if (!own || own.length < 2 || !session.account_id) return null;
-   return own.find((a) => a.id === session.account_id)?.name ?? null;
+   if (!own || own.length < 2) return null;
+   const mine = session.account_id
+      ? own.find((a) => a.id === session.account_id)
+      : own.find((a) => a.home.type === "inherit");
+   return mine?.name ?? null;
 }
