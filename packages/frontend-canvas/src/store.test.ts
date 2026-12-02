@@ -204,4 +204,77 @@ describe("CanvasStore", () => {
       await store.flush();
       expect(store.getSnapshot()).toMatchObject({ status: "ready", doc: docOf("a"), error: null });
    });
+   it("after conflicts on every try, says the save failed and writes with the next change", async () => {
+      const api = createSessionApi(mock, sid);
+      let interfere = true;
+      let n = 0;
+      store = new CanvasStore({
+         ...api,
+         // Another writer changes the file before each of our writes.
+         frontendWrite: async (path, content, base) => {
+            if (interfere) writeSilently(serialize(docOf(`other-${n++}`)));
+            return api.frontendWrite(path, content, base);
+         },
+      });
+      await store.load();
+      store.apply(create("a"));
+      await vi.advanceTimersByTimeAsync(300);
+      await store.flush();
+      expect(store.getSnapshot()).toMatchObject({ status: "ready", saveFailed: true });
+      expect(store.getSnapshot().error).toMatch(/changed elsewhere/);
+      expect(idsOf(store.getSnapshot().doc)).toContain("a");
+
+      interfere = false;
+      store.apply(create("b"));
+      await vi.advanceTimersByTimeAsync(300);
+      await store.flush();
+      expect(store.getSnapshot()).toMatchObject({ saveFailed: false, error: null });
+      expect(idsOf(file() as CanvasDoc)).toEqual(expect.arrayContaining(["a", "b"]));
+   });
+
+   it("sleeps without users (stops listening, keeps undo) and reads again when used again", async () => {
+      const api = createSessionApi(mock, sid);
+      let listening = 0;
+      const counted =
+         <A extends unknown[]>(sub: (...a: A) => Promise<() => void>) =>
+         async (...a: A) => {
+            const off = await sub(...a);
+            listening++;
+            return () => {
+               listening--;
+               off();
+            };
+         };
+      store = new CanvasStore({
+         ...api,
+         frontendFileChanged: counted(api.frontendFileChanged),
+         panelSourceChanged: counted(api.panelSourceChanged),
+      });
+      const release = store.retain();
+      await store.load();
+      store.apply(create("a"));
+      await store.flush();
+      await vi.waitFor(() => expect(listening).toBe(1));
+
+      release();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(listening).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.waitFor(() => expect(listening).toBe(0));
+      expect(store.idle).toBe(true);
+
+      // Changed while asleep (no watch, e.g. after an archive): the next user reads it again.
+      writeSilently(serialize(docOf("a", "b")));
+      const reads = vi.mocked(mock.execute).mock.calls.filter(([c]) => c.type === "FrontendRead");
+      const before = reads.length;
+      const again = store.retain();
+      await store.load();
+      expect(
+         vi.mocked(mock.execute).mock.calls.filter(([c]) => c.type === "FrontendRead").length,
+      ).toBe(before + 1);
+      expect(idsOf(store.getSnapshot().doc)).toEqual(["a", "b"]);
+      expect(store.getSnapshot().canUndo).toBe(true);
+      await vi.waitFor(() => expect(listening).toBe(1));
+      again();
+   });
 });

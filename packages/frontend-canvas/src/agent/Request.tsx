@@ -18,11 +18,17 @@ export function CanvasRequest({ api, request, onDone }: FrontendRequestProps) {
    useEffect(() => {
       if (taken.has(request.request_id)) return;
       taken.add(request.request_id);
-      void answerCanvas(canvasStore(api), request, shoot)
+      // Keeps the store listening while it answers, also with the board not on screen.
+      const store = canvasStore(api);
+      const release = store.retain();
+      void answerCanvas(store, request, shoot)
          .catch((e) => ({ text: null, image: null, error: errText(e) }))
          .then((answer) => api.answerFrontendRequest(request.request_id, answer))
          .catch((e) => console.error(request.tool, e))
-         .finally(onDone);
+         .finally(() => {
+            release();
+            onDone();
+         });
    }, []);
    return <>{stage}</>;
 }

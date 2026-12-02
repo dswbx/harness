@@ -141,9 +141,25 @@ export class NoteFiles {
       await Promise.all(this.writing.values());
    }
 
+   /** How many notes have edits not written yet. */
+   get unsavedCount(): number {
+      return this.unsaved.size;
+   }
+
+   /** Stops listening for changes (the board is not on screen); `resume` reads the notes again. */
+   pause() {
+      void this.unsubscribe?.then((off) => off());
+      this.unsubscribe = null;
+   }
+
+   /** After `pause`: reads every known note again (changes made meanwhile) and listens again. */
+   resume() {
+      for (const p of this.files.keys()) if (!this.unsaved.has(p)) void this.read(p);
+   }
+
    dispose() {
       for (const t of this.timers.values()) clearTimeout(t);
-      void this.unsubscribe?.then((off) => off());
+      this.pause();
    }
 
    private set(path: string, f: NoteFile) {

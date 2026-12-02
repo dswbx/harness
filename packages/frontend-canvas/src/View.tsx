@@ -23,7 +23,7 @@ function Island({ children, style }: { children: ReactNode; style?: CSSPropertie
 
 /** The canvas Frontend's View: the Session's board, or the state of its file while it is not ready. */
 export function View({ api }: { api: SessionApi }) {
-   const { status, error, store } = useCanvas(api);
+   const { status, error, saveFailed, store } = useCanvas(api);
    // The Master Chat's width while it takes the right side: the board's right panels move aside.
    const [chatRight, setChatRight] = useState(0);
    if (status === "ready")
@@ -32,12 +32,17 @@ export function View({ api }: { api: SessionApi }) {
             <BoardView sessionId={api.sessionId} store={store}>
                <Chats api={api} onRightInset={setChatRight} />
             </BoardView>
-            {error && (
+            {saveFailed && (
                <div
                   role="status"
-                  className="pointer-events-none absolute bottom-16 left-1/2 max-w-md -translate-x-1/2 rounded-lg border bg-card px-3 py-2 text-xs text-destructive shadow-overlay"
+                  className="absolute bottom-16 left-1/2 flex max-w-md -translate-x-1/2 items-center gap-3 rounded-lg border bg-card px-3 py-2 text-xs shadow-overlay"
                >
-                  The board could not be saved: {error}. It is tried again with the next change.
+                  <span className="text-destructive">
+                     The board could not be saved: {error}. It is tried again with the next change.
+                  </span>
+                  <Button size="sm" variant="outline" onClick={() => void store.flush()}>
+                     Try again
+                  </Button>
                </div>
             )}
          </Island>

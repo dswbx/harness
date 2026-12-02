@@ -6,7 +6,7 @@ import {
    type SessionApi,
 } from "@harness/api";
 import { cachedImage, cachedImageNow } from "@harness/frontend-kit";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
 import { type CanvasDoc, NO_TERMINAL } from "./doc/schema";
@@ -21,6 +21,10 @@ export const FILES_DIR = "canvas/files";
 const DEBOUNCE_MS = 300;
 /** Write tries after a conflict before the store waits for the next change. */
 const MAX_TRIES = 3;
+/** Time without users before a store stops listening (StrictMode and quick switches keep it). */
+const SLEEP_MS = 1000;
+/** Stores kept asleep (their undo history and receipts) for Sessions not on screen. */
+const KEEP_ASLEEP = 8;
 
 type CanvasApi = Pick<
    SessionApi,
@@ -55,6 +59,11 @@ export type CanvasSnapshot = {
    doc: CanvasDoc;
    /** Why the status is `broken` or `unreadable`, or why the last write failed. */
    error: string | null;
+   /**
+    * The last write failed (`error` says why; also after `MAX_TRIES` conflicts in a row): the
+    * changes are kept in memory and written with the next change, or `flush`.
+    */
+   saveFailed: boolean;
    canUndo: boolean;
    canRedo: boolean;
 };
@@ -101,6 +110,7 @@ export class CanvasStore {
       status: "loading",
       doc: emptyDoc(),
       error: null,
+      saveFailed: false,
       canUndo: false,
       canRedo: false,
    };
@@ -114,7 +124,12 @@ export class CanvasStore {
    private chain: Promise<void> = Promise.resolve();
    private timer: ReturnType<typeof setTimeout> | undefined;
    private unsubscribe: Promise<() => void> | null = null;
+   /** Listening and read: false before `load` and while asleep (see `retain`). */
    private loaded = false;
+   private users = 0;
+   private sleepTimer: ReturnType<typeof setTimeout> | undefined;
+   /** Called each time the store fell asleep (the store map drops old ones then). */
+   onSleep?: () => void;
    private agentGroups: AgentGroup[] = [];
    private agentSeq = 0;
    private readonly agentListeners = new Set<(g: AgentGroup) => void>();
@@ -140,17 +155,60 @@ export class CanvasStore {
 
    readonly getSnapshot = () => this.snap;
 
-   /** Reads the file and starts listening for changes; once. */
+   /**
+    * Reads the file and starts listening for changes; once, and again after the store slept (a
+    * fresh read: the core watches `frontend/` again after an archive, and changes made meanwhile
+    * load).
+    */
    load(): Promise<void> {
       if (!this.loaded) {
+         const first = this.snap.status === "loading";
          this.loaded = true;
          this.unsubscribe ??= this.api.frontendFileChanged((path) => {
             if (path === CANVAS_FILE) void this.run(() => this.reload());
          });
          void this.run(() => this.reload());
-         void this.run(() => this.unlinkEndedTerminals());
+         if (first) void this.run(() => this.unlinkEndedTerminals());
+         else this.notes.resume();
       }
       return this.chain;
+   }
+
+   /**
+    * One user of the store (the View, a Request): loads it and keeps it listening until every user
+    * released it. Without users for `SLEEP_MS` it sleeps: writes what is unwritten and stops
+    * listening, but keeps the document, undo history and Agent groups; the next `retain` reads
+    * again. Returns the release.
+    */
+   retain(): () => void {
+      this.users++;
+      clearTimeout(this.sleepTimer);
+      void this.load();
+      let released = false;
+      return () => {
+         if (released) return;
+         released = true;
+         this.users--;
+         if (this.users > 0) return;
+         clearTimeout(this.sleepTimer);
+         this.sleepTimer = setTimeout(() => void this.sleep(), SLEEP_MS);
+      };
+   }
+
+   /** No unwritten changes (board or notes): safe to drop. */
+   get idle(): boolean {
+      return this.users === 0 && !this.loaded && !this.pending.length && !this.notes.unsavedCount;
+   }
+
+   private async sleep() {
+      if (this.users > 0 || !this.loaded) return;
+      this.loaded = false;
+      const off = this.unsubscribe;
+      this.unsubscribe = null;
+      void off?.then((f) => f());
+      this.notes.pause();
+      await Promise.all([this.flush(), this.notes.flush()]);
+      this.onSleep?.();
    }
 
    /**
@@ -297,11 +355,14 @@ export class CanvasStore {
       return cachedImageNow(this.imageKey(path))?.url;
    }
 
-   /** Stops listening and drops a scheduled write (tests; a store otherwise lives with the webview). */
+   /** Stops listening and drops a scheduled write (tests; an old store asleep, see `canvasStore`). */
    dispose() {
       clearTimeout(this.timer);
+      clearTimeout(this.sleepTimer);
+      this.loaded = false;
       this.notes.dispose();
       void this.unsubscribe?.then((off) => off());
+      this.unsubscribe = null;
    }
 
    private step(fn: (doc: CanvasDoc) => { doc: CanvasDoc; ops: Op[] } | null): boolean {
@@ -333,7 +394,10 @@ export class CanvasStore {
    }
 
    private run(task: () => Promise<void>): Promise<void> {
-      this.chain = this.chain.then(task).catch((e) => this.set({ error: errText(e) }));
+      // Every task is file I/O: a failure leaves changes unwritten.
+      this.chain = this.chain
+         .then(task)
+         .catch((e) => this.set({ error: errText(e), saveFailed: true }));
       return this.chain;
    }
 
@@ -378,33 +442,56 @@ export class CanvasStore {
                this.baseHash,
             );
          } catch (e) {
-            if (!isCommandError(e, "conflict")) return this.set({ error: errText(e) });
+            if (!isCommandError(e, "conflict"))
+               return this.set({ error: errText(e), saveFailed: true });
             await this.reload();
             continue;
          }
          this.pending.splice(0, written);
-         if (this.snap.error) this.set({ error: null });
+         if (this.snap.error || this.snap.saveFailed) this.set({ error: null, saveFailed: false });
          return;
       }
+      // Changed elsewhere on every try (e.g. another writer in a loop): wait for the next change.
+      if (this.snap.status === "ready" && this.pending.length)
+         this.set({
+            error: `the file changed elsewhere ${MAX_TRIES} times in a row`,
+            saveFailed: true,
+         });
    }
 }
 
+/** The stores of this webview by Session id, the most recently used last. */
 const stores = new Map<string, CanvasStore>();
 
-/** The Session's store in this webview, made and loaded on first use. */
+/**
+ * Drops the oldest stores asleep beyond `KEEP_ASLEEP` (a deleted or archived Session's too): their
+ * undo history and receipts go, a later open reads the file again.
+ */
+function dropOld() {
+   const asleep = [...stores].filter(([, s]) => s.idle);
+   for (const [id, s] of asleep.slice(0, Math.max(0, asleep.length - KEEP_ASLEEP))) {
+      s.dispose();
+      stores.delete(id);
+   }
+}
+
+/** The Session's store in this webview, made and loaded on first use (`retain` it to keep it listening). */
 export function canvasStore(api: CanvasApi): CanvasStore {
    let store = stores.get(api.sessionId);
-   if (!store) {
+   if (store) stores.delete(api.sessionId);
+   else {
       store = new CanvasStore(api);
-      stores.set(api.sessionId, store);
+      store.onSleep = dropOld;
    }
+   stores.set(api.sessionId, store);
    void store.load();
    return store;
 }
 
-/** The Session's Canvas Document and its store, for React. */
+/** The Session's Canvas Document and its store, for React; keeps the store listening while mounted. */
 export function useCanvas(api: CanvasApi): CanvasSnapshot & { store: CanvasStore } {
    const store = canvasStore(api);
+   useEffect(() => store.retain(), [store]);
    const snap = useSyncExternalStore(store.subscribe, store.getSnapshot);
    return { ...snap, store };
 }
