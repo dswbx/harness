@@ -2,8 +2,10 @@ import { type Frontend, storedValue } from "@harness/api";
 import {
    MarkdownEditor,
    setGuessInlineCode,
+   setOptionIsMeta,
    setWrapCode,
    useGuessInlineCode,
+   useOptionIsMeta,
    useWrapCode,
 } from "@harness/frontend-kit";
 import manifest from "../manifest.json";
@@ -12,7 +14,6 @@ import { RenderUiGallery } from "./features/artifacts/Gallery";
 import { SharedArtifactView } from "./features/artifacts/SharedArtifactView";
 import { FolderDiff } from "./features/changes/DiffWindow";
 import { TasksView } from "./features/tasks/TasksView";
-import { setOptionIsMeta, useOptionIsMeta } from "./features/terminal/terminalOptions";
 import { View } from "./shell/Root";
 
 export const frontend: Frontend = {

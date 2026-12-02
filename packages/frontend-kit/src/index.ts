@@ -135,6 +135,9 @@ export {
    StatusIcon,
    StatusMenu,
 } from "./tasks/StatusMenu";
+export { TerminalView } from "./terminal/TerminalBody";
+export { setOptionIsMeta, useOptionIsMeta } from "./terminal/terminalOptions";
+export type { TerminalApi, TerminalHandle, TerminalViewProps } from "./terminal/types";
 export type { ChatSubagent } from "./toolDisplay";
 export { Diff } from "./toolDisplay/blocks";
 export { CodeFrame } from "./toolDisplay/CodeFrame";
