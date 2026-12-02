@@ -14,7 +14,8 @@ type Step = { inverse: Op[]; key?: string };
  */
 export class UndoHistory {
    private past: Step[] = [];
-   private future: Op[][] = [];
+   /** Undone steps: `inverse` redoes them; `key` and the rest stay, so a redone step is the same step. */
+   private future: Step[] = [];
 
    get canUndo() {
       return this.past.length > 0;
@@ -52,7 +53,7 @@ export class UndoHistory {
       const step = this.past.pop();
       if (!step) return null;
       const r = applyOps(doc, step.inverse, { lenient: true });
-      this.future.push(r.inverse);
+      this.future.push({ ...step, inverse: r.inverse });
       return { doc: r.doc, ops: step.inverse };
    }
 
@@ -70,7 +71,7 @@ export class UndoHistory {
          const top = i === this.past.length - 1;
          const r = applyOps(cur, step.inverse, { lenient: true });
          this.past.splice(i, 1);
-         if (top) this.future.push(r.inverse);
+         if (top) this.future.push({ ...step, inverse: r.inverse });
          cur = r.doc;
          ops.push(...step.inverse);
       }
@@ -79,10 +80,10 @@ export class UndoHistory {
 
    /** Redoes the last undone step, as `undo`. */
    redo(doc: CanvasDoc): { doc: CanvasDoc; ops: Op[] } | null {
-      const ops = this.future.pop();
-      if (!ops) return null;
-      const r = applyOps(doc, ops, { lenient: true });
-      this.past.push({ inverse: r.inverse });
-      return { doc: r.doc, ops };
+      const step = this.future.pop();
+      if (!step) return null;
+      const r = applyOps(doc, step.inverse, { lenient: true });
+      this.past.push({ ...step, inverse: r.inverse });
+      return { doc: r.doc, ops: step.inverse };
    }
 }

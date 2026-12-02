@@ -103,4 +103,15 @@ describe("UndoHistory", () => {
       // The user's step is still there.
       expect(h.undo(r.doc)!.doc).toEqual(emptyDoc());
    });
+   it("keeps a step's key through undo and redo (a receipt's Undo still finds it)", () => {
+      const h = new UndoHistory();
+      const d1 = apply(h, emptyDoc(), [{ op: "create", element: rect("a") }], "agent:t:1");
+      const d2 = h.redo(h.undo(d1)!.doc)!.doc;
+      expect(d2).toEqual(d1);
+      const r = h.undoKey(d2, "agent:t:1");
+      expect(r?.doc).toEqual(emptyDoc());
+      // Undone by key at the top: it can be redone, still with its key.
+      const d3 = h.redo(r!.doc)!.doc;
+      expect(h.undoKey(d3, "agent:t:1")?.doc).toEqual(emptyDoc());
+   });
 });
