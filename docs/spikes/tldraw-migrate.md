@@ -48,19 +48,19 @@ Record counts, v3 and v5: arrow 3, geo 6, note 3, draw 2, highlight 1, line 1, t
 
 For every shape: `id`, `type`, `parentId`, `index`, `x`, `y`, `rotation`, `isLocked`, `opacity` and `meta` are the same. Child order under each parent is the same. Bindings, the asset, pages and the document record are equal (JSON compare).
 
-| Shape type | Result | Prop changes |
-| --- | --- | --- |
-| geo | migrated | added `flipX: false`, `flipY: false`. Rich text, `url`, `meta`, align, label color unchanged |
-| text | ok | none (`textAlign`, `font`, `size`, `color`, `autoSize: false`, `w` all kept) |
-| note | migrated | added `textLastEditedBy: null`; `fontSizeAdjustment` 14 becomes `null` (see below) |
-| arrow | migrated | `text: string` removed, `richText` added with the same plain text (`"leads to"`; `""` becomes an empty paragraph) |
-| draw | migrated, small precision loss | `segments[].points` (array of `{x,y,z}`) becomes `segments[].path` (base64 string); added `scaleX: 1`, `scaleY: 1`. Point count kept |
-| highlight | migrated, small precision loss | same as draw |
-| line | ok | none |
-| frame | ok | none; children kept |
-| group | ok | none; children kept |
-| image | ok | none; `assetId`, `altText` kept |
-| harness-card | ok | none; `artifactId` and `title` kept |
+| Shape type   | Result                         | Prop changes                                                                                                                         |
+| ------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| geo          | migrated                       | added `flipX: false`, `flipY: false`. Rich text, `url`, `meta`, align, label color unchanged                                         |
+| text         | ok                             | none (`textAlign`, `font`, `size`, `color`, `autoSize: false`, `w` all kept)                                                         |
+| note         | migrated                       | added `textLastEditedBy: null`; `fontSizeAdjustment` 14 becomes `null` (see below)                                                   |
+| arrow        | migrated                       | `text: string` removed, `richText` added with the same plain text (`"leads to"`; `""` becomes an empty paragraph)                    |
+| draw         | migrated, small precision loss | `segments[].points` (array of `{x,y,z}`) becomes `segments[].path` (base64 string); added `scaleX: 1`, `scaleY: 1`. Point count kept |
+| highlight    | migrated, small precision loss | same as draw                                                                                                                         |
+| line         | ok                             | none                                                                                                                                 |
+| frame        | ok                             | none; children kept                                                                                                                  |
+| group        | ok                             | none; children kept                                                                                                                  |
+| image        | ok                             | none; `assetId`, `altText` kept                                                                                                      |
+| harness-card | ok                             | none; `artifactId` and `title` kept                                                                                                  |
 
 Schema versions that changed (v3 to v5): store 4 to 5, instance 25 to 26, user new (1), asset.image 5 to 6, text 3 to 4, bookmark 2 to 4, draw 2 to 5, geo 10 to 14, note 9 to 15, arrow 6 to 8, highlight 1 to 4, image 5 to 7, video 4 to 6. `harness-card` stays at 2.
 
@@ -68,13 +68,13 @@ Schema versions that changed (v3 to v5): store 4 to 5, instance 25 to 26, user n
 
 5.x stores points as base64: the first point as Float32, each next point as a Float16 delta from the previous point (`b64Vecs.encodePoints`, migration `com.tldraw.shape.draw/3` `Base64`). Decoded and compared with the v3 points:
 
-| Segment | Points | Max error (canvas units) |
-| --- | --- | --- |
-| highlight, free | 8 | 0.0048 |
-| draw, free | 12 | 0.0079 |
-| draw, free | 400 | 0.036 |
-| draw, straight, short | 2 | 0 |
-| draw, straight, delta about 1500 | 2 | 0.37 |
+| Segment                          | Points | Max error (canvas units) |
+| -------------------------------- | ------ | ------------------------ |
+| highlight, free                  | 8      | 0.0048                   |
+| draw, free                       | 12     | 0.0079                   |
+| draw, free                       | 400    | 0.036                    |
+| draw, straight, short            | 2      | 0                        |
+| draw, straight, delta about 1500 | 2      | 0.37                     |
 
 Errors add up along a stroke because each delta is rounded on its own. Large steps lose more: a direct `b64Vecs` round trip gives 100.37 to 100.375, 1500.37 to 1500, 5000.37 to 5000, and 70000 to `null` (Float16 overflow, `Infinity`). A step that big in one draw segment is unlikely, but it would break the stroke. New strokes drawn in 5.x use the same encoding.
 

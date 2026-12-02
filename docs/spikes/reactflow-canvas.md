@@ -34,18 +34,18 @@ Debug handles in the console: `__rf` (React Flow instance, for example `__rf.zoo
 
 ## Keyboard
 
-| Key | Action |
-| --- | --- |
-| V H R O T A | select, hand, rectangle, ellipse, text, arrow |
-| M K L | markdown box, terminal, select area |
-| Delete / Backspace | delete selection |
-| Cmd+Z, Cmd+Shift+Z (Cmd+Y) | undo, redo |
-| Cmd+C, Cmd+V, Cmd+D, Cmd+A | copy, paste, duplicate, select all |
-| `]` `[` | bring to front, send to back |
-| Enter | edit the selected shape or arrow label |
-| Escape | leave edit/interact mode, else back to select tool, else clear selection |
-| Shift+1, Shift+0 | zoom to fit, zoom to 100% |
-| Space+drag, wheel, pinch or Cmd+wheel | pan, pan, zoom |
+| Key                                   | Action                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| V H R O T A                           | select, hand, rectangle, ellipse, text, arrow                            |
+| M K L                                 | markdown box, terminal, select area                                      |
+| Delete / Backspace                    | delete selection                                                         |
+| Cmd+Z, Cmd+Shift+Z (Cmd+Y)            | undo, redo                                                               |
+| Cmd+C, Cmd+V, Cmd+D, Cmd+A            | copy, paste, duplicate, select all                                       |
+| `]` `[`                               | bring to front, send to back                                             |
+| Enter                                 | edit the selected shape or arrow label                                   |
+| Escape                                | leave edit/interact mode, else back to select tool, else clear selection |
+| Shift+1, Shift+0                      | zoom to fit, zoom to 100%                                                |
+| Space+drag, wheel, pinch or Cmd+wheel | pan, pan, zoom                                                           |
 
 ## What works (checked in the browser)
 
@@ -131,16 +131,16 @@ The demo doc is 13 shapes and 2.2 kB of JSON. Shapes are flat objects with short
 
 ## Rough line counts
 
-| Part | Files | Lines |
-| --- | --- | --- |
-| Doc model, palette, seed | `doc.ts` | 139 |
-| Store: undo/redo, clipboard, delete, z-order, styles, persistence | `store.ts` | 283 |
-| Doc to React Flow mapping, node cache | `flow.ts` | 83 |
-| Canvas: React Flow config, change handling, tools and gestures, keyboard, edit exit | `Canvas.tsx` | 388 |
-| Rect, ellipse, text nodes and resizers | `nodes/shapes.tsx`, `nodes/EditableText.tsx` | 155 |
-| Arrows: geometry, edge, handles | `geometry.ts`, `ArrowEdge.tsx` | 216 |
-| Markdown box | `nodes/MarkdownNode.tsx` (+ ~70 CSS) | 81 |
-| Terminal and fake shell | `nodes/TerminalNode.tsx`, `shell.ts` | 179 |
-| Toolbar, style panel, zoom bar, JSON panel, area toast | `ui/*.tsx` | 373 |
-| Styles (theme tokens, React Flow overrides, markdown) | `index.css` | 237 |
-| Total | | ~2,160 |
+| Part                                                                                | Files                                        | Lines  |
+| ----------------------------------------------------------------------------------- | -------------------------------------------- | ------ |
+| Doc model, palette, seed                                                            | `doc.ts`                                     | 139    |
+| Store: undo/redo, clipboard, delete, z-order, styles, persistence                   | `store.ts`                                   | 283    |
+| Doc to React Flow mapping, node cache                                               | `flow.ts`                                    | 83     |
+| Canvas: React Flow config, change handling, tools and gestures, keyboard, edit exit | `Canvas.tsx`                                 | 388    |
+| Rect, ellipse, text nodes and resizers                                              | `nodes/shapes.tsx`, `nodes/EditableText.tsx` | 155    |
+| Arrows: geometry, edge, handles                                                     | `geometry.ts`, `ArrowEdge.tsx`               | 216    |
+| Markdown box                                                                        | `nodes/MarkdownNode.tsx` (+ ~70 CSS)         | 81     |
+| Terminal and fake shell                                                             | `nodes/TerminalNode.tsx`, `shell.ts`         | 179    |
+| Toolbar, style panel, zoom bar, JSON panel, area toast                              | `ui/*.tsx`                                   | 373    |
+| Styles (theme tokens, React Flow overrides, markdown)                               | `index.css`                                  | 237    |
+| Total                                                                               |                                              | ~2,160 |

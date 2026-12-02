@@ -57,12 +57,12 @@ Not observed directly: no screenshot was taken. "Visible" and "blank" come from 
 
 ## CSP problems and fixes
 
-| What | Directive | Runs | Fix |
-| --- | --- | --- | --- |
-| 16 fonts from `https://cdn.tldraw.com/5.6.2/fonts/*.woff2` blocked, plus 32 `console.error: NetworkError` (FontManager `console.error(err)`) | `font-src` | 1 | Self-host with `@tldraw/assets` (run 2: gone) |
+| What                                                                                                                                         | Directive     | Runs    | Fix                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 16 fonts from `https://cdn.tldraw.com/5.6.2/fonts/*.woff2` blocked, plus 32 `console.error: NetworkError` (FontManager `console.error(err)`) | `font-src`    | 1       | Self-host with `@tldraw/assets` (run 2: gone)                                                                                                                            |
 | License tracking ping `https://cdn.tldraw.com/5.6.2/watermarks/watermark-track.svg?...&url=tauri://localhost&environment=production` blocked | `connect-src` | 1, 2, 3 | None needed. The ping is sent only for unlicensed or watermarked states. It always uses the CDN, also with self-hosted assets. Blocked is fine; tldraw catches the error |
-| 18 `blob:` images blocked (fill pattern images, `defaultStyleDefs.tsx` `URL.createObjectURL`) | `img-src` | 1, 2 | Add `blob:` to `img-src` (run 3: gone) |
-| Icons from CDN (`img-src https:` allows them) | none | 1 | Self-host anyway, so the app works offline |
+| 18 `blob:` images blocked (fill pattern images, `defaultStyleDefs.tsx` `URL.createObjectURL`)                                                | `img-src`     | 1, 2    | Add `blob:` to `img-src` (run 3: gone)                                                                                                                                   |
+| Icons from CDN (`img-src https:` allows them)                                                                                                | none          | 1       | Self-host anyway, so the app works offline                                                                                                                               |
 
 No violation for translations: English loads without a fetch. Other languages fetch JSON from the asset URLs and would need `connect-src` for the CDN, or self-hosted assets (`'self'`). Not tested.
 
