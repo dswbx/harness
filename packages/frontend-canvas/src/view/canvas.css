@@ -45,6 +45,11 @@
    cursor: default;
 }
 
+/* The node's `cursor: default` is inherited: text being edited shows the text cursor again. */
+.harness-canvas .react-flow__node.is-editing [contenteditable]:not([contenteditable="false"]) {
+   cursor: text;
+}
+
 /* An element's text (a note's Markdown, a file card, a label) is not selectable until the element is in
    edit or interact mode: a marquee over it selects elements, not text. Beats the app's `.typeset`
    and `pre` opt-in (unlayered). */

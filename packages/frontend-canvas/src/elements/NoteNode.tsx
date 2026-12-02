@@ -55,7 +55,7 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
          <HiddenHandle />
          <div
             ref={body}
-            className={cn("relative min-h-0 flex-1", editing && "nodrag nowheel nopan")}
+            className={cn("relative min-h-0 flex-1", editing && "nodrag nowheel nopan cursor-text")}
          >
             {ready ? (
                <ScrollArea className="h-full">
