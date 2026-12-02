@@ -217,12 +217,12 @@ Each phase can land and be tested alone.
 9. Note and terminal elements (3.5, 5, 8 notes).
 10. Docs, preview fixture, full verify (11, 12).
 
-## Unresolved questions
+## Decisions (accepted 2026-12-02)
 
-1. Canvas tools in TS (Frontend Tools answered by `Request`) or in Rust core? Suggest: TS. It follows the `view_artifact` precedent, and the logic is canvas-specific (ADR 0012).
-2. Dropped files: `frontend/canvas/files/` or the Workspace? Suggest: `frontend/canvas/files/`. It stays out of git, and archive and delete follow the Session.
-3. Large images: base64 through `FrontendReadImage`, or a custom scheme? Suggest: base64 in v1, and a `harness-file:` scheme if it gets slow.
-4. Shared package name? Suggest: `@harness/frontend-kit`.
-5. Does `canvas_edit` need user approval, like other writes? Suggest: no. Edits are undoable and get a receipt.
-6. One window per Session in v1, so `CanvasStore` assumes one writer? Suggest: yes. The `base_hash` check guards against data loss.
-7. Note element: a file in `panels/` or text inside the document? Suggest: a file in `panels/`, so the agent edits it with its normal tools.
+1. Canvas tools are Frontend Tools in TS, answered by `Request` (the `view_artifact` precedent, ADR 0012).
+2. Dropped files go to `frontend/canvas/files/` in the Session Directory, not the Workspace.
+3. Images load as base64 through `FrontendReadImage` in v1. Add a `harness-file:` scheme if it gets slow.
+4. The shared package is `@harness/frontend-kit`.
+5. `canvas_edit` needs no user approval. Edits are undoable and get a receipt.
+6. v1 assumes one window per Session. `CanvasStore` has one writer; the `base_hash` check guards against data loss.
+7. A note element is a markdown file in `panels/`, edited by the agent with its normal tools.
