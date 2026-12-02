@@ -1,0 +1,228 @@
+# Canvas Frontend plan
+
+## Context
+
+A second Frontend: an infinite canvas for unstructured thinking. The user draws and writes on the board. One floating master chat (the Main Thread) works with the board. Side chats start anywhere on it. The agent reads and changes the board.
+
+Background:
+- [explorations/2026-11-27-canvas-frontend.md](../explorations/2026-11-27-canvas-frontend.md): obstacles and the library comparison.
+- [spikes/tldraw-tauri.md](../spikes/tldraw-tauri.md) and [spikes/tldraw-migrate.md](../spikes/tldraw-migrate.md): tldraw.
+- The React Flow spike: `spikes/reactflow-canvas/` and `docs/spikes/reactflow-canvas.md` on branch `dswbx/reactflow-canvas-spike-cfb59d`.
+- The design canvas (artboards and decisions): https://claude.ai/artifact/N3g7F6XACj1jZrnDyVLyWL
+
+Work happens in these folders:
+- `packages/frontend-canvas/` (new)
+- `packages/frontend-kit/` (new, shared with chat)
+- `packages/frontend-chat/`
+- `packages/api/`
+- `crates/harness-core/`
+- `app/`
+- `scripts/`
+- `docs/`
+
+## Rules (agreed in design)
+
+- **Base:** React Flow (`@xyflow/react`, MIT). React Flow only draws. Our own JSON document is the source of truth, as in the spike.
+- **Master chat:** floats at the bottom left. It can be minimized, resized, and snapped to bottom left, bottom center or right. Size, spot and minimized state are saved per Session. It stays in screen space and does not pan or zoom with the board.
+- **Selection:** the current selection goes with each message as a removable chip in the prompt (like `PromptContext` in the Quick overlay).
+- **Side chat:** ⌘ + double-click starts one.
+  - On an element, the pin sticks to that element and moves with it. On empty canvas, it pins to the point. The area tool (L) pins it to an area.
+  - The Context Seed is Fresh by default. Fork is an option.
+  - "Nearby" means: the pinned element or area, elements within about 600 canvas px, and anything an arrow connects to them.
+- **A chat is an element.** Side chat pins live in the document like shapes do.
+- **Finder:** an icon at the bottom right, next to the zoom controls, opens a floating panel.
+  - Filters: All (default), Chats, Elements.
+  - Sorted by created time, newest first.
+  - v1 search covers shape and text content only: labels, text boxes, arrow labels.
+  - The Main Thread is not in the list.
+- **Agent:** always gets JSON. A `canvas_view` tool returns an image of an area when the agent asks for one. Each Turn's edits become one undo step plus a receipt in the chat. Edited elements get a violet outline for a few seconds.
+- **Drop and paste:**
+  - Every dropped or pasted file is copied into the Session Directory.
+  - Images become a dedicated `image` element. It keeps room for crop data later.
+  - Other files become a `file` element: an icon, the name and the size. File previews come later.
+  - Reference mode (keep a link to the original file, for example with a modifier key) is not in v1.
+- **Out of v1:** freehand drawing, multi-window sync, rotation, group resize, and searching artifacts, chats or terminal output.
+
+## 1. ADR and glossary
+
+- `docs/adr/0033-canvas-frontend.md`. It records:
+  - React Flow with our own document format.
+  - The canvas document is a file in `frontend/`. It is not in the Session Log, the same exception as ADR 0023.
+  - The canvas tools are Frontend Tools, answered in TS.
+  - Dropped files are copied, not referenced.
+- `GLOSSARY.md`: add these terms.
+  - **Canvas Document:** the board's JSON file.
+  - **Element:** one item on the board (shape, text, arrow, note, terminal, image, file or pin).
+  - **Pin:** a side chat's place on the board.
+  - **Master Chat:** the floating Main Thread chat.
+  - **Finder:** the floating panel that lists and searches elements.
+  - Each term gets its "Avoid" list, like the other glossary entries.
+
+## 2. Package and registration
+
+- `packages/frontend-canvas/`: `manifest.json` (id `canvas`), `instructions.md`, `src/index.ts` exporting `frontend: Frontend`.
+- `app/src/platform/registry.ts`: add canvas after chat. Chat stays first, so chat still lends SharedView, TasksView, FolderDiff, Gallery and MarkdownEditor to the host.
+- `crates/harness-core/src/host/boot.rs`: `include_str!` the canvas manifest, and update the test at line 58.
+- `scripts/gen-manifests.ts`: read tools from `src/tools.ts` when it exists. Keep `src/features/renderUi/tools.ts` for chat.
+- `scripts/boundaries.ts` / `check-boundaries.ts`:
+  - The canvas may import `@harness/frontend-kit`, `@harness/api`, `@harness/ui`, `react` and its declared dependencies.
+  - It must never import `@harness/frontend-chat`, including deep paths. Add a check for deep imports.
+- `app/src/composer/FrontendField.tsx`: icon and text for canvas.
+- Quick Sessions stay on chat.
+
+## 3. Shared kit (move code only when the canvas needs it)
+
+- New `packages/frontend-kit/` (`@harness/frontend-kit`). It imports only `@harness/api`, `@harness/ui` and `react`. Both Frontends depend on it.
+- Move from `frontend-chat`, in this order. Each move is its own PR, and chat must behave the same after it.
+  1. `features/markdown`, `lib/` helpers (`textQuote`, `lru`, `imageCache`, `time`).
+  2. `state/` reducer and slices: split out the Main Thread layout assumptions (`slices/session.ts` `adoptMainThread`), so a View can fold one Thread's Items.
+  3. `features/conversation` + `features/toolDisplay`: one Thread transcript component, with no dock or shell assumptions.
+  4. `features/prompt`: remove the `ChatState` import from `PromptBox.tsx`. Pass in what it needs. Keep attachments, the context chip and the Agent/model menu.
+  5. `features/terminal`: a terminal body that works without a panel.
+- Chat keeps `shell/`, the dock, `features/sideChats` tabs, `features/inlineThreads` and `features/renderUi`.
+- Tests move with the code. `bun run typecheck`, `bun run test` and `bun run dead-code` must pass after each move.
+
+## 4. Canvas Document
+
+- File: `frontend/canvas.json` in the Session Directory.
+  - Read with `FrontendRead`. Write with `FrontendWrite`.
+  - Add a `base_hash` conflict check to `FrontendWrite`, like `WriteNote` (`command.rs`). A write refused with `conflict` reloads, applies the local change again, and writes again.
+- Format v1, built from the spike's `doc.ts`:
+  - Top level: `{ version: 1, elements: [...] }`. Array order is z-order.
+  - Every element has `id`, `type`, `x`, `y`, `w`, `h`, `style`, `createdAt` and `createdBy` (`"user"` or a Thread id).
+  - Element types:
+    - `rect`, `ellipse`: `label`.
+    - `text`: `text`, `fontSize`, `weight`, `align`. Auto height.
+    - `arrow`: `from` and `to`, each `{ element: id }` or `{ x, y }`. Plus `bend`, `heads`, `label`.
+    - `note`: a markdown artifact. `path` relative to `panels/` (see 8).
+    - `terminal`: `terminalId`.
+    - `image`: `path`, `naturalW`, `naturalH`, `crop: null` (reserved).
+    - `file`: `path`, `name`, `size`, `mime`.
+    - `pin`: `threadId`, `anchor` (`{ element: id }`, `{ x, y }` or `{ area: { x, y, w, h } }`), `title`.
+  - `measured: { w, h }`: the View writes back sizes it measures, so the agent knows real text heights.
+- Module `src/doc/`:
+  - schema (jsonv-ts)
+  - `parse()` with migrations by `version`
+  - `ops.ts`: create, update, move, connect, delete, reorder. The View and the agent use the same ops.
+  - `undo.ts`: a stack of inverse ops, not full snapshots.
+- `CanvasStore`, one per Session in a webview: holds the document in memory, writes with a debounce (about 300 ms), and reloads when the file changes outside the store. Both the View and the `Request` component use it.
+- File changes: add `AppEvent::FrontendFileChanged { session_id, path }`, using the generic `panels.rs` watcher on `frontend/canvas.json`. It is live only and not logged. Today the watcher is wired only to `panels/`.
+- Old data must keep loading, because the app is published. Add a fixture test for the v1 format now, and one for each later version.
+
+## 5. Canvas View (port the spike)
+
+- `src/view/`: React Flow setup, the mapping from the document to nodes and edges (spike `flow.ts`), and tools and gestures (spike `Canvas.tsx`).
+- `src/elements/`: rect, ellipse, text (`EditableText`), arrow (`geometry.ts`, `ArrowEdge.tsx`), note, terminal, image, file and pin.
+- Interact mode for heavy elements (note, terminal): double-click to enter, Escape or a click outside to leave. While active, use `nodrag nowheel nopan`. While inactive, a cover layer blocks input.
+- UI from `@harness/ui`:
+  - toolbar
+  - style panel
+  - zoom bar
+  - `ContextMenu` on elements: bring to front or back, duplicate, delete, ask Main Thread, side chat here
+  - tooltips
+- Shortcuts as in the spike. Use `storedValue` for per-Session view state (camera, Finder open, filter). Never use `localStorage` directly.
+- Terminal at zoom: fix mouse selection. Render xterm at `fontSize × zoom` inside a wrapper scaled by `1/zoom`, and refit when the zoom stops.
+- Leave room for a selection toolbar above the selection, with "Ask Main Thread" and "Side chat".
+
+## 6. Master chat
+
+- `src/chat/MasterChat.tsx`: the kit transcript and prompt box in a floating card.
+  - Header: status dot and minimize.
+  - Resize from the edges. Snap spots: bottom left (default), bottom center, right.
+  - Minimized: a pill with the status (working, needs your OK, idle) and the unread count. ⌘J toggles it.
+- A permission request expands it, as in chat.
+- Selection chip: a `PromptContext`-style chip in the prompt box. While it shows, each message sends a Markdown attachment that lists the selected elements (id, type, text, bounds, connected arrows) and the visible area.
+- Turn receipt: after a Turn with `canvas_edit` calls, a row like "Canvas: +2 elements, moved 3" with **Show** (pan and zoom to them) and **Undo** (one step).
+
+## 7. Side chats
+
+- ⌘ + double-click creates a `pin` element with the right anchor and opens a small composer next to it. The composer has a Fresh or Fork switch (default Fresh) and shows "Context: N nearby".
+- The first message calls `startSideThread({ source: Fresh | Fork, ... })` with no `TextAnchor`. The pin's `threadId` ties the Thread to the board, so no core anchor change is needed.
+- Nearby context: computed in TS from the document (anchor, radius 600 canvas px, arrow neighbours) and sent as a Markdown attachment on the first message. Later messages get no automatic context. The agent can call `canvas_get`.
+- The side chat popover (kit transcript and prompt) shows the anchor and nearby elements as chips. Actions: Resolve (`ResolveSideThread`, which exists), Reopen, Send summary to Main, Delete.
+- Pin states: closed (title and unread count), working, resolved (faded, hidden unless "Show resolved" is on). Below 30% zoom only the dot shows.
+- The pin title comes from the Thread title.
+
+## 8. Agent tools and instructions
+
+- Frontend Tools in `src/tools.ts`, all with `replies: true`. The `Request` component answers them through `CanvasStore`, so they work while the board is not on screen.
+  - `canvas_get({ ids?, area?, query? })`: elements with their measured sizes, plus pins with their thread ids.
+  - `canvas_edit({ ops })`: checked against the schema and applied as one undo group. Returns the new ids.
+  - `canvas_view({ area | ids })`: an image of the area, using the capture approach in `explorations/2026-11-04-artifact-image-capture.md`.
+- Notes: a `note` element's markdown is a file in `panels/`, so the agent edits it with its normal Edit tool (ADR 0023). `PanelSourceChanged` updates the board.
+- `instructions.md` (short): the element types, that positions are canvas px, that the tools exist, and to prefer ops over full rewrites.
+- `crates/harness-core/prompts/harness.md`: no change, unless the panel wording does not fit the canvas.
+
+## 9. Drop and paste images and files
+
+- Core: new `Command::AddCanvasFiles { session_id, files: Vec<AttachmentInput> }`.
+  - It copies the files into `frontend/canvas/files/` and returns each file's relative path, name, size and mime, plus `naturalW` and `naturalH` for images.
+  - On a name clash, add a suffix. Never overwrite.
+  - Model it on `AddNoteImages` and `attachments.rs`.
+  - Size limits: images 20 MB, other files 100 MB. Change these if needed.
+- Input sources:
+  - Tauri drops through `onFileDrop` (`packages/api/src/platform/files.ts`), which gives real paths.
+  - HTML5 drop and paste give bytes (`AttachmentInput` `data`).
+  - Elements are placed at the drop point, or at the view center for a paste.
+- `image` element: shown at its natural size, at most 480 px wide, keeping the aspect ratio. Loaded with `FrontendReadImage` (base64, allowed by the CSP `data:`). `crop` stays `null` in v1.
+- `file` element: icon, name, size. Double-click opens it in the default app. The context menu offers "Show in Finder".
+- The agent sees both in `canvas_get`, with the absolute path, so it can read them.
+- Deleting an element does not delete the copied file. It may be in the undo stack. Cleaning up unused files comes later.
+
+## 10. Finder
+
+- An icon button next to the zoom bar. A dot shows unread side chats. ⌘F opens the panel with focus in the search field.
+- Floating panel:
+  - Search field.
+  - Filter chips: All, Chats, Elements.
+  - One row per element: type icon, title or text, age. Newest first, by `createdAt`.
+- Search: case-insensitive match over `label`, `text` and arrow `label`. Matches get a highlight on the board.
+- A click on a row pans and zooms to the element. On a pin, it also opens the side chat.
+
+## 11. Docs and preview
+
+- The browser mock gets a canvas fixture Session with made-up data only.
+- Preview: run `app-alt-port`, open the canvas Session, check the console.
+- `AGENTS.md` layout section: add `frontend-canvas` and `frontend-kit`.
+
+## 12. Verify
+
+- Unit tests:
+  - document parse and migrations (with the old-format fixture)
+  - ops and their inverses
+  - nearby-context selection
+  - Finder filter, sort and search
+  - `AddCanvasFiles` name clashes and limits (Rust)
+  - `FrontendWrite` `base_hash` conflict (Rust)
+- Frontend Tool tests: `canvas_get`, `canvas_edit` and `canvas_view` through `FrontendRequest`, with the fake agent.
+- Manual checks in the real app (Tauri WebKit), which the spike did not cover:
+  - text editing at 50%, 100% and 200%
+  - xterm selection at zoom
+  - dropping files from Finder
+  - pasting a screenshot
+- `bun run typecheck`, `bun run test`, `bun run check:rust` and `bun run check:generated`.
+
+## Order
+
+Each phase can land and be tested alone.
+
+1. ADR, glossary, package skeleton, registration (1, 2).
+2. Canvas Document, `FrontendWrite` conflict check, file watch (4).
+3. View with shapes, text and arrows ported from the spike (5, without note and terminal).
+4. Kit moves for transcript and prompt (3.1 to 3.4), then the master chat (6).
+5. Agent tools and instructions (8).
+6. Side chats (7).
+7. Drop and paste images and files (9).
+8. Finder (10).
+9. Note and terminal elements (3.5, 5, 8 notes).
+10. Docs, preview fixture, full verify (11, 12).
+
+## Unresolved questions
+
+1. Canvas tools in TS (Frontend Tools answered by `Request`) or in Rust core? Suggest: TS. It follows the `view_artifact` precedent, and the logic is canvas-specific (ADR 0012).
+2. Dropped files: `frontend/canvas/files/` or the Workspace? Suggest: `frontend/canvas/files/`. It stays out of git, and archive and delete follow the Session.
+3. Large images: base64 through `FrontendReadImage`, or a custom scheme? Suggest: base64 in v1, and a `harness-file:` scheme if it gets slow.
+4. Shared package name? Suggest: `@harness/frontend-kit`.
+5. Does `canvas_edit` need user approval, like other writes? Suggest: no. Edits are undoable and get a receipt.
+6. One window per Session in v1, so `CanvasStore` assumes one writer? Suggest: yes. The `base_hash` check guards against data loss.
+7. Note element: a file in `panels/` or text inside the document? Suggest: a file in `panels/`, so the agent edits it with its normal tools.
