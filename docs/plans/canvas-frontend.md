@@ -125,6 +125,7 @@ Work happens in these folders:
   - Changed after review: `FrontendReadFile` and the old `FrontendRead` (text only, no Frontend used it) are one command now, `FrontendRead`, which returns `FrontendFile`. `FrontendHash` is `FileHash` (also the result of `PanelSourceWrite`).
   - `FrontendFileChanged` also fires for the app's own writes. `CanvasStore` re-reads and skips the event when the hash is the one it wrote or read.
   - The watch stops in `stop_processes` and when the Session files are removed.
+  - Changed after review: the View and each `Request` `retain` the store. Without users for 1 s it sleeps: it writes what is unwritten and stops listening (board and notes) but keeps its undo history and Agent groups; the next use reads the file again, which also starts the core's watch again after an archive. The webview keeps at most 8 idle stores. Three write conflicts in a row (or another write error) set `saveFailed`: the board shows it with "Try again", and the next change tries again. Note writes of one file run one at a time.
   - A file that does not parse, or that a newer version wrote, is never overwritten. The View shows the error. "Keep a copy and start over" (`CanvasStore.recover`) first copies it to `frontend/canvas.broken-<ms>.json`, then writes the document in memory.
 
 ## 5. Canvas View (port the spike)
