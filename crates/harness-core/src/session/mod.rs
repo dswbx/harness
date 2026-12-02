@@ -1,7 +1,7 @@
 //! A Session: its Session Directory, Session Log, and the Agent connection backing its Threads.
 
+mod added_files;
 mod artifacts;
-mod canvas_files;
 mod comments;
 mod frontend;
 mod meta;
@@ -51,7 +51,7 @@ pub struct Session {
     panels_watch: parking_lot::Mutex<Option<crate::panels::Watcher>>,
     /// Serializes Frontend file writes (check `base_hash`, then write).
     frontend_write_lock: parking_lot::Mutex<()>,
-    /// Watches `frontend/` once a window read a file with `FrontendReadFile`.
+    /// Watches `frontend/` once a window read a file with `FrontendRead`.
     frontend_watch: parking_lot::Mutex<Option<crate::panels::Watcher>>,
 }
 

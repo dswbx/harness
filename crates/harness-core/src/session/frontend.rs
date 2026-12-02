@@ -201,10 +201,6 @@ impl Session {
         Ok(path)
     }
 
-    pub fn frontend_read(&self, rel: &str) -> anyhow::Result<String> {
-        Ok(std::fs::read_to_string(self.frontend_path(rel)?)?)
-    }
-
     /// The Session State (ADR 0015); `{}` before the first change.
     pub fn state(&self) -> anyhow::Result<serde_json::Value> {
         match std::fs::read(self.dir.join("state.json")) {
@@ -374,7 +370,7 @@ impl Session {
 
     /// A file in `frontend/` and its hash; `(None, "")` when it does not exist. Starts watching
     /// `frontend/` so windows hear of changes (`FrontendFileChanged`).
-    pub fn frontend_read_file(&self, rel: &str) -> anyhow::Result<(Option<String>, String)> {
+    pub fn frontend_read(&self, rel: &str) -> anyhow::Result<(Option<String>, String)> {
         let path = self.frontend_path(rel)?;
         self.watch_frontend();
         read_hashed(&path)

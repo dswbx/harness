@@ -86,6 +86,16 @@ const isShared = (input: Record<string, unknown>) =>
 const cleanTitle = (t: string | null | undefined) =>
    t?.split(/\s+/).filter(Boolean).join(" ").slice(0, 80) || null;
 
+/** As the core: a folder of plain names below `frontend/`, not one the core writes (`tools`, `files`). */
+const inAddedArea = (rel: string) => {
+   const parts = rel.split("/");
+   return (
+      !!rel &&
+      parts.every((p) => p && p !== "." && p !== "..") &&
+      !["tools", "files"].includes(parts[0]!)
+   );
+};
+
 export const frontendFilesHandlers = {
    EditPanel: (mock, cmd) => {
       mock.session(cmd.session_id);
@@ -126,11 +136,6 @@ export const frontendFilesHandlers = {
       mock.frontendRequests.delete(cmd.request_id);
       return { type: "Ok" };
    },
-   FrontendRead: (mock, cmd) => {
-      const c = mock.frontendFiles.get(cmd.session_id)?.get(cmd.path);
-      if (c === undefined) throw new CommandError("internal", `no such file: ${cmd.path}`);
-      return { type: "FileContent", content: c };
-   },
    PanelSourceRead: (mock, cmd) => {
       const content =
          mock.panelFiles.get(cmd.session_id)?.get(cmd.name) ?? MOCK_PANEL_SOURCES[cmd.name];
@@ -153,7 +158,7 @@ export const frontendFilesHandlers = {
       }
       // As the core's watcher: the change event follows the write.
       mock.writePanelFile(cmd.session_id, cmd.name, cmd.content);
-      return { type: "FrontendHash", hash: mockHash(cmd.content) };
+      return { type: "FileHash", hash: mockHash(cmd.content) };
    },
    GetState: (mock, cmd) => {
       return { type: "State", state: mock.states.get(cmd.session_id) ?? {} };
@@ -165,7 +170,7 @@ export const frontendFilesHandlers = {
       return { type: "Ok" };
    },
    FrontendReadImage: (mock, cmd) => {
-      const file = mock.canvasFiles.get(`${cmd.session_id}/${cmd.path}`);
+      const file = mock.addedFiles.get(`${cmd.session_id}/${cmd.path}`);
       if (file)
          return file.data
             ? { type: "Attachment", mime: file.mime, data: file.data }
@@ -174,7 +179,7 @@ export const frontendFilesHandlers = {
       if (c === undefined) throw new CommandError("internal", `no such image: ${cmd.path}`);
       return { type: "Attachment", mime: "image/svg+xml", data: btoa(c) };
    },
-   FrontendReadFile: (mock, cmd) => {
+   FrontendRead: (mock, cmd) => {
       mock.session(cmd.session_id);
       const content = mock.frontendFiles.get(cmd.session_id)?.get(cmd.path) ?? null;
       return {
@@ -192,10 +197,13 @@ export const frontendFilesHandlers = {
             throw new CommandError("conflict", `${cmd.path} changed elsewhere: reload it`);
       }
       mock.writeFrontendFile(cmd.session_id, cmd.path, cmd.content);
-      return { type: "FrontendHash", hash: mockHash(cmd.content) };
+      return { type: "FileHash", hash: mockHash(cmd.content) };
    },
-   AddCanvasFiles: async (mock, cmd) => {
+   FrontendAddFiles: async (mock, cmd) => {
       mock.session(cmd.session_id);
+      const dir = cmd.dir.replace(/^\/+|\/+$/g, "");
+      if (!inAddedArea(dir))
+         throw new CommandError("invalid", `"${dir}" is not a folder a Frontend can add files to`);
       if (cmd.files.length === 0) throw new CommandError("invalid", "no files");
       // Checked first, like the core: one refused file refuses all.
       const checked = cmd.files.map((f) => {
@@ -224,10 +232,10 @@ export const frontendFilesHandlers = {
          const dot = safe.lastIndexOf(".");
          const [stem, suffix] = dot > 0 ? [safe.slice(0, dot), safe.slice(dot)] : [safe, ""];
          let stored = safe;
-         for (let n = 2; mock.canvasFiles.has(`${cmd.session_id}/canvas/files/${stored}`); n++)
+         for (let n = 2; mock.addedFiles.has(`${cmd.session_id}/${dir}/${stored}`); n++)
             stored = `${stem}-${n}${suffix}`;
-         const path = `canvas/files/${stored}`;
-         mock.canvasFiles.set(`${cmd.session_id}/${path}`, { mime, data });
+         const path = `${dir}/${stored}`;
+         mock.addedFiles.set(`${cmd.session_id}/${path}`, { mime, data });
          const dims = ext ? await imageSize(mime, data) : null;
          files.push({
             path,
@@ -238,13 +246,15 @@ export const frontendFilesHandlers = {
             natural_h: dims?.[1] ?? null,
          });
       }
-      return { type: "CanvasFiles", files };
+      return { type: "AddedFiles", files };
    },
-   OpenCanvasFile: (mock, cmd) => {
+   FrontendOpenFile: (mock, cmd) => {
       const key = `${cmd.session_id}/${cmd.path}`;
-      if (!cmd.path.startsWith("canvas/files/") || !mock.canvasFiles.has(key))
-         throw new CommandError("not_found", `${cmd.path} is not a file of the canvas`);
-      mock.openedCanvasFiles.push(key);
+      if (cmd.path.split("/").some((p) => p === ".."))
+         throw new CommandError("policy_denied", `${cmd.path} is outside the Frontend's directory`);
+      if (!cmd.path.includes("/") || !inAddedArea(cmd.path) || !mock.addedFiles.has(key))
+         throw new CommandError("not_found", `${cmd.path} is not a file the Frontend added`);
+      mock.openedFiles.push(key);
       return { type: "Ok" };
    },
    FrontendList: (mock, cmd) => {

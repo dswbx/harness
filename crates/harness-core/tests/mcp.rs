@@ -335,7 +335,9 @@ async fn frontend_tool_is_validated_and_stored() {
     assert_eq!((mime.as_str(), data.as_str()), ("image/png", "cG5n"));
     assert!(h.execute(Command::FrontendReadImage { session_id: sid.clone(), path: path.clone() }).await.is_err(), "not an image");
 
-    let CommandResult::FileContent { content } = h.execute(Command::FrontendRead { session_id: sid.clone(), path: path.clone() }).await.unwrap() else {
+    let CommandResult::FrontendFile { content: Some(content), .. } =
+        h.execute(Command::FrontendRead { session_id: sid.clone(), path: path.clone() }).await.unwrap()
+    else {
         panic!()
     };
     assert_eq!(serde_json::from_str::<serde_json::Value>(&content).unwrap()["title"], "Hi");

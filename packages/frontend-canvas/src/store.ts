@@ -1,6 +1,6 @@
 import {
+   type AddedFile,
    type AttachmentInput,
-   type CanvasFile,
    errText,
    isCommandError,
    type SessionApi,
@@ -15,6 +15,8 @@ import { NoteFiles } from "./notes";
 
 /** The Canvas Document's file, relative to `frontend/`. */
 export const CANVAS_FILE = "canvas.json";
+/** Where dropped and pasted files go, relative to `frontend/` (the paths in documents start with it). */
+export const FILES_DIR = "canvas/files";
 /** Quiet time before a change is written. */
 const DEBOUNCE_MS = 300;
 /** Write tries after a conflict before the store waits for the next change. */
@@ -23,12 +25,12 @@ const MAX_TRIES = 3;
 type CanvasApi = Pick<
    SessionApi,
    | "sessionId"
-   | "frontendReadFile"
+   | "frontendRead"
    | "frontendWrite"
    | "frontendFileChanged"
    | "frontendReadImage"
-   | "addCanvasFiles"
-   | "openCanvasFile"
+   | "frontendAddFiles"
+   | "frontendOpenFile"
    | "panelSourceRead"
    | "panelSourceWrite"
    | "panelSourceChanged"
@@ -253,7 +255,7 @@ export class CanvasStore {
       return this.run(async () => {
          if (this.snap.status === "unreadable") return this.reload();
          if (this.snap.status !== "broken") return;
-         const cur = await this.api.frontendReadFile(CANVAS_FILE);
+         const cur = await this.api.frontendRead(CANVAS_FILE);
          if (cur.content !== null)
             await this.api.frontendWrite(`canvas.broken-${Date.now()}.json`, cur.content, "");
          this.baseHash = await this.api.frontendWrite(
@@ -268,14 +270,14 @@ export class CanvasStore {
 
    // Files on the board (images and files): copied into `frontend/canvas/files/` by the core.
 
-   /** Copies dropped or pasted files into the Session (see `SessionApi.addCanvasFiles`). */
-   addFiles(files: AttachmentInput[]): Promise<CanvasFile[]> {
-      return this.api.addCanvasFiles(files);
+   /** Copies dropped or pasted files into the Session (see `SessionApi.frontendAddFiles`). */
+   addFiles(files: AttachmentInput[]): Promise<AddedFile[]> {
+      return this.api.frontendAddFiles(FILES_DIR, files);
    }
 
    /** Opens a file of the board (`path` relative to `frontend/`) in its default app. */
    openFile(path: string): Promise<void> {
-      return this.api.openCanvasFile(path);
+      return this.api.frontendOpenFile(path);
    }
 
    /** The absolute path of a file in `frontend/`; null before the first read. */
@@ -342,7 +344,7 @@ export class CanvasStore {
    private async reload() {
       let file: { content: string | null; hash: string; path: string };
       try {
-         file = await this.api.frontendReadFile(CANVAS_FILE);
+         file = await this.api.frontendRead(CANVAS_FILE);
       } catch (e) {
          if (this.snap.status === "loading") this.set({ status: "unreadable", error: errText(e) });
          return;

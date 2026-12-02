@@ -123,15 +123,11 @@ pub enum Command {
     RemoveMcpServer {
         server_id: String,
     },
-    /// Reads a file of the Session's Frontend state (`frontend/` in the Session Directory).
+    /// Reads a file of the Session's Frontend state (`frontend/` in the Session Directory) with its
+    /// hash (sha256, hex; returns `FrontendFile`): `content` null and `hash` empty when the file
+    /// does not exist. Pass `hash` back as `FrontendWrite::base_hash`. Starts the watch on
+    /// `frontend/` that sends `FrontendFileChanged`.
     FrontendRead {
-        session_id: SessionId,
-        path: String,
-    },
-    /// Reads a file of the Session's Frontend state with its hash (sha256, hex): `content` null and
-    /// `hash` empty when the file does not exist. Pass `hash` back as `FrontendWrite::base_hash`.
-    /// Starts the watch on `frontend/` that sends `FrontendFileChanged`.
-    FrontendReadFile {
         session_id: SessionId,
         path: String,
     },
@@ -142,7 +138,7 @@ pub enum Command {
         name: String,
     },
     /// Writes a file-backed panel's source as the user (a canvas note); returns its new hash
-    /// (`FrontendHash`). `name` as for `PanelSourceRead`. Refused (`conflict`) when `base_hash` is set
+    /// (`FileHash`). `name` as for `PanelSourceRead`. Refused (`conflict`) when `base_hash` is set
     /// and the file's hash is no longer it (empty: the file must not exist); without it the write
     /// always wins.
     PanelSourceWrite {
@@ -303,7 +299,7 @@ pub enum Command {
         session_id: SessionId,
         path: String,
     },
-    /// Writes a file of the Session's Frontend state; returns its new hash (`FrontendHash`).
+    /// Writes a file of the Session's Frontend state; returns its new hash (`FileHash`).
     /// Refused (`conflict`) when `base_hash` is set and the file's hash is no longer it (empty: the
     /// file must not exist); without it the write always wins.
     FrontendWrite {
@@ -313,15 +309,18 @@ pub enum Command {
         #[serde(default)]
         base_hash: Option<String>,
     },
-    /// Copies files dropped or pasted on the canvas into `frontend/canvas/files/` (returns
-    /// `CanvasFiles`). A clashing name gets a suffix (`a-2.png`): never overwrites. Images (PNG,
-    /// JPEG, GIF, WebP) up to 20 MB, other files up to 100 MB; one refused file refuses all.
-    AddCanvasFiles {
+    /// Copies files into `frontend/<dir>/`, e.g. dropped on the canvas (`dir` "canvas/files"),
+    /// and returns `AddedFiles`. `dir`: a folder of plain names, not `tools` or `files` (the
+    /// core's). A clashing name gets a suffix (`a-2.png`): never overwrites. Images (PNG, JPEG,
+    /// GIF, WebP) up to 20 MB, other files up to 100 MB; one refused file refuses all.
+    FrontendAddFiles {
         session_id: SessionId,
+        dir: String,
         files: Vec<AttachmentInput>,
     },
-    /// Opens a file of `frontend/canvas/files/` (`path` relative to `frontend/`) in its default app.
-    OpenCanvasFile {
+    /// Opens a file a Frontend added (`path` relative to `frontend/`) in its default app: a regular
+    /// file in a folder of `frontend/` (never a top-level file, never in `tools/` or `files/`).
+    FrontendOpenFile {
         session_id: SessionId,
         path: String,
     },

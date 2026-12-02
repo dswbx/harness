@@ -1,38 +1,59 @@
-//! Files dropped on or pasted into the canvas Frontend (plan `docs/plans/canvas-frontend.md`,
-//! section 9): copied into `frontend/canvas/files/`, never referenced in place. Removing an element
-//! does not delete its file (the undo stack may bring it back).
+//! Files a Frontend adds to the Session (`FrontendAddFiles`), e.g. dropped on or pasted into the
+//! canvas (plan `docs/plans/canvas-frontend.md`, section 9): copied into a folder of `frontend/`
+//! the Frontend names (the canvas: `canvas/files`), never referenced in place. Removing what shows
+//! a file does not delete it (the undo stack may bring it back). `FrontendOpenFile` opens them.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use base64::Engine;
 
 use super::Session;
-use crate::api::{AttachmentInput, CanvasFile};
+use crate::api::{AddedFile, AttachmentInput};
 
-/// Below `frontend/`.
-pub(crate) const DIR: &str = "canvas/files";
 /// Largest image.
 const MAX_IMAGE: u64 = 20 * 1024 * 1024;
 /// Largest other file.
 const MAX_FILE: u64 = 100 * 1024 * 1024;
 /// Name suffixes tried on a clash (`a-2.png` ... ) before giving up.
 const MAX_SUFFIX: u32 = 10_000;
+/// Folders of `frontend/` the core writes itself: Frontend Tool outputs, and the images they named
+/// (`frontend_files`). A Frontend adds no files there, and none there open.
+const CORE_DIRS: [&str; 2] = ["tools", "files"];
+
+/// Whether `rel` (relative to `frontend/`) is in a folder a Frontend may add files to: below a
+/// folder (never a top-level file, the Frontend's documents such as `canvas.json`), only plain
+/// names, and not in a folder the core writes.
+fn in_added_area(rel: &str) -> bool {
+    let parts: Vec<Component> = Path::new(rel).components().collect();
+    parts.iter().all(|c| matches!(c, Component::Normal(_)))
+        && parts.first().is_some_and(|c| !CORE_DIRS.iter().any(|d| c.as_os_str() == *d))
+        && !parts.is_empty()
+}
 
 impl Session {
-    /// See `add`.
-    pub fn add_canvas_files(&self, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<CanvasFile>> {
+    /// Copies `files` into `frontend/<dir>/` (see `add`). `dir` is a folder of plain names, not a
+    /// folder the core writes (`tools`, `files`).
+    pub fn frontend_add_files(&self, dir: &str, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<AddedFile>> {
+        let dir = dir.trim_matches('/');
+        if !in_added_area(dir) {
+            return Err(crate::error::invalid(format!("{dir:?} is not a folder a Frontend can add files to")));
+        }
+        // Checks links on the way: the folder must stay inside `frontend/`.
+        self.frontend_path(dir)?;
         let root = self.frontend_root()?;
         let _guard = self.frontend_write_lock.lock();
-        add(&root, files)
+        add(&root, dir, files)
     }
 
-    /// Opens a file of `frontend/canvas/files/` (`rel` relative to `frontend/`) in its default app.
-    pub async fn open_canvas_file(&self, rel: &str) -> anyhow::Result<()> {
+    /// Opens a file a Frontend added (`rel` relative to `frontend/`) in its default app: a regular
+    /// file (not a link) in a folder a Frontend adds to, never a top-level file of `frontend/` (its
+    /// documents) and never one the core wrote (`tools/`, `files/`).
+    pub async fn frontend_open_file(&self, rel: &str) -> anyhow::Result<()> {
         let path = self.frontend_path(rel)?;
-        let dir = self.frontend_root()?.join(DIR);
-        let inside = path.parent() == Some(dir.as_path()) && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
-        if !inside {
-            return Err(crate::error::not_found(format!("{rel} is not a file of the canvas")));
+        let parts = Path::new(rel).components().count();
+        let regular = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+        if parts < 2 || !in_added_area(rel) || !regular {
+            return Err(crate::error::not_found(format!("{rel} is not a file the Frontend added")));
         }
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
         let out = crate::proc::run(opener, crate::proc::Opts::new(crate::proc::LOCAL).arg(&path)).await?;
@@ -118,15 +139,16 @@ fn free_name(dir: &Path, name: &str) -> anyhow::Result<String> {
         .ok_or_else(|| crate::error::invalid(format!("too many files named {name}")))
 }
 
-/// Copies `files` into `<frontend root>/canvas/files/` and describes each copy (path relative to
+/// Copies `files` into `<frontend root>/<dir>/` and describes each copy (path relative to
 /// `frontend/`). Refuses all when one is too large (images 20 MB, other files 100 MB) or cannot be
-/// read. The caller serializes writes to `frontend/`.
-pub(crate) fn add(root: &Path, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<CanvasFile>> {
+/// read. The caller checks `dir` and serializes writes to `frontend/`.
+pub(crate) fn add(root: &Path, dir: &str, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<AddedFile>> {
     if files.is_empty() {
         return Err(crate::error::invalid("no files"));
     }
     let pending = files.into_iter().map(check).collect::<anyhow::Result<Vec<_>>>()?;
-    let dir = root.join(DIR);
+    let rel = dir;
+    let dir = root.join(rel);
     std::fs::create_dir_all(&dir)?;
     let mut out = Vec::new();
     for Pending { name, mime, size, source } in pending {
@@ -146,7 +168,7 @@ pub(crate) fn add(root: &Path, files: Vec<AttachmentInput>) -> anyhow::Result<Ve
                 if image { image_size(&std::fs::read(&dest)?) } else { None }
             }
         };
-        out.push(CanvasFile { path: format!("{DIR}/{stored}"), name, size, mime, natural_w: dims.map(|d| d.0), natural_h: dims.map(|d| d.1) });
+        out.push(AddedFile { path: format!("{rel}/{stored}"), name, size, mime, natural_w: dims.map(|d| d.0), natural_h: dims.map(|d| d.1) });
     }
     Ok(out)
 }
@@ -272,6 +294,12 @@ mod tests {
         b
     }
 
+    const DIR: &str = "canvas/files";
+
+    fn add(root: &Path, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<AddedFile>> {
+        super::add(root, DIR, files)
+    }
+
     fn listing(root: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(root.join(DIR)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
@@ -346,6 +374,16 @@ mod tests {
         assert_eq!(add(root.path(), vec![path(&ok_zip)]).unwrap()[0].size, MAX_IMAGE + 1);
         assert_eq!(code(add(root.path(), vec![]).unwrap_err()), ErrorCode::Invalid);
         assert_eq!(code(add(root.path(), vec![path(&src.path().join("missing.png"))]).unwrap_err()), ErrorCode::Invalid);
+    }
+
+    #[test]
+    fn frontends_add_files_below_a_folder_of_their_own() {
+        for ok in ["canvas/files", "canvas/files/x.png", "a", "notes/img"] {
+            assert!(in_added_area(ok), "{ok}");
+        }
+        for bad in ["", ".", "../x", "canvas/../x", "/abs", "tools/render_ui", "files/a.png", "./canvas"] {
+            assert!(!in_added_area(bad), "{bad}");
+        }
     }
 
     #[test]

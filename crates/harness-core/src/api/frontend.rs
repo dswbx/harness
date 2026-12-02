@@ -61,10 +61,10 @@ pub struct FrontendAnswer {
     pub error: Option<String>,
 }
 
-/// A file copied onto the canvas (`AddCanvasFiles`).
+/// A file a Frontend added (`FrontendAddFiles`), e.g. one dropped on the canvas.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct CanvasFile {
-    /// Relative to `frontend/`, in `canvas/files/`.
+pub struct AddedFile {
+    /// Relative to `frontend/`, in the folder it was added to.
     pub path: String,
     /// The original file name.
     pub name: String,

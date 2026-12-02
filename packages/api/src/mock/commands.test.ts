@@ -95,14 +95,18 @@ const table: Record<Command["type"], () => Command> = {
    EditPanel: () => ({ type: "EditPanel", session_id: S, item_id: "i", title: "T", icon: null }),
    DeletePanel: () => ({ type: "DeletePanel", session_id: S, item_id: "i" }),
    FrontendWrite: () => ({ type: "FrontendWrite", session_id: S, path: "a.txt", content: "x" }),
-   FrontendReadFile: () => ({ type: "FrontendReadFile", session_id: S, path: "a.txt" }),
    FrontendList: () => ({ type: "FrontendList", session_id: S }),
-   AddCanvasFiles: () => ({
-      type: "AddCanvasFiles",
+   FrontendAddFiles: () => ({
+      type: "FrontendAddFiles",
       session_id: S,
+      dir: "canvas/files",
       files: [{ type: "data", name: "a.png", mime: "image/png", data: "eA==" }],
    }),
-   OpenCanvasFile: () => ({ type: "OpenCanvasFile", session_id: S, path: "canvas/files/a.png" }),
+   FrontendOpenFile: () => ({
+      type: "FrontendOpenFile",
+      session_id: S,
+      path: "canvas/files/a.png",
+   }),
    ListBranches: () => ({ type: "ListBranches", folder: "/tmp/x" }),
    FolderGitDiff: () => ({ type: "FolderGitDiff", folder: "/tmp/x", from: null, to: null }),
    FolderGitLog: () => ({ type: "FolderGitLog", folder: "/tmp/x" }),
@@ -252,13 +256,20 @@ describe("MockTransport handles every Command", () => {
    );
 });
 
-describe("mock canvas files", () => {
-   const add = (mock: MockTransport, ...files: { name: string; mime: string; data: string }[]) =>
+describe("mock added files", () => {
+   const addTo = (
+      mock: MockTransport,
+      dir: string,
+      ...files: { name: string; mime: string; data: string }[]
+   ) =>
       mock.execute({
-         type: "AddCanvasFiles",
+         type: "FrontendAddFiles",
          session_id: S,
+         dir,
          files: files.map((f) => ({ type: "data" as const, ...f })),
       });
+   const add = (mock: MockTransport, ...files: { name: string; mime: string; data: string }[]) =>
+      addTo(mock, "canvas/files", ...files);
 
    it("copies with a suffix on a clash, reads images back and opens only its files", async () => {
       const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
@@ -269,7 +280,7 @@ describe("mock canvas files", () => {
          { name: "Notes 1.md", mime: "", data: "eA==" },
       );
       expect(
-         r.type === "CanvasFiles" && r.files.map((f) => [f.path, f.name, f.mime, f.size]),
+         r.type === "AddedFiles" && r.files.map((f) => [f.path, f.name, f.mime, f.size]),
       ).toEqual([
          ["canvas/files/shot.png", "shot.png", "image/png", 1],
          ["canvas/files/shot-2.png", "shot.png", "image/png", 1],
@@ -282,14 +293,31 @@ describe("mock canvas files", () => {
       });
       expect(img).toEqual({ type: "Attachment", mime: "image/png", data: "eQ==" });
       await mock.execute({
-         type: "OpenCanvasFile",
+         type: "FrontendOpenFile",
          session_id: S,
          path: "canvas/files/Notes_1.md",
       });
-      expect(mock.openedCanvasFiles).toEqual([`${S}/canvas/files/Notes_1.md`]);
+      expect(mock.openedFiles).toEqual([`${S}/canvas/files/Notes_1.md`]);
       await expect(
-         mock.execute({ type: "OpenCanvasFile", session_id: S, path: "canvas.json" }),
-      ).rejects.toThrow("not a file of the canvas");
+         mock.execute({ type: "FrontendOpenFile", session_id: S, path: "canvas.json" }),
+      ).rejects.toThrow("not a file the Frontend added");
+      await expect(
+         mock.execute({ type: "FrontendOpenFile", session_id: S, path: "../session.json" }),
+      ).rejects.toMatchObject({ code: "policy_denied" });
+   });
+
+   it("adds to the folder the Frontend names, never to the core's", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      const r = await addTo(mock, "/notes/img/", {
+         name: "a.png",
+         mime: "image/png",
+         data: "eA==",
+      });
+      expect(r.type === "AddedFiles" && r.files[0]?.path).toBe("notes/img/a.png");
+      for (const bad of ["", "tools", "files/x", "../x", "a/./b"])
+         await expect(
+            addTo(mock, bad, { name: "a.png", mime: "image/png", data: "eA==" }),
+         ).rejects.toMatchObject({ code: "invalid" });
    });
 
    it("refuses all files when one is too large", async () => {
@@ -302,6 +330,6 @@ describe("mock canvas files", () => {
             { name: "b.png", mime: "image/png", data: big },
          ),
       ).rejects.toThrow("b.png is too large: images can be at most 20 MB");
-      expect([...mock.canvasFiles.keys()].filter((k) => k.startsWith(`${S}/`))).toEqual([]);
+      expect([...mock.addedFiles.keys()].filter((k) => k.startsWith(`${S}/`))).toEqual([]);
    });
 });

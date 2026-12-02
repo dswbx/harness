@@ -166,13 +166,6 @@ exports[`HarnessClient wire shape > sends these Commands 1`] = `
 
 exports[`createSessionApi wire shape > sends these Commands 1`] = `
 {
-  "addCanvasFiles": [
-    {
-      "files": [],
-      "session_id": "s1",
-      "type": "AddCanvasFiles",
-    },
-  ],
   "addComment": [
     {
       "code": "c",
@@ -346,6 +339,14 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "ExportPlan",
     },
   ],
+  "frontendAddFiles": [
+    {
+      "dir": "canvas/files",
+      "files": [],
+      "session_id": "s1",
+      "type": "FrontendAddFiles",
+    },
+  ],
   "frontendList": [
     {
       "dir": undefined,
@@ -353,18 +354,18 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "FrontendList",
     },
   ],
+  "frontendOpenFile": [
+    {
+      "path": "canvas/files/a.png",
+      "session_id": "s1",
+      "type": "FrontendOpenFile",
+    },
+  ],
   "frontendRead": [
     {
       "path": "p",
       "session_id": "s1",
       "type": "FrontendRead",
-    },
-  ],
-  "frontendReadFile": [
-    {
-      "path": "p",
-      "session_id": "s1",
-      "type": "FrontendReadFile",
     },
   ],
   "frontendReadImage": [
@@ -480,13 +481,6 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "method_id": "m",
       "session_id": "s1",
       "type": "OpenAuthTerminal",
-    },
-  ],
-  "openCanvasFile": [
-    {
-      "path": "canvas/files/a.png",
-      "session_id": "s1",
-      "type": "OpenCanvasFile",
     },
   ],
   "openInEditor": [

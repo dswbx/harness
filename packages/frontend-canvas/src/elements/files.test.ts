@@ -1,4 +1,4 @@
-import type { CanvasFile } from "@harness/api";
+import type { AddedFile } from "@harness/api";
 import { describe, expect, it } from "vitest";
 import {
    FILE_BOX,
@@ -11,7 +11,7 @@ import {
    tooLarge,
 } from "./files";
 
-const file = (over: Partial<CanvasFile>): CanvasFile => ({
+const file = (over: Partial<AddedFile>): AddedFile => ({
    path: "canvas/files/a.png",
    name: "a.png",
    size: 10,

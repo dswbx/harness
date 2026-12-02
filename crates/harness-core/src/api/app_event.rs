@@ -52,7 +52,7 @@ pub enum AppEvent {
     PanelSourceChanged { session_id: SessionId, name: String },
     /// A file in the Session's `frontend/` folder changed (`path` relative to it), by the app or
     /// from outside: windows that show it re-read it and compare hashes. Sent once per burst of
-    /// writes, after a Frontend read a file with `FrontendReadFile`. Live only and not logged.
+    /// writes, after a Frontend read a file with `FrontendRead`. Live only and not logged.
     FrontendFileChanged { session_id: SessionId, path: String },
     /// A Shared Artifact's content, state or meta changed (ADR 0024): Views showing it re-read it.
     /// Live only, not logged.

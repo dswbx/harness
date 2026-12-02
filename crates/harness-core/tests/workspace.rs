@@ -553,12 +553,12 @@ async fn frontend_write_checks_base_hash() {
     let (_dir, repo, data) = repo();
     let h = harness(&data);
     let sid = create(&h, &repo, None, false).await.unwrap();
-    let read = || h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "canvas.json".into() });
+    let read = || h.execute(Command::FrontendRead { session_id: sid.clone(), path: "canvas.json".into() });
     let write = |content: &str, base_hash: Option<&str>| {
         h.execute(Command::FrontendWrite { session_id: sid.clone(), path: "canvas.json".into(), content: content.into(), base_hash: base_hash.map(Into::into) })
     };
     let hash_of = |r: CommandResult| match r {
-        CommandResult::FrontendHash { hash } => hash,
+        CommandResult::FileHash { hash } => hash,
         CommandResult::FrontendFile { hash, .. } => hash,
         other => panic!("{other:?}"),
     };
@@ -583,7 +583,7 @@ async fn frontend_write_checks_base_hash() {
     let h3 = hash_of(write("four", None).await.unwrap());
     let CommandResult::FrontendFile { content, hash, .. } = read().await.unwrap() else { panic!() };
     assert_eq!((content.as_deref(), hash), (Some("four"), h3));
-    assert!(h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "../session.json".into() }).await.is_err());
+    assert!(h.execute(Command::FrontendRead { session_id: sid.clone(), path: "../session.json".into() }).await.is_err());
 }
 
 #[tokio::test]
@@ -596,7 +596,7 @@ async fn panel_source_write_checks_name_and_base_hash() {
         h.execute(Command::PanelSourceWrite { session_id: sid.clone(), name: name.into(), content: content.into(), base_hash: base_hash.map(Into::into) })
     };
     let hash_of = |r: CommandResult| match r {
-        CommandResult::FrontendHash { hash } => hash,
+        CommandResult::FileHash { hash } => hash,
         CommandResult::PanelSource { hash, .. } => hash,
         other => panic!("{other:?}"),
     };
@@ -624,7 +624,7 @@ async fn panel_source_write_checks_name_and_base_hash() {
 }
 
 #[tokio::test]
-async fn canvas_files_are_copied_read_and_opened_only_from_their_folder() {
+async fn frontend_files_are_added_read_and_opened_only_from_their_folder() {
     use base64::Engine;
     use harness_core::api::{AttachmentInput, ErrorCode};
     let (_dir, repo, data) = repo();
@@ -632,32 +632,50 @@ async fn canvas_files_are_copied_read_and_opened_only_from_their_folder() {
     let sid = create(&h, &repo, None, false).await.unwrap();
     let fe = data.join("sessions").join(&sid).join("frontend");
     let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x01\x40\0\0\0\xf0\x08\x06\0\0\0";
-    let input = AttachmentInput::Data { name: "shot.png".into(), mime: "image/png".into(), data: base64::engine::general_purpose::STANDARD.encode(png) };
-    let CommandResult::CanvasFiles { files } = h.execute(Command::AddCanvasFiles { session_id: sid.clone(), files: vec![input] }).await.unwrap() else {
-        panic!()
-    };
+    let input = || AttachmentInput::Data { name: "shot.png".into(), mime: "image/png".into(), data: base64::engine::general_purpose::STANDARD.encode(png) };
+    let add = |dir: &str| h.execute(Command::FrontendAddFiles { session_id: sid.clone(), dir: dir.into(), files: vec![input()] });
+    // The canvas adds to `canvas/files`: the paths in its existing documents stay the same.
+    let CommandResult::AddedFiles { files } = add("canvas/files").await.unwrap() else { panic!() };
     assert_eq!((files[0].path.as_str(), files[0].natural_w, files[0].natural_h), ("canvas/files/shot.png", Some(320), Some(240)));
     let CommandResult::Attachment { mime, .. } = h.execute(Command::FrontendReadImage { session_id: sid.clone(), path: files[0].path.clone() }).await.unwrap()
     else {
         panic!()
     };
     assert_eq!(mime, "image/png");
+    let CommandResult::AddedFiles { files } = add("/other/").await.unwrap() else { panic!() };
+    assert_eq!(files[0].path, "other/shot.png", "any folder of its own");
+    for bad in ["", ".", "../x", "tools", "files/x", "/"] {
+        let e = add(bad).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Invalid, "{bad}: {e}");
+    }
+    // Not through a link that leaves `frontend/`.
+    let outside = data.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, fe.join("out")).unwrap();
+    assert_eq!(add("out/x").await.unwrap_err().code, ErrorCode::PolicyDenied);
+    assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
 
     // The store learns where `frontend/` is from a read.
-    let CommandResult::FrontendFile { path, .. } = h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "canvas.json".into() }).await.unwrap()
+    let CommandResult::FrontendFile { path, .. } = h.execute(Command::FrontendRead { session_id: sid.clone(), path: "canvas.json".into() }).await.unwrap()
     else {
         panic!()
     };
     assert_eq!(std::path::Path::new(&path), fe.join("canvas.json"));
 
-    // Only files directly in `canvas/files/` open (the success path runs `open`: not tested here).
+    // Only added files open (the success path runs `open`: not tested here): never a top-level
+    // document, a folder, a missing file, a link, or what the core wrote.
     std::fs::write(fe.join("canvas.json"), "{}").unwrap();
-    for bad in ["canvas.json", "canvas/files", "canvas/files/missing.png"] {
-        let e = h.execute(Command::OpenCanvasFile { session_id: sid.clone(), path: bad.into() }).await.unwrap_err();
+    std::fs::create_dir_all(fe.join("tools/render_ui")).unwrap();
+    std::fs::write(fe.join("tools/render_ui/a.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(fe.join("canvas.json"), fe.join("canvas/files/doc.json")).unwrap();
+    for bad in ["canvas.json", "canvas/files", "canvas/files/missing.png", "canvas/files/doc.json", "tools/render_ui/a.json"] {
+        let e = h.execute(Command::FrontendOpenFile { session_id: sid.clone(), path: bad.into() }).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound, "{bad}: {e}");
     }
-    let e = h.execute(Command::OpenCanvasFile { session_id: sid.clone(), path: "../session.json".into() }).await.unwrap_err();
-    assert_eq!(e.code, ErrorCode::PolicyDenied, "{e}");
+    for bad in ["../session.json", "out/x"] {
+        let e = h.execute(Command::FrontendOpenFile { session_id: sid.clone(), path: bad.into() }).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::PolicyDenied, "{bad}: {e}");
+    }
 }
 
 #[tokio::test]
@@ -685,7 +703,7 @@ async fn frontend_file_change_is_reported() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(changed.lock().unwrap().is_empty());
 
-    h.execute(Command::FrontendReadFile { session_id: sid.clone(), path: "canvas.json".into() }).await.unwrap();
+    h.execute(Command::FrontendRead { session_id: sid.clone(), path: "canvas.json".into() }).await.unwrap();
     std::thread::sleep(Duration::from_millis(150));
     std::fs::write(fe.join("canvas.json"), r#"{"version":1,"elements":[]}"#).unwrap();
     tokio::time::sleep(Duration::from_millis(900)).await;

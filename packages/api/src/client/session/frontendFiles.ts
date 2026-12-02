@@ -7,11 +7,10 @@ type FrontendFiles = Pick<
    | "frontendRead"
    | "frontendReadImage"
    | "frontendWrite"
-   | "frontendReadFile"
    | "frontendFileChanged"
    | "frontendList"
-   | "addCanvasFiles"
-   | "openCanvasFile"
+   | "frontendAddFiles"
+   | "frontendOpenFile"
    | "panelSourceRead"
    | "panelSourceWrite"
    | "panelSourceChanged"
@@ -26,14 +25,14 @@ type FrontendFiles = Pick<
 
 /** The Session's Frontend state (`frontend/`, panels), Session State and Frontend requests. */
 export const frontendFilesApi = (transport: Transport, sessionId: string): FrontendFiles => ({
-   frontendRead: async (path) =>
-      (
-         await expectResult(
-            transport,
-            { type: "FrontendRead", session_id: sessionId, path },
-            "FileContent",
-         )
-      ).content,
+   frontendRead: async (path) => {
+      const r = await expectResult(
+         transport,
+         { type: "FrontendRead", session_id: sessionId, path },
+         "FrontendFile",
+      );
+      return { content: r.content, hash: r.hash, path: r.path };
+   },
    panelSourceRead: async (name) => {
       const r = await expectResult(
          transport,
@@ -47,7 +46,7 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
          await expectResult(
             transport,
             { type: "PanelSourceWrite", session_id: sessionId, name, content, base_hash: baseHash },
-            "FrontendHash",
+            "FileHash",
          )
       ).hash,
    panelSourceChanged: (onChange) =>
@@ -91,31 +90,23 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
          await expectResult(
             transport,
             { type: "FrontendWrite", session_id: sessionId, path, content, base_hash: baseHash },
-            "FrontendHash",
+            "FileHash",
          )
       ).hash,
-   frontendReadFile: async (path) => {
-      const r = await expectResult(
-         transport,
-         { type: "FrontendReadFile", session_id: sessionId, path },
-         "FrontendFile",
-      );
-      return { content: r.content, hash: r.hash, path: r.path };
-   },
    frontendFileChanged: (onChange) =>
       transport.subscribeApp(
          (e) => e.type === "FrontendFileChanged" && e.session_id === sessionId && onChange(e.path),
       ),
-   addCanvasFiles: async (files) =>
+   frontendAddFiles: async (dir, files) =>
       (
          await expectResult(
             transport,
-            { type: "AddCanvasFiles", session_id: sessionId, files },
-            "CanvasFiles",
+            { type: "FrontendAddFiles", session_id: sessionId, dir, files },
+            "AddedFiles",
          )
       ).files,
-   openCanvasFile: (path) =>
-      run(transport, { type: "OpenCanvasFile", session_id: sessionId, path }),
+   frontendOpenFile: (path) =>
+      run(transport, { type: "FrontendOpenFile", session_id: sessionId, path }),
    frontendList: async (dir) =>
       (await expectResult(transport, { type: "FrontendList", session_id: sessionId, dir }, "Files"))
          .files,

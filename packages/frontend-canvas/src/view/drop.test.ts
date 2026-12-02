@@ -32,7 +32,7 @@ afterEach(() => {
 
 const els = () => store.getSnapshot().doc.elements;
 /** The copied files of this Session (the mock's fixture Sessions have some too). */
-const files = () => [...mock.canvasFiles.keys()].filter((k) => k.startsWith(`${sid}/`));
+const files = () => [...mock.addedFiles.keys()].filter((k) => k.startsWith(`${sid}/`));
 const png = () => new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" });
 const center = { x: 1000, y: 500 };
 
@@ -113,8 +113,8 @@ describe("open and show", () => {
       board.select([id]);
       expect(board.selectedFile()?.id).toBe(id);
       board.openFile(id);
-      await vi.waitFor(() => expect(mock.openedCanvasFiles).toHaveLength(1));
-      expect(mock.openedCanvasFiles[0]).toMatch(/\/canvas\/files\/notes\.md$/);
+      await vi.waitFor(() => expect(mock.openedFiles).toHaveLength(1));
+      expect(mock.openedFiles[0]).toMatch(/\/canvas\/files\/notes\.md$/);
       board.revealFile(id);
       expect(board.ui.get().notice).toBe("Show in Finder works in the app only.");
    });

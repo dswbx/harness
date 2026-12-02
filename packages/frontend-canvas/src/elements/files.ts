@@ -1,9 +1,9 @@
-import type { AttachmentInput, CanvasFile } from "@harness/api";
+import type { AddedFile, AttachmentInput } from "@harness/api";
 import type { CanvasElement } from "../doc/schema";
 import { newId } from "./make";
 
 // Files dropped on or pasted into the board (plan section 9): the core copies them into the Session
-// (`AddCanvasFiles`), and each becomes an `image` or a `file` element. Pure, so it is tested alone.
+// (`AddAddedFiles`), and each becomes an `image` or a `file` element. Pure, so it is tested alone.
 
 /** An image is shown at its natural size, at most this wide. */
 export const IMAGE_MAX_W = 480;
@@ -55,7 +55,7 @@ export function layoutAround(sizes: readonly Size[], at: Point): Point[] {
 }
 
 /** The elements for files the core copied, placed around `at` (canvas px), made now by the user. */
-export function fileElements(files: readonly CanvasFile[], at: Point): CanvasElement[] {
+export function fileElements(files: readonly AddedFile[], at: Point): CanvasElement[] {
    const sizes = files.map((f) =>
       isImage(f) ? imageBox(f.natural_w ?? 0, f.natural_h ?? 0) : FILE_BOX,
    );
@@ -88,7 +88,7 @@ export function fileElements(files: readonly CanvasFile[], at: Point): CanvasEle
 }
 
 /** Whether the core kept the file as an image (its type, whatever its header said). */
-const isImage = (f: CanvasFile) => IMAGE_TYPES.has(f.mime);
+const isImage = (f: AddedFile) => IMAGE_TYPES.has(f.mime);
 
 /** Why a file is refused before its bytes are read (the core checks again), or null. */
 export function tooLarge(file: { name: string; type: string; size: number }): string | null {
@@ -107,7 +107,7 @@ function base64(bytes: Uint8Array): string {
 }
 
 /**
- * Files from an HTML5 drop or a paste as inputs for `AddCanvasFiles`. A pasted image without a name
+ * Files from an HTML5 drop or a paste as inputs for `AddAddedFiles`. A pasted image without a name
  * (a screenshot) is called `pasted.<type>`. Throws when one is too large.
  */
 export async function inputsOf(files: readonly File[]): Promise<AttachmentInput[]> {

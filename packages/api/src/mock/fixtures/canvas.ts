@@ -210,11 +210,11 @@ export function seedCanvas(mock: MockTransport): void {
    s.updated_ms = Date.now() - 1800e3;
    mock.frontendFiles.set(sid, new Map([["canvas.json", `${JSON.stringify(BOARD, null, 2)}\n`]]));
    mock.panelFiles.set(sid, new Map([["canvas/note-route.md", ROUTE_NOTE]]));
-   mock.canvasFiles.set(`${sid}/canvas/files/lake-sketch.png`, {
+   mock.addedFiles.set(`${sid}/canvas/files/lake-sketch.png`, {
       mime: "image/svg+xml",
       data: btoa(LAKE_SKETCH),
    });
-   mock.canvasFiles.set(`${sid}/canvas/files/packing-list.pdf`, {
+   mock.addedFiles.set(`${sid}/canvas/files/packing-list.pdf`, {
       mime: "application/pdf",
       data: "",
    });

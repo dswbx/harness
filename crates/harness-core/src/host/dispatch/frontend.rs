@@ -8,14 +8,10 @@ impl Harness {
         Ok(CommandResult::Frontends { frontends: self.shared.frontends.read().clone() })
     }
 
-    pub(in crate::host) fn cmd_frontend_read(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
-        Ok(CommandResult::FileContent { content: self.session(&session_id)?.frontend_read(&path)? })
-    }
-
-    pub(in crate::host) async fn cmd_frontend_read_file(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
+    pub(in crate::host) async fn cmd_frontend_read(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
         let (content, hash, path) = tokio::task::spawn_blocking(move || {
-            let (content, hash) = session.frontend_read_file(&path)?;
+            let (content, hash) = session.frontend_read(&path)?;
             anyhow::Ok((content, hash, session.frontend_path(&path)?.display().to_string()))
         })
         .await??;
@@ -44,7 +40,7 @@ impl Harness {
     ) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
         let hash = tokio::task::spawn_blocking(move || session.panel_source_write(&name, &content, base_hash.as_deref())).await??;
-        Ok(CommandResult::FrontendHash { hash })
+        Ok(CommandResult::FileHash { hash })
     }
 
     pub(in crate::host) fn cmd_get_state(&self, session_id: SessionId) -> anyhow::Result<CommandResult> {
@@ -112,21 +108,26 @@ impl Harness {
     ) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
         let hash = tokio::task::spawn_blocking(move || session.frontend_write(&path, &content, base_hash.as_deref())).await??;
-        Ok(CommandResult::FrontendHash { hash })
+        Ok(CommandResult::FileHash { hash })
     }
 
     pub(in crate::host) fn cmd_frontend_list(&self, session_id: SessionId, dir: String) -> anyhow::Result<CommandResult> {
         Ok(CommandResult::Files { files: self.session(&session_id)?.frontend_list(&dir)? })
     }
 
-    pub(in crate::host) async fn cmd_add_canvas_files(&self, session_id: SessionId, files: Vec<AttachmentInput>) -> anyhow::Result<CommandResult> {
+    pub(in crate::host) async fn cmd_frontend_add_files(
+        &self,
+        session_id: SessionId,
+        dir: String,
+        files: Vec<AttachmentInput>,
+    ) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
-        let files = tokio::task::spawn_blocking(move || session.add_canvas_files(files)).await??;
-        Ok(CommandResult::CanvasFiles { files })
+        let files = tokio::task::spawn_blocking(move || session.frontend_add_files(&dir, files)).await??;
+        Ok(CommandResult::AddedFiles { files })
     }
 
-    pub(in crate::host) async fn cmd_open_canvas_file(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
-        self.session(&session_id)?.open_canvas_file(&path).await?;
+    pub(in crate::host) async fn cmd_frontend_open_file(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
+        self.session(&session_id)?.frontend_open_file(&path).await?;
         Ok(CommandResult::Ok)
     }
 }
