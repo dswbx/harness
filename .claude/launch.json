@@ -21,6 +21,12 @@
             "cd app && bunx vite build --minify false && bunx vite preview --port 1433 --strictPort --host 127.0.0.1"
          ],
          "port": 1433
+      },
+      {
+         "name": "reactflow-canvas-spike",
+         "runtimeExecutable": "bun",
+         "runtimeArgs": ["run", "--cwd", "spikes/reactflow-canvas", "dev"],
+         "port": 1440
       }
    ]
 }
