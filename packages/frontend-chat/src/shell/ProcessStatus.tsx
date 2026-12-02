@@ -1,6 +1,6 @@
+import type { ChatState } from "@harness/frontend-kit";
 import { Badge, cn, Tooltip } from "@harness/ui";
 import { type usePendingMessages, useSlow } from "../features/prompt/pendingMessages";
-import type { ChatState } from "../state/reducer";
 
 /** What an Agent process state means, for the header's status dot. Ready shows nothing. */
 const PROCESS_INFO: Record<string, { title: string; text: string; dot: string }> = {

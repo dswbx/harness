@@ -1,9 +1,9 @@
 import type { SessionApi } from "@harness/api";
+import type { Item } from "@harness/frontend-kit";
 import { FileRefProvider, PrRefProvider, useFileRefs } from "@harness/frontend-kit";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import type { Item } from "../../state/reducer";
 import { useReferences } from "./ReferencesPanel";
 
 const items: Item[] = [

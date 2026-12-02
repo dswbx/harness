@@ -1,4 +1,5 @@
 import { errText, inTauri, revealPath, type SessionApi } from "@harness/api";
+import type { ChatState, PlanEntry } from "@harness/frontend-kit";
 import { Markdown } from "@harness/frontend-kit";
 import {
    cn,
@@ -14,7 +15,6 @@ import { CheckCircle2, ClipboardList, Copy, FolderOpen, SquarePen } from "lucide
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Segmented } from "../../lib/Segmented";
 import { PanelHeader } from "../../panels/PanelHeader";
-import type { ChatState, PlanEntry } from "../../state/reducer";
 import { diffLines } from "../changes/diff";
 import { quotableAttrs } from "../review/SelectionComment";
 import { PlanActions } from "./PlanActions";

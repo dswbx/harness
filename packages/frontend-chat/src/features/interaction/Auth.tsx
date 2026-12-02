@@ -1,9 +1,9 @@
 import type { AttachmentInput, SessionApi } from "@harness/api";
 import { errText } from "@harness/api";
+import type { Item } from "@harness/frontend-kit";
 import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@harness/ui";
 import { CircleCheck, KeyRound } from "lucide-react";
 import { useContext, useEffect, useSyncExternalStore } from "react";
-import type { Item } from "../../state/reducer";
 import { getPendingMessages, pendingActions } from "../prompt/pendingMessages";
 import { composerKey } from "../review/reviewComments";
 import { OpenTerminal } from "../terminal/openTerminal";

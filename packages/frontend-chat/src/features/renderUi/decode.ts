@@ -1,4 +1,4 @@
-import type { DecodedRenderUi, ToolDecoder } from "../../state/types";
+import type { DecodedRenderUi, ToolDecoder } from "@harness/frontend-kit";
 import {
    formatErrors,
    RENDER_UI,

@@ -1,5 +1,5 @@
+import type { ChatState } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
-import type { ChatState } from "../../../state/reducer";
 import { pendingStage } from "./pendingStage";
 
 const state = (over: Partial<ChatState>) => over as ChatState;

@@ -1,9 +1,9 @@
 import type { AttachmentInput, ThreadInfo } from "@harness/api";
 import { errText, threadTitle } from "@harness/api";
+import { waitsForUser } from "@harness/frontend-kit";
 import { MessagesSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
-import { waitsForUser } from "../../state/waiting";
 import { changesPanel } from "../changes/panel";
 import { type InlineModel, useInlineThreads } from "../inlineThreads/model";
 import { clearDraft } from "../prompt/drafts";

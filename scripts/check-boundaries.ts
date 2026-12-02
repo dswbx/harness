@@ -24,7 +24,7 @@ import {
  * the typed Event fields or `@harness/api` helpers.
  */
 const RAW_ALLOWED: Record<string, string> = {
-   "frontend-chat/src/state/slices/timeline.ts":
+   "frontend-kit/src/state/slices/timeline.ts":
       "folds Events: stores raw_input/raw_output for the raw JSON view, and hands raw_input to the @harness/api fallback for old logs",
    "frontend-chat/src/state/syntheticLog.ts":
       "test helper (builds a synthetic log for the reducer benchmark and equivalence tests), not shipped",

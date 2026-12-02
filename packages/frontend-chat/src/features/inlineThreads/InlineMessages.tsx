@@ -1,7 +1,7 @@
 import type { SessionApi } from "@harness/api";
+import type { ChatState } from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
 import { useMemo } from "react";
-import type { ChatState } from "../../state/reducer";
 import type { DiffScope } from "../changes/DiffPanel";
 import { useRows } from "../conversation/MessageList";
 import { Row } from "../conversation/Row";

@@ -1,9 +1,9 @@
 import type { SessionApi } from "@harness/api";
+import type { Item } from "@harness/frontend-kit";
 import { Markdown } from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
 import { ShieldCheck, ShieldX } from "lucide-react";
 import { memo } from "react";
-import type { Item } from "../../state/reducer";
 import type { DiffScope } from "../changes/DiffPanel";
 import { AnchoredText } from "../inlineThreads/anchors";
 import { AuthCard } from "../interaction/Auth";

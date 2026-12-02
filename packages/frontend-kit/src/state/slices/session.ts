@@ -67,13 +67,6 @@ export function trackThreadList(c: Ctx, e: Event) {
    c.d.threadList = stepThreads(c.d.threadList, e);
 }
 
-/** The first main `ThreadStarted` names the Main Thread. */
-export function adoptMainThread(c: Ctx, e: Event) {
-   const d = c.d;
-   if (e.kind.type === "ThreadStarted" && e.kind.main && !d.mainThreadId)
-      d.mainThreadId = e.thread_id;
-}
-
 /** Title, archived flag and Side Thread origin of one Thread. */
 export function sessionSlice(c: Ctx, e: Event) {
    const d = c.d;

@@ -1,5 +1,6 @@
 import type { AttachmentInput, SessionApi, ThreadInfo } from "@harness/api";
 import { formatAge } from "@harness/api";
+import { type ChatState, initialState } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -13,7 +14,6 @@ import {
 import { History, Plus } from "lucide-react";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { type PanelTab, PanelTabs } from "../../panels/PanelTabs";
-import { type ChatState, initialState } from "../../state/reducer";
 import type { DiffScope } from "../changes/DiffPanel";
 import { InlineList } from "../inlineThreads/InlineList";
 import type { InlineModel } from "../inlineThreads/model";

@@ -1,4 +1,5 @@
 import type { SessionApi, TextAnchor, ThreadInfo, ViewVariant } from "@harness/api";
+import { type ChatState, initialState } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -6,7 +7,6 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultLayout, isOpen, type Layout, resetLayout } from "../../shell/dock/model";
 import { usePanelHost } from "../../shell/usePanelHost";
-import { type ChatState, initialState } from "../../state/reducer";
 import { InlineList } from "../inlineThreads/InlineList";
 import type { InlineModel, InlineThread } from "../inlineThreads/model";
 import { setDraft } from "../prompt/drafts";

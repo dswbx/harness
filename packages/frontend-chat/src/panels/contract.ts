@@ -1,6 +1,6 @@
 import type { SessionApi, SessionStatus, SharedArtifactMeta, ViewVariant } from "@harness/api";
+import type { ChatState } from "@harness/frontend-kit";
 import type { ComponentType, LazyExoticComponent } from "react";
-import type { ChatState } from "../state/reducer";
 
 /** The panel contract: what a panel is, and what the host gives it. Imports no `shell/` or `features/`. */
 

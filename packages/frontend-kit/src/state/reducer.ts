@@ -1,17 +1,12 @@
 import type { Event, EventKind } from "@harness/api";
-import { type Ctx, initialState, newCtx, sideCtx } from "./draft";
+import { type Ctx, initialState, newCtx } from "./draft";
 import { agentSlice, endSideJobs } from "./slices/agent";
 import { configSlice } from "./slices/config";
 import { plansSlice } from "./slices/plans";
-import {
-   adoptMainThread,
-   reviveDeletedPanel,
-   sessionLevel,
-   sessionSlice,
-   trackThreadList,
-} from "./slices/session";
+import { reviveDeletedPanel, sessionLevel, sessionSlice, trackThreadList } from "./slices/session";
 import { timelineSlice } from "./slices/timeline";
 import { turnSlice } from "./slices/turn";
+import { adoptMainThread, threadCtx } from "./threads";
 import type { ChatState, ContentBlock, ToolCallRef, ToolDecoder } from "./types";
 
 /** Chat state is a pure fold over the Session Log: replay and live share this one path. */
@@ -114,7 +109,6 @@ const ROUTES: Record<EventKind["type"], readonly Slice[]> = {
 };
 
 function apply(c: Ctx, e: Event) {
-   const d = c.d;
    const type = e.kind.type;
    if (
       type === "StateChanged" ||
@@ -138,8 +132,7 @@ function apply(c: Ctx, e: Event) {
    if (type === "AgentProcessState") endSideJobs(c, e);
    if (type === "ThreadStarted") adoptMainThread(c, e);
    // Side Threads fold into their own state; everything else (Main Thread, Session-level) into this one.
-   const target =
-      e.thread_id && d.mainThreadId && e.thread_id !== d.mainThreadId ? sideCtx(c, e.thread_id) : c;
+   const target = threadCtx(c, e);
    const slices = ROUTES[type] ?? NONE;
    for (let i = 0; i < slices.length; i++) slices[i]!(target, e);
 }

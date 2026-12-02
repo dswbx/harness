@@ -1,7 +1,7 @@
+import type { ChatState } from "@harness/frontend-kit";
 import { cn, Spinner } from "@harness/ui";
 import { CheckCircle2, ChevronDown, ChevronUp, CircleDashed } from "lucide-react";
 import { useState } from "react";
-import type { ChatState } from "../../state/reducer";
 
 type Entry = ChatState["taskList"][number];
 

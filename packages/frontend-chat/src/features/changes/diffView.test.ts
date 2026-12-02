@@ -1,11 +1,11 @@
 import { DiffFile } from "@git-diff-view/react";
-import { describe, expect, it } from "vitest";
 import {
    type DiffComment,
    formatReviewComments,
    type ReviewComment,
    withReviewComments,
-} from "../review/reviewComments";
+} from "@harness/frontend-kit";
+import { describe, expect, it } from "vitest";
 import { codeAt } from "./DiffViewer";
 import { changeCount, hunkLines, splitPatch, unifiedPatch } from "./diff";
 

@@ -1,5 +1,5 @@
+import type { SubagentMeta as Meta } from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
-import type { SubagentMeta as Meta } from "../../state/reducer";
 
 /** A subagent's `type · model (inherited) · effort <level>`, in one muted line. Nothing when all are unknown. */
 export function SubagentMeta({ meta, className }: { meta: Meta | null; className?: string }) {

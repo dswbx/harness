@@ -1,6 +1,6 @@
+import type { ConfigOption } from "@harness/frontend-kit";
+import { planSteps, planTitle } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
-import { planSteps, planTitle } from "../../state/planText";
-import type { ConfigOption } from "../../state/reducer";
 import {
    defaultApproveOption,
    keepPlanningOption,

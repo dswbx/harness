@@ -1,4 +1,5 @@
 import type { SessionApi } from "@harness/api";
+import { type ChatState, groupConfigOptions, initialState } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -23,8 +24,6 @@ import {
    X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { groupConfigOptions } from "../../state/configGroups";
-import { type ChatState, initialState } from "../../state/reducer";
 import type { DiffScope } from "../changes/DiffPanel";
 import { PromptBox, type PromptBoxHandle } from "../prompt/PromptBox";
 import type { UiEnv } from "../renderUi/RenderUi";

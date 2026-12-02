@@ -1,4 +1,5 @@
 import { displayRef, formatAge, formatDateTime, openExternalUrl, prKey } from "@harness/api";
+import type { Item } from "@harness/frontend-kit";
 import {
    FilePreview,
    type FileReader,
@@ -38,7 +39,6 @@ import {
    useState,
 } from "react";
 import { PanelHeader } from "../../panels/PanelHeader";
-import type { Item } from "../../state/reducer";
 import {
    byRecency,
    collectReferences,

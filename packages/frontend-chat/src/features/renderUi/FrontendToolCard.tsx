@@ -1,7 +1,7 @@
+import type { Item } from "@harness/frontend-kit";
 import { Expandable, fileName } from "@harness/frontend-kit";
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
-import type { Item } from "../../state/reducer";
 import { isLoneDiagram, uiTitle } from "../artifacts/artifacts";
 import { uiFormats } from "../artifacts/uiFormats";
 import { quotableAttrs } from "../review/SelectionComment";

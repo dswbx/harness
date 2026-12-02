@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Event } from "@harness/api";
+import { type ChatState, initialState } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { reduceBatch } from "../features/renderUi/chatReducer";
-import { type ChatState, initialState } from "./reducer";
 import { syntheticLog } from "./syntheticLog";
 
 // Proof that restructuring the reducer changed nothing it computes. `equivalence.json` was recorded

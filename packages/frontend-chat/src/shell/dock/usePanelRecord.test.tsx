@@ -1,8 +1,8 @@
 import type { SessionApi } from "@harness/api";
+import { type ChatState, initialState } from "@harness/frontend-kit";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { definePanel, definePanelFamily } from "../../panels/contract";
-import { type ChatState, initialState } from "../../state/reducer";
 import { usePanelHost } from "../usePanelHost";
 import { availablePanels, renderablePanels } from "../viewState";
 import { shownOpen } from "./geometry";

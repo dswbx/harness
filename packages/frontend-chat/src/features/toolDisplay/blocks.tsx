@@ -1,7 +1,6 @@
 import { toolDetail } from "@harness/api";
-import { languageOf, Markdown } from "@harness/frontend-kit";
+import { blockText, type ContentBlock, languageOf, Markdown } from "@harness/frontend-kit";
 import { useMemo } from "react";
-import { blockText, type ContentBlock } from "../../state/reducer";
 import { DiffViewer } from "../changes/DiffViewer";
 import { diffLines, splitPatch, unifiedPatch } from "../changes/diff";
 import { CodeFrame, Frame } from "./CodeFrame";

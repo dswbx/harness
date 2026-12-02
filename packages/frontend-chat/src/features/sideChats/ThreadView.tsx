@@ -1,9 +1,8 @@
 import type { AttachmentInput, SessionApi, SlashCommand } from "@harness/api";
+import { type ChatState, groupConfigOptions, initialState } from "@harness/frontend-kit";
 import { ScrollArea, ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { MessagesSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { groupConfigOptions } from "../../state/configGroups";
-import { type ChatState, initialState } from "../../state/reducer";
 import type { DiffScope } from "../changes/DiffPanel";
 import { MessageList, useRows } from "../conversation/MessageList";
 import { ScrollUnder } from "../conversation/ScrollUnder";

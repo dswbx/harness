@@ -1,7 +1,7 @@
 import type { SessionApi } from "@harness/api";
+import type { Item } from "@harness/frontend-kit";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Item } from "../../state/reducer";
 import { OpenTerminal } from "../terminal/openTerminal";
 import { AuthCard, resetAuthFlows } from "./Auth";
 

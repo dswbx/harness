@@ -1,7 +1,7 @@
 import type { Event } from "@harness/api";
+import { initialState } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
-import { initialState } from "./reducer";
 import { syntheticLog } from "./syntheticLog";
 
 describe("reducer performance", () => {

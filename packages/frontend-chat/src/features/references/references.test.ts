@@ -1,8 +1,7 @@
 import type { PrEntry, PrInfo, PrRefKey, RepoId } from "@harness/api";
 import { CASE_CTX, REF_CASES } from "@harness/api/testing";
-import type { FileRef } from "@harness/frontend-kit";
+import type { FileRef, Item } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
-import type { Item } from "../../state/reducer";
 import {
    byRecency,
    collectReferences,

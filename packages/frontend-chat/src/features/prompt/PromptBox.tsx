@@ -6,11 +6,10 @@ import type {
    SlashCommand,
 } from "@harness/api";
 import { errText } from "@harness/api";
+import type { ChatState, ReviewComment } from "@harness/frontend-kit";
 import { cn, Tooltip } from "@harness/ui";
 import { Paperclip } from "lucide-react";
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import type { ChatState } from "../../state/reducer";
-import type { ReviewComment } from "../../state/reviewCommentText";
 import { RecoveryCard } from "../interaction/RecoveryCard";
 import { CommentChips } from "../review/CommentChip";
 import {

@@ -1,7 +1,7 @@
 import { type Event, type EventKind, groupSubagents, subagentState } from "@harness/api";
+import { initialState } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { reduce } from "../features/renderUi/chatReducer";
-import { initialState } from "./reducer";
 
 let seq = 0;
 const ev = (kind: EventKind): Event => ({

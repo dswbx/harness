@@ -1,8 +1,13 @@
 import type { FrontendRequestProps, SessionApi } from "@harness/api";
 import { errText } from "@harness/api";
-import { mermaidSvg, svgToPng, useCapture } from "@harness/frontend-kit";
+import {
+   type ChatState,
+   initialState,
+   mermaidSvg,
+   svgToPng,
+   useCapture,
+} from "@harness/frontend-kit";
 import { useEffect } from "react";
-import { type ChatState, initialState } from "../../state/reducer";
 import { reduceBatch } from "../renderUi/chatReducer";
 import { checkActions, type UiEnv } from "../renderUi/RenderUi";
 import { UiHtml } from "../renderUi/UiHtml";

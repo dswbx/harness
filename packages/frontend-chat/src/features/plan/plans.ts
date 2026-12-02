@@ -1,5 +1,5 @@
 import { dateTimeFormat, findModeOption, type PermissionOption } from "@harness/api";
-import type { ConfigOption } from "../../state/reducer";
+import type { ConfigOption } from "@harness/frontend-kit";
 import { diffLines } from "../changes/diff";
 
 /** Added and removed lines from one plan version to the next. */

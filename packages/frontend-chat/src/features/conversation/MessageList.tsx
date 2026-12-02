@@ -1,8 +1,8 @@
 import type { SessionApi } from "@harness/api";
+import type { ChatState, Item } from "@harness/frontend-kit";
+import { waitsForUser } from "@harness/frontend-kit";
 import { VirtualList, type VirtualListHandle } from "@harness/ui";
 import { type Ref, useMemo, useRef } from "react";
-import type { ChatState, Item } from "../../state/reducer";
-import { waitsForUser } from "../../state/waiting";
 import type { DiffScope } from "../changes/DiffPanel";
 import { PlanContext, type PlanCtx } from "../plan/PlanNote";
 import { PendingRow } from "../prompt/pending/PendingRow";

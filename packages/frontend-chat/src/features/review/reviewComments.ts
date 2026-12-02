@@ -8,7 +8,6 @@ import {
    storedValue,
    useStoredValue,
 } from "@harness/api";
-import { useMemo } from "react";
 import {
    type DiffComment,
    type FileComment,
@@ -16,9 +15,18 @@ import {
    type NewComment,
    type QuoteComment,
    type ReviewComment,
-} from "../../state/reviewCommentText";
+} from "@harness/frontend-kit";
+import { useMemo } from "react";
 
-export * from "../../state/reviewCommentText";
+export {
+   type DiffComment,
+   type FileComment,
+   type NewComment,
+   parseReviewComments,
+   type QuoteComment,
+   type ReviewComment,
+   withReviewComments,
+} from "@harness/frontend-kit";
 
 // Store of the Frontend-only quote drafts (ADR 0027: line comments live in the core): localStorage per composer.
 const EMPTY: ReviewComment[] = [];

@@ -1,6 +1,6 @@
 import type { SessionApi } from "@harness/api";
+import type { Item } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
-import type { Item } from "../../state/reducer";
 import type { UiEnv } from "../renderUi/RenderUi";
 import { type ChatSubagent, groupTools, type Tool } from "../toolDisplay/group";
 import { sameRow } from "./Row";

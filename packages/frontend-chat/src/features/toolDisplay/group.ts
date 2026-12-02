@@ -1,5 +1,5 @@
 import type { Subagent } from "@harness/api";
-import type { Item } from "../../state/reducer";
+import type { Item } from "@harness/frontend-kit";
 
 export type Tool = Extract<Item, { type: "tool" }>;
 /** A subagent as the chat keeps it: its steps are chat items (tool calls, thoughts, text). */

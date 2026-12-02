@@ -1,7 +1,7 @@
+import type { Item } from "@harness/frontend-kit";
 import { cn, Popover, PopoverContent, PopoverTrigger } from "@harness/ui";
 import { AlertTriangle, Info } from "lucide-react";
 import { splitDetails } from "../../../lib/errors";
-import type { Item } from "../../../state/reducer";
 import { NoticeStep } from "../../toolDisplay/NoticeStep";
 
 export function Notice({ item }: { item: Extract<Item, { type: "notice" }> }) {

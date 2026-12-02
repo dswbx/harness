@@ -1,7 +1,7 @@
 import type { Event, EventKind, SessionApi } from "@harness/api";
+import { type ChatState, initialState } from "@harness/frontend-kit";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { type ChatState, initialState } from "../../state/reducer";
 import { reduceBatch } from "../renderUi/chatReducer";
 import type { UiEnv } from "../renderUi/RenderUi";
 import { MessageList, useRows } from "./MessageList";

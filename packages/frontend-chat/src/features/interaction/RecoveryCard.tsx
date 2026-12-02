@@ -1,5 +1,5 @@
+import type { ChatState } from "@harness/frontend-kit";
 import { Button } from "@harness/ui";
-import type { ChatState } from "../../state/reducer";
 
 /** The way out when the Agent Session could not be restored. */
 export function RecoveryCard({

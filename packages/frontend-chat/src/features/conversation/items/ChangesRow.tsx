@@ -1,5 +1,5 @@
+import type { Item } from "@harness/frontend-kit";
 import { ChevronRight, Diff } from "lucide-react";
-import type { Item } from "../../../state/reducer";
 
 /** One line under a Turn: totals and file names; opens the diff scoped to that Turn. */
 export function ChangesRow({

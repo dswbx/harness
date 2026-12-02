@@ -1,5 +1,6 @@
 import type { PermissionOption, SessionApi } from "@harness/api";
 import { errText } from "@harness/api";
+import type { ConfigOption, Item, PlanEntry } from "@harness/frontend-kit";
 import {
    Button,
    DropdownMenu,
@@ -14,7 +15,6 @@ import {
 } from "@harness/ui";
 import { ChevronDown } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { ConfigOption, Item, PlanEntry } from "../../state/reducer";
 import {
    getReviewComments,
    type ReviewComment,

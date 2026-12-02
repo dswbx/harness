@@ -1,5 +1,5 @@
 import { groupSubagents } from "@harness/api";
-import type { Item } from "../../state/reducer";
+import type { Item } from "@harness/frontend-kit";
 import { isStepApproval } from "../interaction/Permission";
 import { splitRenderUi } from "../renderUi/slots";
 import { type ChatSubagent, groupTools } from "../toolDisplay/group";

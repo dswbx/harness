@@ -1,4 +1,5 @@
 import type { SessionApi } from "@harness/api";
+import type { ConfigOption, Item, PlanEntry } from "@harness/frontend-kit";
 import { Markdown } from "@harness/frontend-kit";
 import {
    cn,
@@ -13,7 +14,6 @@ import {
 import { ClipboardCheck, ClipboardList } from "lucide-react";
 import { createContext, useContext, useMemo } from "react";
 import { plural } from "../../lib/plural";
-import type { ConfigOption, Item, PlanEntry } from "../../state/reducer";
 import { continuesIn } from "./ApproveButton";
 import { PlanActions } from "./PlanActions";
 import { clockTime, planStats } from "./plans";

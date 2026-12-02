@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
 import {
    formatReviewComments,
    parseReviewComments,
    type ReviewComment,
    withReviewComments,
-} from "./reviewComments";
+} from "@harness/frontend-kit";
+import { describe, expect, it } from "vitest";
 
 const diff = (over: Partial<ReviewComment> = {}): ReviewComment =>
    ({

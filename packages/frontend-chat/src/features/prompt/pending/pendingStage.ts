@@ -1,4 +1,4 @@
-import type { ChatState } from "../../../state/reducer";
+import type { ChatState } from "@harness/frontend-kit";
 
 /** What a message that is not sent yet is waiting for. */
 export function pendingStage(state: ChatState): string {

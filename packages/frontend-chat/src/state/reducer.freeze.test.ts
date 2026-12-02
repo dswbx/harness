@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Event } from "@harness/api";
+import { type ChatState, initialState } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
-import { type ChatState, initialState } from "./reducer";
 
 /**
  * The reducer is a pure function of (state, event): React compares states by identity, so a state

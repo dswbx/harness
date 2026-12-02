@@ -1,10 +1,10 @@
 import type { SessionApi } from "@harness/api";
+import { initialState } from "@harness/frontend-kit";
 import { act, cleanup, render } from "@testing-library/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultLayout, isOpen, type Layout, move, reconcile } from "../../shell/dock/model";
 import { type PanelPlace, usePanelHost } from "../../shell/usePanelHost";
-import { initialState } from "../../state/reducer";
 import { slotPanels } from "./slotPanels";
 import { type Slot, slotRef } from "./slots";
 

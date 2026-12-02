@@ -1,6 +1,6 @@
+import type { ChatState } from "@harness/frontend-kit";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { ChatState } from "../../../state/reducer";
 import { type PendingMessage, removePendingActions, setPendingActions } from "../pendingMessages";
 import { PendingRow } from "./PendingRow";
 

@@ -1,7 +1,7 @@
 import { type SessionApi, useSessionEvents } from "@harness/api";
+import { initialState } from "@harness/frontend-kit";
 import { useMemo, useState } from "react";
 import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
-import { initialState } from "../state/reducer";
 
 /**
  * The chat state of the Session (cached across Session switches, ADR 0029), and `inert`: true

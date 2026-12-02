@@ -1,5 +1,6 @@
 import type { PermissionOption, SessionApi } from "@harness/api";
 import { errText, toolDetail } from "@harness/api";
+import { type Item, permissionTitle } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -27,7 +28,6 @@ import {
 } from "@harness/ui";
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type Item, permissionTitle } from "../../state/reducer";
 import { Block, PlusMinus } from "../toolDisplay/blocks";
 import { CodeFrame } from "../toolDisplay/CodeFrame";
 import type { Tool } from "../toolDisplay/group";

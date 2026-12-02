@@ -1,8 +1,8 @@
 import type { SessionApi } from "@harness/api";
+import type { Item } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Item } from "../../state/reducer";
 import { PermissionCard } from "./Permission";
 
 afterEach(cleanup);

@@ -1,5 +1,5 @@
+import type { ChatState } from "@harness/frontend-kit";
 import { cn } from "@harness/ui";
-import type { ChatState } from "../../../state/reducer";
 import { UserText } from "../../conversation/items/UserMessage";
 import { type PendingMessage, pendingActions, useSlow } from "../pendingMessages";
 import { pendingStage } from "./pendingStage";

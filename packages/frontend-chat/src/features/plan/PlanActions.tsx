@@ -1,8 +1,8 @@
 import type { SessionApi } from "@harness/api";
+import type { ConfigOption, Item, PlanEntry } from "@harness/frontend-kit";
 import { Button } from "@harness/ui";
 import { type RefObject, useEffect, useRef } from "react";
 import { plural } from "../../lib/plural";
-import type { ConfigOption, Item, PlanEntry } from "../../state/reducer";
 import {
    ApproveButton,
    continuesIn,

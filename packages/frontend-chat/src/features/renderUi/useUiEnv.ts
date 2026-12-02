@@ -1,6 +1,6 @@
 import type { SessionApi } from "@harness/api";
+import type { ChatState } from "@harness/frontend-kit";
 import { useMemo } from "react";
-import type { ChatState } from "../../state/reducer";
 import type { UiEnv } from "./RenderUi";
 import { RENDER_UI } from "./tools";
 

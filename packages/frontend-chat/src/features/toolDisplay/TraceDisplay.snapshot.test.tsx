@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Event, groupSubagents } from "@harness/api";
+import { initialState } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { initialState } from "../../state/reducer";
 import { reduceBatch } from "../renderUi/chatReducer";
 import type { ChatSubagent, Step, Tool } from "./group";
 import { OpenStep } from "./openStep";

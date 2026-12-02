@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import type { Event, SessionApi } from "@harness/api";
+import { type ChatState, initialState } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ChatState, initialState } from "../../state/reducer";
 import { syntheticLog } from "../../state/syntheticLog";
 import { reduceBatch } from "../renderUi/chatReducer";
 import type { UiEnv } from "../renderUi/RenderUi";
