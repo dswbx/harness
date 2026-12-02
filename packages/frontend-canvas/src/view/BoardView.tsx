@@ -39,6 +39,8 @@ import {
    PointNode,
    TextNode,
 } from "../elements/nodes";
+import { Finder, FinderButton } from "../finder/Finder";
+import { finderStore } from "../finder/search";
 import type { CanvasStore } from "../store";
 import { Board, BoardContext, newGestureKey, swallowNextClick } from "./board";
 import { cameraStore } from "./camera";
@@ -98,7 +100,12 @@ export function BoardView({
    store: CanvasStore;
    children?: ReactNode;
 }) {
-   const board = useMemo(() => new Board(store), [store]);
+   const board = useMemo(() => {
+      const b = new Board(store);
+      // The Finder as the user left it in this Session.
+      b.ui.set({ finder: finderStore(sessionId).get().open });
+      return b;
+   }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
    useEffect(() => board.watchAgent(), [board]);
    return (
@@ -379,6 +386,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   board.stopEditing();
                   wrap.current?.focus({ preventScroll: true });
                } else if (ui.side) board.closeSide();
+               else if (ui.finder) board.ui.set({ finder: false });
                else if (ui.tool !== "select") board.setTool("select");
                else board.select([]);
                return;
@@ -621,7 +629,11 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
                   <StylePanel board={board} />
-                  <ZoomBar />
+                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">
+                     <FinderButton board={board} />
+                     <ZoomBar />
+                  </div>
+                  <Finder board={board} sessionId={sessionId} />
                </div>
             </div>
          </ContextMenuTrigger>

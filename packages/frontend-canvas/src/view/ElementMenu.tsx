@@ -11,7 +11,13 @@ export function ElementMenu({ board }: { board: Board }) {
    const entries = ELEMENT_MENU.filter((e) => e.when?.(board) ?? true);
    const groups = [...new Set(entries.map((e) => e.group))];
    return (
-      <ContextMenuContent className="min-w-48">
+      <ContextMenuContent
+         className="min-w-48"
+         // "Side chat here" opened a composer that took the focus: the menu must not take it back.
+         onCloseAutoFocus={(e) => {
+            if (board.ui.get().side) e.preventDefault();
+         }}
+      >
          {groups.map((g, i) => (
             <Fragment key={g}>
                {i > 0 && <ContextMenuSeparator />}

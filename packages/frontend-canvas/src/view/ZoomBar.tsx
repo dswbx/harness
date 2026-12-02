@@ -5,17 +5,12 @@ import { FIT_MAX_ZOOM, FIT_PADDING, PANEL } from "./chrome";
 
 const BTN = "h-8 min-w-8 rounded-md px-2 text-xs text-muted-foreground [&_svg]:size-4";
 
-/** Bottom right: zoom out, the zoom level (click: 100%), zoom in, fit. */
+/** Zoom out, the zoom level (click: 100%), zoom in, fit. At the bottom right, after the Finder button. */
 export function ZoomBar() {
    const { zoom } = useViewport();
    const rf = useReactFlow();
    return (
-      <div
-         className={cn(
-            PANEL,
-            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-0.5 p-1",
-         )}
-      >
+      <div className={cn(PANEL, "flex items-center gap-0.5 p-1")}>
          <Tooltip content="Zoom out">
             <Button
                variant="ghost"

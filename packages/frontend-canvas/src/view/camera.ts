@@ -31,3 +31,36 @@ export function cameraStore(sessionId: string): Stored<Camera | null> {
    }
    return s;
 }
+
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * The camera that shows `boxes` (canvas px) in the middle of `room` (screen px, from the board's top
+ * left; `x`, `y` default 0): as large as fits with `pad` screen px around them (less in a small
+ * room: at most a sixth of each side), but no closer than `maxZoom`. Null for no boxes.
+ */
+export function cameraFor(
+   boxes: readonly Box[],
+   room: { x?: number; y?: number; w: number; h: number },
+   opts: { pad: number; maxZoom: number },
+): Camera | null {
+   if (!boxes.length) return null;
+   const x0 = Math.min(...boxes.map((b) => b.x));
+   const y0 = Math.min(...boxes.map((b) => b.y));
+   const x1 = Math.max(...boxes.map((b) => b.x + b.w));
+   const y1 = Math.max(...boxes.map((b) => b.y + b.h));
+   const pad = Math.min(opts.pad, room.w / 6, room.h / 6);
+   const zoom = Math.max(
+      0.1,
+      Math.min(
+         opts.maxZoom,
+         (room.w - 2 * pad) / Math.max(1, x1 - x0),
+         (room.h - 2 * pad) / Math.max(1, y1 - y0),
+      ),
+   );
+   return {
+      x: (room.x ?? 0) + room.w / 2 - ((x0 + x1) / 2) * zoom,
+      y: (room.y ?? 0) + room.h / 2 - ((y0 + y1) / 2) * zoom,
+      zoom,
+   };
+}

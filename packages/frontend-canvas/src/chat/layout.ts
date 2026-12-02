@@ -107,6 +107,25 @@ export function frameOf(l: Pick<ChatLayout, "spot" | "w" | "h">, room: Room): Fr
    return { left, top: room.h - MARGIN - h, width: w, height: h };
 }
 
+/**
+ * The largest part of a board of `room` the card at `frame` leaves free (null: no card): the strip
+ * left, right or above it. Things the board shows to the user go there, not under the card.
+ */
+export function freeArea(
+   room: Room,
+   frame: Frame | null,
+): { x: number; y: number; w: number; h: number } {
+   const all = { x: 0, y: 0, w: room.w, h: room.h };
+   if (!frame) return all;
+   const right = frame.left + frame.width;
+   const parts = [
+      { x: 0, y: 0, w: frame.left, h: room.h },
+      { x: right, y: 0, w: room.w - right, h: room.h },
+      { x: 0, y: 0, w: room.w, h: frame.top },
+   ];
+   return parts.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
+}
+
 /** The spot a card dropped with the pointer at `x` snaps to: the board's left, middle or right third. */
 export function snapSpot(x: number, roomW: number): Spot {
    if (x > (roomW * 2) / 3) return "right";

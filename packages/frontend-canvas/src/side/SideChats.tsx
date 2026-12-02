@@ -52,6 +52,7 @@ export function SideChats({
    const doc = useDoc(board);
    const side = useUi(board.ui, (s) => s.side);
    const showResolved = useUi(board.ui, (s) => s.showResolved);
+   const finderOpen = useUi(board.ui, (s) => s.finder);
    // Re-measured sizes move pins on texts.
    useUi(board.ui, (s) => s.measureTick);
    const [tx, ty, zoom] = useViewportStore((s) => s.transform);
@@ -126,11 +127,28 @@ export function SideChats({
       return () => window.removeEventListener("pointerdown", down, true);
    }, [side, board]);
 
+   const unreadOf = (threadId: string) => {
+      const n = replyCount(threadState(state, threadId));
+      return Math.max(0, n - (seen.current.get(threadId) ?? n));
+   };
+   // The Finder shows unread and resolved side chats too.
+   const unread: Record<string, number> = {};
+   for (const p of pins) {
+      const n = openPin?.id === p.id ? 0 : unreadOf(p.threadId);
+      if (n) unread[p.id] = n;
+   }
+   const resolvedIds = pins.filter((p) => infos.get(p.threadId)?.resolved).map((p) => p.id);
+   const marks = JSON.stringify([unread, resolvedIds]);
+   useEffect(() => {
+      const [u, r] = JSON.parse(marks) as [Record<string, number>, string[]];
+      board.ui.set({ unread: u, resolved: r });
+   }, [marks, board]);
+
    const anchor: PinAnchor | null =
       side?.kind === "draft" ? side.anchor : (openPin?.anchor ?? null);
    const draftTip = side?.kind === "draft" ? anchorSpot(doc, side.anchor, board.sizes) : null;
    const openTip = openPin ? pinSpot(doc, openPin, board.sizes) : null;
-   const hasResolved = pins.some((p) => infos.get(p.threadId)?.resolved);
+   const hasResolved = resolvedIds.length > 0;
    const nearIds = useMemo(
       () =>
          side?.kind === "draft" ? nearbyOf(doc, side.anchor, board.sizes).map((i) => i.el.id) : [],
@@ -138,46 +156,47 @@ export function SideChats({
    );
    const dotOnly = zoom < DOT_ZOOM;
 
+   // Two layers: pins under the Master Chat, the open card above it (and above the Finder).
    return (
-      <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-         <NearbyStyle ids={nearIds} />
-         {anchor && "area" in anchor && (
-            <div
-               aria-hidden
-               className="absolute rounded-md border-[1.5px] border-dashed border-amber-400/70 bg-amber-400/5"
-               style={{
-                  left: anchor.area.x * zoom + tx,
-                  top: anchor.area.y * zoom + ty,
-                  width: anchor.area.w * zoom,
-                  height: anchor.area.h * zoom,
-               }}
-            />
-         )}
-         {pins.map((p) => {
-            const info = infos.get(p.threadId);
-            const open = openPin?.id === p.id;
-            if (info?.resolved && !showResolved && !open) return null;
-            const thread = threadState(state, p.threadId);
-            const unread = Math.max(
-               0,
-               replyCount(thread) - (seen.current.get(p.threadId) ?? replyCount(thread)),
-            );
-            return (
-               <PinMarker
-                  key={p.id}
-                  tip={screen(pinSpot(doc, p, board.sizes))}
-                  zoom={zoom}
-                  dotOnly={dotOnly}
-                  title={info?.title ?? p.title}
-                  status={state.mainThreadId ? pinStatus(thread, info) : "idle"}
-                  unread={open ? 0 : unread}
-                  open={open}
-                  onClick={() => (open ? board.closeSide() : board.openPin(p.id))}
+      <>
+         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+            <NearbyStyle ids={nearIds} />
+            {anchor && "area" in anchor && (
+               <div
+                  aria-hidden
+                  className="absolute rounded-md border-[1.5px] border-dashed border-amber-400/70 bg-amber-400/5"
+                  style={{
+                     left: anchor.area.x * zoom + tx,
+                     top: anchor.area.y * zoom + ty,
+                     width: anchor.area.w * zoom,
+                     height: anchor.area.h * zoom,
+                  }}
                />
-            );
-         })}
-         {side?.kind === "draft" && draftTip && (
-            <>
+            )}
+            {pins.map((p) => {
+               const info = infos.get(p.threadId);
+               const open = openPin?.id === p.id;
+               if (info?.resolved && !showResolved && !open) return null;
+               return (
+                  <PinMarker
+                     key={p.id}
+                     id={p.id}
+                     tip={screen(pinSpot(doc, p, board.sizes))}
+                     zoom={zoom}
+                     dotOnly={dotOnly}
+                     title={info?.title ?? p.title}
+                     status={
+                        state.mainThreadId
+                           ? pinStatus(threadState(state, p.threadId), info)
+                           : "idle"
+                     }
+                     unread={unread[p.id] ?? 0}
+                     open={open}
+                     onClick={() => (open ? board.closeSide() : board.openPin(p.id))}
+                  />
+               );
+            })}
+            {side?.kind === "draft" && draftTip && (
                <PinMarker
                   tip={screen(draftTip)}
                   zoom={zoom}
@@ -188,6 +207,21 @@ export function SideChats({
                   open
                   onClick={board.closeSide}
                />
+            )}
+            {hasResolved && !finderOpen && (
+               <Button
+                  variant="outline"
+                  size="sm"
+                  aria-pressed={showResolved}
+                  className="pointer-events-auto absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-16 h-7 rounded-full bg-card px-3 text-xs shadow-overlay"
+                  onClick={() => board.ui.set({ showResolved: !showResolved })}
+               >
+                  {showResolved ? "Hide resolved" : "Show resolved"}
+               </Button>
+            )}
+         </div>
+         <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+            {side?.kind === "draft" && draftTip && (
                <div
                   data-side-card
                   className="pointer-events-auto absolute"
@@ -204,41 +238,35 @@ export function SideChats({
                      onClose={board.closeSide}
                   />
                </div>
-            </>
-         )}
-         {openPin && openTip && !hideOpen && (
-            <div
-               data-side-card
-               className="pointer-events-auto absolute"
-               style={{
-                  ...cardPlace(screen(openTip), CHAT_W, Math.min(CHAT_H, room.h - 2 * EDGE), room),
-                  width: CHAT_W,
-                  height: Math.min(CHAT_H, room.h - 2 * EDGE),
-               }}
-            >
-               <PinChat
-                  key={openPin.id}
-                  api={api}
-                  main={state}
-                  inert={inert}
-                  pin={openPin}
-                  info={openInfo}
-                  onClose={board.closeSide}
-               />
-            </div>
-         )}
-         {hasResolved && (
-            <Button
-               variant="outline"
-               size="sm"
-               aria-pressed={showResolved}
-               className="pointer-events-auto absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-16 h-7 rounded-full bg-card px-3 text-xs shadow-overlay"
-               onClick={() => board.ui.set({ showResolved: !showResolved })}
-            >
-               {showResolved ? "Hide resolved" : "Show resolved"}
-            </Button>
-         )}
-      </div>
+            )}
+            {openPin && openTip && !hideOpen && (
+               <div
+                  data-side-card
+                  className="pointer-events-auto absolute"
+                  style={{
+                     ...cardPlace(
+                        screen(openTip),
+                        CHAT_W,
+                        Math.min(CHAT_H, room.h - 2 * EDGE),
+                        room,
+                     ),
+                     width: CHAT_W,
+                     height: Math.min(CHAT_H, room.h - 2 * EDGE),
+                  }}
+               >
+                  <PinChat
+                     key={openPin.id}
+                     api={api}
+                     main={state}
+                     inert={inert}
+                     pin={openPin}
+                     info={openInfo}
+                     onClose={board.closeSide}
+                  />
+               </div>
+            )}
+         </div>
+      </>
    );
 }
 
@@ -264,6 +292,7 @@ const STATUS_TEXT: Partial<Record<PinStatus, string>> = {
  * closed, its title, state and unread count. Only a dot when `dotOnly`.
  */
 function PinMarker({
+   id,
    tip,
    zoom,
    dotOnly,
@@ -273,6 +302,8 @@ function PinMarker({
    open,
    onClick,
 }: {
+   /** The pin's element id (none for a draft): the Finder's highlight finds it by it. */
+   id?: string;
    tip: Pt;
    zoom: number;
    dotOnly: boolean;
@@ -289,6 +320,7 @@ function PinMarker({
          <button
             type="button"
             data-pin
+            data-pin-id={id}
             aria-label={label}
             className={cn(
                "pointer-events-auto absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400",
@@ -308,6 +340,7 @@ function PinMarker({
          <button
             type="button"
             data-pin
+            data-pin-id={id}
             aria-label={label}
             aria-expanded={open}
             className={cn(

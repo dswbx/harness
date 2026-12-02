@@ -264,6 +264,7 @@ describe("registry", () => {
          "session harness.panelOpen.{session}#{name}",
          "session harness.canvas.view.{session}",
          "session harness.canvas.chat.{session}",
+         "session harness.canvas.finder.{session}",
       ]);
    });
 
@@ -309,6 +310,7 @@ describe("forgetSession", () => {
          "harness.panelOpen.s1#slot:a b",
          "harness.canvas.view.s1",
          "harness.canvas.chat.s1",
+         "harness.canvas.finder.s1",
       ];
       const others = [
          "harness.chat.layout.s10",

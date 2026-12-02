@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTyping, shortcutFor } from "./keys";
+import { isFinderKey, isTyping, shortcutFor } from "./keys";
 
 type Key = Parameters<typeof shortcutFor>[0];
 const key = (k: string, o: Partial<Key> = {}): Key => ({
@@ -93,5 +93,20 @@ describe("shortcutFor", () => {
       // Letters with Alt or Shift are not tool keys.
       expect(shortcutFor(key("r", { altKey: true }), false)).toBeNull();
       expect(shortcutFor(key("R", { shiftKey: true }), false)).toBeNull();
+   });
+});
+
+describe("isFinderKey", () => {
+   it("is Cmd+F or Ctrl+F, also while typing; not with Shift or Alt", () => {
+      const target = el("<input />", "input");
+      expect(isFinderKey(key("f", { code: "KeyF", metaKey: true }))).toBe(true);
+      expect(isFinderKey(key("f", { code: "KeyF", ctrlKey: true, target }))).toBe(true);
+      expect(isFinderKey(key("f", { code: "KeyF" }))).toBe(false);
+      expect(isFinderKey(key("F", { code: "KeyF", metaKey: true, shiftKey: true }))).toBe(false);
+      expect(isFinderKey(key("ƒ", { code: "KeyF", metaKey: true, altKey: true }))).toBe(false);
+   });
+
+   it("is not a board shortcut", () => {
+      expect(shortcutFor(key("f", { code: "KeyF", metaKey: true }), false)).toBeNull();
    });
 });

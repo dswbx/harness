@@ -223,6 +223,15 @@ Work happens in these folders:
   - One row per element: type icon, title or text, age. Newest first, by `createdAt`.
 - Search: case-insensitive match over `label`, `text` and arrow `label`. Matches get a highlight on the board.
 - A click on a row pans and zooms to the element. On a pin, it also opens the side chat.
+- Built (step 8):
+  - `src/finder/`: `search.ts` (pure: `finderList` filter, search and sort, `finderHits`, `finderTitle`, `finderBox`, `shortAge`, and the stored state), `Finder.tsx` (`FinderButton` left of the zoom bar, the panel above it, the highlight).
+  - Search: label, text, arrow label and a pin's title. File and image names are not searched (v1). Ties in `createdAt`: the element on top first. Enter goes to the first row.
+  - ⌘F works in the whole window, also while typing (like ⌘J). Escape in the panel closes it; on the board, Escape closes the side chat first, then the Finder.
+  - Open and the filter are kept per Session (`harness.canvas.finder.{session}`); the query is not.
+  - A row click centers the element in the part of the board the Master Chat leaves free (`freeArea`), at most at 100% or the current zoom if higher, and selects it. `cameraFor` is shared with the receipt's Show.
+  - Resolved side chats are listed faded, with "resolved" in place of the age. A click turns on "Show resolved" and opens the chat. The "Show resolved" button hides while the Finder is open (the panel covers its place).
+  - `SideChats` puts each pin's unread count and the resolved pins in `UiState` (`unread`, `resolved`): the button's dot and the rows' counts.
+  - Step 6 fixes: the element menu no longer takes the focus back from the composer of "Side chat here"; the open side chat card is in its own layer above the Master Chat (and the Finder).
 
 ## 11. Docs and preview
 

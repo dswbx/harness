@@ -36,6 +36,12 @@ export type UiState = {
    fileOver: boolean;
    /** A short message over the board (a refused drop), cleared after a moment. */
    notice: string | null;
+   /** The Finder panel is open. */
+   finder: boolean;
+   /** Side chats with replies the user has not seen: pin id to count (from `SideChats`). */
+   unread: Readonly<Record<string, number>>;
+   /** Pins whose side chat is resolved (from `SideChats`). */
+   resolved: readonly string[];
 };
 
 export class UiStore {
@@ -53,6 +59,9 @@ export class UiStore {
       showResolved: false,
       fileOver: false,
       notice: null,
+      finder: false,
+      unread: {},
+      resolved: [],
    };
    private readonly listeners = new Set<() => void>();
 

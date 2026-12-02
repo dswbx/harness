@@ -2,7 +2,7 @@ import type { Tool } from "./uiState";
 
 // The board's keyboard shortcuts, as in the spike. Kept apart from the board so the rules can be
 // tested: no shortcut fires while the user types (an input, a textarea or editable text), and none
-// takes a key the host app uses (Cmd+, Cmd+[ Cmd+] Cmd+J Cmd+Q).
+// takes a key the host app uses (Cmd+, Cmd+[ Cmd+] Cmd+J Cmd+Q). Cmd+F opens the Finder.
 
 export const TOOL_KEYS: Record<string, Tool> = {
    v: "select",
@@ -85,3 +85,7 @@ export function shortcutFor(e: KeyLike, editing: boolean): Shortcut | null {
    const tool = TOOL_KEYS[k];
    return tool ? { kind: "tool", tool } : null;
 }
+
+/** ⌘F (Ctrl+F): opens the Finder, also while the user types (as ⌘J opens the Master Chat). */
+export const isFinderKey = (e: KeyLike) =>
+   (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === "KeyF";

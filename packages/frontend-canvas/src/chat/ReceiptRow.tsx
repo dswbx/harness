@@ -6,6 +6,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { changedIds } from "../doc/changes";
 import { boxOf } from "../doc/schema";
 import { useBoard } from "../view/board";
+import { cameraFor } from "../view/camera";
 import { FIT_MAX_ZOOM } from "../view/chrome";
 import { type Receipt, receiptsOf } from "./receipts";
 import { selectedElements } from "./selection";
@@ -28,27 +29,15 @@ export function useReceiptSlots(): TranscriptSlots {
       (r: Receipt) => {
          const els = selectedElements(board.doc(), changedIds(r.counts));
          if (!els.length) return;
-         const boxes = els.map(boxOf);
-         const x0 = Math.min(...boxes.map((b) => b.x));
-         const y0 = Math.min(...boxes.map((b) => b.y));
-         const x1 = Math.max(...boxes.map((b) => b.x + b.w));
-         const y1 = Math.max(...boxes.map((b) => b.y + b.h));
-         const zoom = Math.max(
-            0.1,
-            Math.min(
-               FIT_MAX_ZOOM,
-               (width - 2 * SHOW_PAD) / Math.max(1, x1 - x0),
-               (height - 2 * SHOW_PAD) / Math.max(1, y1 - y0),
-            ),
-         );
-         void rf.setViewport(
+         const cam = cameraFor(
+            els.map(boxOf),
+            { w: width, h: height },
             {
-               x: width / 2 - ((x0 + x1) / 2) * zoom,
-               y: height / 2 - ((y0 + y1) / 2) * zoom,
-               zoom,
+               pad: SHOW_PAD,
+               maxZoom: FIT_MAX_ZOOM,
             },
-            { duration: 300 },
          );
+         if (cam) void rf.setViewport(cam, { duration: 300 });
          board.flash(els.map((e) => e.id));
       },
       [board, rf, width, height],

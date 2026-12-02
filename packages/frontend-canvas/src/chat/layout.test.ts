@@ -3,6 +3,7 @@ import {
    BOTTOM_RIGHT_RESERVE,
    DEFAULT_LAYOUT,
    frameOf,
+   freeArea,
    MARGIN,
    MIN_H,
    MIN_W,
@@ -81,4 +82,34 @@ it("snaps to the third of the board the card is dropped in", () => {
    expect(snapSpot(100, 1200)).toBe("left");
    expect(snapSpot(600, 1200)).toBe("center");
    expect(snapSpot(1100, 1200)).toBe("right");
+});
+
+describe("freeArea", () => {
+   const room = { w: 1000, h: 800 };
+   it("is the whole board without a card", () => {
+      expect(freeArea(room, null)).toEqual({ x: 0, y: 0, ...room });
+   });
+   it("is the largest strip beside or above the card", () => {
+      // Bottom left: right of it.
+      expect(freeArea(room, { left: 12, top: 268, width: 420, height: 520 })).toEqual({
+         x: 432,
+         y: 0,
+         w: 568,
+         h: 800,
+      });
+      // Right side: left of it.
+      expect(freeArea(room, { left: 588, top: 12, width: 400, height: 776 })).toEqual({
+         x: 0,
+         y: 0,
+         w: 588,
+         h: 800,
+      });
+      // A wide low card: above it.
+      expect(freeArea(room, { left: 100, top: 600, width: 800, height: 188 })).toEqual({
+         x: 0,
+         y: 0,
+         w: 1000,
+         h: 600,
+      });
+   });
 });

@@ -1,0 +1,155 @@
+import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
+import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { type Box, liveBox, type Sizes } from "../elements/geometry";
+import { anchorBox, pinBox } from "../elements/pin";
+
+// The Finder: a floating panel that lists and searches the board's elements. A side chat is an element
+// (its pin); the Main Thread is not on the board, so it is not listed. Pure parts here, for tests.
+
+export type FinderFilter = "all" | "chats" | "elements";
+
+export const FINDER_FILTERS: readonly { id: FinderFilter; label: string }[] = [
+   { id: "all", label: "All" },
+   { id: "chats", label: "Chats" },
+   { id: "elements", label: "Elements" },
+];
+
+const TYPE_NAME: Record<CanvasElement["type"], string> = {
+   rect: "Rectangle",
+   ellipse: "Ellipse",
+   text: "Text",
+   arrow: "Arrow",
+   note: "Note",
+   terminal: "Terminal",
+   image: "Image",
+   file: "File",
+   pin: "Side chat",
+};
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** The text a search looks at: labels, text boxes, arrow labels, a pin's title (v1: shapes and text only). */
+function searchText(el: CanvasElement): string {
+   switch (el.type) {
+      case "rect":
+      case "ellipse":
+      case "arrow":
+         return el.label;
+      case "text":
+         return el.text;
+      case "pin":
+         return el.title;
+      default:
+         return "";
+   }
+}
+
+/** Whether `el` matches the search `query`: case-insensitive, an empty query matches all. */
+export function finderMatches(el: CanvasElement, query: string): boolean {
+   const q = query.trim().toLowerCase();
+   return !q || searchText(el).toLowerCase().includes(q);
+}
+
+const inFilter = (el: CanvasElement, filter: FinderFilter) =>
+   filter === "all" || (filter === "chats") === (el.type === "pin");
+
+/**
+ * The Finder's rows: the elements in `filter` that match `query`, newest first by `createdAt` (the same
+ * time: the one on top of the board first).
+ */
+export function finderList(doc: CanvasDoc, filter: FinderFilter, query: string): CanvasElement[] {
+   return doc.elements
+      .map((el, z) => ({ el, z }))
+      .filter(({ el }) => inFilter(el, filter) && finderMatches(el, query))
+      .sort((a, b) => b.el.createdAt - a.el.createdAt || b.z - a.z)
+      .map(({ el }) => el);
+}
+
+/** The ids of the elements a search matches (for the board's highlight); none for an empty query. */
+export function finderHits(doc: CanvasDoc, query: string): string[] {
+   if (!query.trim()) return [];
+   return doc.elements.filter((el) => finderMatches(el, query)).map((el) => el.id);
+}
+
+/** A row's title: the element's text on one line, else its name or type. */
+export function finderTitle(el: CanvasElement): string {
+   let text: string;
+   switch (el.type) {
+      case "note":
+      case "image":
+         text = baseName(el.path);
+         break;
+      case "file":
+         text = el.name || baseName(el.path);
+         break;
+      case "terminal":
+         text = `Terminal ${el.terminalId}`;
+         break;
+      default:
+         text = searchText(el);
+   }
+   return oneLine(text) || TYPE_NAME[el.type];
+}
+
+/** Where a row's element is on the board now: a pin shows what it is pinned to (or itself). */
+export function finderBox(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes): Box {
+   if (el.type !== "pin") return liveBox(el, sizes);
+   return anchorBox(doc, el.anchor, sizes) ?? pinBox(doc, el, sizes);
+}
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/** A short age: "now", "5m", "3h", "4d"; after 4 weeks a date ("12 Oct", year added when not this year). */
+export function shortAge(ts: number, now: number, locale?: string): string {
+   const diff = Math.max(0, now - ts);
+   if (diff < MIN) return "now";
+   if (diff < HOUR) return `${Math.floor(diff / MIN)}m`;
+   if (diff < DAY) return `${Math.floor(diff / HOUR)}h`;
+   if (diff < 28 * DAY) return `${Math.floor(diff / DAY)}d`;
+   const d = new Date(ts);
+   return dateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      ...(d.getFullYear() !== new Date(now).getFullYear() && { year: "numeric" }),
+   }).format(d);
+}
+
+/** The Finder's state kept per Session: open or not, and the filter. */
+export type FinderPrefs = { open: boolean; filter: FinderFilter };
+
+export const DEFAULT_FINDER: FinderPrefs = { open: false, filter: "all" };
+
+const FILTER_IDS = new Set<string>(FINDER_FILTERS.map((f) => f.id));
+
+const isPrefs = (v: unknown): v is FinderPrefs => {
+   const p = v as Partial<FinderPrefs> | null;
+   return (
+      typeof p === "object" &&
+      p !== null &&
+      typeof p.open === "boolean" &&
+      typeof p.filter === "string" &&
+      FILTER_IDS.has(p.filter)
+   );
+};
+
+/** The stored text to the Finder's state: missing or bad data (an older build's) reads as the default. */
+export const parseFinderPrefs = codec.json(isPrefs, DEFAULT_FINDER);
+
+const stores = new Map<string, Stored<FinderPrefs>>();
+
+/** The Session's Finder state (per window). Bad or missing data reads as the default. */
+export function finderStore(sessionId: string): Stored<FinderPrefs> {
+   let s = stores.get(sessionId);
+   if (!s) {
+      s = storedValue<FinderPrefs>({
+         key: `harness.canvas.finder.${sessionId}`,
+         scope: { session: sessionId },
+         parse: parseFinderPrefs,
+         sync: false,
+      });
+      stores.set(sessionId, s);
+   }
+   return s;
+}
