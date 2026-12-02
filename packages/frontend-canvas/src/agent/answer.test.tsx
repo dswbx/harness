@@ -33,8 +33,9 @@ let sid: string;
 let store: CanvasStore;
 
 const noShoot: Shoot = () => Promise.reject(new Error("no capture"));
-const ask = (tool: string, input: unknown, shoot = noShoot) =>
-   answerCanvas(store, { tool, input, thread_id: THREAD }, shoot);
+const TURN = "turn-1";
+const ask = (tool: string, input: unknown, shoot = noShoot, turn = TURN) =>
+   answerCanvas(store, { tool, input, thread_id: THREAD, turn_id: turn }, shoot);
 const fileDoc = () => {
    const r = parse(mock.frontendFiles.get(sid)?.get(CANVAS_FILE) ?? "");
    return r.ok ? r.doc : null;
@@ -74,15 +75,42 @@ describe("canvas tools through the store", () => {
          [b, 210],
       ]);
       const groups = store.agentGroupsAfter(0);
-      expect(groups.map((g) => g.origin)).toEqual([THREAD, THREAD]);
+      expect(groups.map((g) => [g.origin, g.turn])).toEqual([
+         [THREAD, TURN],
+         [THREAD, TURN],
+      ]);
       expect(new Set(groups.map((g) => g.undoKey)).size).toBe(1);
       expect(store.getSnapshot().doc.elements.find((e) => e.id === b)?.createdBy).toBe(THREAD);
 
-      // The Turn ends: one receipt, and its Undo takes back both calls.
-      const receipt = receiptsOf(store).endTurn(THREAD, "row-1");
-      expect(receipt?.label).toBe("Canvas: +1 element, moved 1");
-      expect(receiptsOf(store).undo(receipt!.id)).toBe(true);
+      // While the Turn runs: no receipt yet. Ended: one, and its Undo takes back both calls.
+      const anchors = new Map([[TURN, "row-1"]]);
+      expect(receiptsOf(store).list(THREAD, anchors, TURN)).toEqual([]);
+      const [receipt] = receiptsOf(store).list(THREAD, anchors, null);
+      expect(receipt).toMatchObject({ anchor: "row-1", label: "Canvas: +1 element, moved 1" });
+      expect(receiptsOf(store).undo(receipt!)).toBe(true);
       expect(store.getSnapshot().doc).toEqual(start);
+   });
+
+   it("two Turns are two undo steps and two receipts, with no View on screen", async () => {
+      await ask("canvas_edit", { ops: [{ op: "move", ids: ["a"], dx: 10, dy: 0 }] });
+      await ask(
+         "canvas_edit",
+         { ops: [{ op: "move", ids: ["far"], dx: 1, dy: 0 }] },
+         noShoot,
+         "turn-2",
+      );
+      const anchors = new Map([
+         [TURN, "row-1"],
+         ["turn-2", "row-2"],
+      ]);
+      const list = receiptsOf(store).list(THREAD, anchors, null);
+      expect(list.map((r) => [r.turn, r.anchor, r.label])).toEqual([
+         [TURN, "row-1", "Canvas: moved 1"],
+         ["turn-2", "row-2", "Canvas: moved 1"],
+      ]);
+      // Undo takes back the newest Turn only.
+      store.undo();
+      expect(store.getSnapshot().doc.elements.map((e) => e.x)).toEqual([10, 5000]);
    });
 
    it("a canvas_edit with an invalid op changes nothing", async () => {
@@ -219,6 +247,7 @@ describe("CanvasRequest", () => {
          session_id: sid,
          request_id: "r1",
          thread_id: THREAD,
+         turn_id: null,
          frontend_id: "canvas",
          tool: "canvas_get",
          input: { ids: ["a"] },

@@ -127,6 +127,7 @@ export function timelineSlice(c: Ctx, e: Event) {
          push(c, {
             type: "user",
             id,
+            turnId: k.turn_id,
             text: k.text,
             ts: e.ts_ms,
             attachments: k.attachments ?? [],

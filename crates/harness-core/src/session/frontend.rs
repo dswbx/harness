@@ -124,6 +124,7 @@ impl Session {
     /// Agent of `thread` made.
     pub async fn request_frontend(&self, thread: &ThreadId, tool: &str, input: serde_json::Value) -> anyhow::Result<crate::api::FrontendAnswer> {
         let last_seq = self.log.last_seq()?;
+        let turn_id = self.log.thread_running_turn(thread)?;
         let frontend_id = self.meta.lock().frontend_id.clone();
         self.frontend_requests
             .wait(FRONTEND_REQUEST_TIMEOUT, |request_id| {
@@ -131,6 +132,7 @@ impl Session {
                     session_id: self.id(),
                     request_id,
                     thread_id: thread.clone(),
+                    turn_id,
                     frontend_id,
                     tool: tool.to_owned(),
                     input,

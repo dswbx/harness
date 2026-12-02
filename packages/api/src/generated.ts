@@ -39,10 +39,12 @@ title_explicit: boolean } |
 /**
  *  The Agent called a Frontend Tool that `replies`: a window answers with `AnswerFrontendRequest`.
  *  `last_seq` is the newest Session Log event at request time, so a UI can replay the log up to
- *  it. `thread_id`: the Thread whose Agent called the tool. `frontend_id`: the Session's Frontend,
- *  whose `Request` answers. Live only and not logged: Views still render only from the Session Log.
+ *  it. `thread_id`: the Thread whose Agent called the tool. `turn_id`: that Thread's running Turn
+ *  (null when none runs), e.g. one undo step and receipt per Turn on the canvas. `frontend_id`:
+ *  the Session's Frontend, whose `Request` answers. Live only and not logged: Views still render
+ *  only from the Session Log.
  */
-{ type: "FrontendRequest"; session_id: string; request_id: string; thread_id: string; frontend_id: string; tool: string; input: unknown; last_seq: number } | 
+{ type: "FrontendRequest"; session_id: string; request_id: string; thread_id: string; turn_id: string | null; frontend_id: string; tool: string; input: unknown; last_seq: number } | 
 /**
  *  A file in the Session's `panels/` folder changed (ADR 0023): windows showing a panel with
  *  this `source` re-read it. Sent once per burst of writes; live only and not logged.

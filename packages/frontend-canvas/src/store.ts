@@ -61,11 +61,17 @@ export type CanvasSnapshot = {
 export const USER = "user";
 
 /**
- * A group of ops an Agent applied (`apply` with an `origin` other than the user): the receipt of a
+ * A group of ops an Agent applied (`apply` with an `origin` other than the user): the receipt of its
  * Turn (`chat/receipts.ts`) counts them, the board outlines what they changed. `seq` grows by one per
- * group; `undoKey` is the undo step they are in.
+ * group; `turn`: the Turn that made them (null when not known); `undoKey` is the undo step they are in.
  */
-export type AgentGroup = { seq: number; origin: string; undoKey: string; ops: Op[] };
+export type AgentGroup = {
+   seq: number;
+   origin: string;
+   turn: string | null;
+   undoKey: string;
+   ops: Op[];
+};
 
 /** How many Agent groups the store keeps for receipts. */
 const AGENT_GROUPS = 500;
@@ -109,8 +115,6 @@ export class CanvasStore {
    private loaded = false;
    private agentGroups: AgentGroup[] = [];
    private agentSeq = 0;
-   /** Per origin: bumped when its Agent's undo step ends (`endAgentStep`). */
-   private readonly agentSteps = new Map<string, number>();
    private readonly agentListeners = new Set<(g: AgentGroup) => void>();
    /** The absolute path of `frontend/`, known after the first read. */
    private dir: string | null = null;
@@ -175,21 +179,29 @@ export class CanvasStore {
     * Applies a group of ops as one change and schedules the write. `undoKey`: merge into the last
     * undo step when it has the same key (one step per gesture or Turn). `undoable: false` for
     * changes the user did not make (the View's measured sizes). `origin`: the Thread id when an
-    * Agent made the change (default the user): it goes in the Agent's current undo step (one per
-    * Turn, see `endAgentStep`) unless `undoKey` says otherwise, and is kept as an `AgentGroup`.
-    * Throws `OpError` when an op cannot apply (nothing changes), `CanvasNotReady` unless the status
-    * is `ready`.
+    * Agent made the change (default the user), `turn`: its Turn (`FrontendRequest.turn_id`). An
+    * Agent's change goes in its Turn's undo step (one per Turn, also when the board is not on
+    * screen; its own step when the Turn is not known) unless `undoKey` says otherwise, and is kept
+    * as an `AgentGroup`. Throws `OpError` when an op cannot apply (nothing changes),
+    * `CanvasNotReady` unless the status is `ready`.
     */
-   apply(ops: Op[], opts: { undoKey?: string; undoable?: boolean; origin?: string } = {}): Applied {
+   apply(
+      ops: Op[],
+      opts: { undoKey?: string; undoable?: boolean; origin?: string; turn?: string | null } = {},
+   ): Applied {
       if (this.snap.status !== "ready") throw new CanvasNotReady(this.snap.status);
       const r = applyOps(this.snap.doc, ops);
       const origin = opts.origin ?? USER;
       const agent = origin !== USER;
-      const undoKey = opts.undoKey ?? (agent ? this.agentStepKey(origin) : undefined);
+      const turn = opts.turn ?? null;
+      const seq = this.agentSeq + 1;
+      const undoKey =
+         opts.undoKey ?? (agent ? `agent:${origin}:${turn ?? `call-${seq}`}` : undefined);
       if (opts.undoable ?? true) this.history.record(r.inverse, undoKey);
       this.changed(r.doc, ops);
       if (agent && undoKey !== undefined) {
-         const group: AgentGroup = { seq: ++this.agentSeq, origin, undoKey, ops };
+         this.agentSeq = seq;
+         const group: AgentGroup = { seq, origin, turn, undoKey, ops };
          this.agentGroups.push(group);
          if (this.agentGroups.length > AGENT_GROUPS) this.agentGroups.shift();
          for (const l of this.agentListeners) l(group);
@@ -197,24 +209,9 @@ export class CanvasStore {
       return r;
    }
 
-   /** The undo key of the Agent's changes now: all one step until `endAgentStep`. */
-   private agentStepKey(origin: string) {
-      return `agent:${origin}:${this.agentSteps.get(origin) ?? 0}`;
-   }
-
-   /** Ends the Agent's undo step (its Turn ended): its next change starts a new one. */
-   endAgentStep(origin: string) {
-      this.agentSteps.set(origin, (this.agentSteps.get(origin) ?? 0) + 1);
-   }
-
    /** The Agent groups kept with a `seq` above `after`, oldest first. */
    agentGroupsAfter(after: number): AgentGroup[] {
       return this.agentGroups.filter((g) => g.seq > after);
-   }
-
-   /** The `seq` of the newest Agent group (0: none yet). */
-   get lastAgentSeq() {
-      return this.agentSeq;
    }
 
    /** Calls `l` for each Agent group applied from now on. */

@@ -47,12 +47,12 @@ const reply = (text: string): FrontendAnswer => ({ text, image: null, error: nul
 
 /**
  * Answers one canvas tool call through the Session's store, with or without the View on screen.
- * `canvas_edit` applies as one change with the calling Thread as origin (its Turn's undo step and
- * receipt), and is written before the answer. `canvas_view` draws the area off screen with `shoot`.
+ * `canvas_edit` applies as one change with the calling Thread as origin and its Turn as `turn` (the
+ * Turn's undo step and receipt), and is written before the answer. `canvas_view` draws the area off screen with `shoot`.
  */
 export async function answerCanvas(
    store: CanvasStore,
-   request: Pick<FrontendRequest, "tool" | "input" | "thread_id">,
+   request: Pick<FrontendRequest, "tool" | "input" | "thread_id" | "turn_id">,
    shoot: Shoot,
 ): Promise<FrontendAnswer> {
    await store.load();
@@ -84,7 +84,7 @@ export async function answerCanvas(
          checked(editSchema, request.input, request.tool);
          // New notes' files first: when one cannot be made, the board does not change.
          for (const n of plan.notes) await store.notes.create(n.markdown, n.path);
-         store.apply(plan.ops, { origin: request.thread_id });
+         store.apply(plan.ops, { origin: request.thread_id, turn: request.turn_id });
          await store.flush();
          return reply(editAnswer(plan, (p) => store.notes.get(p).abs));
       }

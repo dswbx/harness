@@ -9,23 +9,34 @@ import { useBoard } from "../view/board";
 import { cameraFor } from "../view/camera";
 import { FIT_MAX_ZOOM } from "../view/chrome";
 import { chatLayoutStore, frameOf, freeArea } from "./layout";
-import { type Receipt, receiptsOf } from "./receipts";
+import { type Receipt, receiptsOf, turnAnchors } from "./receipts";
 import { selectedElements } from "./selection";
 
 /** Room (screen px) around elements a receipt's Show zooms to. */
 const SHOW_PAD = 80;
 
 /**
- * The transcript slot that shows each Turn receipt under its row (any Thread's: a receipt's row is
- * in one Thread only). Must render inside `BoardView`.
+ * The transcript slot that shows the receipt of each ended Turn of a Thread (`origin`, null: none)
+ * under the Turn's last row. `rows`: the Thread's rows; `running`: its running Turn. Must render
+ * inside `BoardView`.
  */
-export function useReceiptSlots(): TranscriptSlots {
+export function useReceiptSlots(
+   origin: string | null,
+   rows: readonly { id: string; type: string }[],
+   running: string | null,
+): TranscriptSlots {
    const board = useBoard();
    const rf = useReactFlow();
    const width = useViewportStore((s) => s.width);
    const height = useViewportStore((s) => s.height);
    const receipts = receiptsOf(board.store);
-   const list = useSyncExternalStore(receipts.subscribe, receipts.get);
+   const version = useSyncExternalStore(receipts.subscribe, receipts.version);
+   const anchors = useMemo(() => turnAnchors(rows), [rows]);
+   // `version`: a new list after each Agent change and Undo.
+   const list = useMemo(
+      () => (origin && version >= 0 ? receipts.list(origin, anchors, running) : []),
+      [receipts, version, origin, anchors, running],
+   );
    const show = useCallback(
       (r: Receipt) => {
          const els = selectedElements(board.doc(), changedIds(r.counts));
@@ -53,7 +64,7 @@ export function useReceiptSlots(): TranscriptSlots {
                      key={r.id}
                      receipt={r}
                      onShow={() => show(r)}
-                     onUndo={() => receipts.undo(r.id)}
+                     onUndo={() => receipts.undo(r)}
                   />
                )),
       }),

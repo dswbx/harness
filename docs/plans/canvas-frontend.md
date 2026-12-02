@@ -173,7 +173,8 @@ Work happens in these folders:
   - `src/chat/`: `MasterChat` (rendered inside `BoardView` as its child, so it has the board and React Flow but none of the board's input handling), `layout.ts` (spot, size, minimized; key `harness.canvas.chat.{session}`; bad or missing data reads as the default), `selection.ts` (chip label and the `canvas-selection.md` attachment), `receipts.ts`, `reducer.ts` (`createReducer` with no tool decoder).
   - The kit got `useChatLog(api, reducer)` (moved from chat's shell), `TranscriptSlots.afterRow` (the receipt row) and `TranscriptList.columnClassName`.
   - At the right spot the card takes the full height; the style panel and zoom bar move left of it (`--cv-chat-right`). Bottom spots keep 300 px free at the bottom right (zoom bar and Finder).
-  - Agent changes: `CanvasStore.apply(ops, { origin: threadId })`. They go in one undo step per Turn and are kept as `AgentGroup`s; the board outlines them in violet for 3 s. When a Main Thread Turn ends, `Receipts.endTurn` turns that Thread's groups into a receipt under the Turn's last row and starts a new undo step. Undo uses `UndoHistory.undoKey`, which also works under later user steps. Step 5 only passes `origin`.
+  - Agent changes: `CanvasStore.apply(ops, { origin: threadId, turn: turnId })`. They go in one undo step per Turn and are kept as `AgentGroup`s; the board outlines them in violet for 3 s. Undo uses `UndoHistory.undoKey`, which also works under later user steps.
+  - Changed after review: the Turn comes from the core (`FrontendRequest.turn_id`, the calling Thread's running Turn), not from React effects. The undo key is `agent:<thread>:<turn>`, so two Turns never share a step, also when the board was not on screen. Receipts are derived (`receiptsFor`): one per ended Turn with changes, under the Turn's last row (`turnAnchors`: the kit's user item has `turnId`). A change without a Turn (`turn_id` null) is its own undo step and gets no receipt.
 
 ## 7. Side chats
 
@@ -189,7 +190,7 @@ Work happens in these folders:
   - Starts: ⌘ + double-click (an element under the pointer, else the point), the area tool (L, now enabled), and "Side chat here" in the element menu.
   - Pins are not React Flow nodes. ⌘A selects no pins. `canvas_get` gives a pin's `x`, `y`, `w`, `h` where it is now; `canvas_view` draws pins as markers.
   - Send summary to Main: the side Thread's last reply goes to the Main prompt box as a quote (chat's `sendReplyToMain`, now in the kit) and the Master Chat opens. Delete removes the pin (undoable); the Thread stays in the Session Log.
-  - A side Thread's Turn end ends its Agent undo step and makes a receipt; receipts show in the pin's chat (`useReceiptSlots`, shared with the Master Chat).
+  - A side Thread's Turns get receipts in the pin's chat (`useReceiptSlots(threadId, rows, running)`, shared with the Master Chat).
   - Unread counts and "Show resolved" are per window, in memory. The mock now keeps attachments of side Thread prompts.
 
 ## 8. Agent tools and instructions

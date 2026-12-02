@@ -1,9 +1,8 @@
 import type { SessionApi } from "@harness/api";
-import { type ChatState, chatRowsOf, threadState } from "@harness/frontend-kit";
+import { type ChatState, threadState } from "@harness/frontend-kit";
 import { Button, cn } from "@harness/ui";
 import { useViewportStore } from "@xyflow/react";
 import { useEffect, useMemo, useRef } from "react";
-import { receiptsOf } from "../chat/receipts";
 import type { Op } from "../doc/ops";
 import type { PinAnchor } from "../doc/schema";
 import type { Pt } from "../elements/geometry";
@@ -66,20 +65,6 @@ export function SideChats({
       [state.threadList],
    );
    const settled = state.loaded && !inert;
-
-   // A side Turn's changes to the board: a receipt under its last row, and a new undo step next time.
-   const receipts = receiptsOf(board.store);
-   const turns = useRef(new Map<string, string | null>());
-   useEffect(() => {
-      for (const [id, t] of Object.entries(state.threads)) {
-         const prev = turns.current.get(id);
-         turns.current.set(id, t.turnId);
-         if (inert || prev == null || prev === t.turnId) continue;
-         const last = chatRowsOf(t.items).rows.at(-1)?.id;
-         if (last) receipts.endTurn(id, last);
-         else board.store.endAgentStep(id);
-      }
-   }, [state.threads, inert, receipts, board]);
 
    // The pin title follows its Thread's title (not an undo step).
    useEffect(() => {

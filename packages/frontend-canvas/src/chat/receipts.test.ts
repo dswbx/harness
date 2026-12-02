@@ -5,7 +5,7 @@ import { changedIds, countChanges } from "../doc/changes";
 import type { Op } from "../doc/ops";
 import type { CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
-import { Receipts, receiptLabel } from "./receipts";
+import { Receipts, receiptLabel, turnAnchors } from "./receipts";
 
 const rect = (id: string): CanvasElement => ({
    id,
@@ -95,34 +95,82 @@ describe("Receipts", () => {
    });
    const ids = () => store.getSnapshot().doc.elements.map((e) => e.id);
 
-   it("makes one receipt per Turn from the Agent's changes, and none for the user's", () => {
+   const at = (pairs: [string, string][]) => new Map(pairs);
+
+   it("makes one receipt per ended Turn from the Agent's changes, and none for the user's", () => {
       const r = new Receipts(store);
       store.apply([create("u")]);
-      expect(r.endTurn("t1", "row1")).toBeNull();
-      store.apply([create("a")], { origin: "t1" });
-      store.apply([create("b")], { origin: "t1" });
-      store.apply([create("side")], { origin: "t2" });
-      const first = r.endTurn("t1", "row2");
-      expect(first).toMatchObject({ anchor: "row2", label: "Canvas: +2 elements", undone: false });
-      expect(r.get()).toEqual([first]);
-      // The next Turn starts over.
-      store.apply([{ op: "move", ids: ["a"], dx: 5, dy: 0 }], { origin: "t1" });
-      expect(r.endTurn("t1", "row3")?.label).toBe("Canvas: moved 1");
-      expect(r.endTurn("t2", "row9")?.label).toBe("Canvas: +1 element");
+      const anchors = at([
+         ["T1", "row2"],
+         ["T2", "row3"],
+         ["S1", "row9"],
+      ]);
+      expect(r.list("t1", anchors, null)).toEqual([]);
+      store.apply([create("a")], { origin: "t1", turn: "T1" });
+      store.apply([create("b")], { origin: "t1", turn: "T1" });
+      store.apply([create("side")], { origin: "t2", turn: "S1" });
+      // The next Turn is its own receipt, also when no View saw the first one end.
+      store.apply([{ op: "move", ids: ["a"], dx: 5, dy: 0 }], { origin: "t1", turn: "T2" });
+      expect(r.list("t1", anchors, "T2")).toEqual([
+         expect.objectContaining({ anchor: "row2", label: "Canvas: +2 elements", undone: false }),
+      ]);
+      expect(r.list("t1", anchors, null).map((x) => [x.anchor, x.label])).toEqual([
+         ["row2", "Canvas: +2 elements"],
+         ["row3", "Canvas: moved 1"],
+      ]);
+      expect(r.list("t2", anchors, null).map((x) => x.label)).toEqual(["Canvas: +1 element"]);
+      // A Turn whose row is not known, and a change without a Turn, show none.
+      store.apply([create("c")], { origin: "t1", turn: "T9" });
+      store.apply([create("d")], { origin: "t1" });
+      expect(r.list("t1", anchors, null)).toHaveLength(2);
    });
 
    it("undoes a Turn's changes as one step, also after the user changed more", () => {
       const r = new Receipts(store);
-      store.apply([create("a")], { origin: "t1" });
+      const seen = vi.fn();
+      r.subscribe(seen);
+      store.apply([create("a")], { origin: "t1", turn: "T1" });
       store.apply([create("u")]);
-      store.apply([create("b")], { origin: "t1" });
-      const receipt = r.endTurn("t1", "row")!;
-      expect(r.undo(receipt.id)).toBe(true);
+      store.apply([create("b")], { origin: "t1", turn: "T1" });
+      expect(seen).toHaveBeenCalledTimes(2);
+      const anchors = at([["T1", "row"]]);
+      const receipt = r.list("t1", anchors, null)[0]!;
+      expect(r.undo(receipt)).toBe(true);
       expect(ids()).toEqual(["u"]);
-      expect(r.get()[0]?.undone).toBe(true);
-      expect(r.undo(receipt.id)).toBe(false);
+      expect(r.list("t1", anchors, null)[0]?.undone).toBe(true);
+      expect(r.undo(receipt)).toBe(false);
       // The user's own step is still on the undo stack.
       store.undo();
       expect(ids()).toEqual([]);
+   });
+
+   it("two calls of different Turns are two undo steps; calls without a Turn each their own", () => {
+      store.apply([create("a")], { origin: "t1", turn: "T1" });
+      store.apply([create("b")], { origin: "t1", turn: "T2" });
+      store.apply([create("c")], { origin: "t1" });
+      store.apply([create("d")], { origin: "t1" });
+      store.undo();
+      expect(ids()).toEqual(["a", "b", "c"]);
+      store.undo();
+      store.undo();
+      expect(ids()).toEqual(["a"]);
+   });
+});
+
+describe("turnAnchors", () => {
+   it("maps each Turn to its last row, from its user row to the next one", () => {
+      const rows = [
+         { id: "old", type: "agent" },
+         { id: "u1", type: "user", turnId: "T1" },
+         { id: "a1", type: "agent" },
+         { id: "g1", type: "tools" },
+         { id: "u2", type: "user", turnId: "T2" },
+         { id: "u3", type: "user" },
+         { id: "a3", type: "agent" },
+      ];
+      expect([...turnAnchors(rows)]).toEqual([
+         ["T1", "g1"],
+         ["T2", "u2"],
+      ]);
    });
 });

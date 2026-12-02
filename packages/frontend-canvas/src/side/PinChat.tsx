@@ -68,7 +68,7 @@ export function PinChat({
    const empty = useMemo(() => ({ ...initialState(), loaded: true, side: true }), []);
    const thread = found ?? empty;
    const { rows, subagents } = useThreadRows(thread.items);
-   const slots = useReceiptSlots();
+   const slots = useReceiptSlots(pin.threadId, rows, found?.turnId ?? null);
    const status = pinStatus(found, info);
    const resolved = status === "resolved";
    const title = info?.title ?? (pin.title || "Side chat");

@@ -36,7 +36,6 @@ import {
    snapSpot,
 } from "./layout";
 import { useReceiptSlots } from "./ReceiptRow";
-import { receiptsOf } from "./receipts";
 import {
    type Area,
    elementName,
@@ -101,7 +100,6 @@ export function MasterChat({
    inert: boolean;
    onRightInset: (px: number) => void;
 }) {
-   const board = useBoard();
    const { rows, subagents } = useThreadRows(state.items);
    const layoutStore = useMemo(() => chatLayoutStore(api.sessionId), [api.sessionId]);
    const layout = useStoredValue(layoutStore);
@@ -178,18 +176,8 @@ export function MasterChat({
    const unread =
       minimized && settled && primed.current ? Math.max(0, agentCount - seen.current) : 0;
 
-   // Turn receipts: when a Turn of the Main Thread ends, its changes to the board.
-   const receipts = receiptsOf(board.store);
-   const lastTurn = useRef(turnId);
-   const lastRow = rows.at(-1)?.id;
-   const mainThread = state.mainThreadId;
-   useEffect(() => {
-      const prev = lastTurn.current;
-      lastTurn.current = turnId;
-      if (prev === null || prev === turnId || inert || !mainThread || !lastRow) return;
-      receipts.endTurn(mainThread, lastRow);
-   }, [turnId, inert, mainThread, lastRow, receipts]);
-   const slots = useReceiptSlots();
+   // Turn receipts: each ended Turn of the Main Thread that changed the board.
+   const slots = useReceiptSlots(state.mainThreadId, rows, turnId);
 
    const rf = useReactFlow();
    /** The part of the board on screen, in canvas px. */

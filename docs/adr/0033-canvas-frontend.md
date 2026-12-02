@@ -16,7 +16,7 @@ Users want a second Frontend for unstructured thinking: an infinite board where 
 
 1. The shared code that both Frontends use moves to `@harness/frontend-kit` (`packages/frontend-kit`), only when the canvas needs it. The kit imports only `@harness/api`, `@harness/ui` and `react`. The canvas never imports `@harness/frontend-chat`, deep paths included (checked by `scripts/boundaries.ts`).
 2. Images load as base64 through `FrontendReadImage` in v1. A `harness-file:` scheme comes only if that gets slow.
-3. `canvas_edit` needs no user approval. Each Turn's edits are one undo step and get a receipt in the chat.
+3. `canvas_edit` needs no user approval. Each Turn's edits are one undo step and get a receipt in the chat. The Turn is `FrontendRequest.turn_id`, set by the core, so this holds also when the board is not on screen.
 4. v1 assumes one window per Session. The document store has one writer. A `base_hash` check on `FrontendWrite` guards against data loss: a refused write reloads, applies the local change again and writes again.
 5. A `note` element is a Markdown file in `panels/` (new notes in `panels/canvas/`). The Agent edits it with its normal tools (ADR 0023).
 6. Chat stays first in the app's Frontend registry, so chat still provides the shared views (shared artifacts, Tasks, Folder Diff) to the host. Quick Sessions stay on chat.

@@ -34,6 +34,8 @@ declare global {
          tool: string,
          input: unknown,
          threadId?: string,
+         /** The calling Turn; default the Thread's running Turn, as the core (null when none runs). */
+         turnId?: string | null,
       ) => Promise<FrontendAnswer>;
       /** Manual testing in the browser mock: writes a panel source file, as the Agent's Edit would. */
       __harnessMockPanelWrite?: (sessionId: string, name: string, content: string) => void;
@@ -158,8 +160,8 @@ export class MockTransport implements Transport {
       }[],
    ) {
       if (typeof window !== "undefined") {
-         window.__harnessMockFrontendRequest = (sessionId, tool, input, threadId) =>
-            this.frontendRequest(sessionId, tool, input, threadId);
+         window.__harnessMockFrontendRequest = (sessionId, tool, input, threadId, turnId) =>
+            this.frontendRequest(sessionId, tool, input, threadId, turnId);
          window.__harnessMockPanelWrite = (sessionId, name, content) =>
             this.writePanelFile(sessionId, name, content);
          window.__harnessMockFrontendWrite = (sessionId, path, content) =>
@@ -266,22 +268,44 @@ export class MockTransport implements Transport {
       return s;
    }
 
-   /** From the session's Main Thread unless `threadId` says otherwise (fixture logs carry real ids). */
-   private frontendRequest(sessionId: string, tool: string, input: unknown, threadId?: string) {
+   /**
+    * From the session's Main Thread unless `threadId` says otherwise (fixture logs carry real ids),
+    * in its running Turn unless `turnId` says otherwise.
+    */
+   private frontendRequest(
+      sessionId: string,
+      tool: string,
+      input: unknown,
+      threadId?: string,
+      turnId?: string | null,
+   ) {
       const request_id = `mock-request-${++this.n}`;
+      const thread_id = threadId ?? this.mainThread(sessionId);
+      const turn_id = turnId === undefined ? this.runningTurn(sessionId, thread_id) : turnId;
       return new Promise<FrontendAnswer>((resolve) => {
          this.frontendRequests.set(request_id, { resolve, claimed: false });
          this.emitApp({
             type: "FrontendRequest",
             session_id: sessionId,
             request_id,
-            thread_id: threadId ?? this.mainThread(sessionId),
+            thread_id,
+            turn_id,
             frontend_id: this.session(sessionId).frontend_id,
             tool,
             input,
             last_seq: this.logs.get(sessionId)?.at(-1)?.seq ?? 0,
          });
       });
+   }
+
+   /** The Thread's running Turn, as the core's `thread_running_turn`: null when none runs. */
+   private runningTurn(sessionId: string, threadId: string): string | null {
+      for (const e of [...(this.logs.get(sessionId) ?? [])].reverse()) {
+         if (e.thread_id !== threadId) continue;
+         if (e.kind.type === "TurnEnded") return null;
+         if (e.kind.type === "TurnStarted") return e.kind.turn_id;
+      }
+      return null;
    }
 
    /** @internal */

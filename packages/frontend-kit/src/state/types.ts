@@ -67,6 +67,8 @@ export type Item =
    | {
         type: "user";
         id: string;
+        /** The Turn this prompt started (`TurnStarted.turn_id`). */
+        turnId?: string;
         text: string;
         ts: number;
         attachments: Attachment[];

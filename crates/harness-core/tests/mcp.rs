@@ -413,9 +413,10 @@ async fn frontend_answer_returns_to_the_agent_without_a_log_entry() {
 
     {
         let seen = seen.lock().unwrap();
-        let [(AppEvent::FrontendRequest { session_id, thread_id, frontend_id, tool, input, last_seq, .. }, newest)] = seen.as_slice() else {
+        let [(AppEvent::FrontendRequest { session_id, thread_id, turn_id, frontend_id, tool, input, last_seq, .. }, newest)] = seen.as_slice() else {
             panic!("{seen:?}")
         };
+        assert_eq!(turn_id.as_ref(), Some(&last_turn(&h, &sid)), "the Turn that called");
         assert_eq!((session_id, tool.as_str(), input), (&sid, "snapshot", &serde_json::json!({ "id": "chart" })));
         assert_eq!(last_seq, newest);
         assert_eq!((thread_id, frontend_id.as_str()), (&main_thread(&h, &sid), "chat"), "who called, and which Frontend answers");
@@ -428,6 +429,18 @@ async fn frontend_answer_returns_to_the_agent_without_a_log_entry() {
     assert!(matches!(h.execute(unknown).await, Ok(CommandResult::Ok)));
     let unknown = Command::ClaimFrontendRequest { session_id: sid.clone(), request_id: "nope".into() };
     assert!(matches!(h.execute(unknown).await, Ok(CommandResult::Claimed { claimed: false })));
+}
+
+/// The `turn_id` of the Session's newest `TurnStarted`.
+fn last_turn(h: &Harness, sid: &str) -> String {
+    events(h, sid)
+        .iter()
+        .rev()
+        .find_map(|e| match &e.kind {
+            EventKind::TurnStarted { turn_id, .. } => Some(turn_id.clone()),
+            _ => None,
+        })
+        .unwrap()
 }
 
 fn main_thread(h: &Harness, sid: &str) -> String {
@@ -486,8 +499,9 @@ async fn canvas_session_gets_only_canvas_tools_and_canvas_edit_reaches_its_front
     assert!(bad.starts_with("mcp error: invalid input for canvas_edit"), "{bad}");
     let ok = ask(&h, &sid, r#"mcp canvas_edit {"ops":[{"op":"create","type":"rect","ref":"a","x":0,"y":0,"label":"Hi"}]}"#, None).await;
     assert_eq!(ok, r#"mcp: {"created":{"a":"rect_1"}}"#);
-    let AppEvent::FrontendRequest { thread_id, frontend_id, tool, .. } = seen.await.unwrap() else { unreachable!() };
+    let AppEvent::FrontendRequest { thread_id, turn_id, frontend_id, tool, .. } = seen.await.unwrap() else { unreachable!() };
     assert_eq!((thread_id, frontend_id.as_str(), tool.as_str()), (main_thread(&h, &sid), "canvas", "canvas_edit"));
+    assert_eq!(turn_id, Some(last_turn(&h, &sid)), "the Turn that edits: its undo step and receipt");
     let logged = events(&h, &sid);
     assert!(!logged.iter().any(|e| matches!(e.kind, EventKind::PermissionRequested { .. })), "canvas_edit asks no approval");
 }
