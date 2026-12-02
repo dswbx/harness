@@ -15,6 +15,7 @@ import {
 } from "@xyflow/react";
 import {
    type MouseEvent as ReactMouseEvent,
+   type ReactNode,
    type PointerEvent as ReactPointerEvent,
    useEffect,
    useMemo,
@@ -59,16 +60,42 @@ type Gesture = { tool: Tool; sx: number; sy: number; cx: number; cy: number };
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
-/** The board of one Session: React Flow drawing the Canvas Document of `store`. */
-export function BoardView({ sessionId, store }: { sessionId: string; store: CanvasStore }) {
+/**
+ * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
+ * it in screen space (the Master Chat), outside the board's own input handling, with the board
+ * (`useBoard`) and React Flow (`useReactFlow`) in reach.
+ */
+export function BoardView({
+   sessionId,
+   store,
+   children,
+}: {
+   sessionId: string;
+   store: CanvasStore;
+   children?: ReactNode;
+}) {
    const board = useMemo(() => new Board(store), [store]);
    useEffect(() => () => board.dispose(), [board]);
+   useEffect(() => board.watchAgent(), [board]);
    return (
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
             <BoardInner board={board} sessionId={sessionId} />
+            {children}
          </ReactFlowProvider>
       </BoardContext.Provider>
+   );
+}
+
+/** Outlines the elements in `flash` (an Agent changed them) in violet. */
+function FlashStyle({ board }: { board: Board }) {
+   const flash = useUi(board.ui, (s) => s.flash);
+   if (!flash.length) return null;
+   const ids = flash.map((id) => `[data-id="${CSS.escape(id)}"]`);
+   const nodes = ids.map((s) => `.harness-canvas .react-flow__node${s}`).join(",");
+   const edges = ids.map((s) => `.harness-canvas .react-flow__edge${s}`).join(",");
+   return (
+      <style>{`${nodes}{outline:2px solid var(--cv-flash);outline-offset:3px;border-radius:4px}${edges}{filter:drop-shadow(0 0 3px var(--cv-flash))}`}</style>
    );
 }
 
@@ -509,6 +536,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   disableKeyboardA11y
                />
                {preview && rect && <GesturePreview g={preview} ox={rect.left} oy={rect.top} />}
+               <FlashStyle board={board} />
                <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
                   <StylePanel board={board} />

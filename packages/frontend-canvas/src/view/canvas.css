@@ -5,6 +5,8 @@
 .harness-canvas {
    /* Selection blue (tldraw-like): the same in both modes. */
    --cv-sel: #4f8cff;
+   /* What an Agent just changed. */
+   --cv-flash: #8b5cf6;
    --cv-white: #1d1d1d;
    --cv-grey: #8a8f98;
    --cv-violet: #8f5cd6;

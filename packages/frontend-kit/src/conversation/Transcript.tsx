@@ -45,6 +45,8 @@ type ListProps = {
    handle?: Ref<VirtualListHandle>;
    /** Height of the bar over the list's bottom (`ScrollUnder`), kept free at the end. */
    inset?: number;
+   /** The rows' column (width and padding); default the chat's wide column. */
+   columnClassName?: string;
 };
 
 /**
@@ -71,6 +73,7 @@ export function TranscriptList({
    onOpenPlan,
    empty,
    inset = 0,
+   columnClassName = "mx-auto max-w-3xl px-10",
 }: ListProps & {
    rows: ReturnType<typeof useThreadRows>["rows"];
    subagents: Map<string, ChatSubagent>;
@@ -115,7 +118,7 @@ export function TranscriptList({
                gap={24}
                className="@container"
                scrollbarClassName="z-10 [&>*]:bg-[color-mix(in_oklch,var(--border),var(--foreground)_6%)]"
-               innerClassName="mx-auto max-w-3xl px-10 pb-3 pt-4"
+               innerClassName={`${columnClassName} pb-3 pt-4`}
                empty={
                   empty !== null &&
                   pending.length === 0 && (
@@ -137,6 +140,7 @@ export function TranscriptList({
                         threadId={threadId}
                         side={side}
                      />
+                     {slots?.afterRow?.(rows[i]!.id)}
                   </>
                )}
                footer={

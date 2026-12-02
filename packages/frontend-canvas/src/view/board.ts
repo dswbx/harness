@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { changedIds, countChanges } from "../doc/changes";
 import { type Applied, type Op, OpError } from "../doc/ops";
 import { type CanvasDoc, type CanvasElement, isArrow } from "../doc/schema";
 import { arrowBounds, arrowGeo, type Sizes } from "../elements/geometry";
@@ -11,6 +12,8 @@ import { type Tool, UiStore } from "./uiState";
 const PASTE_STEP = 24;
 /** Quiet time before measured sizes are written to the document. */
 const MEASURE_MS = 400;
+/** How long elements an Agent changed stay outlined. */
+const FLASH_MS = 3000;
 
 /** A style patch from the style panel: element style fields and arrow and text fields. */
 export type StylePatch = Partial<StyleDefaults> & { bend?: number };
@@ -29,8 +32,14 @@ export class Board {
    readonly sizes = new Map<string, { w: number; h: number }>();
    private measureTimer: ReturnType<typeof setTimeout> | undefined;
    private clip: { text: string; pastes: number } | null = null;
+   private flashTimer: ReturnType<typeof setTimeout> | undefined;
 
    constructor(readonly store: CanvasStore) {}
+
+   /** Outlines what an Agent changes, while the board is on screen; returns the stop. */
+   watchAgent(): () => void {
+      return this.store.onAgentChange((g) => this.flash(changedIds(countChanges(g.ops))));
+   }
 
    doc = (): CanvasDoc => this.store.getSnapshot().doc;
 
@@ -207,8 +216,17 @@ export class Board {
       if (ops.length) this.apply(ops, { undoable: false });
    }
 
+   /** Outlines elements in violet for a few seconds (added to those outlined now). */
+   flash(ids: readonly string[]) {
+      if (!ids.length) return;
+      this.ui.set({ flash: [...new Set([...this.ui.get().flash, ...ids])] });
+      clearTimeout(this.flashTimer);
+      this.flashTimer = setTimeout(() => this.ui.set({ flash: [] }), FLASH_MS);
+   }
+
    dispose() {
       clearTimeout(this.measureTimer);
+      clearTimeout(this.flashTimer);
    }
 }
 

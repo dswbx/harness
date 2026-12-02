@@ -20,6 +20,8 @@ export type UiState = {
    measureTick: number;
    /** The undo key of the drag or resize in progress: one undo step per gesture. */
    gesture: string | null;
+   /** Elements an Agent just changed (or a receipt's Show): outlined in violet for a moment. */
+   flash: readonly string[];
 };
 
 export class UiStore {
@@ -32,6 +34,7 @@ export class UiStore {
       space: false,
       measureTick: 0,
       gesture: null,
+      flash: [],
    };
    private readonly listeners = new Set<() => void>();
 

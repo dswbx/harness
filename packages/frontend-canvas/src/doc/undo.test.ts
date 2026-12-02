@@ -92,4 +92,15 @@ describe("UndoHistory", () => {
       expect(h.drop("two")).toBe(false);
       expect(h.canUndo).toBe(true);
    });
+   it("undoes every step of a key, also under later steps", () => {
+      const h = new UndoHistory();
+      let doc = apply(h, emptyDoc(), [{ op: "create", element: rect("a") }], "agent");
+      doc = apply(h, doc, [{ op: "create", element: rect("u") }], "user");
+      doc = apply(h, doc, [{ op: "move", ids: ["a"], dx: 7, dy: 0 }], "agent");
+      const r = h.undoKey(doc, "agent")!;
+      expect(r.doc.elements.map((e) => e.id)).toEqual(["u"]);
+      expect(h.undoKey(r.doc, "agent")).toBeNull();
+      // The user's step is still there.
+      expect(h.undo(r.doc)!.doc).toEqual(emptyDoc());
+   });
 });

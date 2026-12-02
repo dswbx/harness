@@ -68,6 +68,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@harness/api": "workspace:*",
+        "@harness/frontend-kit": "workspace:*",
         "@harness/ui": "workspace:*",
         "@xyflow/react": "13.0.3",
         "jsonv-ts": "^0.11.1",

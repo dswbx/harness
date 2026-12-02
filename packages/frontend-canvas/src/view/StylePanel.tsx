@@ -110,7 +110,12 @@ export function StylePanel({ board }: { board: Board }) {
    if (!none && !has("rect", "ellipse", "text", "arrow")) return null;
 
    return (
-      <div className={cn(PANEL, "absolute top-3 right-3 flex w-52 flex-col gap-3 p-3")}>
+      <div
+         className={cn(
+            PANEL,
+            "absolute top-3 right-[calc(0.75rem+var(--cv-chat-right,0px))] flex w-52 flex-col gap-3 p-3",
+         )}
+      >
          <div className="text-xs text-muted-foreground">
             {none ? "Style for new elements" : `${els.length} selected`}
          </div>

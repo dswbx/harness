@@ -1,7 +1,12 @@
-import { type SessionApi, useSessionEvents } from "@harness/api";
-import { initialState } from "@harness/frontend-kit";
+import { type Event, type SessionApi, useSessionEvents } from "@harness/api";
 import { useMemo, useState } from "react";
-import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
+import { type ChatState, initialState } from "./reducer";
+
+/** A Frontend's reducer (`createReducer`), module-level: the fold cache keys on it. */
+export type ChatReducer = {
+   reduce: (state: ChatState, e: Event) => ChatState;
+   reduceBatch: (state: ChatState, events: readonly Event[]) => ChatState;
+};
 
 /**
  * The chat state of the Session (cached across Session switches, ADR 0029), and `inert`: true
@@ -10,7 +15,7 @@ import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
  * clicks. A first load (no cache, `loaded` false) is not inert: the prompt box takes input while
  * the log loads. A failed load ends it too: a View that never takes input is worse.
  */
-export function useChatLog(api: SessionApi) {
+export function useChatLog(api: SessionApi, { reduce, reduceBatch }: ChatReducer) {
    // One token per `api`: a load of an earlier `api` (or of this one shown before) never counts.
    const token = useMemo(() => ({ api }), [api]);
    const [settled, setSettled] = useState<object | null>(null);

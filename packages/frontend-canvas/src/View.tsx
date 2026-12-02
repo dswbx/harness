@@ -1,15 +1,24 @@
 import type { SessionApi } from "@harness/api";
 import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@harness/ui";
+import { type CSSProperties, useState } from "react";
+import { MasterChat } from "./chat/MasterChat";
 import { useCanvas } from "./store";
 import { BoardView } from "./view/BoardView";
 
 /** The canvas Frontend's View: the Session's board, or the state of its file while it is not ready. */
 export function View({ api }: { api: SessionApi }) {
    const { status, error, store } = useCanvas(api);
+   // The Master Chat's width while it takes the right side: the board's right panels move aside.
+   const [chatRight, setChatRight] = useState(0);
    if (status === "ready")
       return (
-         <div className="relative h-full w-full">
-            <BoardView sessionId={api.sessionId} store={store} />
+         <div
+            className="relative h-full w-full"
+            style={{ "--cv-chat-right": `${chatRight}px` } as CSSProperties}
+         >
+            <BoardView sessionId={api.sessionId} store={store}>
+               <MasterChat api={api} onRightInset={setChatRight} />
+            </BoardView>
             {error && (
                <div
                   role="status"

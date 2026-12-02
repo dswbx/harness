@@ -25,6 +25,7 @@ import {
    PrRefProvider,
    ScrollUnder,
    ShareBlock,
+   useChatLog,
    usePendingMessages,
 } from "@harness/frontend-kit";
 import { MenuButton, Portal, type VirtualListHandle } from "@harness/ui";
@@ -41,6 +42,7 @@ import { filesPanel } from "../features/files/panel";
 import { AnchorRegistry, InlineAnchorsProvider } from "../features/inlineThreads/anchors";
 import { InlinePopover } from "../features/inlineThreads/InlinePopover";
 import { planPanel } from "../features/plan/panel";
+import * as chatReducer from "../features/renderUi/chatReducer";
 import { Env } from "../features/renderUi/runtime";
 import { SlotStrip } from "../features/renderUi/SlotStrip";
 import { slotPanels } from "../features/renderUi/slotPanels";
@@ -81,7 +83,6 @@ import { useInbox } from "./dock/useInbox";
 import { useStripes } from "./dock/useStripes";
 import { OverlayDock } from "./overlay/OverlayDock";
 import { useProcessStatus } from "./ProcessStatus";
-import { useChatLog } from "./useChatLog";
 import { useJump } from "./useJump";
 import { usePanelHost } from "./usePanelHost";
 import { useShortcuts } from "./useShortcuts";
@@ -151,7 +152,7 @@ function ChatBody({
    const overlay = variant === "overlay";
    const mode = overlay ? "overlay" : popout ? "window" : "main";
    // `inert`: a cached fold not confirmed whole yet can be behind the log (useChatLog).
-   const { state, inert } = useChatLog(api);
+   const { state, inert } = useChatLog(api, chatReducer);
    // A Session with nothing in it yet is waiting for a message. Known once its log is here.
    const prompt = useRef<PromptBoxHandle>(null);
    const hasItems = useRef(false);

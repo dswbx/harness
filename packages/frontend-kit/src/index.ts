@@ -122,6 +122,7 @@ export {
 export { parseReviewComments, withReviewComments } from "./state/reviewCommentText";
 export { threadState } from "./state/threads";
 export type { DecodedRenderUi, PromptThreadState } from "./state/types";
+export { type ChatReducer, useChatLog } from "./state/useChatLog";
 export { waitsForUser } from "./state/waiting";
 export { FIELD_CHIP, META_CHIP } from "./tasks/chips";
 export { OpenTask } from "./tasks/openTask";

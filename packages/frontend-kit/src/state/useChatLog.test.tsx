@@ -2,7 +2,10 @@ import { createSessionApi, type SessionApi } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { createReducer } from "./reducer";
 import { useChatLog } from "./useChatLog";
+
+const reducer = createReducer({ decodeTool: () => null });
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -18,7 +21,7 @@ function session(id: string, count: number) {
    const mount = () => {
       const seen: { inert: boolean; loaded: boolean }[] = [];
       const hook = renderHook(() => {
-         const r = useChatLog(api);
+         const r = useChatLog(api, reducer);
          seen.push({ inert: r.inert, loaded: r.state.loaded });
          return r;
       });

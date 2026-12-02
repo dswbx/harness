@@ -56,6 +56,27 @@ export class UndoHistory {
       return { doc: r.doc, ops: step.inverse };
    }
 
+   /**
+    * Undoes every step with `key`, newest first, also under later steps (an Agent Turn's step,
+    * undone from its receipt after the user changed more). A step under others is removed from the
+    * history and gets no redo step: the steps after it were made on top of it.
+    */
+   undoKey(doc: CanvasDoc, key: string): { doc: CanvasDoc; ops: Op[] } | null {
+      let cur = doc;
+      const ops: Op[] = [];
+      for (let i = this.past.length - 1; i >= 0; i--) {
+         const step = this.past[i]!;
+         if (step.key !== key) continue;
+         const top = i === this.past.length - 1;
+         const r = applyOps(cur, step.inverse, { lenient: true });
+         this.past.splice(i, 1);
+         if (top) this.future.push(r.inverse);
+         cur = r.doc;
+         ops.push(...step.inverse);
+      }
+      return ops.length ? { doc: cur, ops } : null;
+   }
+
    /** Redoes the last undone step, as `undo`. */
    redo(doc: CanvasDoc): { doc: CanvasDoc; ops: Op[] } | null {
       const ops = this.future.pop();

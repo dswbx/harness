@@ -10,7 +10,12 @@ export function ZoomBar() {
    const { zoom } = useViewport();
    const rf = useReactFlow();
    return (
-      <div className={cn(PANEL, "absolute right-3 bottom-3 flex items-center gap-0.5 p-1")}>
+      <div
+         className={cn(
+            PANEL,
+            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-0.5 p-1",
+         )}
+      >
          <Tooltip content="Zoom out">
             <Button
                variant="ghost"

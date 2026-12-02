@@ -153,6 +153,11 @@ Work happens in these folders:
 - A permission request expands it, as in chat.
 - Selection chip: a `PromptContext`-style chip in the prompt box. While it shows, each message sends a Markdown attachment that lists the selected elements (id, type, text, bounds, connected arrows) and the visible area.
 - Turn receipt: after a Turn with `canvas_edit` calls, a row like "Canvas: +2 elements, moved 3" with **Show** (pan and zoom to them) and **Undo** (one step).
+- Built (step 4, part B):
+  - `src/chat/`: `MasterChat` (rendered inside `BoardView` as its child, so it has the board and React Flow but none of the board's input handling), `layout.ts` (spot, size, minimized; key `harness.canvas.chat.{session}`; bad or missing data reads as the default), `selection.ts` (chip label and the `canvas-selection.md` attachment), `receipts.ts`, `reducer.ts` (`createReducer` with no tool decoder).
+  - The kit got `useChatLog(api, reducer)` (moved from chat's shell), `TranscriptSlots.afterRow` (the receipt row) and `TranscriptList.columnClassName`.
+  - At the right spot the card takes the full height; the style panel and zoom bar move left of it (`--cv-chat-right`). Bottom spots keep 300 px free at the bottom right (zoom bar and Finder).
+  - Agent changes: `CanvasStore.apply(ops, { origin: threadId })`. They go in one undo step per Turn and are kept as `AgentGroup`s; the board outlines them in violet for 3 s. When a Main Thread Turn ends, `Receipts.endTurn` turns that Thread's groups into a receipt under the Turn's last row and starts a new undo step. Undo uses `UndoHistory.undoKey`, which also works under later user steps. Step 5 only passes `origin`.
 
 ## 7. Side chats
 

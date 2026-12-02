@@ -32,6 +32,8 @@ export type TranscriptSlots = {
       threadId: string;
       side: boolean;
    }) => ReactNode;
+   /** Shown after a row, in the list (canvas: a Turn's receipt under the Turn's last row). */
+   afterRow?: (rowId: string) => ReactNode;
    /** Shows a Main Thread agent message (chat: Inline Thread anchors, ADR 0031). Default: a div with `attrs`. */
    AnchoredText?: ComponentType<{
       itemId: string;
