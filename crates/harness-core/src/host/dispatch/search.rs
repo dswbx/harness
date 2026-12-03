@@ -102,13 +102,14 @@ impl Harness {
         scopes: Vec<SearchScope>,
         filters: SearchFilters,
         limit: Option<u32>,
+        semantic: bool,
     ) -> anyhow::Result<CommandResult> {
         // Archive state and titles from the Sessions now: the index may lag a little.
         let live: HashMap<SessionId, (bool, String)> = self.sessions.read().values().map(|s| (s.id(), (s.meta().archived, s.meta().title))).collect();
         let (shared, terminals, apps) = (self.shared.clone(), self.terminals.clone(), self.apps.clone());
         tokio::task::spawn_blocking(move || {
             let index = shared.search.state();
-            let (mut hits, counts) = match shared.search.query(&query, &scopes, &filters, limit) {
+            let (mut hits, counts) = match shared.search.query(&query, &scopes, &filters, limit, semantic) {
                 Ok(r) => r,
                 Err(e) => {
                     tracing::warn!("search: {e:#}");
@@ -129,7 +130,7 @@ impl Harness {
             if scopes.is_empty() || scopes.contains(&SearchScope::Live) {
                 hits.extend(live_hits(&query, &filters, &live, &terminals, &apps));
             }
-            Ok(CommandResult::SearchResults { hits, counts, index })
+            Ok(CommandResult::SearchResults { hits, counts, index, semantic: shared.search.semantic_progress() })
         })
         .await?
     }

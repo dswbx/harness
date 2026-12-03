@@ -162,13 +162,13 @@ fn search_perf() {
     }
     let filters = SearchFilters { current_folder: Some("/work/project-3".into()), ..Default::default() };
     for q in queries.iter().take(20) {
-        ix.query(q, &[], &filters, None).unwrap();
+        ix.query(q, &[], &filters, None, false).unwrap();
     }
     let mut timed: Vec<(Duration, &String, u32)> = queries
         .iter()
         .map(|q| {
             let t = Instant::now();
-            let (_, counts) = ix.query(q, &[], &filters, None).unwrap();
+            let (_, counts) = ix.query(q, &[], &filters, None, false).unwrap();
             (t.elapsed(), q, counts.iter().map(|c| c.count).sum())
         })
         .collect();

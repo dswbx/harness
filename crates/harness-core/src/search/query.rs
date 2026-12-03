@@ -169,24 +169,12 @@ fn marks(conn: &Connection, fts: &str, ids: impl Iterator<Item = i64>) -> rusqli
     .collect()
 }
 
-/// Runs the query on the index. `now_ms` drives the recency boost.
-pub fn run(
-    conn: &Connection,
-    fts: &str,
-    kinds: &[Kind],
-    filters: &SearchFilters,
-    limit: u32,
-    now_ms: i64,
-) -> rusqlite::Result<(Vec<SearchHit>, Vec<SearchCount>)> {
-    if kinds.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    // Filters on `docs` (`d`); the MATCH is `?1`.
-    let mut cond = String::from("1");
-    let mut params: Vec<Box<dyn ToSql>> = vec![Box::new(fts.to_owned())];
+/// The filters on `docs` (`d`) as SQL; their values are pushed to `params` (numbered after the
+/// ones already there).
+fn filter_sql(kinds: &[Kind], filters: &SearchFilters, params: &mut Vec<Box<dyn ToSql>>) -> String {
     // Kinds are fixed strings, never user input.
     let list: Vec<String> = kinds.iter().map(|k| format!("'{}'", k.as_str())).collect();
-    cond.push_str(&format!(" AND d.kind IN ({})", list.join(",")));
+    let mut cond = format!("d.kind IN ({})", list.join(","));
     if let Some(s) = &filters.session_id {
         params.push(Box::new(s.clone()));
         cond.push_str(&format!(" AND d.session_id = ?{}", params.len()));
@@ -198,6 +186,15 @@ pub fn run(
     if !filters.include_archived {
         cond.push_str(" AND d.archived = 0");
     }
+    cond
+}
+
+/// Full-text candidates, best first (BM25 with the recency and folder boost), and the match
+/// counts per kind.
+fn fts_candidates(conn: &Connection, fts: &str, kinds: &[Kind], filters: &SearchFilters, now_ms: i64) -> rusqlite::Result<(Vec<Candidate>, Vec<SearchCount>)> {
+    // The MATCH is `?1`.
+    let mut params: Vec<Box<dyn ToSql>> = vec![Box::new(fts.to_owned())];
+    let cond = filter_sql(kinds, filters, &mut params);
     let refs: Vec<&dyn ToSql> = params.iter().map(|p| p.as_ref()).collect();
 
     // Every match that passes the filters is ranked and counted, up to the `COUNT_CAP` newest of
@@ -212,13 +209,227 @@ pub fn run(
     );
     let (mut cands, kind_counts) = candidates(conn, &sql, &refs, kinds, filters, now_ms)?;
     cands.sort_by(|a, b| b.score.total_cmp(&a.score));
+    let mut counts: Vec<SearchCount> = kinds
+        .iter()
+        .zip(kind_counts)
+        .filter(|(_, n)| *n > 0)
+        .map(|(k, n)| SearchCount { kind: k.search_kind(), count: u32::try_from(n).unwrap_or(u32::MAX) })
+        .collect();
+    counts.sort_by_key(|c| c.kind as u8);
+    Ok((cands, counts))
+}
 
+/// Hits of each list merged in semantic mode: the full-text and the vector top `FUSED`.
+pub const FUSED: usize = 50;
+/// Reciprocal Rank Fusion constant: each list adds `1 / (RRF_K + rank)`, rank from 1.
+pub const RRF_K: f64 = 60.0;
+/// Bytes of a chunk read for a semantic hit's snippet, and the characters shown.
+const SNIPPET_BYTES: usize = 800;
+const SNIPPET_CHARS: usize = 160;
+
+/// `kind, session_id, thread_id, seq, path, ts_ms` of a document row.
+type DocRow = (String, Option<String>, Option<String>, Option<i64>, Option<String>, Option<i64>);
+
+/// A document the vector search found: its best chunk (`body[start..end]`).
+struct VectorHit {
+    cand: Candidate,
+    start: usize,
+    end: usize,
+}
+
+/// The `n` documents whose best chunk is closest to `q` (dot product), best first, with the same
+/// filters as the full-text search. Brute force over every chunk of `model`.
+fn vector_candidates(conn: &Connection, model: &str, q: &[f32], kinds: &[Kind], filters: &SearchFilters, n: usize) -> rusqlite::Result<Vec<VectorHit>> {
+    let kinds: Vec<Kind> = kinds.iter().copied().filter(|k| super::chunk::embeddable(*k)).collect();
+    if kinds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut params: Vec<Box<dyn ToSql>> = vec![Box::new(model.to_owned())];
+    let cond = filter_sql(&kinds, filters, &mut params);
+    let refs: Vec<&dyn ToSql> = params.iter().map(|p| p.as_ref()).collect();
+    let sql = format!("SELECT c.doc_id, c.start, c.\"end\", c.vec FROM chunks c JOIN docs d ON d.id = c.doc_id WHERE c.model = ?1 AND {cond}");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    // Best chunk per document: (score, start, end).
+    let mut best: HashMap<i64, (f32, usize, usize)> = HashMap::new();
+    let mut rows = stmt.query(refs.as_slice())?;
+    while let Some(r) = rows.next()? {
+        let blob = r.get_ref(3)?.as_blob().unwrap_or_default();
+        let Some(score) = super::embed::dot_blob(blob, q) else { continue };
+        if score <= MIN_SIMILARITY {
+            continue;
+        }
+        let doc: i64 = r.get(0)?;
+        if best.get(&doc).is_none_or(|(s, _, _)| score > *s) {
+            let (start, end): (i64, i64) = (r.get(1)?, r.get(2)?);
+            best.insert(doc, (score, start.max(0) as usize, end.max(0) as usize));
+        }
+    }
+    let mut top: Vec<(i64, (f32, usize, usize))> = best.into_iter().collect();
+    top.sort_by(|a, b| b.1.0.total_cmp(&a.1.0).then(b.0.cmp(&a.0)));
+    top.truncate(n);
+    let mut doc = conn.prepare_cached("SELECT d.kind, d.session_id, d.thread_id, d.seq, d.path, d.ts_ms FROM docs d WHERE d.id = ?1")?;
+    let mut out = Vec::with_capacity(top.len());
+    for (id, (score, start, end)) in top {
+        let (kind, session_id, thread_id, seq, path, ts_ms): DocRow =
+            doc.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
+        let Some(kind) = Kind::parse(&kind) else { continue };
+        let cand = Candidate { id, kind, session_id, thread_id, seq, path, ts_ms: ts_ms.unwrap_or(0), score: f64::from(score) };
+        out.push(VectorHit { cand, start, end });
+    }
+    Ok(out)
+}
+
+/// Vector hits scoring this or less are dropped (unrelated: no shared meaning at all).
+const MIN_SIMILARITY: f32 = 0.0;
+
+/// Reciprocal Rank Fusion of ranked id lists: each list adds `1 / (RRF_K + rank)` (rank from 1) to
+/// an id's score. Best first; equal scores keep the order ids were first seen in.
+pub fn rrf(lists: &[&[i64]]) -> Vec<(i64, f64)> {
+    let mut out: Vec<(i64, f64)> = Vec::new();
+    let mut at: HashMap<i64, usize> = HashMap::new();
+    for list in lists {
+        for (i, id) in list.iter().enumerate() {
+            let add = 1.0 / (RRF_K + (i + 1) as f64);
+            match at.get(id) {
+                Some(&j) => out[j].1 += add,
+                None => {
+                    at.insert(*id, out.len());
+                    out.push((*id, add));
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out
+}
+
+/// The words of the query, lowercased, for literal highlights in semantic hits (2 or more
+/// characters; quotes removed).
+fn query_words(text: &str) -> Vec<Vec<char>> {
+    text.split(|c: char| c.is_whitespace() || c == '"')
+        .map(|w| w.chars().flat_map(char::to_lowercase).collect::<Vec<char>>())
+        .filter(|w| w.len() >= 2 && w.iter().any(|c| c.is_alphanumeric()))
+        .collect()
+}
+
+/// Where `words` occur in `text` (any case), merged, in UTF-16 code units.
+pub fn literal_ranges(text: &str, words: &[Vec<char>]) -> Vec<[u32; 2]> {
+    let chars: Vec<char> = text.chars().collect();
+    // One lowercase char per char, so positions stay aligned.
+    let lower: Vec<char> = chars.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
+    let mut utf16 = Vec::with_capacity(chars.len() + 1);
+    let mut pos = 0u32;
+    for c in &chars {
+        utf16.push(pos);
+        pos += c.len_utf16() as u32;
+    }
+    utf16.push(pos);
+    let mut found: Vec<[usize; 2]> = Vec::new();
+    for w in words {
+        if w.len() > lower.len() {
+            continue;
+        }
+        for i in 0..=lower.len() - w.len() {
+            if lower[i..i + w.len()] == w[..] {
+                found.push([i, i + w.len()]);
+            }
+        }
+    }
+    found.sort_unstable();
+    let mut merged: Vec<[usize; 2]> = Vec::new();
+    for r in found {
+        match merged.last_mut() {
+            Some(last) if r[0] <= last[1] => last[1] = last[1].max(r[1]),
+            _ => merged.push(r),
+        }
+    }
+    merged.into_iter().map(|[a, b]| [utf16[a], utf16[b]]).collect()
+}
+
+/// A semantic hit's snippet: the start of its chunk, whitespace folded, about `SNIPPET_CHARS`
+/// characters cut at a word, `…` when cut.
+fn chunk_snippet(conn: &Connection, id: i64, start: usize, end: usize) -> rusqlite::Result<String> {
+    let len = end.saturating_sub(start).min(SNIPPET_BYTES);
+    let bytes: Vec<u8> = conn
+        .prepare_cached("SELECT substr(CAST(body AS BLOB), ?2, ?3) FROM docs WHERE id = ?1")?
+        .query_row(rusqlite::params![id, start as i64 + 1, len as i64], |r| r.get::<_, Option<Vec<u8>>>(0))?
+        .unwrap_or_default();
+    // The range ends at a char boundary, the byte cap may not: keep the valid start.
+    let text = match std::str::from_utf8(&bytes) {
+        Ok(s) => s,
+        Err(e) => std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or_default(),
+    };
+    let folded = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if folded.chars().count() <= SNIPPET_CHARS && len == end.saturating_sub(start) {
+        return Ok(folded);
+    }
+    let cut = folded.char_indices().nth(SNIPPET_CHARS).map_or(folded.len(), |(i, _)| i);
+    let at_word = folded[..cut].rfind(' ').filter(|i| *i > cut / 2).unwrap_or(cut);
+    Ok(format!("{}…", folded[..at_word].trim_end()))
+}
+
+/// A ranked document and, for one only the vector search found, its best chunk.
+type Ranked = (Candidate, Option<(usize, usize)>);
+
+/// Runs the query on the index: full text (`fts`), and in semantic mode (`vector`: the model id
+/// and the query's vector) the vector search too, merged by RRF. Without `vector` the hits are
+/// those of full text alone. `now_ms` drives the recency boost. Counts are full text only.
+#[allow(clippy::too_many_arguments, reason = "one query's inputs")]
+pub fn run(
+    conn: &Connection,
+    text: &str,
+    fts: Option<&str>,
+    vector: Option<(&str, &[f32])>,
+    kinds: &[Kind],
+    filters: &SearchFilters,
+    limit: u32,
+    now_ms: i64,
+) -> rusqlite::Result<(Vec<SearchHit>, Vec<SearchCount>)> {
+    if kinds.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let (fts_cands, counts) = match fts {
+        Some(f) => fts_candidates(conn, f, kinds, filters, now_ms)?,
+        None => (Vec::new(), Vec::new()),
+    };
+    let ranked: Vec<Ranked> = match vector {
+        None => fts_cands.into_iter().map(|c| (c, None)).collect(),
+        Some((model, q)) => {
+            let vec_hits = vector_candidates(conn, model, q, kinds, filters, FUSED)?;
+            let fts_ids: Vec<i64> = fts_cands.iter().take(FUSED).map(|c| c.id).collect();
+            let vec_ids: Vec<i64> = vec_hits.iter().map(|h| h.cand.id).collect();
+            let fused = rrf(&[&fts_ids, &vec_ids]);
+            let mut fts_by: HashMap<i64, Candidate> = fts_cands.into_iter().map(|c| (c.id, c)).collect();
+            let mut vec_by: HashMap<i64, VectorHit> = vec_hits.into_iter().map(|h| (h.cand.id, h)).collect();
+            let mut out: Vec<Ranked> = Vec::with_capacity(fused.len() + fts_by.len());
+            for (id, _) in &fused {
+                // Found by full text too: a full-text hit (its marks and match).
+                if let Some(c) = fts_by.remove(id) {
+                    out.push((c, None));
+                } else if let Some(h) = vec_by.remove(id) {
+                    out.push((h.cand, Some((h.start, h.end))));
+                }
+            }
+            // Full-text candidates past the fused top, in their order.
+            let mut rest: Vec<Candidate> = fts_by.into_values().collect();
+            rest.sort_by(|a, b| b.score.total_cmp(&a.score));
+            out.extend(rest.into_iter().map(|c| (c, None)));
+            out
+        }
+    };
+    let hits = finish(conn, text, fts, ranked, filters, limit)?;
+    Ok((hits, counts))
+}
+
+/// Ranked documents to hits: one per Session and kind (unless one Session is asked for), cut to
+/// `limit`, with titles, snippets and highlight ranges.
+fn finish(conn: &Connection, text: &str, fts: Option<&str>, ranked: Vec<Ranked>, filters: &SearchFilters, limit: u32) -> rusqlite::Result<Vec<SearchHit>> {
     // One hit per Session and kind, unless one Session is asked for.
     let collapse = filters.session_id.is_none();
     let mut groups: HashMap<(String, Kind), usize> = HashMap::new();
-    let mut picked: Vec<(Candidate, u32)> = Vec::new();
-    for c in cands {
-        let key = c.session_id.clone().filter(|_| collapse).map(|s| (s, c.kind));
+    let mut picked: Vec<(Ranked, u32)> = Vec::new();
+    for r in ranked {
+        let key = r.0.session_id.clone().filter(|_| collapse).map(|s| (s, r.0.kind));
         if let Some(key) = key {
             if let Some(&i) = groups.get(&key) {
                 picked[i].1 += 1;
@@ -226,16 +437,21 @@ pub fn run(
             }
             groups.insert(key, picked.len());
         }
-        picked.push((c, 0));
+        picked.push((r, 0));
     }
     picked.truncate(limit.clamp(1, MAX_LIMIT) as usize);
 
     // Message hits carry their Session's title.
     let mut titles: HashMap<String, String> = HashMap::new();
     let mut title_stmt = conn.prepare_cached("SELECT title FROM docs WHERE key = ?1")?;
-    let marked = marks(conn, fts, picked.iter().map(|(c, _)| c.id)).unwrap_or_default();
+    let mut doc_title = conn.prepare_cached("SELECT title FROM docs WHERE id = ?1")?;
+    let marked = match fts {
+        Some(f) => marks(conn, f, picked.iter().filter(|((_, v), _)| v.is_none()).map(|((c, _), _)| c.id)).unwrap_or_default(),
+        None => HashMap::new(),
+    };
+    let words = query_words(text);
     let mut hits = Vec::with_capacity(picked.len());
-    for (c, more) in picked {
+    for ((c, semantic), more) in picked {
         let (marked_title, marked_snippet) = marked.get(&c.id).map(|(t, s)| (t.as_str(), s.as_str())).unwrap_or_default();
         let (title, title_ranges, matched) = match c.kind {
             Kind::UserMessage | Kind::AgentMessage => {
@@ -248,7 +464,12 @@ pub fn run(
                         t
                     }
                 };
-                (title, Vec::new(), SearchMatch::Body)
+                (title, Vec::new(), if semantic.is_some() { SearchMatch::Semantic } else { SearchMatch::Body })
+            }
+            _ if semantic.is_some() => {
+                let title: String = doc_title.query_row([c.id], |r| r.get(0)).unwrap_or_default();
+                let r = literal_ranges(&title, &words);
+                (title, r, SearchMatch::Semantic)
             }
             _ => {
                 let (title, r) = ranges(marked_title);
@@ -256,7 +477,14 @@ pub fn run(
                 (title, r, m)
             }
         };
-        let (snippet, snippet_ranges) = ranges(marked_snippet);
+        let (snippet, snippet_ranges) = match semantic {
+            Some((start, end)) => {
+                let s = chunk_snippet(conn, c.id, start, end).unwrap_or_default();
+                let r = literal_ranges(&s, &words);
+                (s, r)
+            }
+            None => ranges(marked_snippet),
+        };
         hits.push(SearchHit {
             kind: c.kind.search_kind(),
             session_id: c.session_id,
@@ -273,15 +501,7 @@ pub fn run(
             more_in_session: more,
         });
     }
-
-    let mut counts: Vec<SearchCount> = kinds
-        .iter()
-        .zip(kind_counts)
-        .filter(|(_, n)| *n > 0)
-        .map(|(k, n)| SearchCount { kind: k.search_kind(), count: u32::try_from(n).unwrap_or(u32::MAX) })
-        .collect();
-    counts.sort_by_key(|c| c.kind as u8);
-    Ok((hits, counts))
+    Ok(hits)
 }
 
 #[cfg(test)]
@@ -359,5 +579,24 @@ mod tests {
         }
         let n: i64 = conn.query_row("SELECT count(*) FROM t WHERE t MATCH ?1", [fts_query("append_unless").unwrap()], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn rrf_adds_one_over_k_plus_rank_per_list() {
+        // a: 1/61 + 1/63; b: 1/62; c: 1/63 + 1/61; d: 1/62.
+        let fused = rrf(&[&[1, 2, 3], &[3, 4, 1]]);
+        let ids: Vec<i64> = fused.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, [1, 3, 2, 4], "equal scores keep the order first seen");
+        assert!((fused[0].1 - (1.0 / 61.0 + 1.0 / 63.0)).abs() < 1e-12);
+        assert!((fused[2].1 - 1.0 / 62.0).abs() < 1e-12);
+        // In both lists, even low, beats the top of one list.
+        let fused = rrf(&[&[1, 2], &[3, 2]]);
+        assert_eq!(fused[0].0, 2);
+    }
+
+    #[test]
+    fn literal_ranges_are_case_blind_merged_utf16() {
+        let words = query_words("Port \"über\" a");
+        assert_eq!(literal_ranges("😀 PORT Über reports", &words), [[3, 7], [8, 12], [15, 19]]);
     }
 }

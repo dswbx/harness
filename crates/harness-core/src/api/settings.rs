@@ -13,6 +13,16 @@ pub enum AppSettingKey {
     Overlay,
     /// `QuickAgent`: the Agent and account new Quick Sessions start with.
     QuickAgent,
+    /// `SearchSettings`: semantic search on or off (ADR 0037 v2).
+    Search,
+}
+
+/// Search settings (`AppSettingKey::Search`, `search.json`). Missing: semantic search off.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default)]
+pub struct SearchSettings {
+    /// Semantic search: download the embed helper and model, embed text, allow Smart mode.
+    pub semantic: bool,
 }
 
 /// The Agent new Quick Sessions start with (`AppSettingKey::QuickAgent`, `quick-agent.json`).

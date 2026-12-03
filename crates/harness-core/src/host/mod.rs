@@ -609,7 +609,7 @@ impl Harness {
             Command::WriteNote { session_id, content, base_hash } => self.cmd_write_note(session_id, content, base_hash),
             Command::AddNoteImages { session_id, files } => self.cmd_add_note_images(session_id, files).await,
             Command::RemoveNoteImage { session_id, path } => self.cmd_remove_note_image(session_id, path),
-            Command::Search { query, scopes, filters, limit } => self.cmd_search(query, scopes, filters, limit).await,
+            Command::Search { query, scopes, filters, limit, semantic } => self.cmd_search(query, scopes, filters, limit, semantic).await,
             Command::RebuildSearchIndex => self.cmd_rebuild_search_index(),
         }
     }

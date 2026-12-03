@@ -316,7 +316,9 @@ export type AppSettingKey = "appearance" | "themes" |
 /**  `OverlaySettings`: the Quick overlay's global shortcut and where it opens. */
 "overlay" | 
 /**  `QuickAgent`: the Agent and account new Quick Sessions start with. */
-"quick_agent";
+"quick_agent" | 
+/**  `SearchSettings`: semantic search on or off (ADR 0037 v2). */
+"search";
 
 export type AppState = { type: "stopped" } | 
 /**  The process runs; nothing listens on its port yet. */
@@ -953,7 +955,9 @@ due?: string | null; upstream?: TaskUpstream | null; deps?: TaskDep[]; props?: {
  */
 { type: "Search"; query: string; scopes?: SearchScope[]; filters?: SearchFilters; 
 /**  Most hits after collapse (default 40, at most 200). */
-limit?: number | null } | 
+limit?: number | null; 
+/**  Also find by meaning (semantic search, v2), when an embedder is ready. Off: full text only. */
+semantic?: boolean } | 
 /**
  *  Drops the Search Index and builds it again from the Session Logs and files, in the
  *  background. Search keeps working on the partial index meanwhile.
@@ -1034,7 +1038,9 @@ dir: string } | { type: "Tasks"; tasks: TaskSummary[] } | { type: "Task"; task: 
  *  `Search`: the best hits first (live Terminal and App hits last); `counts` per kind before
  *  collapse and `limit` (see `SearchCount`).
  */
-{ type: "SearchResults"; hits: SearchHit[]; counts: SearchCount[]; index: IndexState };
+{ type: "SearchResults"; hits: SearchHit[]; counts: SearchCount[]; index: IndexState; 
+/**  Semantic search state (v2), also when the query did not ask for it. */
+semantic?: SemanticState };
 
 /**  The side of a diff a comment is on. */
 export type CommentSide = "old" | "new";
@@ -1852,7 +1858,9 @@ export type SearchKind = "session" | "user_message" | "agent_message" | "panel" 
 /**  Where the text matched. */
 export type SearchMatch = "title" | "body" | 
 /**  In a Terminal or App buffer: gone when that shell or App ends. */
-"live";
+"live" | 
+/**  Found only by meaning (semantic search, v2): no query word needs to be in the text. */
+"semantic";
 
 /**  What a `Search` looks in. None given: all of them. */
 export type SearchScope = 
@@ -1864,6 +1872,23 @@ export type SearchScope =
 "panels" | "shared_artifacts" | "tasks" | 
 /**  Output of open Terminals and running Apps, in memory only. */
 "live";
+
+/**  Search settings (`AppSettingKey::Search`, `search.json`). Missing: semantic search off. */
+export type SearchSettings = {
+	/**  Semantic search: download the embed helper and model, embed text, allow Smart mode. */
+	semantic?: boolean,
+};
+
+/**
+ *  Semantic search (v2): whether vectors can be used, and how far embedding is. `Off`: turned off
+ *  or no embedder yet. `Downloading` and `Loading` come from the host (the helper and model
+ *  install); `Embedding`: `done` of `total` documents have vectors (search uses what is there).
+ */
+export type SemanticState = { type: "Off" } | 
+/**  Bytes of the helper and model downloaded so far. */
+{ type: "Downloading"; done: number; total: number } | 
+/**  The model is being loaded. */
+{ type: "Loading" } | { type: "Embedding"; done: number; total: number } | { type: "Ready" } | { type: "Failed"; error: string };
 
 /**  What a Session subscription delivers to a View: Events, then possibly one `Lagged`. */
 export type SessionMessage = Event | Lagged;

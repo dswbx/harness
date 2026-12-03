@@ -6,13 +6,21 @@
 //! only sends a signal (`Notifier`, never waits: a full queue drops it, and the next signal or
 //! the start-up pass catches up). Panels, Shared Artifacts and Tasks are compared by modification
 //! time against `files`. Queries use their own connection beside the writer (WAL).
+//!
+//! Semantic search (v2): a second thread (`semantic`) embeds chunks of the documents (`chunk`)
+//! with the `Embedder` the host sets (`set_embedder`) and stores their vectors in the same file.
+//! A query in semantic mode merges the full-text and the vector top hits (`query`).
 
+pub mod chunk;
+pub mod embed;
 pub mod extract;
 pub(crate) mod index;
 mod indexer;
 pub mod live;
 pub mod query;
+mod semantic;
 
+pub use embed::{Embedder, FakeEmbedder};
 pub use indexer::{FileDoc, FileSource, SessionSource, Sources};
 
 use std::collections::HashSet;
@@ -25,7 +33,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rusqlite::Connection;
 
-use crate::api::{IndexState, SearchCount, SearchFilters, SearchHit, SearchScope, SessionId};
+use crate::api::{IndexState, SearchCount, SearchFilters, SearchHit, SearchScope, SemanticState, SessionId};
 
 /// The folder in the data dir.
 pub const DIR: &str = "search";
@@ -89,15 +97,22 @@ pub(crate) struct Inner {
     rebuild: AtomicBool,
     /// Bumped when the file is replaced (moved aside): readers open it again.
     generation: AtomicU64,
+    semantic: semantic::Semantic,
 }
+
+/// A thread of the index and a channel that closes when it ends.
+type Worker = (std::thread::JoinHandle<()>, Receiver<()>);
 
 pub struct SearchIndex {
     dir: PathBuf,
     tx: SyncSender<Signal>,
     inner: Arc<Inner>,
     rx: Mutex<Option<Receiver<Signal>>>,
-    /// The indexer thread and a channel that closes when it ends.
-    thread: Mutex<Option<(std::thread::JoinHandle<()>, Receiver<()>)>>,
+    /// The indexer thread.
+    thread: Mutex<Option<Worker>>,
+    /// The embed worker (semantic search) and its wake signals until it starts.
+    embed_rx: Mutex<Option<Receiver<()>>>,
+    embed_thread: Mutex<Option<Worker>>,
     reader: Mutex<Option<(u64, Connection)>>,
 }
 
@@ -118,6 +133,7 @@ impl SearchIndex {
             }
         };
         let (tx, rx) = sync_channel(queue);
+        let (wake_tx, wake_rx) = sync_channel(1);
         let inner = Arc::new(Inner {
             open: AtomicBool::new(store.is_some()),
             forgotten: Mutex::new(HashSet::new()),
@@ -126,28 +142,65 @@ impl SearchIndex {
             stop: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
             generation: AtomicU64::new(0),
+            semantic: semantic::Semantic::new(wake_tx),
         });
         inner.progress.indexing.store(true, Ordering::SeqCst);
-        Self { dir, tx, inner, rx: Mutex::new(Some(rx)), thread: Mutex::new(None), reader: Mutex::new(None) }
+        Self {
+            dir,
+            tx,
+            inner,
+            rx: Mutex::new(Some(rx)),
+            thread: Mutex::new(None),
+            embed_rx: Mutex::new(Some(wake_rx)),
+            embed_thread: Mutex::new(None),
+            reader: Mutex::new(None),
+        }
     }
 
     pub fn notifier(&self) -> Notifier {
         Notifier { tx: self.tx.clone() }
     }
 
-    /// Starts the indexer thread (once): the start-up pass, then signals.
+    /// Starts the indexer thread (once): the start-up pass, then signals. Also starts the embed
+    /// worker, which waits for an embedder (`set_embedder`).
     pub fn start(&self, sources: Arc<dyn Sources>) {
         let Some(rx) = self.rx.lock().take() else { return };
-        let (inner, dir) = (self.inner.clone(), self.dir.clone());
-        let (done_tx, done_rx) = sync_channel::<()>(1);
-        let spawned = std::thread::Builder::new().name("search-index".into()).spawn(move || {
-            indexer::run(inner, rx, sources, dir);
-            drop(done_tx);
-        });
-        match spawned {
-            Ok(h) => *self.thread.lock() = Some((h, done_rx)),
-            Err(e) => tracing::warn!("search indexer did not start: {e}"),
+        let (inner, dir, embed_sources) = (self.inner.clone(), self.dir.clone(), sources.clone());
+        *self.thread.lock() = spawn("search-index", move || indexer::run(inner, rx, sources, dir));
+        if let Some(rx) = self.embed_rx.lock().take() {
+            let inner = self.inner.clone();
+            *self.embed_thread.lock() = spawn("search-embed", move || semantic::run(inner, rx, embed_sources));
         }
+    }
+
+    /// Sets the embedder for semantic search, or drops it (`None`: vectors stay stored; semantic
+    /// queries then find by full text only). An embedder of another model makes every vector
+    /// again.
+    pub fn set_embedder(&self, embedder: Option<Arc<dyn Embedder>>) {
+        self.inner.semantic.set_embedder(embedder);
+    }
+
+    /// What the host knows that the index cannot (`Downloading`, `Loading`, `Failed` while the
+    /// helper or model is installed or started): shown by `semantic_progress` while set. `None`
+    /// shows the index's own state again.
+    pub fn set_semantic_install(&self, state: Option<SemanticState>) {
+        self.inner.semantic.set_install(state);
+    }
+
+    /// Semantic search state: the host's install state if set, else `Off` without an embedder,
+    /// `Failed` after the embedder failed, `Embedding` while documents are pending, `Ready`.
+    pub fn semantic_progress(&self) -> SemanticState {
+        self.inner.semantic.state()
+    }
+
+    /// Tells the embed worker to look for work now (a Turn ended: its Session is not busy anymore).
+    pub fn wake_embed(&self) {
+        self.inner.semantic.wake();
+    }
+
+    /// Quiet time after a document's last change before it is embedded (default 5 s).
+    pub fn set_embed_settle(&self, settle: Duration) {
+        self.inner.semantic.set_settle(settle);
     }
 
     pub fn state(&self) -> IndexState {
@@ -160,11 +213,31 @@ impl SearchIndex {
         }
     }
 
-    /// Runs a query on what is indexed now. Blocking (SQLite): call off the async runtime.
-    pub fn query(&self, text: &str, scopes: &[SearchScope], filters: &SearchFilters, limit: Option<u32>) -> anyhow::Result<(Vec<SearchHit>, Vec<SearchCount>)> {
-        let Some(fts) = query::fts_query(text) else { return Ok((Vec::new(), Vec::new())) };
+    /// Runs a query on what is indexed now. `semantic`: also by meaning, when an embedder is set
+    /// (else full text only). Blocking (SQLite, the embedder): call off the async runtime.
+    pub fn query(
+        &self,
+        text: &str,
+        scopes: &[SearchScope],
+        filters: &SearchFilters,
+        limit: Option<u32>,
+        semantic: bool,
+    ) -> anyhow::Result<(Vec<SearchHit>, Vec<SearchCount>)> {
+        let fts = query::fts_query(text);
         let kinds = query::kinds(scopes);
         if kinds.is_empty() || !self.inner.open.load(Ordering::SeqCst) {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        // The query's vector before the reader is locked: the embedder may take a while.
+        let embedder = if semantic && !text.trim().is_empty() { self.inner.semantic.embedder() } else { None };
+        let vector = embedder.and_then(|e| match self.inner.semantic.query_vector(e.as_ref(), text.trim()) {
+            Ok(v) => Some((e.model_id().to_owned(), v)),
+            Err(err) => {
+                tracing::warn!("search: query vector: {err:#}");
+                None
+            }
+        });
+        if fts.is_none() && vector.is_none() {
             return Ok((Vec::new(), Vec::new()));
         }
         let generation = self.inner.generation.load(Ordering::SeqCst);
@@ -173,7 +246,8 @@ impl SearchIndex {
             *reader = Some((generation, index::open_reader(&self.dir)?));
         }
         let Some((_, conn)) = reader.as_ref() else { return Ok((Vec::new(), Vec::new())) };
-        let result = query::run(conn, &fts, &kinds, filters, limit.unwrap_or(query::DEFAULT_LIMIT), crate::log::now_ms());
+        let vector = vector.as_ref().map(|(m, v)| (m.as_str(), &v[..]));
+        let result = query::run(conn, text, fts.as_deref(), vector, &kinds, filters, limit.unwrap_or(query::DEFAULT_LIMIT), crate::log::now_ms());
         if result.is_err() {
             // A reader that went bad (file replaced under it) is opened again next time.
             *reader = None;
@@ -224,17 +298,43 @@ impl SearchIndex {
         self.thread.lock().as_ref().is_some_and(|(h, _)| !h.is_finished())
     }
 
-    /// Stops the indexer thread: it ends after the batch it is in (each batch is one
-    /// transaction) and is joined, waiting at most `timeout`. Blocking.
+    /// Whether the embed worker runs.
+    pub fn is_embedding_running(&self) -> bool {
+        self.embed_thread.lock().as_ref().is_some_and(|(h, _)| !h.is_finished())
+    }
+
+    /// Stops the indexer thread and the embed worker: the indexer ends after the batch it is in
+    /// (each batch is one transaction), the embed worker after the `passages` call it is in (its
+    /// batch is not stored). Both are joined, waiting at most `timeout` in all. Blocking.
     pub fn shutdown(&self, timeout: Duration) {
         self.inner.stop.store(true, Ordering::SeqCst);
         let _ = self.tx.try_send(Signal::Wake);
-        let Some((handle, done)) = self.thread.lock().take() else { return };
-        match done.recv_timeout(timeout) {
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = handle.join();
+        self.inner.semantic.wake();
+        let until = std::time::Instant::now() + timeout;
+        for (name, worker) in [("search indexer", self.thread.lock().take()), ("search embed worker", self.embed_thread.lock().take())] {
+            let Some((handle, done)) = worker else { continue };
+            match done.recv_timeout(until.saturating_duration_since(std::time::Instant::now())) {
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    let _ = handle.join();
+                }
+                _ => tracing::warn!("{name} did not stop within {timeout:?}"),
             }
-            _ => tracing::warn!("search indexer did not stop within {timeout:?}"),
+        }
+    }
+}
+
+/// Starts a named thread that closes the returned channel when it ends.
+fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Option<Worker> {
+    let (done_tx, done_rx) = sync_channel::<()>(1);
+    let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+        f();
+        drop(done_tx);
+    });
+    match spawned {
+        Ok(h) => Some((h, done_rx)),
+        Err(e) => {
+            tracing::warn!("{name} did not start: {e}");
+            None
         }
     }
 }
@@ -243,6 +343,7 @@ impl Drop for SearchIndex {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::SeqCst);
         let _ = self.tx.try_send(Signal::Wake);
+        self.inner.semantic.wake();
     }
 }
 

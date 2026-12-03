@@ -65,7 +65,8 @@ async fn turn(h: &Harness, sid: &str, thread_id: Option<String>, text: &str) {
 }
 
 async fn search_with(h: &Harness, query: &str, scopes: Vec<SearchScope>, filters: SearchFilters) -> (Vec<SearchHit>, IndexState) {
-    let CommandResult::SearchResults { hits, index, .. } = h.execute(Command::Search { query: query.into(), scopes, filters, limit: None }).await.unwrap()
+    let CommandResult::SearchResults { hits, index, .. } =
+        h.execute(Command::Search { query: query.into(), scopes, filters, limit: None, semantic: false }).await.unwrap()
     else {
         panic!()
     };
