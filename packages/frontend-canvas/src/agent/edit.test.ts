@@ -187,6 +187,47 @@ describe("canvas_edit", () => {
       ).toBe(false);
    });
 
+   it("resizes and moves images and files, but not their content", () => {
+      const base = { y: 0, w: 192, h: 192, style: {}, createdAt: 1, createdBy: "user" as const };
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [
+            {
+               ...base,
+               id: "i",
+               type: "image",
+               x: 0,
+               path: "a.png",
+               naturalW: 192,
+               naturalH: 192,
+               crop: null,
+            },
+            {
+               ...base,
+               id: "f",
+               type: "file",
+               x: 300,
+               path: "a.pdf",
+               name: "a.pdf",
+               size: 1,
+               mime: "application/pdf",
+            },
+         ],
+      };
+      const out = run(
+         [
+            { op: "update", id: "i", set: { x: 10, y: 283, w: 120, h: 120 } },
+            { op: "update", id: "f", set: { w: 80, h: 60 } },
+         ],
+         d,
+      );
+      expect(find(out, "i")).toMatchObject({ x: 10, y: 283, w: 120, h: 120, path: "a.png" });
+      expect(find(out, "f")).toMatchObject({ w: 80, h: 60, name: "a.pdf" });
+      expect(() => plan([{ op: "update", id: "i", set: { label: "x" } }], d)).toThrow(
+         /label cannot be set on a image/,
+      );
+   });
+
    it("its schema (what the core checks) takes every op shape and refuses others", () => {
       const ok = {
          ops: [
