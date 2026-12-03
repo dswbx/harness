@@ -1,5 +1,6 @@
+import { facingOfBox } from "./brace";
 import { FONT, LEADING, type StyleDefaults } from "./look";
-import type { ArrowElement, ArrowEnd, CanvasElement } from "./schema";
+import type { ArrowElement, ArrowEnd, CanvasElement, Facing } from "./schema";
 
 /** Types the user can draw from the toolbar. */
 export type ShapeType = "rect" | "ellipse" | "text";
@@ -101,5 +102,52 @@ export function makeTerminal(terminalId: number, at: { x: number; y: number }): 
       type: "terminal",
       style: {},
       terminalId,
+   };
+}
+
+/** Size of a brace or icon made by a click (no drag). A brace is tall: tip right. */
+export const BRACE_SIZE: [number, number] = [28, 140];
+export const ICON_SIZE = 48;
+/** The thin side of a brace drawn with Shift (a pure vertical or horizontal span), px. */
+export const BRACE_THIN = 20;
+
+/** The style of a brace or icon from the style defaults. */
+const lineStyle = (st: StyleDefaults) => ({
+   color: st.color,
+   strokeWidth: st.strokeWidth,
+   size: st.size,
+});
+
+/**
+ * A new brace in `box`. `facing`: where the tip points; by default from the box (taller than wide:
+ * right, else down). `style`: the element's style, by default from the style defaults.
+ */
+export function makeBrace(
+   box: { x: number; y: number; w: number; h: number },
+   st: StyleDefaults,
+   opts: { facing?: Facing; label?: string; style?: CanvasElement["style"] } = {},
+): CanvasElement {
+   return {
+      ...base("brace", box.x, box.y, box.w, box.h),
+      type: "brace",
+      style: opts.style ?? lineStyle(st),
+      facing: opts.facing ?? facingOfBox(box.w, box.h),
+      label: opts.label ?? "",
+   };
+}
+
+/** A new icon (Lucide `name`) in a square box of side `size` at `x`, `y`. */
+export function makeIcon(
+   name: string,
+   at: { x: number; y: number; size: number },
+   st: StyleDefaults,
+   opts: { label?: string; style?: CanvasElement["style"] } = {},
+): CanvasElement {
+   return {
+      ...base("icon", at.x, at.y, at.size, at.size),
+      type: "icon",
+      style: opts.style ?? lineStyle(st),
+      name,
+      label: opts.label ?? "",
    };
 }

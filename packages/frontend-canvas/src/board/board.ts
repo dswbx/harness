@@ -44,6 +44,8 @@ const EDITABLE = new Set<CanvasElement["type"]>([
    "note",
    "html",
    "terminal",
+   "brace",
+   "icon",
 ]);
 /** The tallest an html element grows to with `fit: "height"`, in canvas px. */
 const FIT_MAX = 4000;
@@ -206,7 +208,31 @@ export class Board {
 
    setTool = (tool: Tool) => {
       this.stopEditing();
-      this.ui.set({ tool, ...(tool === "select" ? {} : { selection: [], drill: null }) });
+      this.ui.set({
+         tool,
+         ...(tool === "icon" ? {} : { icon: null }),
+         ...(tool === "select" ? {} : { selection: [], drill: null }),
+      });
+   };
+
+   /** Picks an icon to place: the next click or drag on the board makes it. */
+   pickIcon = (name: string) => {
+      this.setTool("icon");
+      this.ui.set({ icon: name, iconPicker: false });
+   };
+
+   /** Sets `patch` on the selected elements of `types` (the style panel: facing, label place, icon). */
+   setFields = (types: readonly CanvasElement["type"][], patch: Record<string, unknown>) => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el || !types.includes(el.type)) continue;
+         const changed = Object.fromEntries(
+            Object.entries(patch).filter(([k, v]) => (el as Record<string, unknown>)[k] !== v),
+         );
+         if (Object.keys(changed).length) ops.push({ op: "update", id, patch: changed });
+      }
+      this.apply(ops);
    };
 
    /**
@@ -740,6 +766,12 @@ function elementStylePatch(el: CanvasElement, patch: StylePatch): Record<string,
       styleChanged = true;
    };
    switch (el.type) {
+      case "brace":
+      case "icon":
+         setStyle("color", patch.color);
+         setStyle("strokeWidth", patch.strokeWidth);
+         setStyle("size", patch.size);
+         break;
       case "rect":
       case "ellipse":
          setStyle("color", patch.color);

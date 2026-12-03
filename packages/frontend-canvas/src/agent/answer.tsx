@@ -1,6 +1,7 @@
 import type { FrontendAnswer, FrontendRequest } from "@harness/api";
 import { dataUrl, type Shoot } from "@harness/frontend-kit/artifacts";
 import type { CanvasDoc } from "../doc/schema";
+import { iconNameSet } from "../elements/iconLib";
 import type { CanvasStore } from "../store";
 import {
    type Area,
@@ -50,6 +51,12 @@ function checked<T>(schema: Schema, input: unknown, tool: string): T {
 
 const reply = (text: string): FrontendAnswer => ({ text, image: null, error: null });
 
+/** Whether an op names an icon (`create`'s `name`, or `update`'s `set.name`). */
+const namesIcon = (o: unknown) => {
+   const op = o as { name?: unknown; set?: { name?: unknown } } | null;
+   return typeof op?.name === "string" || typeof op?.set?.name === "string";
+};
+
 /**
  * Answers one canvas tool call through the Session's store, with or without the View on screen.
  * `canvas_edit` applies as one change with the calling Thread as origin and its Turn as `turn` (the
@@ -86,7 +93,9 @@ export async function answerCanvas(
             throw new EditError(
                "invalid input for canvas_edit: ops must be a list of at least one op",
             );
-         const plan = planEdit(doc, { ops }, request.thread_id);
+         // Icon names are checked against Lucide's list, loaded only when an op names an icon.
+         const names = ops.some(namesIcon) ? await iconNameSet() : undefined;
+         const plan = planEdit(doc, { ops }, request.thread_id, undefined, names);
          checked(editSchema, request.input, request.tool);
          // New files first: when one cannot be made, the board does not change.
          for (const f of plan.files) await store.notes.create(f.content, f.path);

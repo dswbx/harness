@@ -1,11 +1,22 @@
-import { Button, cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
+import {
+   Button,
+   cn,
+   Popover,
+   PopoverContent,
+   PopoverTrigger,
+   ToggleGroup,
+   ToggleGroupItem,
+   Tooltip,
+} from "@harness/ui";
 import {
    ArrowUpRight,
+   Braces,
    Circle,
    Hand,
    Minus,
    MousePointer2,
    Redo2,
+   Shapes,
    Square,
    SquareDashedMousePointer,
    SquareTerminal,
@@ -17,6 +28,7 @@ import type { Board } from "../board/board";
 import { PANEL } from "../board/chrome";
 import type { Insertable } from "../board/keys";
 import { type Tool, useUi } from "../board/uiState";
+import { IconPicker } from "./IconPicker";
 
 const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["select", "Select", "V", MousePointer2],
@@ -26,6 +38,7 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["text", "Text", "T", Type],
    ["arrow", "Arrow", "A", ArrowUpRight],
    ["line", "Line", "N", Minus],
+   ["brace", "Curly brace", "B", Braces],
    ["area", "Side chat on an area", "L", SquareDashedMousePointer],
 ];
 
@@ -51,6 +64,7 @@ export function Toolbar({
    onInsert: (what: Insertable) => void;
 }) {
    const tool = useUi(board.ui, (s) => s.tool);
+   const picker = useUi(board.ui, (s) => s.iconPicker);
    return (
       <div
          data-cv-toolbar
@@ -90,6 +104,24 @@ export function Toolbar({
                </Button>
             </Tooltip>
          ))}
+         <Popover open={picker} onOpenChange={(iconPicker) => board.ui.set({ iconPicker })}>
+            <Tooltip content="Icon" shortcut={["I"]} side="bottom">
+               <PopoverTrigger asChild>
+                  <Button
+                     variant="ghost"
+                     size="icon"
+                     aria-label="Icon"
+                     data-active={tool === "icon" || picker}
+                     className="size-8 rounded-lg text-muted-foreground data-[active=true]:bg-[var(--cv-sel)] data-[active=true]:text-white [&_svg]:size-[18px]"
+                  >
+                     <Shapes />
+                  </Button>
+               </PopoverTrigger>
+            </Tooltip>
+            <PopoverContent side="bottom" align="center" className="w-auto p-2">
+               <IconPicker onPick={board.pickIcon} />
+            </PopoverContent>
+         </Popover>
          <span className="mx-1 h-6 w-px bg-border" />
          <Tooltip content="Undo" shortcut={["⌘", "Z"]} side="bottom">
             <Button

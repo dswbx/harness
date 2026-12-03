@@ -1,10 +1,21 @@
 import { countChanges, receiptLabel } from "../doc/changes";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
 import { groupOps, ungroupOps } from "../doc/groups";
-import { FONT, LEADING, STROKE, styleOf } from "../doc/look";
-import { DEFAULT_SIZE, HTML_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../doc/make";
+import { DEFAULT_STYLE, FONT, LEADING, STROKE, styleOf } from "../doc/look";
+import {
+   BRACE_SIZE,
+   DEFAULT_SIZE,
+   HTML_SIZE,
+   ICON_SIZE,
+   makeBrace,
+   makeIcon,
+   NOTE_SIZE,
+   newId,
+   TEXT_PAD,
+} from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
 import { type ArrowEnd, type CanvasDoc, type CanvasElement, isUnknownElement } from "../doc/schema";
+import { similarNames } from "../elements/iconLib";
 import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";
 
@@ -41,6 +52,8 @@ const TYPE_FIELDS: Record<string, string[]> = {
    note: ["frame", "markdown"],
    html: ["frame", "fit", "html"],
    terminal: [],
+   brace: ["label", "facing", "labelAt"],
+   icon: ["label", "name", "labelAt"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
    image: [],
 };
@@ -77,6 +90,8 @@ export function planEdit(
    input: { ops: unknown[] },
    origin: string,
    now = Date.now(),
+   /** Lucide's icon names, to check `name` against (the caller loads them when an op names an icon). */
+   icons?: ReadonlySet<string>,
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
@@ -100,6 +115,14 @@ export function planEdit(
       if (bad) fail(bad);
       const op = raw as EditOp;
       const step: Op[] = [];
+      const iconName = (name: string) => {
+         if (icons && !icons.has(name)) {
+            const like = similarNames(icons, name);
+            fail(
+               `unknown icon "${name}": use a Lucide icon name in kebab-case, e.g. "database"${like.length ? ` (similar: ${like.join(", ")})` : ""}`,
+            );
+         }
+      };
       const allowed = (type: string, o: Record<string, unknown>, keys: string[]) => {
          const ok = new Set([...(type === "arrow" ? ["style"] : BOX), ...TYPE_FIELDS[type]!]);
          const wrong = keys.filter((k) => o[k] !== undefined && !ok.has(k));
@@ -176,6 +199,36 @@ export function planEdit(
                      ...(op.frame ? { frame: op.frame } : {}),
                      ...(op.fit ? { fit: op.fit } : {}),
                   };
+               } else if (op.type === "brace") {
+                  const box = {
+                     x: op.x!,
+                     y: op.y!,
+                     w: op.w ?? BRACE_SIZE[0],
+                     h: op.h ?? BRACE_SIZE[1],
+                  };
+                  el = {
+                     ...makeBrace(box, DEFAULT_STYLE, {
+                        facing: op.facing,
+                        label: op.label,
+                        style: base.style,
+                     }),
+                     ...base,
+                     ...(op.labelAt ? { labelAt: op.labelAt } : {}),
+                  } as CanvasElement;
+               } else if (op.type === "icon") {
+                  if (!op.name) fail('an icon needs a name: a Lucide icon name such as "database"');
+                  iconName(op.name!);
+                  if (op.w !== undefined && op.h !== undefined && op.w !== op.h)
+                     fail("an icon is square: give one size (w), or w and h equal");
+                  const size = op.w ?? op.h ?? ICON_SIZE;
+                  el = {
+                     ...makeIcon(op.name!, { x: op.x!, y: op.y!, size }, DEFAULT_STYLE, {
+                        label: op.label,
+                        style: base.style,
+                     }),
+                     ...base,
+                     ...(op.labelAt ? { labelAt: op.labelAt } : {}),
+                  } as CanvasElement;
                } else if (op.type === "text") {
                   const text = op.text ?? "";
                   const fontSize = op.fontSize ?? FONT.m;
@@ -238,6 +291,15 @@ export function planEdit(
                keys.filter((k) => !CONTENT.includes(k)),
             );
             if (set.style) patch.style = { ...el!.style, ...(set.style as object) };
+            if (el!.type === "icon") {
+               if (typeof set.name === "string") iconName(set.name);
+               // Icons are square: one size sets both.
+               if (set.w !== undefined || set.h !== undefined) {
+                  if (set.w !== undefined && set.h !== undefined && set.w !== set.h)
+                     fail("an icon is square: give one size (w), or w and h equal");
+                  patch.w = patch.h = set.w ?? set.h;
+               }
+            }
             // A text's size comes from its content: the View measures it again.
             const resized =
                el!.type === "text" && keys.some((k) => ["text", "fontSize", "w"].includes(k));

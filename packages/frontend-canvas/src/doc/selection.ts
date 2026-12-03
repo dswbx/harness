@@ -31,8 +31,11 @@ export function elementText(el: CanvasElement): string {
    switch (el.type) {
       case "rect":
       case "ellipse":
+      case "brace":
       case "arrow":
          return el.label;
+      case "icon":
+         return el.label || el.name;
       case "text":
          return el.text;
       case "note":
@@ -89,7 +92,14 @@ function endText(doc: CanvasDoc, end: ArrowEnd): string {
 export function elementLines(doc: CanvasDoc, el: CanvasElement, tag?: string): string[] {
    const lines = [`## \`${el.id}\` ${el.type}${tag ? ` (${tag})` : ""}`, ""];
    const text = elementText(el);
-   if (el.type === "text" || el.type === "rect" || el.type === "ellipse" || el.type === "arrow")
+   if (el.type === "icon") lines.push(`- Icon: \`${el.name}\``, `- Label: ${quoted(el.label)}`);
+   else if (
+      el.type === "text" ||
+      el.type === "rect" ||
+      el.type === "ellipse" ||
+      el.type === "brace" ||
+      el.type === "arrow"
+   )
       lines.push(`- ${el.type === "text" ? "Text" : "Label"}: ${quoted(text)}`);
    else if (text) lines.push(`- Name: ${quoted(text)}`);
    if (el.type === "note" || el.type === "html" || el.type === "image" || el.type === "file")

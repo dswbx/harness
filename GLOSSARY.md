@@ -165,12 +165,20 @@ The board of a canvas Session: one JSON file, `frontend/canvas.json` in the Sess
 _Avoid_: board file, canvas state, scene
 
 **Element**:
-One item on a canvas board: a shape, text, arrow, note, html, terminal, image, file, link or Pin (ADR 0033).
+One item on a canvas board: a shape, text, arrow, brace, icon, note, html, terminal, image, file, link or Pin (ADR 0033).
 _Avoid_: shape (for all kinds), node, object, item
+
+**Brace**:
+A canvas Element drawn as a curly brace in its box: two halves meet in a tip in the middle of the side it `facing` points to. It marks a few Elements as belonging together, with an optional label placed by `labelAt` (default: the tip's side). The label sits outside the box and is decoration: selection, hit test and arrow binding use the box only. The user draws it with the brace tool (B) and the Agent makes it with `canvas_edit`.
+_Avoid_: bracket, curly, grouping (that is a Group)
 
 **Group**:
 A set of canvas Elements the user selects, moves, resizes, copies and deletes as one: an id in each member's `groups` (innermost first), so Groups nest. No container Element and no change to z-order (the Canvas Document stays version 1). The user makes one with ⌘G and the Agent with `canvas_edit` `group`. Double-click drills in one level.
 _Avoid_: frame, container, layer
+
+**Icon**:
+A canvas Element showing one Lucide icon by its kebab-case `name`, in a square box, with an optional label placed by `labelAt` (default below). The user picks it from the icon picker (I) and the Agent names it in `canvas_edit`, which fails for a name Lucide does not have. An icon this build cannot find draws as a dashed box with its name.
+_Avoid_: emoji, sticker, symbol
 
 **Link Preview**:
 What a web page says about itself (title, description, site name, image, icon), read by the core from the page's Open Graph tags (else its `<title>`, meta description and icon) with `FrontendLinkPreview`. A canvas `link` element keeps a copy, so its card shows offline (ADR 0036).

@@ -2,7 +2,7 @@ import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_STYLE } from "../doc/look";
-import { makeArrow, makeNote, makeShape } from "../doc/make";
+import { makeArrow, makeBrace, makeIcon, makeNote, makeShape } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { Board, measuredOps, newGestureKey } from "./board";
@@ -282,5 +282,40 @@ describe("Board groups", () => {
       board.select([a.id, c.id]);
       expect(board.ui.get().selection).toEqual([a.id, b.id, c.id]);
       expect(board.expand([b.id])).toEqual([b.id, a.id]);
+   });
+
+   it("setFields changes only the selected elements of the given types", () => {
+      const brace = makeBrace({ x: 0, y: 0, w: 28, h: 140 }, DEFAULT_STYLE);
+      const icon = makeIcon("server", { x: 100, y: 0, size: 48 }, DEFAULT_STYLE);
+      const rect = makeShape("rect", box, DEFAULT_STYLE);
+      for (const el of [brace, icon, rect]) add(el);
+      board.select([brace.id, icon.id, rect.id]);
+      board.setFields(["brace"], { facing: "left" });
+      board.setFields(["brace", "icon"], { labelAt: "center" });
+      board.setFields(["icon"], { name: "database" });
+      const by = (id: string) => els().find((e) => e.id === id) as Record<string, unknown>;
+      expect(by(brace.id)).toMatchObject({ facing: "left", labelAt: "center" });
+      expect(by(icon.id)).toMatchObject({ name: "database", labelAt: "center" });
+      expect(by(rect.id)).not.toHaveProperty("labelAt");
+      // Style (color, stroke, label size) reaches braces and icons too.
+      board.applyStyle({ color: "red", strokeWidth: "l" });
+      expect(by(brace.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
+      expect(by(icon.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
+   });
+
+   it("picking an icon starts the icon tool with its name; another tool forgets it", () => {
+      board.pickIcon("server");
+      expect(board.ui.get()).toMatchObject({ tool: "icon", icon: "server", iconPicker: false });
+      board.setTool("rect");
+      expect(board.ui.get().icon).toBeNull();
+   });
+
+   it("a brace and an icon can be edited (label)", () => {
+      const icon = makeIcon("server", { x: 0, y: 0, size: 48 }, DEFAULT_STYLE);
+      add(icon);
+      board.startEditing(icon.id);
+      expect(board.ui.get().editing?.id).toBe(icon.id);
+      board.setText(icon.id, "label", "API");
+      expect(els().find((e) => e.id === icon.id)).toMatchObject({ label: "API" });
    });
 });

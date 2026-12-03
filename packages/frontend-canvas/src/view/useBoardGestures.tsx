@@ -15,15 +15,35 @@ import {
    arrowGeo,
    constrainSquare,
    hitTest,
+   lockAxis,
    type Pt,
    snapAngle,
 } from "../doc/geometry";
 import { STROKE } from "../doc/look";
-import { DEFAULT_SIZE, makeArrow, makeShape, type ShapeType } from "../doc/make";
+import {
+   BRACE_SIZE,
+   BRACE_THIN,
+   DEFAULT_SIZE,
+   ICON_SIZE,
+   makeArrow,
+   makeBrace,
+   makeIcon,
+   makeShape,
+   type ShapeType,
+} from "../doc/make";
 import type { ArrowEnd, CanvasElement } from "../doc/schema";
 
 /** Tools that draw on a drag (or click) instead of selecting. */
-const GESTURE_TOOLS = new Set<Tool>(["rect", "ellipse", "text", "arrow", "line", "area"]);
+const GESTURE_TOOLS = new Set<Tool>([
+   "rect",
+   "ellipse",
+   "text",
+   "arrow",
+   "line",
+   "area",
+   "brace",
+   "icon",
+]);
 /** An area for a side chat smaller than this (canvas px, each side) is a click: nothing happens. */
 const AREA_MIN = 8;
 /** Under this many screen px a press is a click, not a drag. */
@@ -33,12 +53,15 @@ type Gesture = { tool: Tool; sx: number; sy: number; cx: number; cy: number };
 
 /**
  * The end of a drawing gesture (screen px) with Shift: a rectangle becomes a square, an ellipse a
- * circle, an arrow or line snaps to 15° steps. Screen scale is uniform, so this equals the canvas.
+ * circle, an arrow or line snaps to 15° steps, a brace spans only vertically or horizontally. An icon
+ * is always square. Screen scale is uniform, so this equals the canvas.
  */
 export function constrainGesture(g: Gesture, shift: boolean): Pt {
    const a = { x: g.sx, y: g.sy };
    const b = { x: g.cx, y: g.cy };
+   if (g.tool === "icon") return constrainSquare(a, b);
    if (!shift) return b;
+   if (g.tool === "brace") return lockAxis(a, b);
    if (g.tool === "rect" || g.tool === "ellipse") return constrainSquare(a, b);
    if (g.tool === "arrow" || g.tool === "line") return snapAngle(a, b);
    return b;
@@ -62,7 +85,7 @@ export function useBoardGestures(
 
    const create = (el: CanvasElement, key: string) => {
       board.apply([{ op: "create", element: el }], { undoKey: key });
-      board.ui.set({ tool: "select" });
+      board.ui.set({ tool: "select", icon: null });
       board.select([el.id]);
    };
 
@@ -103,6 +126,34 @@ export function useBoardGestures(
             arrowBounds(arrowGeo(doc, arrow, STROKE[style.strokeWidth], board.sizes)),
          );
          return create(arrow, key);
+      }
+      if (g.tool === "brace") {
+         if (!dragged) {
+            const [bw, bh] = BRACE_SIZE;
+            return create(
+               makeBrace({ x: round(a.x - bw / 2), y: round(a.y - bh / 2), w: bw, h: bh }, style),
+               key,
+            );
+         }
+         // A locked span (Shift) has no thickness: give it one, centered on the line.
+         const flatX = box.w === 0;
+         const flatY = box.h === 0;
+         const spot = {
+            x: flatX ? round(a.x - BRACE_THIN / 2) : box.x,
+            y: flatY ? round(a.y - BRACE_THIN / 2) : box.y,
+            w: flatX ? BRACE_THIN : Math.max(box.w, 8),
+            h: flatY ? BRACE_THIN : Math.max(box.h, 8),
+         };
+         return create(makeBrace(spot, style), key);
+      }
+      if (g.tool === "icon") {
+         const name = board.ui.get().icon;
+         if (!name) return board.ui.set({ tool: "select" });
+         const size = dragged ? Math.max(box.w, 16) : ICON_SIZE;
+         const at = dragged
+            ? { x: box.x, y: box.y, size }
+            : { x: round(a.x - size / 2), y: round(a.y - size / 2), size };
+         return create(makeIcon(name, at, style), key);
       }
       const type = g.tool as ShapeType;
       if (type === "text") {

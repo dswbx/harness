@@ -53,6 +53,9 @@ export function useBoardKeys(
                return;
             case "tool":
                return board.setTool(sc.tool);
+            case "iconPicker":
+               prevent();
+               return board.ui.set({ iconPicker: true });
             case "insert":
                prevent();
                return insert(sc.what);

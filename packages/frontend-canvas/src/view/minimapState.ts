@@ -13,7 +13,13 @@ const NEUTRAL = "color-mix(in oklab, var(--muted-foreground) 45%, transparent)";
 /** An element's color in the minimap: its own color (shapes, texts), else a neutral grey. */
 export function minimapColor(el: CanvasElement | undefined): string {
    if (!el) return "transparent";
-   if (el.type === "rect" || el.type === "ellipse" || el.type === "text")
+   if (
+      el.type === "rect" ||
+      el.type === "ellipse" ||
+      el.type === "text" ||
+      el.type === "brace" ||
+      el.type === "icon"
+   )
       return `color-mix(in oklab, ${strokeColor(styleOf(el).color)} 70%, transparent)`;
    return NEUTRAL;
 }

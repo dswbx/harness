@@ -94,6 +94,26 @@ describe("canvas tools through the store", () => {
       expect(store.getSnapshot().doc).toEqual(start);
    });
 
+   it("canvas_edit checks icon names against Lucide (loaded on demand)", async () => {
+      const ok = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: [{ op: "create", type: "icon", ref: "i", x: 0, y: 0, name: "database" }],
+            })
+         ).text!,
+      );
+      expect(store.getSnapshot().doc.elements.find((e) => e.id === ok.refs.i)).toMatchObject({
+         type: "icon",
+         name: "database",
+         w: 48,
+      });
+      await expect(
+         ask("canvas_edit", { ops: [{ op: "create", type: "icon", x: 0, y: 0, name: "databse" }] }),
+      ).rejects.toThrow(/unknown icon "databse"/);
+      // A brace needs no icon list.
+      await ask("canvas_edit", { ops: [{ op: "create", type: "brace", x: 0, y: 0 }] });
+   });
+
    it("two Turns are two undo steps and two receipts, with no View on screen", async () => {
       await ask("canvas_edit", { ops: [{ op: "move", ids: ["a"], dx: 10, dy: 0 }] });
       await ask(

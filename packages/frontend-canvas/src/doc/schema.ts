@@ -148,6 +148,32 @@ const link = s.object({
    display: s.string({ enum: LINK_DISPLAYS }),
    preview: linkPreview.optional(),
 });
+/** Where a label sits next to its element's box (`center`: over it). */
+export const LABEL_AT = ["left", "right", "top", "bottom", "center"] as const;
+export type LabelAt = (typeof LABEL_AT)[number];
+const labelAt = s.string({ enum: LABEL_AT }).optional();
+/** Which way a brace's tip points. */
+export const FACINGS = ["left", "right", "up", "down"] as const;
+export type Facing = (typeof FACINGS)[number];
+/**
+ * A curly brace in its box: two halves meet in a tip in the middle of the `facing` side. `labelAt`
+ * absent: the label sits on the tip's side.
+ */
+const brace = s.object({
+   ...base,
+   type: s.literal("brace"),
+   facing: s.string({ enum: FACINGS }),
+   label: s.string(),
+   labelAt,
+});
+/** A Lucide icon by its kebab-case `name`, drawn in its (square) box. `labelAt` absent: `bottom`. */
+const icon = s.object({
+   ...base,
+   type: s.literal("icon"),
+   name: s.string({ minLength: 1 }),
+   label: s.string(),
+   labelAt,
+});
 /** A side chat's place on the board. */
 const pin = s.object({
    ...base,
@@ -169,6 +195,8 @@ export const ELEMENT_SCHEMAS = {
    image,
    file,
    link,
+   brace,
+   icon,
    pin,
 };
 

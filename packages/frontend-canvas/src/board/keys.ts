@@ -14,6 +14,7 @@ export const TOOL_KEYS: Record<string, Tool> = {
    // L is taken by the area tool, so the line tool has N.
    n: "line",
    l: "area",
+   b: "brace",
 };
 
 /** What the toolbar inserts (not tools: one press puts one in the middle of the view). */
@@ -24,6 +25,7 @@ export const INSERT_KEYS: Record<string, Insertable> = { m: "note", k: "terminal
 export type Shortcut =
    | { kind: "tool"; tool: Tool }
    | { kind: "insert"; what: Insertable }
+   | { kind: "iconPicker" }
    | {
         kind:
            | "delete"
@@ -100,6 +102,8 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
    if (e.key === "Enter") return { kind: "edit" };
    if (e.key === "]") return { kind: "front" };
    if (e.key === "[") return { kind: "back" };
+   // I opens the icon picker; picking an icon starts the icon tool.
+   if (k === "i") return { kind: "iconPicker" };
    const tool = TOOL_KEYS[k];
    if (tool) return { kind: "tool", tool };
    const what = INSERT_KEYS[k];

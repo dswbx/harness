@@ -3,6 +3,7 @@ import { FillFrame, HtmlFrame } from "@harness/frontend-kit/htmlFrame";
 import { Markdown } from "@harness/frontend-kit/markdown";
 import { cn } from "@harness/ui";
 import { File, FileCode, Image, StickyNote, Terminal } from "lucide-react";
+import { labelAtOf } from "../doc/brace";
 import { arrowGeo } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
@@ -12,8 +13,11 @@ import {
    type CanvasElement,
    isUnknownElement,
 } from "../doc/schema";
+import { BoxLabel } from "../elements/BoxLabel";
+import { BraceSvg } from "../elements/BraceNode";
 import { FileCard } from "../elements/FileCard";
 import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
+import { IconBody } from "../elements/IconNode";
 import { LinkCard } from "../elements/LinkCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
@@ -290,6 +294,16 @@ export function StaticBoard({
                   >
                      {el.type === "rect" || el.type === "ellipse" ? (
                         <Shape el={el} />
+                     ) : el.type === "brace" ? (
+                        <>
+                           <BraceSvg el={el} />
+                           <BoxLabel el={el} at={labelAtOf(el)} editing={false} />
+                        </>
+                     ) : el.type === "icon" ? (
+                        <>
+                           <IconBody el={el} />
+                           <BoxLabel el={el} at={labelAtOf(el)} editing={false} />
+                        </>
                      ) : el.type === "text" ? (
                         <Text el={el} />
                      ) : el.type === "image" ? (

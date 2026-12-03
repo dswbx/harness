@@ -3,6 +3,7 @@ import v1 from "./fixtures/v1.json?raw";
 import v1Groups from "./fixtures/v1-groups.json?raw";
 import v1Html from "./fixtures/v1-html.json?raw";
 import v1Links from "./fixtures/v1-links.json?raw";
+import v1Shapes from "./fixtures/v1-shapes.json?raw";
 import { emptyDoc, parse, serialize } from "./parse";
 import { ELEMENT_SCHEMAS } from "./schema";
 
@@ -44,11 +45,37 @@ describe("parse", () => {
    });
 
    it("the fixtures cover every element type", () => {
-      const types = [v1, v1Html, v1Links].flatMap((t) => {
+      const types = [v1, v1Html, v1Links, v1Shapes].flatMap((t) => {
          const r = parse(t);
          return r.ok ? r.doc.elements.map((e) => e.type) : [];
       });
       expect(new Set(types)).toEqual(new Set(Object.keys(ELEMENT_SCHEMAS)));
+   });
+
+   it("loads braces and icons (additive: older fixtures have none, and labelAt is optional)", () => {
+      const r = parse(v1Shapes);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.doc.version).toBe(1);
+      expect(
+         r.doc.elements.map((e) => [
+            e.type,
+            "facing" in e ? e.facing : "name" in e ? e.name : null,
+            "labelAt" in e ? e.labelAt : undefined,
+         ]),
+      ).toEqual([
+         ["brace", "right", undefined],
+         ["brace", "up", "center"],
+         ["icon", "database", undefined],
+         ["icon", "no-such-icon", "left"],
+      ]);
+      expect(parse(serialize(r.doc))).toEqual(r);
+      // A brace needs its facing and an icon its name.
+      const bad = JSON.parse(v1Shapes);
+      delete bad.elements[0].facing;
+      expect(parse(JSON.stringify(bad)).ok).toBe(false);
+      const bad2 = JSON.parse(v1Shapes);
+      bad2.elements[2].name = "";
+      expect(parse(JSON.stringify(bad2)).ok).toBe(false);
    });
 
    it("loads link elements: a card with its preview, a chip, a page that could not be read", () => {
