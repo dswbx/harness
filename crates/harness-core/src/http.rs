@@ -9,6 +9,8 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 
+mod public;
+
 pub fn builder() -> reqwest::ClientBuilder {
     // Fails when a provider is installed already, which is fine.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -38,6 +40,9 @@ pub struct Opts {
     /// Allow `http://` and `file://`.
     pub insecure: bool,
     pub accept: Option<&'static str>,
+    /// Refuse hosts on this machine or a private network, also after redirects and DNS (`public.rs`):
+    /// for URLs from a web page (Link Previews). Off in the presets.
+    pub public_only: bool,
     /// Called with the bytes so far and the total size when the server says it.
     pub on_progress: Option<Progress>,
 }
@@ -72,6 +77,7 @@ impl Opts {
             sha256: None,
             insecure: false,
             accept: None,
+            public_only: false,
             on_progress: None,
         }
     }
@@ -111,6 +117,11 @@ impl Opts {
 
     pub fn on_progress(mut self, p: Progress) -> Self {
         self.on_progress = Some(p);
+        self
+    }
+
+    pub fn public_only(mut self) -> Self {
+        self.public_only = true;
         self
     }
 
@@ -183,6 +194,11 @@ fn client(url: &str, o: &Opts) -> Result<reqwest::Client, Error> {
     if !o.insecure && !url.starts_with("https://") {
         return Err(Error::NotHttps);
     }
+    let public_only = o.public_only;
+    if public_only {
+        let u = reqwest::Url::parse(url).map_err(|e| Error::Other(format!("{url} is not a URL ({e})")))?;
+        public::check_url(&u).map_err(Error::Refused)?;
+    }
     let insecure = o.insecure;
     let max = o.max_redirects;
     let policy = reqwest::redirect::Policy::custom(move |a| {
@@ -190,11 +206,17 @@ fn client(url: &str, o: &Opts) -> Result<reqwest::Client, Error> {
             a.error("too many redirects")
         } else if !insecure && a.url().scheme() != "https" {
             a.error("redirect to a non-https URL")
+        } else if let Some(e) = public_only.then(|| public::check_url(a.url()).err()).flatten() {
+            a.error(format!("redirect refused: {e}"))
         } else {
             a.follow()
         }
     });
-    builder().connect_timeout(o.connect_timeout).redirect(policy).build().map_err(|e| Error::Other(e.to_string()))
+    let mut b = builder().connect_timeout(o.connect_timeout).redirect(policy);
+    if public_only {
+        b = b.dns_resolver(std::sync::Arc::new(public::PublicResolver));
+    }
+    b.build().map_err(|e| Error::Other(e.to_string()))
 }
 
 /// Starts the GET and returns the response once the status is a success.
@@ -692,5 +714,20 @@ mod tests {
         assert!(matches!(e, Error::Status(404)), "{e}");
         let e = get_head(&format!("{base}/page"), &Opts::small(), 100, |_| true).await.unwrap_err();
         assert!(matches!(e, Error::NotHttps), "{e}");
+    }
+
+    #[tokio::test]
+    async fn public_only_refuses_this_machine_before_any_request() {
+        // The test server is on 127.0.0.1: reachable without `public_only`, refused with it.
+        let base = serve().await;
+        let o = Opts::small().insecure(true);
+        assert!(get_head(&format!("{base}/page"), &o, 100, |_| true).await.is_ok());
+        let local = base.replace("127.0.0.1", "localhost");
+        for url in [format!("{base}/page"), format!("{local}/page")] {
+            let e = get_head(&url, &o.clone().public_only(), 100, |_| true).await.unwrap_err();
+            assert!(matches!(&e, Error::Refused(m) if m.contains("private network")), "{url}: {e}");
+            let e = get_bytes(&url, &o.clone().public_only()).await.unwrap_err();
+            assert!(matches!(&e, Error::Refused(_)), "{url}: {e}");
+        }
     }
 }

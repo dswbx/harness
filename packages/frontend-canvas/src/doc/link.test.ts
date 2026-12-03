@@ -45,6 +45,7 @@ describe("link elements", () => {
    it("labels a link by host and path", () => {
       expect(linkLabel("https://www.example.test/")).toBe("example.test");
       expect(linkLabel("https://example.test/a/b?c=1")).toBe("example.test/a/b?c=1");
+      expect(linkLabel("https://www.bücher.example/a")).toBe("bücher.example/a");
    });
 
    it("a new link is a valid card centered on the point", () => {

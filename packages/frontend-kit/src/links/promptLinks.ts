@@ -45,7 +45,7 @@ export function linkChips(
    to: number,
    { paste = false, skip = () => false }: { paste?: boolean; skip?: (url: string) => boolean } = {},
 ): UrlMatch[] {
-   return findUrls(text).filter((m) => !skip(m.url) && justEnded(text, m, from, to, paste));
+   return findUrls(text).filter((m) => !skip(m.url) && justEnded(text, m, from, to, paste, true));
 }
 
 /** Replace URL `m` in text node `nodeKey` with a link chip, only if that text is still there. Returns whether it did. */
@@ -85,8 +85,8 @@ function $enteredAfter(prev: EditorState): { key: NodeKey; text: string } | null
 }
 
 /**
- * Auto-chip for bare URLs: a URL becomes a link chip when the user types a boundary character after it (space,
- * punctuation), pastes it (on any line of the paste), or presses Enter right after it (new paragraph or list item).
+ * Auto-chip for bare URLs: a URL becomes a link chip when the user types whitespace or a closing bracket/quote
+ * after it (and after any punctuation, which stays text), pastes it (on any line of the paste), or presses Enter right after it or its trailing punctuation (new paragraph or list item).
  * `skipPrUrls`: PR URLs are left to the PR auto-chip (it makes a link chip when the PR is missing). Undo/redo never
  * chips.
  */
@@ -98,9 +98,8 @@ export function registerLinkChips(editor: LexicalEditor, skipPrUrls: () => boole
          const entered = $enteredAfter(prevEditorState);
          if (entered) {
             const { key, text } = entered;
-            const end = text.length;
             return findUrls(text)
-               .filter((m) => m.end === end && !skip?.(m.url))
+               .filter((m) => /^[.,;:!?]*$/.test(text.slice(m.end)) && !skip?.(m.url))
                .map((m) => ({ key, m }));
          }
          return $inputRanges(prevEditorState, dirtyLeaves, tags.has(PASTE_TAG)).flatMap(

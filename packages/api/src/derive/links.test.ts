@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findUrls, shortUrl } from "./links";
+import { findUrls, shortHost, shortUrl } from "./links";
 
 describe("shortUrl", () => {
    it("drops the scheme, www., fragment and a lone slash; keeps path and query", () => {
@@ -8,6 +8,11 @@ describe("shortUrl", () => {
       expect(shortUrl("https://example.com")).toBe("example.com");
       expect(shortUrl("https://example.com:8080/x/")).toBe("example.com:8080/x/");
       expect(shortUrl("https://example.com/a%20b")).toBe("example.com/a b");
+      expect(shortUrl("https://www.bücher.example/straße?q=ä#x")).toBe("bücher.example/straße?q=ä");
+      expect(shortUrl("https://user@Bücher.example:8080/")).toBe("bücher.example:8080");
+      expect(shortUrl("https://xn--bcher-kva.example/a")).toBe("xn--bcher-kva.example/a");
+      expect(shortHost("https://www.bücher.example/straße")).toBe("bücher.example");
+      expect(shortHost("https://example.com:8080/x")).toBe("example.com:8080");
    });
    it("falls back to the text for a URL it can't parse", () => {
       expect(shortUrl("https://exa mple.com/x#y")).toBe("exa mple.com/x");

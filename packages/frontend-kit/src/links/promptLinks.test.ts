@@ -112,6 +112,9 @@ describe("linkChips", () => {
       expect(linkChips(typed, 19, 20).map((m) => m.url)).toEqual(["https://a.dev/x"]);
       expect(linkChips(typed, 20, 20)).toEqual([]);
       expect(linkChips("https://a.dev/x", 14, 15)).toEqual([]);
+      expect(linkChips("https://a.dev.", 13, 14)).toEqual([]);
+      expect(linkChips("https://a.dev?", 13, 14)).toEqual([]);
+      expect(linkChips("https://a.dev. ", 14, 15).map((m) => m.url)).toEqual(["https://a.dev"]);
    });
    it("pasted: URLs wholly in the paste that end at the caret or a boundary", () => {
       expect(linkChips(t, 4, t.length, { paste: true }).map((m) => m.url)).toEqual([
@@ -161,6 +164,41 @@ describe("auto-chip", () => {
       expect(shape(ed)).toEqual(["see <https://x.dev/a> "]);
       expect(caret(ed)).toEqual([" ", 1]);
       expect(mdOf(ed)).toBe("see https://x.dev/a ");
+   });
+   /** Types `s` one character per update, letting each chip update run in between, as a user does. */
+   const typeSlowly = async (type: (c: string) => void, s: string) => {
+      for (const c of s) {
+         type(c);
+         await flush();
+      }
+   };
+   it("a URL typed one character at a time chips only at whitespace or a closing bracket", async () => {
+      const cases: [string, string][] = [
+         ["see https://example.com/a?b=1 ", "see <https://example.com/a?b=1> "],
+         ["https://host:8080/x ", "<https://host:8080/x> "],
+         ["https://example.com. ", "<https://example.com>. "],
+         ["(https://x.dev/a?), ok", "(<https://x.dev/a>?), ok"],
+         ["https://x.dev/a?!\tb", "<https://x.dev/a>?!\tb"],
+      ];
+      for (const [typed, want] of cases) {
+         const { ed, type } = setup("");
+         await typeSlowly(type, typed);
+         expect(shape(ed)).toEqual([want]);
+         expect(mdOf(ed)).toBe(typed);
+      }
+   });
+   it("a typed URL ending in punctuation stays text until whitespace follows", async () => {
+      const { ed, type } = setup("");
+      await typeSlowly(type, "https://example.com.");
+      expect(shape(ed)).toEqual(["https://example.com."]);
+   });
+   it("Enter after a URL's trailing punctuation chips the URL", async () => {
+      const { ed } = setup("see https://x.dev/a.");
+      await flush();
+      expect(shape(ed)).toEqual(["see https://x.dev/a."]);
+      run(ed, () => void ed.dispatchCommand(INSERT_PARAGRAPH_COMMAND, undefined));
+      await flush();
+      expect(shape(ed)).toEqual(["see <https://x.dev/a>.", ""]);
    });
    it("typing inside a URL or with no boundary does nothing", async () => {
       const { ed, type } = setup("see https://x.dev/a");

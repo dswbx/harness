@@ -56,23 +56,24 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
                <LinkCard el={el} image={stored ?? el.preview?.image} loading={loading || missing} />
             </div>
          </Tooltip>
-         <button
-            type="button"
-            aria-label="Open link"
-            title="Open link"
-            onClick={(e) => {
-               e.stopPropagation();
-               board.openLink(id);
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            className={cn(
-               "nodrag nopan absolute flex items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100",
-               chip ? "top-1/2 right-1.5 size-6 -translate-y-1/2" : "top-2 right-2 size-7",
-               selected && "opacity-100",
-            )}
-         >
-            <ExternalLink className="size-3.5" />
-         </button>
+         <Tooltip content="Open link">
+            <button
+               type="button"
+               aria-label="Open link"
+               onClick={(e) => {
+                  e.stopPropagation();
+                  board.openLink(id);
+               }}
+               onDoubleClick={(e) => e.stopPropagation()}
+               className={cn(
+                  "nodrag nopan absolute flex items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100",
+                  chip ? "top-1/2 right-1.5 size-6 -translate-y-1/2" : "top-2 right-2 size-7",
+                  selected && "opacity-100",
+               )}
+            >
+               <ExternalLink className="size-3.5" />
+            </button>
+         </Tooltip>
          <NodeResizer
             isVisible={selected && single}
             minWidth={chip ? 120 : 200}

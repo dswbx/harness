@@ -113,11 +113,16 @@ export type AutoChip = { start: number; end: number; raw: string; key: PrRefKey;
 
 /** Characters that end a ref the user just typed. */
 export const BOUNDARY = /[\s.,;:!?)\]}'"]/;
+/** Punctuation can be inside a URL (`x.dev`, `?q=1`, `:8080`), so after a typed URL it ends it only when whitespace or a
+ * closing bracket/quote follows (`see https://x.dev. ` chips `https://x.dev` on the space). */
+const URL_PUNCT = /[.,;:!?]/;
+const URL_END = /[\s)\]}'"]/;
 
 /**
  * Whether a ref or URL at `[start, end)` of `text` was just completed by the input `[from, to)` (`to` is the caret):
  * typed, its ending boundary character (space, punctuation) lies in the input; pasted (`paste`), all of it is in the
- * input and it ends at the caret or a boundary.
+ * input and it ends at the caret or a boundary. `url`: it is a URL, typed, so only whitespace or a closing bracket/quote
+ * ends it, after any punctuation (see `URL_END`).
  */
 export function justEnded(
    text: string,
@@ -125,10 +130,14 @@ export function justEnded(
    from: number,
    to: number,
    paste = false,
+   url = false,
 ): boolean {
    if (paste)
       return start >= from && end <= to && (end === text.length || BOUNDARY.test(text[end]!));
-   return end >= from && end < to && BOUNDARY.test(text[end]!);
+   if (!url) return end >= from && end < to && BOUNDARY.test(text[end]!);
+   let at = end;
+   while (at < to && URL_PUNCT.test(text[at]!)) at++;
+   return at >= from && at < to && URL_END.test(text[at]!);
 }
 
 /**
@@ -144,7 +153,7 @@ export function autoChips(
    paste = false,
 ): AutoChip[] {
    return findPrRefs(text.slice(0, to), ctx).flatMap((m) => {
-      const typed = m.repo !== null && justEnded(text, m, from, to, paste);
+      const typed = m.repo !== null && justEnded(text, m, from, to, paste, !!m.url);
       const key = typed ? qualify(m, ctx) : null;
       if (!key) return [];
       return [{ start: m.start, end: m.end, raw: m.raw, key, ...(m.url ? { url: m.url } : {}) }];

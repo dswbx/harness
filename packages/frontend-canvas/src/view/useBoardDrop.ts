@@ -4,6 +4,7 @@ import { type DragEvent as ReactDragEvent, type RefObject, useEffect } from "rea
 import type { Board } from "../board/board";
 import { viewCenter } from "../board/camera";
 import type { FlowEdge, FlowNode } from "../board/flow";
+import { isTyping } from "../board/keys";
 import { webUrls } from "../doc/link";
 
 const hasFiles = (e: ReactDragEvent) => e.dataTransfer.types.includes("Files");
@@ -34,12 +35,16 @@ export function useBoardDrop(board: Board, wrap: RefObject<HTMLDivElement | null
          }),
       [board, rf, wrap],
    );
+   /** Text dropped into something the user types in (an edited text, a note, the Finder), or while an element is being
+    * edited, is the browser's: it inserts the text there. */
+   const boardTakesText = (e: ReactDragEvent) =>
+      hasText(e) && !board.ui.get().editing && !isTyping(e.target);
    const onDragOver = (e: ReactDragEvent) => {
       if (hasFiles(e)) {
          e.preventDefault();
          e.dataTransfer.dropEffect = "copy";
          if (!board.ui.get().fileOver) board.ui.set({ fileOver: true });
-      } else if (hasText(e)) {
+      } else if (boardTakesText(e)) {
          // The data is readable only on drop: whether it is a link is checked then.
          e.preventDefault();
          e.dataTransfer.dropEffect = "copy";
@@ -58,7 +63,7 @@ export function useBoardDrop(board: Board, wrap: RefObject<HTMLDivElement | null
          if (files.length) void board.addFileList(files, at());
          return;
       }
-      if (!hasText(e)) return;
+      if (!boardTakesText(e)) return;
       e.preventDefault();
       const urls = webUrls(
          e.dataTransfer.getData("text/uri-list"),

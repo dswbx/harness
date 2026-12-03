@@ -1,4 +1,4 @@
-import type { LinkPreview } from "@harness/api";
+import { type LinkPreview, shortHost, shortUrl } from "@harness/api";
 import { newId } from "./make";
 import type { LinkDisplay, LinkElement, LinkPreviewData } from "./schema";
 
@@ -36,25 +36,11 @@ export function webUrls(uriList: string | undefined, plain: string | undefined):
    return one ? [one] : [];
 }
 
-/** The chip's text: host and path, without `www.` and a lone `/`. */
-export function linkLabel(url: string): string {
-   try {
-      const u = new URL(url);
-      const path = `${u.pathname}${u.search}`.replace(/^\/$/, "");
-      return `${u.hostname.replace(/^www\./, "")}${path}`;
-   } catch {
-      return url;
-   }
-}
+/** The chip's text: host and path, without `www.` and a lone `/` (`shortUrl`). */
+export const linkLabel = shortUrl;
 
 /** The page's host without `www.`, for the card's footer when the page names no site. */
-export function linkHost(url: string): string {
-   try {
-      return new URL(url).hostname.replace(/^www\./, "");
-   } catch {
-      return url;
-   }
-}
+export const linkHost = shortHost;
 
 /** The size for `display` and what is known of the page. */
 export function linkSize(

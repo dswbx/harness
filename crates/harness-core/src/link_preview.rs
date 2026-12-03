@@ -1,7 +1,8 @@
 //! Link previews (`FrontendLinkPreview`, ADR 0036): what a web page says about itself, for a link
 //! card. Reads only the start of the page (`PAGE_BYTES`) and takes the Open Graph tags from its
 //! `<head>`, else its `<title>`, meta description and icon. Results are kept in memory for an hour;
-//! a Frontend keeps its own copy (the canvas: in the link element), so a card shows offline.
+//! a Frontend keeps its own copy (the canvas: in the link element), so a card shows offline. Page
+//! and image reach public hosts only (`Opts::public_only`): never this machine or the local network.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -47,7 +48,7 @@ pub async fn preview(url: &str, fresh: bool) -> anyhow::Result<LinkPreview> {
         }
     }
     let target = fetch_url(&key)?;
-    let o = Opts::small().accept("text/html,application/xhtml+xml;q=0.9,*/*;q=0.5");
+    let o = Opts::small().public_only().accept("text/html,application/xhtml+xml;q=0.9,*/*;q=0.5");
     let head =
         http::get_head(target.as_str(), &o, PAGE_BYTES, is_html).await.map_err(|e| crate::error::from_http(&e, format!("could not read {target}: {e}")))?;
     let page = Url::parse(&head.url).unwrap_or(target);
@@ -78,7 +79,7 @@ fn is_html(content_type: &str) -> bool {
 /// the bytes. Refuses anything else and images over 5 MB.
 pub async fn fetch_image(url: &str) -> anyhow::Result<(String, &'static str, Vec<u8>)> {
     let u = fetch_url(url)?;
-    let o = Opts { max_bytes: MAX_IMAGE, ..Opts::small() }.accept("image/png,image/jpeg,image/gif,image/webp,image/*;q=0.8");
+    let o = Opts { max_bytes: MAX_IMAGE, ..Opts::small() }.public_only().accept("image/png,image/jpeg,image/gif,image/webp,image/*;q=0.8");
     let bytes = http::get_bytes(u.as_str(), &o).await.map_err(|e| crate::error::from_http(&e, format!("could not read {u}: {e}")))?;
     let mime = sniff_image(&bytes).ok_or_else(|| crate::error::invalid(format!("{u} is not a PNG, JPEG, GIF or WebP image")))?;
     let name = u.path_segments().and_then(|mut s| s.next_back()).filter(|n| !n.is_empty()).unwrap_or("link-preview").to_owned();
