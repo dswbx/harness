@@ -535,6 +535,13 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "OpenInEditor",
     },
   ],
+  "openPanelSource": [
+    {
+      "name": "n.md",
+      "session_id": "s1",
+      "type": "OpenPanelSource",
+    },
+  ],
   "panelSourceRead": [
     {
       "name": "n",

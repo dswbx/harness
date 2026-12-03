@@ -29,3 +29,5 @@ The core checks the tree with the Frontend's render_ui schema when the call come
 ## Addendum: canvas notes
 
 The canvas Frontend's `note` element is a Markdown file in `panels/` too (plan `docs/plans/canvas-frontend.md`, Decision 7): the Agent edits it with its file tools, and the board follows `PanelSourceChanged`. The user edits it on the board, so the core has `PanelSourceWrite {session, name, content, base_hash}`: the same name check as `PanelSourceRead`, at most 1 MB, and `conflict` when the file's hash is no longer `base_hash` (`""`: the file must not exist). So the user's write never overwrites a newer Agent edit. New notes go in `panels/canvas/`. They are not `render_ui` items: they have no log entry, and deleting the element keeps the file.
+
+`OpenPanelSource {session, name}` opens a source file in the user's editor (the canvas "Open source" entry). It uses the same name check, the file must exist, and its real path must stay inside `panels/`. It does not use `OpenInEditor`, because that refuses files in hidden folders, and the Session Directory is in the hidden data dir.

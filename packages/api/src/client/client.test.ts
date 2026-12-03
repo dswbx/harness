@@ -172,6 +172,7 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    frontendRead: (a) => a.frontendRead("p"),
    panelSourceRead: (a) => a.panelSourceRead("n"),
    panelSourceWrite: (a) => a.panelSourceWrite("n.md", "c", ""),
+   openPanelSource: (a) => a.openPanelSource("n.md"),
    openInEditor: (a) => a.openInEditor(),
    getEditor: (a) => a.getEditor(),
    exportPlan: (a) => a.exportPlan("n", "# m", true),

@@ -632,6 +632,11 @@ account_id?: string | null } | { type: "ListMcpServers" } |
  */
 { type: "OpenInEditor"; session_id: string; path?: string | null; line?: number | null } | 
 /**
+ *  Opens a file-backed panel's source (ADR 0023) in the user's editor. `name` as for `PanelSourceRead`; the file
+ *  must exist. The Session Directory is in the hidden data dir, so this skips `OpenInEditor`'s hidden-folder check.
+ */
+{ type: "OpenPanelSource"; session_id: string; name: string } | 
+/**
  *  Writes `markdown` to `<Session dir>/plans/<name>.md` (`name` is cut to `[a-z0-9-]`) and returns the path
  *  (`PlanFile`). With `open_in_editor` it also opens that file in the user's editor.
  */

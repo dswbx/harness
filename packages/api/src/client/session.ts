@@ -164,6 +164,8 @@ export interface SessionApi {
    panelSourceWrite(name: string, content: string, baseHash?: string | null): Promise<string>;
    /** Calls back with the name of each panel source file that changed (once per burst of writes). */
    panelSourceChanged(onChange: (name: string) => void): Promise<Unsubscribe>;
+   /** Opens a panel source file (`name` relative to the Session's `panels/` folder) in the user's editor (Settings). */
+   openPanelSource(name: string): Promise<void>;
    /** Opens the Session's folder, or `path` in it at `line`, in the user's editor (Settings). */
    openInEditor(path?: string, line?: number): Promise<void>;
    /** Writes a plan's Markdown to a file Harness owns; returns its absolute path. Optionally opens it in the editor. */

@@ -43,6 +43,16 @@ pub fn source_path(dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
     crate::fsutil::resolve_below_via_ancestor(dir, &dir.join(name)).ok_or_else(|| crate::error::policy_denied(format!("source {name:?} is outside panels_dir")))
 }
 
+/// The real path of a source file that exists, for opening it in the user's editor: checked as
+/// `source_path` (relative, no `..`, a source file type, and after symbolic links still inside `dir`).
+pub fn existing_path(dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
+    let path = source_path(dir, name)?;
+    match std::fs::metadata(&path) {
+        Ok(m) if m.is_file() => Ok(path),
+        _ => Err(crate::error::not_found(format!("source {name:?} does not exist in panels_dir"))),
+    }
+}
+
 /// The directory entry a `source` name points to, for removing it: the name is checked and the
 /// folder it is in is resolved (it must be inside `dir`), but the entry itself is not, so a symbolic
 /// link stays the link and is not followed to its target.
@@ -191,6 +201,13 @@ mod tests {
         assert_eq!(read(&panels, "b.html").unwrap().0, "<p>b</p>");
         assert!(mtime_ms(&panels, "b.html").is_some());
         assert!(read(&panels, "missing.md").unwrap_err().to_string().contains("does not exist"));
+        std::fs::create_dir_all(panels.join("canvas")).unwrap();
+        std::fs::write(panels.join("canvas/x.html"), "<p>x</p>").unwrap();
+        assert_eq!(existing_path(&panels, "canvas/x.html").unwrap(), panels.canonicalize().unwrap().join("canvas/x.html"));
+        for bad in ["../x.html", "canvas/../../secret.md", "/etc/x.md", "link.md", "out/secret.md", "dangling.md", "canvas/missing.html", "sub"] {
+            assert!(existing_path(&panels, bad).is_err(), "{bad}");
+        }
+        assert!(existing_path(&panels, "canvas/missing.html").unwrap_err().to_string().contains("does not exist"));
         assert!(crate::fsutil::resolve_below_via_ancestor(&panels, &panels).is_none(), "the folder itself is not a file in it");
         assert!(crate::fsutil::resolve_below_via_ancestor(&panels, &d.path().join("secret.md")).is_none());
     }

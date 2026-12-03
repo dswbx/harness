@@ -372,10 +372,8 @@ export class Board {
    openSource = (id: string) => {
       const el = this.find(id);
       if (el?.type !== "note" && el?.type !== "html") return;
-      const abs = this.store.notes.get(el.path).abs;
-      if (!abs) return this.notify(`${el.path} is not read yet.`);
       this.store.api
-         .openInEditor(abs)
+         .openPanelSource(el.path)
          .catch((e) => this.notify(`Could not open ${el.path}: ${errText(e)}`));
    };
 

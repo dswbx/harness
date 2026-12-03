@@ -123,6 +123,16 @@ impl Harness {
         Ok(CommandResult::Ok)
     }
 
+    pub(in crate::host) async fn cmd_open_panel_source(&self, session_id: SessionId, name: String) -> anyhow::Result<CommandResult> {
+        let editor = crate::editor::load(&self.data_dir).ok_or_else(|| crate::error::invalid("choose an editor in Settings first"))?;
+        let dir = self.session(&session_id)?.panels_dir();
+        // Checked to be a file inside the Session's `panels/` folder, so `resolve` (which refuses hidden folders) does not apply.
+        let file = tokio::task::spawn_blocking(move || crate::panels::existing_path(&dir, &name)).await??;
+        let target = crate::editor::target(&editor, &file, None);
+        crate::editor::open(&target).await?;
+        Ok(CommandResult::Ok)
+    }
+
     pub(in crate::host) async fn cmd_export_plan(
         &self,
         session_id: SessionId,

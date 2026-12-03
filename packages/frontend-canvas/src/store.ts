@@ -40,7 +40,7 @@ type CanvasApi = Pick<
    | "panelSourceChanged"
    | "patchState"
    | "prompt"
-   | "openInEditor"
+   | "openPanelSource"
    | "terminalOpen"
    | "terminalClose"
    | "terminalList"
