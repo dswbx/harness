@@ -81,9 +81,9 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
                </div>
             </ScrollArea>
          ) : (
-            // Above the cover but without the pointer, except web links (`_blank`: they open outside the app; others
+            // Above the cover but without the pointer, except web links (they have a `target`: open outside the app; others
             // would navigate the app away). The rest of the note still drags and selects through the cover.
-            <div className="pointer-events-none relative z-10 h-full overflow-hidden px-1 [&_a[target=_blank]]:pointer-events-auto [&_a]:[-webkit-user-drag:none]">
+            <div className="pointer-events-none relative z-10 h-full overflow-hidden px-1 [&_a[target]]:pointer-events-auto [&_a]:[-webkit-user-drag:none]">
                {note.status === "ready" && !empty && (
                   <Markdown html breaks className="text-sm">
                      {note.content}
