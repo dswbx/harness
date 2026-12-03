@@ -23,7 +23,7 @@ Model (Excalidraw style, flat): optional `groups?: string[]` on every element, i
 
 Reuse `arrow` with `heads: "none"`: it is already a line (bend, label, binding). No schema change.
 
-- New tool `line` (key `L`) in Toolbar/uiState; `finishGesture` makes `makeArrow(..., { heads: "none" })`.
+- New tool `line` (key `N`; `L` is the area tool) in Toolbar/uiState; `finishGesture` makes `makeArrow(..., { heads: "none" })`.
 - StylePanel already edits heads, so line ↔ arrow is one toggle.
 - No binding: a line's ends are always points. The line tool skips the hit test; dragging a line end onto an element does not connect it (no drop-target highlight). Rule: `heads: "none"` + both ends points = line; toggling heads on a line keeps its point ends.
 
@@ -53,18 +53,18 @@ New element type `icon`: box, `name` (Lucide kebab name, e.g. `database`), `labe
 
 Shared: `ui.shift` tracked like `ui.space` (keydown/keyup/blur in `useBoardKeys`), read live by gestures and resizers.
 
-| Gesture | Shift does |
-|---|---|
-| Draw rect | square |
-| Draw ellipse | circle |
-| Draw line / arrow | angle snaps to 15° steps |
-| Draw brace | lock to pure vertical or horizontal span |
-| Draw icon | always square (Shift no-op) |
-| Resize rect / ellipse / brace / placeholder | keep aspect ratio (`keepAspectRatio={shift}`) |
-| Resize image | images: free resize by default, Shift keeps ratio (see question 1) |
-| Drag arrow/line end (point node) | 15° snap relative to the other end |
-| Move elements | lock to dominant axis (x or y) from drag start |
-| Group resize | keep ratio |
+| Gesture                                     | Shift does                                     |
+| ------------------------------------------- | ---------------------------------------------- |
+| Draw rect                                   | square                                         |
+| Draw ellipse                                | circle                                         |
+| Draw line / arrow                           | angle snaps to 15° steps                       |
+| Draw brace                                  | lock to pure vertical or horizontal span       |
+| Draw icon                                   | always square (Shift no-op)                    |
+| Resize rect / ellipse / brace / placeholder | keep aspect ratio (`keepAspectRatio={shift}`)  |
+| Resize image                                | keeps ratio by default; Shift resizes freely   |
+| Drag arrow/line end (point node)            | 15° snap relative to the other end             |
+| Move elements                               | lock to dominant axis (x or y) from drag start |
+| Group resize                                | keep ratio                                     |
 
 - Draw: in `finishGesture` and the live preview (`useBoardGestures`), constrain `b` before computing `box`/ends: `constrainBox(a, b)` and `snapAngle(a, b, 15)`, pure helpers in `doc/geometry.ts` with unit tests.
 - Resize: `NodeResizer keepAspectRatio` is read on each update in xyflow 13; verify, else wrap with `onResize` correction.
@@ -90,7 +90,7 @@ Shared: `ui.shift` tracked like `ui.space` (keydown/keyup/blur in `useBoardKeys`
 3. Groups (biggest: model, selection, overlay, ops, clipboard).
 4. Brace.
 5. Icons (picker + DynamicIcon).
-5b. Agent creates links, images, files (section 7), independent of the rest.
+   5b. Agent creates links, images, files (section 7), independent of the rest.
 6. Per step, not at the end: Agent path (ADR 0039), `instructions.md`, GLOSSARY, manifest, fixtures, preview check.
 
 Each step its own PR. 1+2 and 4 and 5 are independent; 3 touches selection, so do it before 4/5 or rebase them.
