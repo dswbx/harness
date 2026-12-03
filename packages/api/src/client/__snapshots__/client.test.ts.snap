@@ -385,6 +385,15 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "FrontendAddFiles",
     },
   ],
+  "frontendLinkPreview": [
+    {
+      "fresh": false,
+      "image_dir": "canvas/files",
+      "session_id": "s1",
+      "type": "FrontendLinkPreview",
+      "url": "https://example.test/",
+    },
+  ],
   "frontendList": [
     {
       "dir": undefined,

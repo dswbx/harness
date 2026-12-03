@@ -11,6 +11,7 @@ import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { HeadingNode } from "@lexical/rich-text";
 import { $createParagraphNode, $getRoot } from "lexical";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { registerLinkChips } from "../links/promptLinks";
 import { $caretToken, type CaretToken, registerAutoChip } from "../prRefs/promptPrRefs";
 import { usePrRefs } from "../prRefs/prRefs";
 import { CommandToken } from "./editor/CommandToken";
@@ -177,6 +178,8 @@ function Behavior(props: Props & { onUpdate(): void }) {
          }),
          // A typed PR ref followed by a space or punctuation becomes a chip once the PR is found.
          registerAutoChip(editor, () => refs.current),
+         // A typed, pasted or Entered bare URL becomes a link chip (PR URLs: PR chips, while those work).
+         registerLinkChips(editor, () => refs.current !== null),
          registerCodeHighlight(editor),
          registerPromptKeys(editor, () => p.current),
          // Without headings (a prompt), one pasted from a note becomes a paragraph: its `#` could not be sent.

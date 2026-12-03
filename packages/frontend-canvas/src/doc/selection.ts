@@ -1,4 +1,5 @@
 import { type AttachmentInput, baseName } from "@harness/api";
+import { linkLabel } from "./link";
 import {
    type ArrowEnd,
    boxOf,
@@ -43,6 +44,8 @@ export function elementText(el: CanvasElement): string {
          return el.title;
       case "terminal":
          return `Terminal ${el.terminalId}`;
+      case "link":
+         return el.preview?.title || linkLabel(el.url);
    }
 }
 
@@ -87,6 +90,7 @@ export function elementLines(doc: CanvasDoc, el: CanvasElement, tag?: string): s
    else if (text) lines.push(`- Name: ${quoted(text)}`);
    if (el.type === "note" || el.type === "image" || el.type === "file")
       lines.push(`- Path: \`${el.path}\``);
+   if (el.type === "link") lines.push(`- URL: ${el.url}`);
    lines.push(`- Bounds: ${areaText(boxOf(el))}`);
    if (isArrow(el)) {
       lines.push(`- From: ${endText(doc, el.from)}`, `- To: ${endText(doc, el.to)}`);

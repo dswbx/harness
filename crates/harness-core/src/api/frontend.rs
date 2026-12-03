@@ -77,6 +77,23 @@ pub struct AddedFile {
     pub natural_h: Option<u32>,
 }
 
+/// What a web page says about itself (`FrontendLinkPreview`): its Open Graph tags, else its
+/// `<title>`, meta description and icon. Text is plain (entities decoded, whitespace joined).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct LinkPreview {
+    /// The page's URL after redirects.
+    pub url: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub site_name: Option<String>,
+    /// The preview image's absolute URL (`og:image`).
+    pub image: Option<String>,
+    /// The page's icon, absolute (`<link rel="icon">`, else `/favicon.ico` of its origin).
+    pub favicon: Option<String>,
+    /// The preview image copied into the Session (`FrontendLinkPreview::image_dir`).
+    pub image_file: Option<AddedFile>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct FrontendImage {
     pub mime: String,

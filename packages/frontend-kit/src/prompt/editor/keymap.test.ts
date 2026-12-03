@@ -243,7 +243,11 @@ describe("paste a URL over selected text", () => {
       expect(md(editor)).toBe("hello [world](https://example.com/a?b=1)");
    });
    it("replaces a selected URL with the pasted one", () => {
-      const { editor } = setup("fetch https://api.x/v1", select(6, 22));
+      // A URL in imported Markdown becomes a link chip: set it as plain text, as typed before it turns.
+      const { editor } = setup("fetch", () => {
+         const t = $getRoot().getFirstDescendant();
+         if ($isTextNode(t)) t.setTextContent("fetch https://api.x/v1").select(6, 22);
+      });
       paste(editor, "https://api.x/v2");
       expect(md(editor)).toBe("fetch https://api.x/v2");
    });

@@ -137,7 +137,38 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
 
 /// `request_restart`, not `restart`: from a command (main thread) `restart` exits at once and skips
 /// `RunEvent::Exit`, where the window-state plugin saves the window size and position.
+///
+/// macOS: Tauri's restart runs `open -n Harness.app` while this process still runs. Two
+/// instances run for a moment, so the Dock gives the new one its own tile, apart from the pinned
+/// one, and keeps it there. Instead a detached helper waits for this process to end, then opens
+/// the bundle. One instance at a time, so the new one shows in the pinned tile.
 #[tauri::command]
 pub fn update_restart(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = tauri::process::current_binary(&app.env()).ok().as_deref().and_then(crate::cli::app_bundle) {
+        match relaunch_after_exit(&bundle) {
+            Ok(()) => return app.exit(0),
+            Err(e) => tracing::warn!("cannot start the relaunch helper ({e}), restarting the Tauri way"),
+        }
+    }
     app.request_restart();
+}
+
+/// Starts `sh` in its own process group, so it lives on when this process exits. It waits up to
+/// 60 s (longer than the shutdown bound) for this pid to end, then runs `open <bundle>`. No `-n`:
+/// with this instance gone, LaunchServices starts a new one in the pinned Dock tile.
+#[cfg(target_os = "macos")]
+fn relaunch_after_exit(bundle: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const SCRIPT: &str = r#"i=0; while kill -0 "$1" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i+1)); done; exec /usr/bin/open "$2""#;
+    Command::new("/bin/sh")
+        .args(["-c", SCRIPT, "sh", &std::process::id().to_string()])
+        .arg(bundle)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map(drop)
 }

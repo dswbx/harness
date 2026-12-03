@@ -3,7 +3,7 @@ import { CommandError } from "../../errors";
 import { MOCK_PANEL_SOURCES } from "../fixtures/panels";
 import { mockHash } from "../fixtures/shared";
 import type { MockTransport } from "../mock";
-import type { Handlers } from "./types";
+import type { Handler, Handlers } from "./types";
 
 /** The input of the live `render_ui` item `id` in a mock Session, like the core's projection. */
 const liveItem = (mock: MockTransport, sessionId: string, id: string): Record<string, unknown> => {
@@ -34,6 +34,9 @@ const CANVAS_IMAGE: Record<string, string> = {
    "image/webp": "webp",
 };
 const MB = 1024 * 1024;
+/** A small made-up preview image (16x8 PNG) for `FrontendLinkPreview`. */
+const MOCK_PREVIEW_PNG =
+   "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAA8ElEQVR42g3Loc6GEQCA0f8SNdtXTLEpptgUU2yaqImaqInKM1f1v6efv59AC6zAC6IgC6qgCbpgCKZgCbbgCK7gCf5+Ei2xEi+JkiypkibpkiGZkiXZkiO5kie/oNAKq/CKqMiKqmiKrhiKqViKrTiKq3jqCwZtsAZviIZsqIZm6IZhmIZl2IZjuIZnvuDQDuvwjujIjupoju4YjulYju04jut47gsBHbABH4iBHKiBFuiBEZiBFdiBE7iBF76Q0Amb8ImYyImaaImeGImZWImdOImbeOkLBV2wBV+IhVyohVbohVGYhVXYhVO4hVf4B0fg4gFwXiR0AAAAAElFTkSuQmCC";
 
 const mimeOf = (name: string): string => {
    const ext = name.split(".").pop()?.toLowerCase() ?? "";
@@ -94,6 +97,56 @@ const inAddedArea = (rel: string) => {
       parts.every((p) => p && p !== "." && p !== "..") &&
       !["tools", "files"].includes(parts[0]!)
    );
+};
+
+const addFiles: Handler<"FrontendAddFiles"> = async (mock, cmd) => {
+   mock.session(cmd.session_id);
+   const dir = cmd.dir.replace(/^\/+|\/+$/g, "");
+   if (!inAddedArea(dir))
+      throw new CommandError("invalid", `"${dir}" is not a folder a Frontend can add files to`);
+   if (cmd.files.length === 0) throw new CommandError("invalid", "no files");
+   // Checked first, like the core: one refused file refuses all.
+   const checked = cmd.files.map((f) => {
+      const [name, given, data] =
+         f.type === "data"
+            ? [f.name, f.mime, f.data]
+            : [f.path.split("/").pop() || "file", mimeOf(f.path), ""];
+      const mime = !given || given === "application/octet-stream" ? mimeOf(name) : given;
+      const size = f.type === "data" ? b64Size(data) : 1024;
+      const [max, what] = CANVAS_IMAGE[mime] ? [20 * MB, "images"] : [100 * MB, "files"];
+      if (size > max)
+         throw new CommandError(
+            "invalid",
+            `${name} is too large: ${what} can be at most ${max / MB} MB`,
+         );
+      return { name, mime, data, size };
+   });
+   const files = [];
+   for (const { name, mime, data, size } of checked) {
+      let safe = (name.split(/[\\/]/).pop() ?? name)
+         .replace(/[^A-Za-z0-9._-]/g, "_")
+         .replace(/^\.+/, "");
+      if (!safe) safe = "attachment";
+      const ext = CANVAS_IMAGE[mime];
+      if (ext && mimeOf(safe) !== mime) safe = `${safe}.${ext}`;
+      const dot = safe.lastIndexOf(".");
+      const [stem, suffix] = dot > 0 ? [safe.slice(0, dot), safe.slice(dot)] : [safe, ""];
+      let stored = safe;
+      for (let n = 2; mock.addedFiles.has(`${cmd.session_id}/${dir}/${stored}`); n++)
+         stored = `${stem}-${n}${suffix}`;
+      const path = `${dir}/${stored}`;
+      mock.addedFiles.set(`${cmd.session_id}/${path}`, { mime, data });
+      const dims = ext ? await imageSize(mime, data) : null;
+      files.push({
+         path,
+         name,
+         size,
+         mime,
+         natural_w: dims?.[0] ?? null,
+         natural_h: dims?.[1] ?? null,
+      });
+   }
+   return { type: "AddedFiles", files };
 };
 
 export const frontendFilesHandlers = {
@@ -199,54 +252,48 @@ export const frontendFilesHandlers = {
       mock.writeFrontendFile(cmd.session_id, cmd.path, cmd.content);
       return { type: "FileHash", hash: mockHash(cmd.content) };
    },
-   FrontendAddFiles: async (mock, cmd) => {
+   FrontendAddFiles: addFiles,
+   // Made-up pages: a URL with "fail" in it cannot be read, one with "plain" has no image.
+   FrontendLinkPreview: async (mock, cmd) => {
       mock.session(cmd.session_id);
-      const dir = cmd.dir.replace(/^\/+|\/+$/g, "");
-      if (!inAddedArea(dir))
-         throw new CommandError("invalid", `"${dir}" is not a folder a Frontend can add files to`);
-      if (cmd.files.length === 0) throw new CommandError("invalid", "no files");
-      // Checked first, like the core: one refused file refuses all.
-      const checked = cmd.files.map((f) => {
-         const [name, given, data] =
-            f.type === "data"
-               ? [f.name, f.mime, f.data]
-               : [f.path.split("/").pop() || "file", mimeOf(f.path), ""];
-         const mime = !given || given === "application/octet-stream" ? mimeOf(name) : given;
-         const size = f.type === "data" ? b64Size(data) : 1024;
-         const [max, what] = CANVAS_IMAGE[mime] ? [20 * MB, "images"] : [100 * MB, "files"];
-         if (size > max)
-            throw new CommandError(
-               "invalid",
-               `${name} is too large: ${what} can be at most ${max / MB} MB`,
-            );
-         return { name, mime, data, size };
-      });
-      const files = [];
-      for (const { name, mime, data, size } of checked) {
-         let safe = (name.split(/[\\/]/).pop() ?? name)
-            .replace(/[^A-Za-z0-9._-]/g, "_")
-            .replace(/^\.+/, "");
-         if (!safe) safe = "attachment";
-         const ext = CANVAS_IMAGE[mime];
-         if (ext && mimeOf(safe) !== mime) safe = `${safe}.${ext}`;
-         const dot = safe.lastIndexOf(".");
-         const [stem, suffix] = dot > 0 ? [safe.slice(0, dot), safe.slice(dot)] : [safe, ""];
-         let stored = safe;
-         for (let n = 2; mock.addedFiles.has(`${cmd.session_id}/${dir}/${stored}`); n++)
-            stored = `${stem}-${n}${suffix}`;
-         const path = `${dir}/${stored}`;
-         mock.addedFiles.set(`${cmd.session_id}/${path}`, { mime, data });
-         const dims = ext ? await imageSize(mime, data) : null;
-         files.push({
-            path,
-            name,
-            size,
-            mime,
-            natural_w: dims?.[0] ?? null,
-            natural_h: dims?.[1] ?? null,
-         });
+      let u: URL;
+      try {
+         u = new URL(cmd.url);
+      } catch {
+         throw new CommandError("invalid", `${cmd.url} is not a URL`);
       }
-      return { type: "AddedFiles", files };
+      if (cmd.url.includes("fail"))
+         throw new CommandError("unavailable", `could not read ${cmd.url}: HTTP 404`);
+      const host = u.hostname.replace(/^www\./, "");
+      const words = u.pathname.split(/[/_-]+/).filter(Boolean);
+      const title = words.length
+         ? words.join(" ").replace(/^./, (c) => c.toUpperCase())
+         : `${host} home`;
+      const withImage = !cmd.url.includes("plain");
+      let image_file = null;
+      if (withImage && cmd.image_dir) {
+         const r = await addFiles(mock, {
+            type: "FrontendAddFiles",
+            session_id: cmd.session_id,
+            dir: cmd.image_dir,
+            files: [
+               { type: "data", name: "preview.png", mime: "image/png", data: MOCK_PREVIEW_PNG },
+            ],
+         });
+         image_file = r.type === "AddedFiles" ? (r.files[0] ?? null) : null;
+      }
+      return {
+         type: "LinkPreview",
+         preview: {
+            url: u.href,
+            title,
+            description: `A made-up page on ${host} for the browser mock. Its text is long enough to wrap onto a second line in a card.`,
+            site_name: host,
+            image: withImage ? `https://${u.host}/preview.png` : null,
+            favicon: null,
+            image_file,
+         },
+      };
    },
    FrontendOpenFile: (mock, cmd) => {
       const key = `${cmd.session_id}/${cmd.path}`;

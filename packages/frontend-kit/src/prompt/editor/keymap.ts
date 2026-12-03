@@ -3,6 +3,7 @@ import { $toggleLink } from "@lexical/link";
 import { $isListItemNode } from "@lexical/list";
 import { $isQuoteNode } from "@lexical/rich-text";
 import {
+   $addUpdateTag,
    $getSelection,
    $isParagraphNode,
    $isRangeSelection,
@@ -23,6 +24,7 @@ import {
    type LexicalNode,
    OUTDENT_CONTENT_COMMAND,
    PASTE_COMMAND,
+   PASTE_TAG,
 } from "lexical";
 import { $unchip } from "../../prRefs/promptPrRefs";
 import {
@@ -76,7 +78,7 @@ export function registerPromptKeys(
       return true;
    };
    const offs = [
-      // Backspace/Delete next to a chip (or on a selected one) turns it back into the text the user typed.
+      // Backspace/Delete next to a chip (or on a selected one) turns it back into the text the user typed (a link chip: its URL).
       ...(
          [
             [KEY_BACKSPACE_COMMAND, "backward"],
@@ -199,6 +201,8 @@ export function registerPromptKeys(
                $toggleLink(url);
                return true;
             }
+            // Pasted refs and URLs become chips (`registerAutoChip`, `registerLinkChips`).
+            $addUpdateTag(PASTE_TAG);
             if (single) sel.insertText(t.trim().replace(/\s*[\r\n]+\s*/g, " "));
             else $insertPlainText(t);
             return true;

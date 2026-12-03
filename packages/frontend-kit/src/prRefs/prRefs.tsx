@@ -9,6 +9,7 @@ import {
    type PrSearch,
    type PrStore,
    parsePrKey,
+   prUrlSuffix,
    repoName,
    type SessionApi,
    usePr,
@@ -26,7 +27,8 @@ import {
    useState,
 } from "react";
 import { formatRelativeTime, useNow } from "../lib/time";
-import { chipClick, chipOpen, chipPopover, closedChip } from "./prChip";
+import { LinkChip } from "../links/LinkChip";
+import { chipClick, chipIcon, chipLook, chipOpen, chipPopover, closedChip } from "./prChip";
 import { prStateVisual } from "./prState";
 
 /** `me`: the `gh` user (their PRs come first in the `#` menu). */
@@ -66,15 +68,16 @@ export function PrRefProvider({
 const OPEN_DELAY = 300;
 /** Time to move the mouse from the chip into its popover. */
 const CLOSE_DELAY = 300;
-const iconCls = "mr-[3px] inline size-[13px] align-[-1px]";
 
 /** A PR ref (`data-pr-ref` from `rehypePrRefs`): a state chip linking to the PR with a popover on hover/focus; plain
- * `raw` text when the PR does not exist or can't be looked up. */
-export function PrChip({ refKey, raw }: { refKey: string; raw: string }) {
+ * `raw` text when the PR does not exist or can't be looked up (a link chip when the ref is a URL, `url`). */
+export function PrChip({ refKey, raw, url }: { refKey: string; raw: string; url?: string }) {
    const refs = usePrRefs();
    const key = useMemo(() => parsePrKey(refKey), [refKey]);
-   if (!refs || !key) return <>{raw}</>;
-   return <PrChipView refs={refs} prKey={key} raw={raw} text={displayRef(key, refs.ctx)} />;
+   if (!refs || !key) return url ? <LinkChip url={url} /> : raw;
+   return (
+      <PrChipView refs={refs} prKey={key} raw={raw} url={url} text={displayRef(key, refs.ctx)} />
+   );
 }
 
 /** Registers an Esc handler with the prompt editor (before its other Esc handling); `handle` returns true when it closed something. */
@@ -85,17 +88,21 @@ export type RegisterEscape = (handle: () => boolean) => () => void;
  * popover; Cmd/Ctrl+click opens the PR on GitHub. In messages a link (popover also on focus). In the prompt (`prompt`)
  * a plain span on a slightly lighter bg; `active` (caret next to it) shows the hover bg and opens the popover above;
  * `onEscape` lets Esc in the editor close the popover first; a click puts the caret on the clicked side (`onCaret`).
+ * `url`: the ref is a PR URL, maybe into the PR (a commit, a comment): the chip links there and shows what it points at
+ * after the ref (`#28 · 4459fa2`); the popover still shows the PR. A missing PR then shows as a link chip.
  */
 export function PrChipView({
    refs,
    prKey: key,
    raw,
+   url: exact,
    text,
    prompt,
 }: {
    refs: PrRefs;
    prKey: PrRefKey;
    raw: string;
+   url?: string | null;
    text: string;
    prompt?: {
       active: boolean;
@@ -132,10 +139,12 @@ export function PrChipView({
          }),
       [onEscape],
    );
-   if (entry.status === "missing" || entry.status === "unavailable") return <>{raw}</>;
+   if (entry.status === "missing" || entry.status === "unavailable")
+      return exact ? <LinkChip url={exact} prompt={prompt} /> : raw;
 
    const pr = entry.status === "found" ? entry.pr : null;
-   const url = pr?.url || `https://github.com/${repoName(key.repo)}/pull/${key.number}`;
+   const url = exact || pr?.url || `https://github.com/${repoName(key.repo)}/pull/${key.number}`;
+   const suffix = exact ? prUrlSuffix(exact) : null;
    const v = pr ? prStateVisual(pr.state, pr.checks) : null;
    const Icon = v?.Icon ?? CircleDashed;
    const hover = (on: boolean, ms: number) => {
@@ -171,10 +180,8 @@ export function PrChipView({
       if (pr) toggle(!prompt && e.detail === 0);
    };
    const cls = cn(
-      "inline rounded-[4px] px-[3px] whitespace-nowrap",
-      prompt
-         ? "cursor-pointer bg-foreground/7"
-         : "bg-foreground/6 text-inherit no-underline outline-none",
+      "inline",
+      chipLook(!!prompt),
       v?.hoverBg ?? "hover:bg-zinc-500/20 focus-visible:bg-zinc-500/20",
       (active || open) && (v?.activeBg ?? "bg-zinc-500/20"),
    );
@@ -182,10 +189,11 @@ export function PrChipView({
       <>
          <Icon
             strokeWidth={2.2}
-            className={cn(iconCls, v?.fg ?? "text-muted-foreground")}
+            className={cn(chipIcon, v?.fg ?? "text-muted-foreground")}
             aria-hidden
          />
          {text}
+         {suffix && <span className="text-[0.85em] text-muted-foreground">{` · ${suffix}`}</span>}
       </>
    );
    const chip = prompt ? (
@@ -246,7 +254,7 @@ export function PrChipView({
             onMouseEnter={() => hover(true, 0)}
             onMouseLeave={show.onMouseLeave}
          >
-            <PrPopover pr={pr} onOpen={() => (close(), openExternalUrl(url))} />
+            <PrPopover pr={pr} link={url} onOpen={() => (close(), openExternalUrl(url))} />
          </PopoverContent>
       </Popover>
    );
@@ -254,8 +262,9 @@ export function PrChipView({
 
 const Dot = () => <span aria-hidden>·</span>;
 
-/** A PR in three lines: state · repo #N · age / title / author · checks · +add −del · files; then its actions. */
-export function PrPopover({ pr, onOpen }: { pr: PrInfo; onOpen: () => void }) {
+/** A PR in three lines: state · repo #N · age / title / author · checks · +add −del · files; then its actions. `link`:
+ * what "Copy link" copies (the chip's exact URL), default the PR's. */
+export function PrPopover({ pr, link, onOpen }: { pr: PrInfo; link?: string; onOpen: () => void }) {
    const now = useNow();
    const v = prStateVisual(pr.state, pr.checks);
    const failing = pr.checks === "failing";
@@ -297,7 +306,7 @@ export function PrPopover({ pr, onOpen }: { pr: PrInfo; onOpen: () => void }) {
          <div className="-mx-1.5 mt-0.5 flex items-center gap-0.5">
             <Action icon={ExternalLink} label="Open on GitHub" onClick={onOpen} />
             <CopyAction
-               text={pr.url || `https://github.com/${repoName(pr.repo)}/pull/${pr.number}`}
+               text={link || pr.url || `https://github.com/${repoName(pr.repo)}/pull/${pr.number}`}
             />
          </div>
       </div>
