@@ -724,7 +724,9 @@ export function measuredOps(doc: CanvasDoc, sizes: Sizes): Op[] {
             ops.push({ op: "update", id: el.id, patch: b });
          continue;
       }
-      const m = sizes.get(el.id);
+      // Only a text sizes itself. Any other element is `w`×`h`: a `measured` that says otherwise
+      // (left by an earlier build) is brought back in line.
+      const m = el.type === "text" ? sizes.get(el.id) : el.measured && { w: el.w, h: el.h };
       if (!m) continue;
       const cur = el.measured ?? { w: el.w, h: el.h };
       if (!near(cur.w, m.w) || !near(cur.h, m.h))

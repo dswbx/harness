@@ -135,6 +135,19 @@ fn fd_path(_file: &std::fs::File) -> std::io::Result<PathBuf> {
     Err(std::io::Error::other("unsupported platform"))
 }
 
+/// Opens `path` for reading without blocking on a FIFO or device (reads of a regular file are not
+/// affected by the flag).
+fn open_nonblocking(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    o.open(path)
+}
+
 enum Source {
     Bytes(Vec<u8>),
     /// The file opened once by `check` (and verified); copied from this handle, never by path.
@@ -172,12 +185,12 @@ fn check(input: AttachmentInput, allowed: Option<&Allowed>) -> anyhow::Result<Pe
             (name, mime, bytes.len() as u64, Source::Bytes(bytes))
         }
         AttachmentInput::Path { path } => {
-            // Opening a FIFO or device would block: refuse non-files before opening (checked again
-            // on the open handle below).
+            // Opening a FIFO or device could block: refuse non-files before opening, and open
+            // without blocking (a FIFO swapped in meanwhile); the handle is checked again below.
             if std::fs::metadata(&path).is_ok_and(|m| !m.is_file()) {
                 return Err(crate::error::invalid(format!("{path} is not a file")));
             }
-            let file = std::fs::File::open(&path).map_err(|e| {
+            let file = open_nonblocking(Path::new(&path)).map_err(|e| {
                 let hint = allowed.map(|a| format!("; a source must be a file in {}", a.describe())).unwrap_or_default();
                 crate::error::invalid(format!("{path}: {e}{hint}"))
             })?;

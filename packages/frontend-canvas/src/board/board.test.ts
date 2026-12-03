@@ -185,7 +185,7 @@ describe("Board", () => {
 
 describe("measuredOps", () => {
    it("updates only what differs from the document", () => {
-      const r = { ...makeShape("rect", box, DEFAULT_STYLE), id: "r" };
+      const r = { ...makeShape("text", box, DEFAULT_STYLE), id: "r", w: 100, h: 80 };
       const a = {
          ...makeArrow({ x: 0, y: 200 }, { x: 100, y: 200 }, DEFAULT_STYLE),
          id: "a",
@@ -202,6 +202,17 @@ describe("measuredOps", () => {
       const moved = { ...doc, elements: [r, { ...a, to: { x: 100, y: 260 } }] };
       expect(measuredOps(moved, new Map())).toEqual([
          { op: "update", id: "a", patch: { x: 0, y: 200, w: 100, h: 60 } },
+      ]);
+   });
+
+   it("a non-text element is w×h: a size it once had is not written, a stale `measured` is healed", () => {
+      const r = { ...makeShape("rect", box, DEFAULT_STYLE), id: "r" };
+      const doc: CanvasDoc = { version: 1, elements: [r] };
+      // e.g. resized to 200, then undone: React Flow reported 200 once, the document is back.
+      expect(measuredOps(doc, new Map([["r", { w: 200, h: 200 }]]))).toEqual([]);
+      const stale: CanvasDoc = { version: 1, elements: [{ ...r, measured: { w: 200, h: 200 } }] };
+      expect(measuredOps(stale, new Map())).toEqual([
+         { op: "update", id: "r", patch: { measured: { w: r.w, h: r.h } } },
       ]);
    });
 });

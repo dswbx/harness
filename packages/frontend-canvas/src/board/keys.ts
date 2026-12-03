@@ -102,7 +102,7 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
    if (e.key === "Enter") return { kind: "edit" };
    if (e.key === "]") return { kind: "front" };
    if (e.key === "[") return { kind: "back" };
-   // I opens the icon picker; picking an icon starts the icon tool.
+   // I opens the icon picker; picking an icon puts it in the middle of the view.
    if (k === "i") return { kind: "iconPicker" };
    const tool = TOOL_KEYS[k];
    if (tool) return { kind: "tool", tool };

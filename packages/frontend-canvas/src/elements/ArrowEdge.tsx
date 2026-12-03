@@ -70,10 +70,14 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
             undoKey: key,
          });
       };
-      const up = (ev: PointerEvent) => {
+      const stop = () => {
          window.removeEventListener("pointermove", move);
          window.removeEventListener("pointerup", up);
+         window.removeEventListener("pointercancel", stop);
          board.ui.set({ hoverTarget: null });
+      };
+      const up = (ev: PointerEvent) => {
+         stop();
          swallowNextClick();
          if (which === "mid") return;
          const hit = binds ? hitTest(board.doc(), toFlow(ev), exclude, board.sizes) : null;
@@ -84,6 +88,8 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      // A cancelled pointer (the system took it) ends the drag where it is, without binding.
+      window.addEventListener("pointercancel", stop);
    };
 
    // Drag on the line itself moves it with the rest of the selection (React Flow drags nodes only).
@@ -113,13 +119,15 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
          done.x += dx;
          done.y += dy;
       };
-      const up = () => {
+      const up = (ev: PointerEvent) => {
          window.removeEventListener("pointermove", move);
          window.removeEventListener("pointerup", up);
-         if (key) swallowNextClick();
+         window.removeEventListener("pointercancel", up);
+         if (key && ev.type === "pointerup") swallowNextClick();
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
    };
 
    const handles = selected && single && !editing;

@@ -122,10 +122,22 @@ describe("arrow geometry", () => {
       close(g.a, 50, 50);
    });
 
-   it("uses measured sizes over the document's", () => {
+   it("a text uses its measured size over the document's; other elements are w×h", () => {
       const sizes = new Map([["r", { w: 200, h: 100 }]]);
-      expect(liveBox(doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 200, h: 100 });
-      const g = arrowGeo(doc, arrow({ element: "r" }, { element: "e" }), 2, sizes);
+      // A rect is drawn at exactly w×h: a size it once had (undone resize) is not used.
+      expect(liveBox(doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 100, h: 100 });
+      const e = doc.elements[0]!;
+      const t = {
+         ...(e as object),
+         type: "text",
+         text: "",
+         fontSize: 16,
+         weight: "normal",
+         align: "start",
+      } as CanvasElement;
+      const tdoc: CanvasDoc = { ...doc, elements: [t, ...doc.elements.slice(1)] };
+      expect(liveBox(t, sizes)).toEqual({ x: 0, y: 0, w: 200, h: 100 });
+      const g = arrowGeo(tdoc, arrow({ element: "r" }, { element: "e" }), 2, sizes);
       close(g.a, 206, 50);
    });
 
