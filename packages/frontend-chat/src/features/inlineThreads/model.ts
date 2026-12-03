@@ -4,11 +4,11 @@ import type { ChatState, PendingMessage, TextQuote } from "@harness/frontend-kit
 import {
    clearDraft,
    composerKey,
-   deliverPending,
    getDraft,
    getDraftAttachments,
    getReviewComments,
    parseReviewComments,
+   sendFirstMessage,
    setDraft,
    setReviewComments,
    withReviewComments,
@@ -244,14 +244,7 @@ export function useInlineThreads({
          }
          sentTo.current.set(draftId, thread_id);
          setStarted((m) => ({ ...m, [thread_id]: { itemId: draft.itemId, anchor } }));
-         const sent = deliverPending(
-            composerKey(sessionId, thread_id),
-            { ...item, prompt },
-            0,
-            () => api.prompt(prompt, attachments, thread_id),
-            // Its row says it was not sent, with Retry.
-            () => {},
-         );
+         const sent = sendFirstMessage(api, thread_id, prompt, attachments, { ...item, prompt });
          const key = composerKey(sessionId, draftId);
          clearDraft(key);
          setReviewComments(key, []);

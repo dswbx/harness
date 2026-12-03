@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { composerKey } from "../review/reviewComments";
 import { getPendingMessages, type PendingMessage } from "./pendingMessages";
-import { startSideThreadWith } from "./startSideThread";
+import { sendFirstMessage, startSideThreadWith } from "./startSideThread";
 
 const item: PendingMessage = {
    id: "m1",
@@ -59,5 +59,21 @@ describe("startSideThreadWith", () => {
          "no agent",
       );
       expect(api.prompt).not.toHaveBeenCalled();
+   });
+});
+
+describe("sendFirstMessage", () => {
+   it("shows the message in the started Thread's composer and sends it, with no ids when it has no line comments", async () => {
+      const api = fakeApi();
+      const quoteOnly = {
+         ...item,
+         id: "m2",
+         comments: item.comments.filter((c) => c.kind === "quote"),
+      };
+      const sent = sendFirstMessage(api, "t-7", "Why?", [], quoteOnly);
+      expect(getPendingMessages(composerKey("s-1", "t-7")).map((p) => p.id)).toEqual(["m2"]);
+      await sent;
+      expect(api.prompt).toHaveBeenCalledWith("Why?", [], "t-7");
+      expect(api.startSideThread).not.toHaveBeenCalled();
    });
 });
