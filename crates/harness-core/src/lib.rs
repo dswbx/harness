@@ -30,6 +30,7 @@ mod panels;
 pub mod permissions;
 mod persist;
 mod proc;
+pub mod search;
 pub mod session;
 pub mod shared;
 mod shell;

@@ -353,6 +353,16 @@ enum Parsed {
     Skipped,
 }
 
+/// One complete log line as an Event, through `upcast` like every read. `None` for a line that
+/// does not parse or whose kind this build does not know (`Unknown`). For readers beside the
+/// log (the Search Index), which never change it.
+pub(crate) fn parse_event(line: &[u8]) -> Option<Event> {
+    match parse_line(line) {
+        Parsed::Event(ev) if !matches!(ev.kind, EventKind::Unknown) => Some(ev),
+        _ => None,
+    }
+}
+
 fn parse_line(line: &[u8]) -> Parsed {
     // Fast path: the current schema parses as is.
     if let Ok(ev) = serde_json::from_slice::<Event>(line)
@@ -669,9 +679,10 @@ struct Writer {
 }
 
 impl Writer {
-    fn spawn(path: PathBuf, start_len: u64, start_seq: Option<u64>, health: Arc<Health>) -> anyhow::Result<Self> {
+    fn spawn(path: PathBuf, start_len: u64, start_seq: Option<u64>, health: Arc<Health>, notify: Notify) -> anyhow::Result<Self> {
         let (tx, rx) = mpsc::channel::<Job>();
-        let handle = std::thread::Builder::new().name("session-log-writer".into()).spawn(move || write_loop(&path, start_len, start_seq, &rx, &health))?;
+        let handle =
+            std::thread::Builder::new().name("session-log-writer".into()).spawn(move || write_loop(&path, start_len, start_seq, &rx, &health, &notify))?;
         Ok(Self { tx, handle: Some(handle) })
     }
 
@@ -772,7 +783,10 @@ fn last_byte(path: &Path, len: u64) -> std::io::Result<u8> {
     Ok(b[0])
 }
 
-fn write_loop(path: &Path, start_len: u64, start_seq: Option<u64>, rx: &Receiver<Job>, health: &Health) {
+/// The Search Index's notifier (set later, `set_notifier`) and the Session it signals for.
+type Notify = (SessionId, Arc<Mutex<Option<crate::search::Notifier>>>);
+
+fn write_loop(path: &Path, start_len: u64, start_seq: Option<u64>, rx: &Receiver<Job>, health: &Health, notify: &Notify) {
     let mut st = FileState::new(start_len);
     let mut last_seq = start_seq;
     for job in rx {
@@ -791,6 +805,10 @@ fn write_loop(path: &Path, start_len: u64, start_seq: Option<u64>, rx: &Receiver
                     Ok(()) => {
                         last_seq = Some(ev.seq);
                         health.ok();
+                        // After the line is in the file, so the index never reads before it lands.
+                        if let Some(n) = notify.1.lock().as_ref() {
+                            n.log(&notify.0);
+                        }
                     }
                     Err(e) => health.fail(format!("{e:#}"), true),
                 }
@@ -930,13 +948,22 @@ struct Inner {
     repaired: bool,
     /// `next_seq` at open: Events below it are from an earlier run.
     opened_next_seq: u64,
+    /// Told by the writer thread after each line it wrote, so the Search Index reads the new
+    /// lines. Never waits.
+    notifier: Arc<Mutex<Option<crate::search::Notifier>>>,
 }
 
 impl Inner {
     fn writer(&mut self) -> anyhow::Result<&Writer> {
         anyhow::ensure!(!self.closed, "the Session Log is closed");
         if self.writer.is_none() {
-            self.writer = Some(Writer::spawn(self.path.clone(), self.start_len, self.last_present, self.health.clone())?);
+            self.writer = Some(Writer::spawn(
+                self.path.clone(),
+                self.start_len,
+                self.last_present,
+                self.health.clone(),
+                (self.session_id.clone(), self.notifier.clone()),
+            )?);
         }
         self.writer.as_ref().ok_or_else(|| anyhow::anyhow!("no writer"))
     }
@@ -1109,6 +1136,7 @@ impl SessionLog {
                 closed: false,
                 repaired: read_only.is_some(),
                 opened_next_seq: next_seq,
+                notifier: Arc::default(),
             })),
             checkpointed_len: Mutex::new(checkpoint.map(|c| (c.byte_len, c.next_seq))),
             closed: AtomicBool::new(false),
@@ -1152,6 +1180,12 @@ impl SessionLog {
             kind: EventKind::AgentProcessState { state: ProcessState::Stopped, message: Some("app_restart".to_owned()) },
         };
         inner.write(event)
+    }
+
+    /// Tells the Search Index after each write (ADR 0037). The signal is dropped when its queue is
+    /// full; the index catches up from its own offset on the next one.
+    pub fn set_notifier(&self, notifier: crate::search::Notifier) {
+        *self.inner.lock().notifier.lock() = Some(notifier);
     }
 
     /// Leaves an earlier run's dangling Turns and permission requests as they are (an archived Session is not written to).
@@ -1597,6 +1631,23 @@ mod tests {
 
     fn open_in(dir: &Path) -> SessionLog {
         SessionLog::open("s".into(), &dir.join("log.jsonl")).unwrap()
+    }
+
+    #[test]
+    fn the_search_signal_comes_after_the_line_is_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = open_in(dir.path());
+        let (notifier, rx) = crate::search::Notifier::channel();
+        log.set_notifier(notifier);
+        for i in 0..20 {
+            let ev = log.append(None, err(&format!("line {i}"))).unwrap();
+            let signal = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(matches!(signal, crate::search::Signal::Log(ref id) if id == "s"));
+            // The indexer reads the file when signalled: the line must be complete by then.
+            let text = std::fs::read_to_string(dir.path().join("log.jsonl")).unwrap();
+            let last = text.strip_suffix('\n').and_then(|t| t.lines().last()).unwrap();
+            assert_eq!(parse_event(last.as_bytes()).map(|e| e.seq), Some(ev.seq));
+        }
     }
 
     fn line(seq: u64, kind: &str) -> String {

@@ -301,6 +301,8 @@ const table: Record<Command["type"], () => Command> = {
       session_id: S,
       path: "/mock/sessions/s1/attachments/note/a.png",
    }),
+   Search: () => ({ type: "Search", query: "port" }),
+   RebuildSearchIndex: () => ({ type: "RebuildSearchIndex" }),
 };
 
 describe("MockTransport handles every Command", () => {
@@ -393,5 +395,73 @@ describe("mock added files", () => {
          ),
       ).rejects.toThrow("b.png is too large: images can be at most 20 MB");
       expect([...mock.addedFiles.keys()].filter((k) => k.startsWith(`${S}/`))).toEqual([]);
+   });
+});
+
+describe("mock search", () => {
+   const mock = () => new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+   const search = async (m: MockTransport, cmd: Partial<Extract<Command, { type: "Search" }>>) => {
+      const r = await m.execute({ type: "Search", query: "", ...cmd });
+      if (r.type !== "SearchResults") throw new Error(r.type);
+      return r;
+   };
+   const slice = (text: string, [s, e]: [number, number]) => text.slice(s, e);
+
+   it("finds the port example: a title, messages, a panel and a live Terminal line", async () => {
+      const r = await search(mock(), { query: "port" });
+      const kinds = new Set(r.hits.map((h) => h.kind));
+      for (const k of ["session", "user_message", "agent_message", "panel", "terminal"] as const)
+         expect(kinds, k).toContain(k);
+      const title = r.hits.find((h) => h.kind === "session" && h.session_id === "mock-port-1")!;
+      expect(title.match).toBe("title");
+      expect(slice(title.title, title.title_ranges[0]!).toLowerCase()).toBe("port");
+      const msg = r.hits.find((h) => h.kind === "agent_message")!;
+      expect(msg.seq).toEqual(expect.any(Number));
+      expect(msg.title).not.toBe("");
+      expect(
+         msg.snippet_ranges.every((rg) => slice(msg.snippet, rg).toLowerCase() === "port"),
+      ).toBe(true);
+      expect(r.counts.find((c) => c.kind === "agent_message")!.count).toBeGreaterThanOrEqual(2);
+      expect(r.index).toEqual({ type: "Ready" });
+   });
+
+   it("needs every word, collapses per Session and kind, and expands with a session filter", async () => {
+      const m = mock();
+      const r = await search(m, { query: "eaddrinuse 5173", scopes: ["live"] });
+      expect(r.hits).toHaveLength(1);
+      const t = r.hits[0]!;
+      expect(t.live).toEqual({ type: "Terminal", terminal_id: 1 });
+      expect(t.snippet_ranges.map((rg) => slice(t.snippet, rg))).toEqual(["EADDRINUSE", "5173"]);
+      const collapsed = await search(m, { query: "port", scopes: ["messages"] });
+      const one = collapsed.hits.filter(
+         (h) => h.session_id === "mock-port-1" && h.kind === "agent_message",
+      );
+      expect(one).toHaveLength(1);
+      expect(one[0]!.more_in_session).toBeGreaterThan(0);
+      const all = await search(m, {
+         query: "port",
+         scopes: ["messages"],
+         filters: { session_id: "mock-port-1" },
+      });
+      expect(all.hits.filter((h) => h.kind === "agent_message").length).toBe(
+         one[0]!.more_in_session + 1,
+      );
+   });
+
+   it("hides archived Sessions unless asked, and answers Indexing once after a rebuild", async () => {
+      const m = mock();
+      m.session("mock-port-2").archived = true;
+      expect((await search(m, { query: "vite" })).hits).toEqual([]);
+      const r = await search(m, { query: "vite", filters: { include_archived: true } });
+      expect(r.hits.length).toBeGreaterThan(0);
+      await m.execute({ type: "RebuildSearchIndex" });
+      expect((await search(m, { query: "vite" })).index).toEqual({
+         type: "Indexing",
+         done: 3,
+         total: 8,
+      });
+      await search(m, { query: "vite" });
+      expect((await search(m, { query: "vite" })).index).toEqual({ type: "Ready" });
+      expect((await search(m, { query: "  " })).hits).toEqual([]);
    });
 });

@@ -1,0 +1,377 @@
+//! The index database: schema, open (with rebuild on a version change and move-aside when
+//! broken) and the writes the indexer makes.
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+use super::extract::{self, Kind};
+
+/// A different value in `meta` (newer or older build) drops and rebuilds the index. No migrations:
+/// the index is a cache.
+/// 3: U+0001 and U+0002 (the query's hit markers) are removed from stored text.
+pub const SCHEMA_VERSION: &str = "3";
+/// Larger pages than the 4 KiB default: message rows (about 1 KB of text each) waste less space.
+const PAGE_SIZE: i64 = 8192;
+pub const FILE: &str = "index.sqlite";
+
+const SCHEMA: &str = r#"
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE sources(session_id TEXT PRIMARY KEY, byte_offset INTEGER NOT NULL, indexed_seq INTEGER, open_runs TEXT);
+CREATE TABLE files(key TEXT PRIMARY KEY, mtime_ms INTEGER, size INTEGER);
+CREATE TABLE docs(id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, kind TEXT NOT NULL,
+  session_id TEXT, thread_id TEXT, seq INTEGER, path TEXT, ts_ms INTEGER,
+  folder TEXT, archived INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '');
+CREATE INDEX docs_session ON docs(session_id, kind);
+CREATE VIRTUAL TABLE docs_fts USING fts5(title, body, content='docs', content_rowid='id',
+  tokenize="unicode61 remove_diacritics 2", prefix='3');
+-- Rows written in the open transaction and not yet in docs_fts: `commit` adds them in one
+-- statement. FTS5 flushes its pending terms into a new segment at the start of every statement
+-- in a transaction, so one docs_fts write per row made one small segment (and merges) per row.
+CREATE TABLE fts_pending(id INTEGER PRIMARY KEY);
+CREATE TRIGGER docs_ai AFTER INSERT ON docs BEGIN
+  INSERT OR IGNORE INTO fts_pending(id) VALUES (new.id);
+END;
+CREATE TRIGGER docs_ad AFTER DELETE ON docs BEGIN
+  INSERT INTO docs_fts(docs_fts, rowid, title, body) SELECT 'delete', old.id, old.title, old.body
+    WHERE NOT EXISTS (SELECT 1 FROM fts_pending WHERE id = old.id);
+  DELETE FROM fts_pending WHERE id = old.id;
+END;
+CREATE TRIGGER docs_au AFTER UPDATE OF title, body ON docs WHEN NOT EXISTS (SELECT 1 FROM fts_pending WHERE id = old.id) BEGIN
+  INSERT INTO docs_fts(docs_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  INSERT INTO fts_pending(id) VALUES (new.id);
+END;
+"#;
+
+const DROP: &str = r#"
+DROP TRIGGER IF EXISTS docs_ai; DROP TRIGGER IF EXISTS docs_ad; DROP TRIGGER IF EXISTS docs_au;
+DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS fts_pending; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS files;
+DROP TABLE IF EXISTS sources; DROP TABLE IF EXISTS meta;
+"#;
+
+pub fn path(dir: &Path) -> PathBuf {
+    dir.join(FILE)
+}
+
+pub fn session_key(session_id: &str) -> String {
+    format!("s:{session_id}")
+}
+
+pub fn message_key(session_id: &str, seq: u64) -> String {
+    format!("m:{session_id}:{seq}")
+}
+
+pub fn panel_key(session_id: &str, name: &str) -> String {
+    format!("p:{session_id}/{name}")
+}
+
+pub fn shared_key(id: &str) -> String {
+    format!("a:{id}")
+}
+
+pub fn task_key(id: &str) -> String {
+    format!("t:{id}")
+}
+
+/// Opens the index in `dir` (made when missing) for writing. A file that does not open or fails
+/// `quick_check` is moved aside (`index.sqlite.broken-<ts>`, one kept) and a new one made. A
+/// schema of another version is dropped and made again.
+pub fn open(dir: &Path) -> anyhow::Result<Connection> {
+    std::fs::create_dir_all(dir)?;
+    let file = path(dir);
+    match try_open(&file) {
+        Ok(c) => Ok(c),
+        Err(e) => {
+            tracing::warn!("search index {} is broken ({e:#}); moving it aside and rebuilding", file.display());
+            move_aside(&file)?;
+            try_open(&file)
+        }
+    }
+}
+
+fn try_open(file: &Path) -> anyhow::Result<Connection> {
+    let existed = file.exists();
+    let conn = Connection::open(file)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    // Only takes effect on a new file (before WAL mode is set).
+    conn.pragma_update(None, "page_size", PAGE_SIZE)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    // A large batch grows the WAL past the checkpoint size: cut it back after the checkpoint.
+    conn.pragma_update(None, "journal_size_limit", 4 << 20)?;
+    // 8 MB page cache (negative: KiB).
+    conn.pragma_update(None, "cache_size", -8192)?;
+    if existed {
+        let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        anyhow::ensure!(check == "ok", "quick_check: {check}");
+    }
+    let version: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0)).optional().unwrap_or(None);
+    if version.as_deref() != Some(SCHEMA_VERSION) {
+        if existed {
+            // Another version: start from a new file (frees the old pages, takes the page size).
+            drop(conn);
+            remove(file);
+            anyhow::ensure!(!file.exists(), "could not remove {}", file.display());
+            return try_open(file);
+        }
+        recreate(&conn)?;
+    }
+    Ok(conn)
+}
+
+/// Removes the index file and its WAL files.
+fn remove(file: &Path) {
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let _ = std::fs::remove_file(file);
+    for ext in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(file.with_file_name(format!("{name}{ext}")));
+    }
+}
+
+/// A connection for queries beside the writer (WAL lets them run at the same time).
+pub fn open_reader(dir: &Path) -> anyhow::Result<Connection> {
+    let conn = Connection::open(path(dir))?;
+    conn.busy_timeout(std::time::Duration::from_secs(2))?;
+    conn.pragma_update(None, "cache_size", -8192)?;
+    // Reads through a memory map: no copy into the page cache per query. The file is only ever
+    // renamed or removed, never truncated, under a reader.
+    conn.pragma_update(None, "mmap_size", 256i64 << 20)?;
+    conn.pragma_update(None, "query_only", true)?;
+    Ok(conn)
+}
+
+/// Drops every table and makes the schema again, in one transaction.
+pub fn recreate(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute_batch(&format!("BEGIN; {DROP} {SCHEMA} INSERT INTO meta(key, value) VALUES ('schema_version', '{SCHEMA_VERSION}'); COMMIT;"))?;
+    Ok(())
+}
+
+/// Renames a broken index to `index.sqlite.broken-<ts>` (removing an older copy) and removes its
+/// WAL files.
+pub fn move_aside(file: &Path) -> anyhow::Result<()> {
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let prefix = format!("{name}.broken-");
+    if let Some(dir) = file.parent() {
+        for entry in std::fs::read_dir(dir)?.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    if file.exists() {
+        std::fs::rename(file, file.with_file_name(format!("{prefix}{}", crate::log::now_ms())))?;
+    }
+    for ext in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(file.with_file_name(format!("{name}{ext}")));
+    }
+    Ok(())
+}
+
+/// One document row.
+pub struct Doc<'a> {
+    pub key: &'a str,
+    pub kind: Kind,
+    pub session_id: Option<&'a str>,
+    pub thread_id: Option<&'a str>,
+    pub seq: Option<u64>,
+    pub path: Option<&'a str>,
+    pub ts_ms: i64,
+    pub folder: Option<&'a str>,
+    pub archived: bool,
+    pub title: &'a str,
+    pub body: &'a str,
+}
+
+/// Adds the rows written in `tx` to docs_fts, then commits. Every write transaction ends here.
+pub fn commit(tx: Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "INSERT INTO docs_fts(rowid, title, body) SELECT d.id, d.title, d.body FROM fts_pending p JOIN docs d ON d.id = p.id; DELETE FROM fts_pending;",
+    )?;
+    tx.commit()
+}
+
+pub fn upsert(tx: &Transaction, d: &Doc) -> rusqlite::Result<()> {
+    tx.prepare_cached(
+        "INSERT INTO docs(key, kind, session_id, thread_id, seq, path, ts_ms, folder, archived, title, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+         ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, session_id = excluded.session_id, thread_id = excluded.thread_id, seq = excluded.seq, \
+         path = excluded.path, ts_ms = excluded.ts_ms, folder = excluded.folder, archived = excluded.archived, title = excluded.title, body = excluded.body",
+    )?
+    .execute(params![
+        d.key,
+        d.kind.as_str(),
+        d.session_id,
+        d.thread_id,
+        d.seq.map(|s| s as i64),
+        d.path,
+        d.ts_ms,
+        d.folder,
+        d.archived,
+        extract::clean(d.title),
+        extract::clean(d.body)
+    ])?;
+    Ok(())
+}
+
+pub fn append_body(tx: &Transaction, key: &str, text: &str) -> rusqlite::Result<()> {
+    tx.prepare_cached("UPDATE docs SET body = body || ?2 WHERE key = ?1")?.execute(params![key, extract::clean(text)])?;
+    Ok(())
+}
+
+pub fn delete_doc(tx: &Transaction, key: &str) -> rusqlite::Result<()> {
+    tx.prepare_cached("DELETE FROM docs WHERE key = ?1")?.execute([key])?;
+    Ok(())
+}
+
+/// Where the indexer is in a Session's log.
+#[derive(Debug, Default, Clone)]
+pub struct Source {
+    pub byte_offset: u64,
+    pub indexed_seq: Option<u64>,
+    pub runs: super::extract::Runs,
+}
+
+pub fn source(conn: &Connection, session_id: &str) -> rusqlite::Result<Source> {
+    let row: Option<(i64, Option<i64>, Option<String>)> = conn
+        .query_row("SELECT byte_offset, indexed_seq, open_runs FROM sources WHERE session_id = ?1", [session_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?;
+    Ok(row.map_or_else(Source::default, |(o, s, runs)| Source {
+        byte_offset: o.max(0) as u64,
+        indexed_seq: s.map(|s| s as u64),
+        runs: runs.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default(),
+    }))
+}
+
+pub fn set_source(tx: &Transaction, session_id: &str, s: &Source) -> rusqlite::Result<()> {
+    let runs = serde_json::to_string(&s.runs).unwrap_or_else(|_| "{}".into());
+    tx.prepare_cached(
+        "INSERT INTO sources(session_id, byte_offset, indexed_seq, open_runs) VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT(session_id) DO UPDATE SET byte_offset = excluded.byte_offset, indexed_seq = excluded.indexed_seq, open_runs = excluded.open_runs",
+    )?
+    .execute(params![session_id, s.byte_offset as i64, s.indexed_seq.map(|x| x as i64), runs])?;
+    Ok(())
+}
+
+/// Removes a Session's message rows and read offset (its log was replaced: read again from 0).
+pub fn reset_log(tx: &Transaction, session_id: &str) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM docs WHERE session_id = ?1 AND kind IN ('user_message', 'agent_message')", [session_id])?;
+    tx.execute("DELETE FROM sources WHERE session_id = ?1", [session_id])?;
+    Ok(())
+}
+
+/// Removes everything of a Session.
+pub fn forget(tx: &Transaction, session_id: &str) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM docs WHERE session_id = ?1", [session_id])?;
+    tx.execute("DELETE FROM sources WHERE session_id = ?1", [session_id])?;
+    let prefix = panel_key(session_id, "");
+    tx.execute("DELETE FROM files WHERE substr(key, 1, length(?1)) = ?1", [&prefix])?;
+    Ok(())
+}
+
+/// `(mtime_ms, size)` stored for a file key.
+pub fn file_version(conn: &Connection, key: &str) -> rusqlite::Result<Option<(i64, i64)>> {
+    conn.prepare_cached("SELECT mtime_ms, size FROM files WHERE key = ?1")?.query_row([key], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+}
+
+pub fn set_file(tx: &Transaction, key: &str, mtime_ms: i64, size: i64) -> rusqlite::Result<()> {
+    tx.prepare_cached(
+        "INSERT INTO files(key, mtime_ms, size) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET mtime_ms = excluded.mtime_ms, size = excluded.size",
+    )?
+    .execute(params![key, mtime_ms, size])?;
+    Ok(())
+}
+
+/// File keys that start with `prefix`.
+pub fn file_keys(conn: &Connection, prefix: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached("SELECT key FROM files WHERE substr(key, 1, length(?1)) = ?1")?;
+    stmt.query_map([prefix], |r| r.get(0))?.collect()
+}
+
+pub fn delete_file(tx: &Transaction, key: &str) -> rusqlite::Result<()> {
+    tx.prepare_cached("DELETE FROM files WHERE key = ?1")?.execute([key])?;
+    delete_doc(tx, key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_files_use_the_larger_page_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(dir.path()).unwrap();
+        let n: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, PAGE_SIZE);
+    }
+
+    #[test]
+    fn a_schema_of_another_version_is_rebuilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(dir.path()).unwrap();
+        conn.execute("INSERT INTO docs(key, kind, title) VALUES ('s:x', 'session', 'old')", []).unwrap();
+        conn.execute("UPDATE meta SET value = '0' WHERE key = 'schema_version'", []).unwrap();
+        drop(conn);
+        let conn = open(dir.path()).unwrap();
+        let n: i64 = conn.query_row("SELECT count(*) FROM docs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+        let v: String = conn.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_corrupt_file_is_moved_aside_and_one_copy_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            std::fs::write(path(dir.path()), b"this is not a database, just made-up bytes of text").unwrap();
+            let conn = open(dir.path()).unwrap();
+            let n: i64 = conn.query_row("SELECT count(*) FROM docs", [], |r| r.get(0)).unwrap();
+            assert_eq!(n, 0);
+            drop(conn);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let broken: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".broken-")).collect();
+        assert_eq!(broken.len(), 1);
+    }
+
+    #[test]
+    fn fts_follows_inserts_updates_and_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(dir.path()).unwrap();
+        let tx = conn.transaction().unwrap();
+        let doc = Doc {
+            key: "m:s:1",
+            kind: Kind::AgentMessage,
+            session_id: Some("s"),
+            thread_id: Some("t"),
+            seq: Some(1),
+            path: None,
+            ts_ms: 0,
+            folder: None,
+            archived: false,
+            title: "",
+            body: "binds to ",
+        };
+        upsert(&tx, &doc).unwrap();
+        append_body(&tx, "m:s:1", "port 8787").unwrap();
+        commit(tx).unwrap();
+        let count = |conn: &Connection, q: &str| -> i64 { conn.query_row("SELECT count(*) FROM docs_fts WHERE docs_fts MATCH ?1", [q], |r| r.get(0)).unwrap() };
+        assert_eq!(count(&conn, "\"port\""), 1);
+        assert_eq!(count(&conn, "\"binds\""), 1);
+        // A row already in docs_fts, changed in a later transaction.
+        let tx = conn.transaction().unwrap();
+        append_body(&tx, "m:s:1", " and host").unwrap();
+        commit(tx).unwrap();
+        assert_eq!(count(&conn, "\"port\" \"host\""), 1);
+        // Made and removed in one transaction: never reaches docs_fts.
+        let tx = conn.transaction().unwrap();
+        upsert(&tx, &Doc { key: "m:s:2", seq: Some(2), body: "gone", ..doc }).unwrap();
+        delete_doc(&tx, "m:s:2").unwrap();
+        delete_doc(&tx, "m:s:1").unwrap();
+        commit(tx).unwrap();
+        assert_eq!(count(&conn, "\"port\""), 0);
+        assert_eq!(count(&conn, "\"gone\""), 0);
+        let check: rusqlite::Result<()> = conn.execute_batch("INSERT INTO docs_fts(docs_fts, rank) VALUES ('integrity-check', 1)");
+        assert!(check.is_ok(), "{check:?}");
+        let pending: i64 = conn.query_row("SELECT count(*) FROM fts_pending", [], |r| r.get(0)).unwrap();
+        assert_eq!(pending, 0);
+    }
+}

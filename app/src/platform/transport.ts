@@ -19,10 +19,13 @@ async function createTransport(): Promise<Transport> {
    const { mockEvents } = await import("../mock/events");
    // `?stress`: a long synthetic Session, for profiling.
    const stress = new URLSearchParams(location.search).has("stress");
+   // `?empty`: no Sessions at all, for the first-run start screen.
+   const empty = new URLSearchParams(location.search).has("empty");
    const mock = new MockTransport(
       stress ? (await import("../mock/stressEvents")).stressEvents() : mockEvents(),
       Object.values(registry).map((f) => f.manifest),
    );
+   if (empty) mock.sessions = [];
    mock.notices = mockNotices(new URLSearchParams(location.search).get("notice"));
    // `?agents=demo|updating|failed`: installed Agents (and update states) for the Settings › Agents preview.
    const agents = new URLSearchParams(location.search).get("agents");

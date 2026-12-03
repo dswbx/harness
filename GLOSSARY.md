@@ -64,6 +64,10 @@ _Avoid_: popup, HUD, launcher, spotlight
 What the user was looking at when the Quick Overlay opened: the frontmost app and, when permissions allow, its window title, page, file, folder and selected text. It shows as a removable chip in a new prompt and goes with the first message (ADR 0022 Phase 3).
 _Avoid_: screen context, app context
 
+**Command Overlay**:
+The ⌘K dialog in the main window: one input that searches the Search Index and jumps to Sessions, Panels and Commands, with a preview of the selected row. Prefixes pick a scope: `>` Commands, `@` Sessions, `#` Panels, `/` messages (ADR 0037).
+_Avoid_: command palette, spotlight, Quick Overlay (that is the separate floating window)
+
 **Archived Session**:
 A Session set aside by the user: its work is preserved and it can be restored, but its Worktrees no longer occupy disk.
 _Avoid_: closed session, inactive session
@@ -227,6 +231,10 @@ _Avoid_: session folder, data dir, workspace
 **Session Log**:
 The Harness's own append-only record of everything that happened in a Session; the source of truth Views render from, independent of the Agent's memory.
 _Avoid_: transcript, history, chat log
+
+**Search Index**:
+A cache the core builds from the Session Logs, panel files, Shared Artifacts and Tasks, used only to answer search (`<data dir>/search/`). Never a source of truth: deleting it or "Rebuild search index" gives the same results. Terminal and App output is not indexed, only scanned live while in memory (ADR 0037).
+_Avoid_: search database, catalog
 
 ### Workspaces
 

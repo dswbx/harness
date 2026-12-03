@@ -7,6 +7,7 @@ import { instructionsHandlers } from "./instructions";
 import { noteHandlers } from "./note";
 import { promptHandlers } from "./prompt";
 import { prsHandlers } from "./prs";
+import { searchHandlers } from "./search";
 import { sessionsHandlers } from "./sessions";
 import { settingsHandlers } from "./settings";
 import { sharedHandlers } from "./shared";
@@ -31,4 +32,5 @@ export const handlers: Handlers = {
    ...promptHandlers,
    ...settingsHandlers,
    ...instructionsHandlers,
+   ...searchHandlers,
 };

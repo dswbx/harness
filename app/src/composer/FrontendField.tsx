@@ -1,14 +1,17 @@
 import type { FrontendManifest } from "@harness/api";
 import { cn, Tooltip } from "@harness/ui";
-import { Info, LayoutDashboard, List, MessageSquare, Puzzle } from "lucide-react";
+import { Info, LayoutDashboard, List, type LucideIcon, MessageSquare, Puzzle } from "lucide-react";
 import { Label } from "./parts";
 
 /** Known Frontends get an icon and a line of text; others show their version. */
-const FRONTEND_INFO: Record<string, { icon: typeof MessageSquare; text: string }> = {
+const FRONTEND_INFO: Record<string, { icon: LucideIcon; text: string }> = {
    chat: { icon: MessageSquare, text: "Messages and tools" },
    canvas: { icon: LayoutDashboard, text: "A board to draw and write on, with a chat" },
    inspector: { icon: List, text: "Raw Session Log" },
 };
+
+/** A Frontend's icon (also a Session's icon in the ⌘K overlay); unknown Frontends get a puzzle piece. */
+export const frontendIcon = (id: string): LucideIcon => FRONTEND_INFO[id]?.icon ?? Puzzle;
 
 export function FrontendField({
    frontends,
@@ -39,7 +42,7 @@ export function FrontendField({
          <div role="radiogroup" aria-label="Frontend" className="grid grid-cols-3 gap-2">
             {frontends.map((f) => {
                const info = FRONTEND_INFO[f.id];
-               const Icon = info?.icon ?? Puzzle;
+               const Icon = frontendIcon(f.id);
                const on = f.id === frontendId;
                return (
                   <Tooltip key={f.id} content={info?.text ?? `v${f.version}`}>

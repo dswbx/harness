@@ -5,6 +5,7 @@
 //! and `sweep` what a crashed run left.
 
 mod logs;
+pub(crate) use logs::strip_ansi;
 mod proxy;
 mod run;
 pub mod supervisor;
@@ -182,6 +183,21 @@ impl Apps {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+    }
+
+    /// Live search (ADR 0037): log lines of Apps that start or run now that hold every needle, at
+    /// most `cap` per App. `(session id, app id, match)`.
+    pub fn search(&self, needles: &[String], cap: usize) -> Vec<(SessionId, String, crate::search::live::LiveMatch)> {
+        let apps: Vec<Arc<App>> = self.inner.apps.lock().values().cloned().collect();
+        let mut out = Vec::new();
+        for app in apps {
+            if !matches!(app.st.lock().state, AppState::Starting | AppState::Running) {
+                continue;
+            }
+            let lines: Vec<String> = app.logs.lock().read(0).0.into_iter().map(|l| l.text).collect();
+            out.extend(crate::search::live::scan(&lines, needles, cap).into_iter().map(|m| (app.session_id.clone(), app.id.clone(), m)));
+        }
+        out
     }
 
     /// Log lines with `seq >= from`, and the next cursor.

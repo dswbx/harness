@@ -6,6 +6,7 @@ import {
    type PanelWidth,
    type PromptContext,
    popPanel,
+   type Reveal,
    type SessionApi,
    type SessionStatus,
    showPanelWindow,
@@ -83,6 +84,7 @@ import { OverlayDock } from "./overlay/OverlayDock";
 import { useProcessStatus } from "./ProcessStatus";
 import { useJump } from "./useJump";
 import { usePanelHost } from "./usePanelHost";
+import { slotOfPath, useReveal } from "./useReveal";
 import { useShortcuts } from "./useShortcuts";
 import { availablePanels, renderablePanels } from "./viewState";
 
@@ -111,6 +113,8 @@ export type ChatProps = {
    }[];
    /** A panel window (`pane=panel`): the View shows only this panel, full window (`PanelWindow`). */
    popout?: string;
+   /** Where the host asks to go (its Command Overlay). */
+   reveal?: Reveal;
 };
 
 /**
@@ -146,6 +150,7 @@ function ChatBody({
    onStartFromTask,
    sessions,
    popout,
+   reveal: hostReveal,
 }: ChatProps) {
    const overlay = variant === "overlay";
    const mode = overlay ? "overlay" : popout ? "window" : "main";
@@ -299,6 +304,22 @@ function ChatBody({
          startSideThread(text, attachments, { item }),
       [startSideThread],
    );
+   // The host's Command Overlay: a message by `seq`, a panel or a file (ADR 0037).
+   const mainRowIds = useMemo(() => rows.map((r) => r.id), [rows]);
+   useReveal(hostReveal, {
+      ready: state.loaded && !inert,
+      mainThreadId: state.mainThreadId,
+      mainRows: mainRowIds,
+      sideRows: (id) => state.threads[id]?.items.map((i) => i.id) ?? [],
+      jumpToRow,
+      openSideThread,
+      openPanel: (id) => openPanel<void>({ id }),
+      openPath: (path) => {
+         const slot = slotOfPath([...ui.slots.left, ...ui.slots.right], path, slotPanels.prefix);
+         if (slot) openPanel<void>({ id: slot });
+         else openFile({ path });
+      },
+   });
 
    // Panels with an icon, and those that can show now. The layout keeps the rest where they are.
    // The Quick overlay shows only the panels marked `overlay` (ADR 0022 Phase 2).

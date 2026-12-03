@@ -904,6 +904,22 @@ pub enum Command {
         session_id: SessionId,
         path: String,
     },
+    /// Full-text search over Sessions, messages, panels, Shared Artifacts and Tasks (the Search
+    /// Index, ADR 0037), plus open Terminals and running Apps. `query` is plain text: words must all
+    /// match, the last one as a prefix, `"quoted phrases"` as phrases. Answers `SearchResults`.
+    Search {
+        query: String,
+        #[serde(default)]
+        scopes: Vec<SearchScope>,
+        #[serde(default)]
+        filters: SearchFilters,
+        /// Most hits after collapse (default 40, at most 200).
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    /// Drops the Search Index and builds it again from the Session Logs and files, in the
+    /// background. Search keeps working on the partial index meanwhile.
+    RebuildSearchIndex,
 }
 
 /// One Session State patch operation (lenient JSON Patch, see `state.rs`).

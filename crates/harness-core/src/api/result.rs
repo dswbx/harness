@@ -253,6 +253,13 @@ pub enum CommandResult {
         size: TranscriptSize,
         chars: u32,
     },
+    /// `Search`: the best hits first (live Terminal and App hits last); `counts` per kind before
+    /// collapse and `limit` (see `SearchCount`).
+    SearchResults {
+        hits: Vec<SearchHit>,
+        counts: Vec<SearchCount>,
+        index: IndexState,
+    },
 }
 
 /// Where a file read for a Session is: in its folder, outside it (nothing secret), or outside and allowed by the user.

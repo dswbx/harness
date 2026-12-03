@@ -1,0 +1,25 @@
+{
+   "apps.jsonl": [["user_message", 2]],
+   "codex-basic.jsonl": [["user_message", 7], ["agent_message", 14], ["agent_message", 43]],
+   "inline-threads.jsonl": [
+      ["user_message", 3],
+      ["agent_message", 4],
+      ["user_message", 9],
+      ["agent_message", 10]
+   ],
+   "many-kinds.jsonl": [
+      ["user_message", 10],
+      ["agent_message", 19],
+      ["user_message", 34],
+      ["agent_message", 35],
+      ["user_message", 37]
+   ],
+   "recent-fields.jsonl": [
+      ["user_message", 4],
+      ["agent_message", 5],
+      ["user_message", 27],
+      ["agent_message", 28],
+      ["user_message", 30]
+   ],
+   "shared-artifacts.jsonl": [["user_message", 2], ["agent_message", 6]]
+}

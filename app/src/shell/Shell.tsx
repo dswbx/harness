@@ -1,4 +1,10 @@
-import type { HarnessClient, InstructionsScope, SessionSummary, Transport } from "@harness/api";
+import type {
+   HarnessClient,
+   InstructionsScope,
+   Reveal,
+   SessionSummary,
+   Transport,
+} from "@harness/api";
 import {
    ALL_CHANGES,
    baseName,
@@ -13,11 +19,16 @@ import {
 import { cn, ResizeHandle } from "@harness/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { groundRef } from "../appearance/windowBackground";
+import { CommandOverlay } from "../command-overlay/CommandOverlay";
+import { overlayCommands } from "../command-overlay/commands";
+import type { OverlayAction } from "../command-overlay/openHit";
+import { useOverlayShortcut } from "../command-overlay/useOverlayShortcut";
 import { ComposerDialog } from "../composer/ComposerDialog";
 import { useStartFromTask } from "../composer/useStartFromTask";
 import { listenHost } from "../overlay/overlayHost";
 import { sharedView, tasksView } from "../platform/frontends";
 import { openViewWindow } from "../platform/openWindow";
+import { registry } from "../platform/registry";
 import { useReportError } from "../platform/toast";
 import { ViewHost } from "../platform/ViewHost";
 import { useQuickLifecycle } from "../quick/useQuickLifecycle";
@@ -42,6 +53,7 @@ import { UpdateFooter } from "../updates/UpdateFooter";
 import { useUpdate } from "../updates/updates";
 import { needsEditor } from "./editorError";
 import { useRestorePanelWindows } from "./restorePanelWindows";
+import { StartScreen } from "./StartScreen";
 import { useCliRequests } from "./useCliRequests";
 import { useNavHistory } from "./useNavHistory";
 import { useSidebarOpen, useSidebarWidth } from "./useSidebar";
@@ -163,18 +175,24 @@ export function Shell({ transport }: { transport: Transport }) {
    const TasksView = tasksView();
    const update = useUpdate();
 
-   // Cmd+, opens Settings (macOS convention). Capture phase, so the terminal or an editor never eats it.
+   // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog. Capture phase, so the terminal or an editor never eats it.
    useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
-         if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === ",") {
+         if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+         if (e.key === ",") {
             e.preventDefault();
             e.stopPropagation();
             setSettingsSection((s) => s ?? sectionStore.get());
+         } else if (e.key.toLowerCase() === "n") {
+            // Cmd+N: New Session (the start screen and the ⌘K list show it).
+            e.preventDefault();
+            e.stopPropagation();
+            setComposer(true);
          }
       };
       window.addEventListener("keydown", onKey, true);
       return () => window.removeEventListener("keydown", onKey, true);
-   }, []);
+   }, [setComposer]);
 
    const { back, forward } = nav;
    // Back/forward from the app menu (View > Back / Forward, Opt+Cmd+Left / Right).
@@ -320,6 +338,47 @@ export function Shell({ transport }: { transport: Transport }) {
       </div>
    );
 
+   // The ⌘K Command Overlay (ADR 0037); `reveal` is where it asked the selected Session's View to go.
+   const [overlayOpen, setOverlayOpen] = useState(false);
+   useOverlayShortcut(useCallback(() => setOverlayOpen((o) => !o), []));
+   const [reveal, setReveal] = useState<{ sessionId: string; reveal: Reveal } | null>(null);
+   // Another Session shown: its reveal is spent (a later mount must not jump again).
+   useEffect(() => {
+      setReveal((r) => (r && r.sessionId !== selected ? null : r));
+   }, [selected]);
+   const overlayCmds = useMemo(
+      () =>
+         overlayCommands({
+            newSession: () => setComposer(true),
+            openSettings: () => setSettingsSection((s) => s ?? sectionStore.get()),
+            openTasks: TasksView ? () => openTasks(null) : undefined,
+            toggleSidebar,
+            back,
+            forward,
+            rebuildSearchIndex: () =>
+               client
+                  .rebuildSearchIndex()
+                  .catch((e) => report("Could not rebuild the search index", e)),
+         }),
+      [setComposer, TasksView, openTasks, toggleSidebar, back, forward, client, report],
+   );
+   const onOverlayAction = (a: OverlayAction) => {
+      if (a.type === "select") {
+         setSelected(a.sessionId);
+         if (a.reveal)
+            setReveal((r) => ({
+               sessionId: a.sessionId,
+               reveal: { ...a.reveal, nonce: (r?.reveal.nonce ?? 0) + 1 },
+            }));
+      } else if (a.type === "window") {
+         const s = sessions.find((x) => x.id === a.sessionId);
+         openViewWindow(a.sessionId, s?.title ?? "Session").catch((e) =>
+            report("Could not open window", e),
+         );
+      } else if (a.type === "shared") openShared(a.id);
+      else if (a.type === "tasks") openTasks(a.id);
+   };
+
    const showsSession = !(inTasks && TasksView) && !sharedId && !!current;
 
    return (
@@ -464,6 +523,7 @@ export function Shell({ transport }: { transport: Transport }) {
                         }}
                         onStartFromTask={fromTask.start}
                         sessions={sessions}
+                        reveal={reveal?.sessionId === current.id ? reveal.reveal : undefined}
                      />
                   </div>
                </>
@@ -476,7 +536,15 @@ export function Shell({ transport }: { transport: Transport }) {
                   >
                      {leading}
                   </div>
-                  Select or create a Session.
+                  <StartScreen
+                     client={client}
+                     sessions={sessions}
+                     onNew={() => setComposer(true)}
+                     onSearch={() => setOverlayOpen(true)}
+                     onSettings={() => setSettingsSection((s) => s ?? sectionStore.get())}
+                     onAgents={() => setSettingsSection("agents")}
+                     onOpen={setSelected}
+                  />
                </div>
             )}
          </main>
@@ -536,6 +604,16 @@ export function Shell({ transport }: { transport: Transport }) {
                   (e) => report("Could not load sessions", e),
                );
             }}
+         />
+         <CommandOverlay
+            open={overlayOpen}
+            onOpenChange={setOverlayOpen}
+            client={client}
+            sessions={sessions}
+            current={current}
+            panels={(current && registry[current.frontend_id]?.panels) || []}
+            commands={overlayCmds}
+            onAction={onOverlayAction}
          />
          <ComposerDialog
             client={client}

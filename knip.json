@@ -8,7 +8,7 @@
          "ignoreDependencies": ["@testing-library/react"]
       },
       "app": {
-         "ignore": ["**/*.test.{ts,tsx}"]
+         "ignore": ["**/*.test.{ts,tsx}", "src/command-overlay/testData.ts"]
       },
       "packages/*": {
          "project": ["src/**/*.{ts,tsx}"],
