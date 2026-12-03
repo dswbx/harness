@@ -6,14 +6,20 @@
 //! - A crash (EOF, write error, no reply in time, a line that is not JSON) restarts the helper
 //!   once and repeats the request; a second crash in a row fails the embedder for good (the host
 //!   makes a new one on retry). An error reply is only that request's error.
+//! - A query (the user waits for it) never waits long: it waits at most `query_wait` for the
+//!   mutex (the embed worker may hold it for a batch) and `query_timeout` for its answer, and is
+//!   not repeated; the search then finds by full text only. A query that gets no answer in time
+//!   does not count as a crash (a late answer is skipped by its id).
 //! - Idle: `stop_if_idle` ends the process after `idle` without a request; the next request
-//!   starts it again (model load is about 50 ms). `close` and drop kill it.
+//!   starts it again (model load is about 50 ms). `close` and drop kill it: `close` also ends a
+//!   request in flight at once (it kills the process outside the mutex), and nothing starts again.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -32,6 +38,10 @@ pub const IDLE: Duration = Duration::from_secs(10 * 60);
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// A batch of 16 chunks takes about a second; this only catches a hung helper.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// Longest wait of a query for the helper while a batch runs.
+const QUERY_WAIT: Duration = Duration::from_millis(300);
+/// Longest wait of a query for its answer (one short text takes about 10 ms).
+const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 /// stderr lines kept for error messages.
 const STDERR_TAIL: usize = 20;
 
@@ -46,6 +56,8 @@ pub struct HelperConfig {
     pub idle: Duration,
     pub ready_timeout: Duration,
     pub request_timeout: Duration,
+    pub query_wait: Duration,
+    pub query_timeout: Duration,
 }
 
 impl HelperConfig {
@@ -59,6 +71,8 @@ impl HelperConfig {
             idle: IDLE,
             ready_timeout: READY_TIMEOUT,
             request_timeout: REQUEST_TIMEOUT,
+            query_wait: QUERY_WAIT,
+            query_timeout: QUERY_TIMEOUT,
         }
     }
 }
@@ -67,7 +81,13 @@ pub struct HelperEmbedder {
     cfg: HelperConfig,
     dim: usize,
     state: Mutex<State>,
+    /// Set by `close`: no request is sent and no process started after it.
+    closed: AtomicBool,
+    /// The running process, outside `state`: `close` kills it while a request holds `state`.
+    child: Mutex<Option<SharedChild>>,
 }
+
+type SharedChild = Arc<Mutex<Child>>;
 
 struct State {
     proc: Option<Proc>,
@@ -75,7 +95,6 @@ struct State {
     last_used: Instant,
     /// Set after two crashes in a row: every call fails with it.
     failed: Option<String>,
-    closed: bool,
     /// Processes started so far (tests).
     spawns: usize,
 }
@@ -84,16 +103,29 @@ struct State {
 enum CallError {
     /// The helper answered with an error: only this request failed.
     Reply(String),
+    /// No answer within the timeout.
+    Timeout(String),
     /// The process is gone or broken.
     Crash(String),
 }
+
+const STOPPED: &str = "the embed helper was stopped";
 
 impl HelperEmbedder {
     /// Starts the helper and waits for its ready line (which gives the dimension).
     pub fn start(cfg: HelperConfig) -> anyhow::Result<Self> {
         let (proc, dim) = Proc::spawn(&cfg)?;
-        let state = State { proc: Some(proc), next_id: 1, last_used: Instant::now(), failed: None, closed: false, spawns: 1 };
-        Ok(Self { cfg, dim, state: Mutex::new(state) })
+        let child = Some(proc.child.clone());
+        let state = State { proc: Some(proc), next_id: 1, last_used: Instant::now(), failed: None, spawns: 1 };
+        Ok(Self { cfg, dim, state: Mutex::new(state), closed: AtomicBool::new(false), child: Mutex::new(child) })
+    }
+
+    /// Takes the process out of `s` and kills it (waits for it to end).
+    fn kill_proc(&self, s: &mut State) {
+        if let Some(p) = s.proc.take() {
+            self.child.lock().take();
+            p.kill();
+        }
     }
 
     /// Ends the helper process if no request came for `idle`. Does not wait for a request in
@@ -101,22 +133,28 @@ impl HelperEmbedder {
     pub fn stop_if_idle(&self) -> bool {
         let Some(mut s) = self.state.try_lock() else { return false };
         if s.proc.is_some() && s.last_used.elapsed() >= self.cfg.idle {
-            if let Some(p) = s.proc.take() {
-                p.kill();
-            }
+            self.kill_proc(&mut s);
             tracing::debug!("embed helper stopped after {:?} idle", self.cfg.idle);
             return true;
         }
         false
     }
 
-    /// Kills the helper; later calls fail and start nothing.
+    /// Kills the helper at once, also during a request (which then fails); later calls fail and
+    /// start nothing. Does not wait for a request in flight.
     pub fn close(&self) {
-        let mut s = self.state.lock();
-        s.closed = true;
-        if let Some(p) = s.proc.take() {
-            p.kill();
+        self.closed.store(true, Ordering::SeqCst);
+        if let Some(child) = self.child.lock().take() {
+            let _ = child.lock().kill();
         }
+        // Reaps it now unless a request holds the state: that request reaps it.
+        if let Some(mut s) = self.state.try_lock() {
+            self.kill_proc(&mut s);
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     /// Whether the helper failed for good (crashed twice in a row).
@@ -130,19 +168,35 @@ impl HelperEmbedder {
         (s.proc.is_some(), s.spawns)
     }
 
-    fn call(&self, kind: &str, texts: &[&str]) -> anyhow::Result<Vec<Vec<f32>>> {
-        let mut s = self.state.lock();
-        anyhow::ensure!(!s.closed, "the embed helper was stopped");
+    /// Sends one request. `query`: the bounded wait of a query (module doc).
+    fn call(&self, kind: &str, texts: &[&str], query: bool) -> anyhow::Result<Vec<Vec<f32>>> {
+        let mut s =
+            if query { self.state.try_lock_for(self.cfg.query_wait).ok_or_else(|| anyhow::anyhow!("the embed helper is busy"))? } else { self.state.lock() };
+        if self.is_closed() {
+            self.kill_proc(&mut s);
+            anyhow::bail!(STOPPED);
+        }
         if let Some(e) = &s.failed {
             anyhow::bail!("{e}");
         }
         s.last_used = Instant::now();
         let mut last = String::new();
-        for attempt in 0..2 {
+        // A query is not repeated: the user waits for it.
+        let attempts = if query { 1 } else { 2 };
+        for attempt in 0..attempts {
             if s.proc.is_none() {
+                anyhow::ensure!(!self.is_closed(), STOPPED);
                 s.spawns += 1;
                 match Proc::spawn(&self.cfg) {
-                    Ok((p, dim)) if dim == self.dim => s.proc = Some(p),
+                    Ok((p, dim)) if dim == self.dim => {
+                        *self.child.lock() = Some(p.child.clone());
+                        s.proc = Some(p);
+                        // `close` came while it started: it may have missed this process.
+                        if self.is_closed() {
+                            self.kill_proc(&mut s);
+                            anyhow::bail!(STOPPED);
+                        }
+                    }
                     Ok((p, dim)) => {
                         p.kill();
                         last = format!("the embed helper changed its dimension from {} to {dim}", self.dim);
@@ -156,8 +210,9 @@ impl HelperEmbedder {
             }
             let id = s.next_id;
             s.next_id += 1;
+            let timeout = if query { self.cfg.query_timeout } else { self.cfg.request_timeout };
             let Some(proc) = s.proc.as_mut() else { continue };
-            match proc.request(id, kind, texts, self.cfg.request_timeout) {
+            match proc.request(id, kind, texts, timeout) {
                 Ok(v) => {
                     s.last_used = Instant::now();
                     anyhow::ensure!(v.len() == texts.len(), "the embed helper returned {} vectors for {} texts", v.len(), texts.len());
@@ -167,16 +222,26 @@ impl HelperEmbedder {
                     return Ok(v);
                 }
                 Err(CallError::Reply(e)) => anyhow::bail!("embed helper: {e}"),
-                Err(CallError::Crash(e)) => {
-                    if let Some(p) = s.proc.take() {
+                // A slow query: the helper may still be fine (its late answer is skipped).
+                Err(CallError::Timeout(e)) if query => anyhow::bail!("embed helper query: {e}"),
+                Err(CallError::Crash(e) | CallError::Timeout(e)) => {
+                    if let Some(p) = &s.proc {
                         last = format!("{e}{}", p.stderr_tail());
-                        p.kill();
+                    }
+                    self.kill_proc(&mut s);
+                    anyhow::ensure!(!self.is_closed(), STOPPED);
+                    if query {
+                        // The next request starts it again; a query does not fail the embedder.
+                        anyhow::bail!("embed helper query: {last}");
                     }
                     if attempt == 0 {
                         tracing::warn!("embed helper crashed ({last}); restarting it once");
                     }
                 }
             }
+        }
+        if query {
+            anyhow::bail!("embed helper query: {last}");
         }
         let error = format!("the embed helper failed twice: {last}");
         s.failed = Some(error.clone());
@@ -201,16 +266,17 @@ impl Embedder for HelperEmbedder {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        self.call("passage", texts)
+        self.call("passage", texts, false)
     }
 
     fn query(&self, text: &str) -> anyhow::Result<Vec<f32>> {
-        self.call("query", &[text])?.pop().ok_or_else(|| anyhow::anyhow!("the embed helper returned no vector"))
+        self.call("query", &[text], true)?.pop().ok_or_else(|| anyhow::anyhow!("the embed helper returned no vector"))
     }
 }
 
 impl Drop for HelperEmbedder {
     fn drop(&mut self) {
+        self.closed.store(true, Ordering::SeqCst);
         if let Some(p) = self.state.get_mut().proc.take() {
             p.kill();
         }
@@ -219,7 +285,8 @@ impl Drop for HelperEmbedder {
 
 /// One running helper process.
 struct Proc {
-    child: Child,
+    /// Shared with `HelperEmbedder::child`, so `close` can kill it during a request.
+    child: SharedChild,
     stdin: ChildStdin,
     /// stdout lines; disconnected at EOF.
     lines: Receiver<String>,
@@ -278,7 +345,7 @@ impl Proc {
                 }
             }
         });
-        let proc = Self { child, stdin, lines, stderr: tail };
+        let proc = Self { child: Arc::new(Mutex::new(child)), stdin, lines, stderr: tail };
         if let Err(e) = reader.and(err_reader) {
             proc.kill();
             anyhow::bail!("embed helper reader thread: {e}");
@@ -318,7 +385,7 @@ impl Proc {
             let left = until.saturating_duration_since(Instant::now());
             let line = match self.lines.recv_timeout(left) {
                 Ok(l) => l,
-                Err(RecvTimeoutError::Timeout) => return Err(CallError::Crash(format!("no answer within {timeout:?}"))),
+                Err(RecvTimeoutError::Timeout) => return Err(CallError::Timeout(format!("no answer within {timeout:?}"))),
                 Err(RecvTimeoutError::Disconnected) => return Err(CallError::Crash("the embed helper exited".into())),
             };
             let reply: Reply = serde_json::from_str(&line).map_err(|e| CallError::Crash(format!("bad line from the embed helper: {e}")))?;
@@ -340,9 +407,10 @@ impl Proc {
         if t.is_empty() { String::new() } else { format!(" (stderr: {})", t.iter().cloned().collect::<Vec<_>>().join(" | ")) }
     }
 
-    fn kill(mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    fn kill(self) {
+        let mut child = self.child.lock();
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
@@ -351,7 +419,7 @@ mod tests {
     use super::*;
 
     /// A fake helper in sh: ready with dim 3, then one vector per request (it embeds a single
-    /// text). The text `crash-once` exits the first time (a marker file in the model dir says it
+    /// text). `slow` answers after 1 s, `hang` never (until killed). The text `crash-once` exits the first time (a marker file in the model dir says it
     /// happened), `crash` always, `fail` answers an error. Each start appends a line to `spawns`
     /// in the model dir.
     const FAKE: &str = r#"#!/bin/sh
@@ -365,6 +433,8 @@ while IFS= read -r line; do
     *'"crash-once"'*) if [ ! -e "$dir/crashed" ]; then touch "$dir/crashed"; echo 'boom' >&2; exit 3; fi ;;
     *'"crash"'*) echo 'boom' >&2; exit 3 ;;
     *'"fail"'*) printf '{"id":%s,"error":"made-up error"}\n' "$id"; continue ;;
+    *'"slow"'*) sleep 1 ;;
+    *'"hang"'*) exec sleep 30 ;;
   esac
   printf '{"id":%s,"vectors":[[0.6,0.8,0.0]]}\n' "$id"
 done
@@ -402,11 +472,11 @@ done
     fn a_crash_restarts_once_then_a_second_crash_fails_for_good() {
         let dir = tempfile::tempdir().unwrap();
         let e = HelperEmbedder::start(fake(dir.path())).unwrap();
-        // Crashes once, the restarted helper answers.
-        assert_eq!(e.query("crash-once").unwrap(), vec![0.6, 0.8, 0.0]);
+        // Crashes once, the restarted helper answers (a batch; a query is not repeated).
+        assert_eq!(e.passages(&["crash-once"]).unwrap(), vec![vec![0.6, 0.8, 0.0]]);
         assert_eq!(spawns(dir.path()), 2);
         // Crashes on every try: one restart, then failed.
-        let err = e.query("crash").unwrap_err().to_string();
+        let err = e.passages(&["crash"]).unwrap_err().to_string();
         assert!(err.contains("failed twice") && err.contains("boom"), "{err}");
         assert_eq!(spawns(dir.path()), 3);
         assert!(e.failed().is_some());
@@ -430,6 +500,60 @@ done
         assert!(!e.processes().0);
         assert!(e.query("z").unwrap_err().to_string().contains("stopped"));
         assert_eq!(spawns(dir.path()), 2);
+    }
+
+    #[test]
+    fn a_query_waits_only_briefly_for_a_busy_helper() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = Arc::new(HelperEmbedder::start(HelperConfig { query_wait: Duration::from_millis(100), ..fake(dir.path()) }).unwrap());
+        let batch = std::thread::spawn({
+            let e = e.clone();
+            move || e.passages(&["slow"])
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        let started = Instant::now();
+        let err = e.query("which port").unwrap_err().to_string();
+        assert!(err.contains("busy"), "{err}");
+        assert!(started.elapsed() < Duration::from_millis(600), "{:?}", started.elapsed());
+        assert!(batch.join().unwrap().is_ok());
+        assert!(e.query("which port").is_ok());
+        assert_eq!((spawns(dir.path()), e.failed()), (1, None));
+    }
+
+    #[test]
+    fn a_slow_query_times_out_without_a_restart_or_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = HelperEmbedder::start(HelperConfig { query_timeout: Duration::from_millis(200), ..fake(dir.path()) }).unwrap();
+        let started = Instant::now();
+        assert!(e.query("slow").is_err());
+        assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
+        // The late answer is skipped; the same process answers the next request.
+        assert_eq!(e.passages(&["after"]).unwrap(), vec![vec![0.6, 0.8, 0.0]]);
+        assert_eq!((spawns(dir.path()), e.failed()), (1, None));
+        // A query to a crashed helper fails alone; the next request starts it again.
+        assert!(e.query("crash").is_err());
+        assert!(e.failed().is_none());
+        assert!(e.query("ok").is_ok());
+        assert_eq!(spawns(dir.path()), 2);
+    }
+
+    #[test]
+    fn close_ends_a_request_in_flight_at_once_and_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = Arc::new(HelperEmbedder::start(fake(dir.path())).unwrap());
+        let batch = std::thread::spawn({
+            let e = e.clone();
+            move || e.passages(&["hang"])
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        let started = Instant::now();
+        e.close();
+        let err = batch.join().unwrap().unwrap_err().to_string();
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        assert!(err.contains("stopped"), "{err}");
+        assert_eq!(spawns(dir.path()), 1, "no restart after close");
+        assert_eq!(e.processes(), (false, 1));
+        assert!(e.failed().is_none());
     }
 
     #[test]

@@ -375,7 +375,8 @@ fn a_busy_session_waits_until_it_is_not_busy_and_woken() {
     until("b embedded", Duration::from_secs(10), || chunks_of(&ix, "b") > 0);
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(chunks_of(&ix, "a"), 0, "a runs a Turn");
-    assert!(matches!(ix.semantic_progress(), SemanticState::Embedding { done: 1, total: 2 }), "{:?}", ix.semantic_progress());
+    // Only a busy Session's document is left: Ready, not Embedding while the Turn runs.
+    until("Ready while a is busy", Duration::from_secs(2), || ix.semantic_progress() == SemanticState::Ready);
     fake.busy.lock().clear();
     ix.wake_embed();
     until("a embedded", Duration::from_secs(2), || chunks_of(&ix, "a") > 0);

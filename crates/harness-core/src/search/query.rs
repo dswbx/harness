@@ -353,15 +353,23 @@ pub fn literal_ranges(text: &str, words: &[Vec<char>]) -> Vec<[u32; 2]> {
 }
 
 /// A semantic hit's snippet: the start of its chunk, whitespace folded, about `SNIPPET_CHARS`
-/// characters cut at a word, `…` when cut.
+/// characters cut at a word, `…` when cut. The chunk's offsets may be stale (the body changed
+/// after it was embedded, before it is embedded again): a range past the body's end shows the
+/// body's start, and a start inside a char moves to the next char.
 fn chunk_snippet(conn: &Connection, id: i64, start: usize, end: usize) -> rusqlite::Result<String> {
+    let body_len: Option<i64> = conn.prepare_cached("SELECT length(CAST(body AS BLOB)) FROM docs WHERE id = ?1")?.query_row([id], |r| r.get(0))?;
+    let body_len = usize::try_from(body_len.unwrap_or(0)).unwrap_or(0);
+    let (start, end) = if start < end && start < body_len { (start, end.min(body_len)) } else { (0, body_len) };
     let len = end.saturating_sub(start).min(SNIPPET_BYTES);
     let bytes: Vec<u8> = conn
         .prepare_cached("SELECT substr(CAST(body AS BLOB), ?2, ?3) FROM docs WHERE id = ?1")?
         .query_row(rusqlite::params![id, start as i64 + 1, len as i64], |r| r.get::<_, Option<Vec<u8>>>(0))?
         .unwrap_or_default();
+    // A start inside a char: skip its continuation bytes (0b10xx_xxxx).
+    let skip = bytes.iter().take_while(|b| *b & 0xC0 == 0x80).count();
+    let bytes = &bytes[skip..];
     // The range ends at a char boundary, the byte cap may not: keep the valid start.
-    let text = match std::str::from_utf8(&bytes) {
+    let text = match std::str::from_utf8(bytes) {
         Ok(s) => s,
         Err(e) => std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or_default(),
     };
@@ -599,6 +607,23 @@ mod tests {
         // In both lists, even low, beats the top of one list.
         let fused = rrf(&[&[1, 2], &[3, 2]]);
         assert_eq!(fused[0].0, 2);
+    }
+
+    #[test]
+    fn chunk_snippets_survive_stale_offsets() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT NOT NULL)").unwrap();
+        conn.execute("INSERT INTO docs(id, body) VALUES (1, 'über die Brücke gehen')", []).unwrap();
+        // In range.
+        assert_eq!(chunk_snippet(&conn, 1, 0, 5).unwrap(), "über");
+        // Past the end (the body got shorter): the body's start.
+        assert_eq!(chunk_snippet(&conn, 1, 400, 900).unwrap(), "über die Brücke gehen");
+        // The end past the body's end: cut at the end.
+        assert_eq!(chunk_snippet(&conn, 1, 6, 900).unwrap(), "die Brücke gehen");
+        // A start inside `ü` (2 bytes): from the next char.
+        assert_eq!(chunk_snippet(&conn, 1, 1, 5).unwrap(), "ber");
+        // An empty or reversed range: the body's start.
+        assert_eq!(chunk_snippet(&conn, 1, 5, 5).unwrap(), "über die Brücke gehen");
     }
 
     #[test]

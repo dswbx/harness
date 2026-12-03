@@ -55,7 +55,10 @@ impl Active {
 }
 
 pub(crate) struct SemanticControl {
+    shared: Weak<Shared>,
     data_dir: PathBuf,
+    /// Whether the backend is `Fixed` (nothing to download).
+    fixed: bool,
     want: watch::Sender<Want>,
     /// Held while the thread turns semantic search on or off, and while downloads are removed.
     ops: Arc<tokio::sync::Mutex<()>>,
@@ -78,21 +81,36 @@ impl SemanticControl {
         let (tx, rx) = watch::channel(want);
         let ops = Arc::new(tokio::sync::Mutex::new(()));
         let (done_tx, done_rx) = sync_channel::<()>(1);
-        let (dir, o) = (data_dir.to_owned(), ops.clone());
+        let (dir, o, sh) = (data_dir.to_owned(), ops.clone(), shared.clone());
+        let fixed = matches!(backend, SemanticBackend::Fixed(_));
         let thread = std::thread::Builder::new()
             .name("search-semantic".into())
             .spawn(move || {
-                run(shared, dir, backend, rx, o);
+                run(sh, dir, backend, rx, o);
                 drop(done_tx);
             })
             .map_err(|e| tracing::warn!("semantic search thread did not start: {e}"))
             .ok()
             .map(|h| (h, done_rx));
-        Self { data_dir: data_dir.to_owned(), want: tx, ops, thread: Mutex::new(thread) }
+        Self { shared, data_dir: data_dir.to_owned(), fixed, want: tx, ops, thread: Mutex::new(thread) }
     }
 
-    /// The Search setting was saved.
+    /// The Search setting was saved. Turning it on (or a save while it failed: Retry) shows
+    /// `Downloading` (or `Loading` when everything is installed) before this returns, so the next
+    /// read of the state never sees the `Off` or `Failed` from before; the thread takes over.
     pub(crate) fn apply(&self, on: bool) {
+        if on
+            && self.thread.lock().is_some()
+            && let Some(sh) = self.shared.upgrade()
+            && matches!(sh.search.semantic_progress(), SemanticState::Off | SemanticState::Failed { .. })
+        {
+            let state = if self.fixed || install::is_installed(&self.data_dir, &Pins::current()) {
+                SemanticState::Loading
+            } else {
+                SemanticState::Downloading { done: 0, total: 0 }
+            };
+            sh.search.set_semantic_install(Some(state));
+        }
         self.want.send_modify(|w| {
             w.on = on;
             w.generation += 1;
@@ -148,7 +166,9 @@ fn run(shared: Weak<Shared>, data_dir: PathBuf, backend: SemanticBackend, mut rx
                 done = want.generation;
                 let _ops = ops.lock().await;
                 let Some(sh) = shared.upgrade() else { break };
-                let failed = matches!(sh.search.semantic_progress(), SemanticState::Failed { .. });
+                // Failed while running (the embed worker's error). Not the shown state: `apply`
+                // may have replaced it already; an install that failed left `active` empty.
+                let failed = active.is_some() && sh.search.embed_failed();
                 if !want.on {
                     sh.search.set_embedder(None);
                     sh.search.set_semantic_install(None);
@@ -191,6 +211,9 @@ fn run(shared: Weak<Shared>, data_dir: PathBuf, backend: SemanticBackend, mut rx
                         None => sh.search.set_semantic_install(None),
                     }
                     continue;
+                } else {
+                    // Already on: drop a state `apply` showed.
+                    sh.search.set_semantic_install(None);
                 }
             }
             tokio::select! {

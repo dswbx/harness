@@ -15,6 +15,10 @@ use harness_core::api::{
 };
 
 fn harness(data: &Path) -> Arc<Harness> {
+    harness_with(data, None)
+}
+
+fn harness_with(data: &Path, embedder: Option<Arc<dyn harness_core::search::Embedder>>) -> Arc<Harness> {
     let agent = AgentInfo {
         id: "fake".into(),
         name: "Fake".into(),
@@ -26,7 +30,7 @@ fn harness(data: &Path) -> Arc<Harness> {
         icon: None,
         install: Default::default(),
     };
-    let options = harness_core::host::Options { restore_retries: vec![Duration::from_millis(1); 3], ..Default::default() };
+    let options = harness_core::host::Options { restore_retries: vec![Duration::from_millis(1); 3], embedder, ..Default::default() };
     let h = Harness::with_options(data.to_owned(), vec![agent], options).unwrap();
     h.register_frontend(FrontendManifest { id: "inspector".into(), name: "I".into(), version: "0".into(), instructions: None, frontend_tools: vec![] });
     h
@@ -308,6 +312,32 @@ async fn the_search_setting_turns_semantic_search_on_and_off() {
     let started = Instant::now();
     h.shutdown().await;
     assert!(started.elapsed() <= h.shutdown_timeout() + Duration::from_secs(1));
+}
+
+/// The Settings line polls only while the state is busy: right after a save that turns it on (or
+/// Retry), the state must already be busy, never the `Off` or `Failed` from before.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_on_and_retry_show_a_busy_state_before_the_save_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let embedder = Arc::new(harness_core::search::FakeEmbedder::new("fake@1"));
+    embedder.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let h = harness_with(&dir.path().join("data"), Some(embedder.clone()));
+    let sid = create(&h, dir.path(), "Made-up").await;
+    turn(&h, &sid, None, "a made-up question about the dev server port").await;
+    assert!(h.search_flush().await);
+    let busy = |s: &SemanticState| !matches!(s, SemanticState::Off | SemanticState::Failed { .. });
+    set_semantic(&h, true).await;
+    assert!(busy(&h.semantic_state()), "{:?}", h.semantic_state());
+    wait_until("failed", Duration::from_secs(10), || matches!(h.semantic_state(), SemanticState::Failed { .. })).await;
+    // Retry: the same save again.
+    embedder.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    set_semantic(&h, true).await;
+    assert!(busy(&h.semantic_state()), "{:?}", h.semantic_state());
+    wait_until("ready after retry", Duration::from_secs(10), || h.semantic_state() == SemanticState::Ready).await;
+    // A save that keeps it on changes nothing.
+    set_semantic(&h, true).await;
+    assert_eq!(h.semantic_state(), SemanticState::Ready);
+    h.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

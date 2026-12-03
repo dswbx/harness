@@ -24,7 +24,10 @@ export type SearchOptions = {
 
 /** Wait after the last keystroke before asking the core. */
 export const DEBOUNCE_MS = 80;
-/** While the index builds, or semantic search downloads or embeds, ask again this often. */
+/**
+ * While the index builds, ask again this often. While semantic search downloads, loads or embeds, read only its
+ * state this often (an empty query), never the whole query.
+ */
 export const INDEXING_POLL_MS = 1000;
 
 const NONE: SearchResult = { hits: [], indexing: null, semantic: null };
@@ -92,8 +95,9 @@ export function mergeExpanded(
 /**
  * The Search Index's hits for `query` in `scope` (ADR 0037): asks 80 ms after the last change, keeps only the
  * reply to the latest request (an older one that comes back late is dropped), and asks again every second
- * while the index builds or semantic search downloads, loads or embeds. No query, or a scope the index does not
- * answer: no hits.
+ * while the index builds. While semantic search downloads, loads or embeds, it reads only that state every
+ * second (an empty query: cheap, no hits), and asks the query once more when that ends. No query, or a scope the
+ * index does not answer: no hits.
  */
 export function useSearch(
    client: Pick<HarnessClient, "search">,
@@ -129,10 +133,24 @@ export function useSearch(
                         : null;
                   const sem = r.semantic ?? null;
                   setResult({ hits: r.hits.map(toOverlayHit), indexing, semantic: sem });
-                  if (indexing || semanticBusy(sem)) timer = setTimeout(ask, INDEXING_POLL_MS);
+                  if (indexing) timer = setTimeout(ask, INDEXING_POLL_MS);
+                  else if (semanticBusy(sem)) timer = setTimeout(watch, INDEXING_POLL_MS);
                },
                () => {},
             );
+      };
+      // Semantic search's state only; the query again once it is not busy anymore.
+      const watch = () => {
+         client.search({ query: "" }).then(
+            (r) => {
+               if (latest.current !== id) return;
+               const sem = r.semantic ?? null;
+               if (!semanticBusy(sem)) return ask();
+               setResult((prev) => ({ ...prev, semantic: sem }));
+               timer = setTimeout(watch, INDEXING_POLL_MS);
+            },
+            () => {},
+         );
       };
       timer = setTimeout(ask, DEBOUNCE_MS);
       return () => {

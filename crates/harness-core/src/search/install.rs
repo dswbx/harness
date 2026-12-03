@@ -130,10 +130,35 @@ fn model_present(dir: &Path, pins: &Pins) -> bool {
     pins.model_files.iter().all(|f| std::fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.is_file() && m.len() == f.size))
 }
 
+/// Whether `install` has nothing to download: the model is there and the helper too (a local
+/// helper counts when its file exists).
+pub fn is_installed(data_dir: &Path, pins: &Pins) -> bool {
+    let helper = match &pins.helper {
+        HelperPin::Missing => false,
+        HelperPin::Local(path) => path.is_file(),
+        HelperPin::Download { version, .. } => helper_dir(data_dir, version).join(HELPER_EXE).is_file(),
+    };
+    helper && model_present(&model_dir(data_dir, &pins.model_id), pins)
+}
+
+/// Removes staging dirs a crash or kill left behind (a drop removes them otherwise): in
+/// `models/` and in the helper root. Only while no install runs.
+fn sweep_staging(data_dir: &Path) {
+    for parent in [data_dir.join("models"), helper_root(data_dir)] {
+        let Ok(entries) = std::fs::read_dir(&parent) else { continue };
+        for e in entries.flatten() {
+            if e.file_name().to_string_lossy().starts_with(STAGING) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+}
+
 /// Downloads what is missing and returns the helper and model paths. `progress(done, total)`
 /// gets the bytes of this call's downloads (none when everything is installed). Not safe to run
 /// twice at once for one data dir: the caller runs one install at a time.
 pub async fn install(data_dir: &Path, pins: &Pins, progress: impl Fn(u64, u64) + Send + Sync + 'static) -> anyhow::Result<Installed> {
+    sweep_staging(data_dir);
     let progress = Arc::new(Sum { done: AtomicU64::new(0), total: AtomicU64::new(0), cb: Box::new(progress) });
     let model_dir = model_dir(data_dir, &pins.model_id);
     let model_missing = !model_present(&model_dir, pins);
@@ -180,6 +205,7 @@ pub async fn install(data_dir: &Path, pins: &Pins, progress: impl Fn(u64, u64) +
 /// Deletes the downloaded model and every downloaded helper. A local helper
 /// (`HARNESS_EMBED_HELPER`) is not touched.
 pub fn remove(data_dir: &Path, pins: &Pins) -> anyhow::Result<()> {
+    sweep_staging(data_dir);
     for dir in [model_dir(data_dir, &pins.model_id), helper_root(data_dir)] {
         match std::fs::remove_dir_all(&dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(anyhow::anyhow!("removing {}: {e}", dir.display())),
@@ -238,9 +264,12 @@ fn prune_helpers(root: &Path, keep: &Path) {
 /// the rename there is nothing left to remove.
 struct Staging(PathBuf);
 
+/// The name prefix of staging dirs.
+const STAGING: &str = ".staging-";
+
 impl Staging {
     fn new(parent: &Path) -> anyhow::Result<Self> {
-        let dir = parent.join(format!(".staging-{}", uuid::Uuid::now_v7()));
+        let dir = parent.join(format!("{STAGING}{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&dir)?;
         Ok(Self(dir))
     }
@@ -384,6 +413,27 @@ mod tests {
         let got = install(data.path(), &pins, |_, _| {}).await.unwrap();
         assert_eq!(got.helper, local);
         assert!(!helper_root(data.path()).exists());
+    }
+
+    #[tokio::test]
+    async fn staging_dirs_left_by_a_crash_are_swept_by_install_and_remove() {
+        let data = tempfile::tempdir().unwrap();
+        let pins = pins().await;
+        let left = |d: &Path| [d.join("models/.staging-left"), helper_root(d).join(".staging-left")];
+        for dir in left(data.path()) {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("model.safetensors"), "partial").unwrap();
+        }
+        assert!(!is_installed(data.path(), &pins));
+        install(data.path(), &pins, |_, _| {}).await.unwrap();
+        assert!(is_installed(data.path(), &pins));
+        assert!(tree(data.path()).iter().all(|p| !p.contains(".staging")), "{:?}", tree(data.path()));
+        for dir in left(data.path()) {
+            std::fs::create_dir_all(&dir).unwrap();
+        }
+        remove(data.path(), &pins).unwrap();
+        assert!(tree(data.path()).iter().all(|p| !p.contains(".staging")), "{:?}", tree(data.path()));
+        assert!(!is_installed(data.path(), &pins));
     }
 
     #[tokio::test]

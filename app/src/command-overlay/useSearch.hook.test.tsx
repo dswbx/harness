@@ -132,7 +132,7 @@ describe("useSearch", () => {
       expect(f.calls.map((c) => c.q.semantic)).toEqual([true, false]);
    });
 
-   it("asks again every second while semantic search embeds, and stops when ready", async () => {
+   it("while semantic search embeds, reads only its state every second, then the query once", async () => {
       const f = fakeClient();
       const { result } = renderHook(() => useSearch(f.client, "port", "all", { semantic: true }));
       await tick(DEBOUNCE_MS);
@@ -143,12 +143,28 @@ describe("useSearch", () => {
       await settle();
       expect(result.current.semantic).toEqual({ type: "Embedding", done: 10, total: 80 });
       await tick(INDEXING_POLL_MS);
-      expect(f.calls).toHaveLength(2);
-      f.calls[1]!.reply({ ...ready("a"), semantic: { type: "Ready" } });
+      // The state only (an empty query), not the user's query; the hits stay.
+      expect(f.calls.map((c) => c.q)).toHaveLength(2);
+      expect(f.calls[1]!.q).toEqual({ query: "" });
+      f.calls[1]!.reply({
+         ...ready("ignored"),
+         semantic: { type: "Embedding", done: 40, total: 80 },
+      });
       await settle();
-      expect(result.current.semantic).toEqual({ type: "Ready" });
+      expect(result.current.semantic).toEqual({ type: "Embedding", done: 40, total: 80 });
+      expect(result.current.hits.map((h) => h.title)).toEqual(["a"]);
+      await tick(INDEXING_POLL_MS);
+      expect(f.calls[2]!.q).toEqual({ query: "" });
+      f.calls[2]!.reply({ ...ready("ignored"), semantic: { type: "Ready" } });
+      await settle();
+      // Done: the query once more, for the full results.
+      expect(f.calls[3]!.q.query).toBe("port");
+      f.calls[3]!.reply({ ...ready("b"), semantic: { type: "Ready" } });
+      await settle();
+      expect(result.current).toMatchObject({ semantic: { type: "Ready" } });
+      expect(result.current.hits.map((h) => h.title)).toEqual(["b"]);
       await tick(INDEXING_POLL_MS * 3);
-      expect(f.calls).toHaveLength(2);
+      expect(f.calls).toHaveLength(4);
    });
 
    it("a reply after unmount is dropped", async () => {

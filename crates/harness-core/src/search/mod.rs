@@ -195,6 +195,12 @@ impl SearchIndex {
         self.inner.semantic.state()
     }
 
+    /// Whether the embed worker's last batch failed (the embedder's own error, not the host's
+    /// install state).
+    pub fn embed_failed(&self) -> bool {
+        self.inner.semantic.embed_failed()
+    }
+
     /// Tells the embed worker to look for work now (a Turn ended: its Session is not busy anymore).
     pub fn wake_embed(&self) {
         self.inner.semantic.wake();
@@ -235,7 +241,8 @@ impl SearchIndex {
         let vector = embedder.and_then(|e| match self.inner.semantic.query_vector(e.as_ref(), text.trim()) {
             Ok(v) => Some((e.model_id().to_owned(), v, e.min_similarity())),
             Err(err) => {
-                tracing::warn!("search: query vector: {err:#}");
+                // A busy or slow helper: this query finds by full text only.
+                tracing::debug!("search: query vector: {err:#}");
                 None
             }
         });

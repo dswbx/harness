@@ -3,7 +3,8 @@
 //! low priority.
 //!
 //! One batch: under the store lock, read up to `BATCH` chunk texts of the newest pending
-//! documents (not changed in the last `settle` time, not in a Session with a Turn running);
+//! documents (not changed in the last `settle` time, not in a Session with a Turn running; the
+//! progress (`Embedding`) leaves those out too);
 //! release the lock and embed; lock again and store, in one transaction, the documents whose
 //! version did not change meanwhile. After a batch that took `t`, the worker waits `max(t,
 //! 200 ms)`, so it uses at most about half of one core. A document changed while it was embedded
@@ -141,6 +142,10 @@ impl Semantic {
         s.total = total;
     }
 
+    pub(crate) fn embed_failed(&self) -> bool {
+        self.status.lock().error.is_some()
+    }
+
     fn failed(&self, error: Option<String>) {
         self.status.lock().error = error;
     }
@@ -218,17 +223,18 @@ fn step(inner: &Inner, embedder: &dyn Embedder, sources: &dyn Sources) -> anyhow
         if index::set_embed_model(conn, embedder.model_id())? {
             tracing::info!("search embed: vectors of model {} from now on", embedder.model_id());
         }
-        let mut stmt =
-            conn.prepare_cached("SELECT DISTINCT d.session_id FROM embed_pending p JOIN docs d ON d.id = p.doc_id WHERE d.session_id IS NOT NULL")?;
-        stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        let mut stmt = conn.prepare_cached(
+            "SELECT DISTINCT d.session_id FROM embed_pending p JOIN docs d ON d.id = p.doc_id WHERE p.changed_ms <= ?1 AND d.session_id IS NOT NULL",
+        )?;
+        stmt.query_map([cutoff], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     let busy: HashSet<String> = sessions.into_iter().filter(|s| sources.busy(s)).collect();
     let batch = {
         let mut store = inner.store.lock();
         let Some(conn) = store.as_mut() else { return Ok(Step::Idle(None)) };
-        let batch = index::pending_batch(conn, cutoff, &|s| busy.contains(s), BATCH)?;
+        let batch = index::pending_batch(conn, cutoff, &busy, BATCH)?;
         if batch.is_empty() {
-            inner.semantic.counted(index::embed_counts(conn)?);
+            inner.semantic.counted(index::embed_counts(conn, cutoff, &busy)?);
             let due = index::next_settled(conn, cutoff)?.map(|ms| Duration::from_millis((ms - cutoff).max(1) as u64));
             return Ok(Step::Idle(due));
         }
@@ -256,6 +262,8 @@ fn step(inner: &Inner, embedder: &dyn Embedder, sources: &dyn Sources) -> anyhow
         at += n;
     }
     index::commit(tx)?;
-    inner.semantic.counted(index::embed_counts(conn)?);
+    // A new cutoff: a document changed during the batch counts once it has settled.
+    let cutoff = crate::log::now_ms() - settle;
+    inner.semantic.counted(index::embed_counts(conn, cutoff, &busy)?);
     Ok(Step::Embedded { took, texts: texts.len() })
 }

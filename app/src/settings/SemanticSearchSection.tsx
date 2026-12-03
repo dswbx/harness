@@ -1,7 +1,7 @@
 import type { HarnessClient, SearchSettings, SemanticState } from "@harness/api";
 import { errText } from "@harness/api";
 import { Button, Switch } from "@harness/ui";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
    groupDigits,
    megabytes,
@@ -21,10 +21,14 @@ function Bar({ done, total }: { done: number; total: number }) {
    );
 }
 
+/** After a save that turns it on, read the state again for this long while it still says Off or Failed. */
+export const SAVE_GRACE_MS = 5000;
+
 /**
  * "Semantic search" (v2): one switch, saved as the `search` app setting. On, the host downloads a helper and a
- * model once, then embeds the text; the line below shows how far (read every second while it changes). Failed:
- * the error and Retry. Ready: "Remove downloads".
+ * model once, then embeds the text; the line below shows how far (read every second while it changes, and for a
+ * short time after a save turned it on). Failed: the error, Retry and "Remove downloads". Ready: "Remove
+ * downloads".
  */
 export function SemanticSearchSection({ client }: { client: HarnessClient }) {
    const [on, setOn] = useState<boolean | null>(null);
@@ -32,6 +36,8 @@ export function SemanticSearchSection({ client }: { client: HarnessClient }) {
    const [error, setError] = useState<string | null>(null);
    const [busy, setBusy] = useState(false);
    const [removed, setRemoved] = useState(false);
+   // When a save last turned it on (Retry too).
+   const savedOn = useRef(0);
    // An empty query: no hits, only the states.
    const read = useCallback(
       () =>
@@ -53,10 +59,15 @@ export function SemanticSearchSection({ client }: { client: HarnessClient }) {
       };
    }, [client, read]);
    useEffect(() => {
-      if (!semanticBusy(state)) return;
+      // Just saved on, and the host has not started yet: the Off or Failed from before.
+      const starting =
+         on === true &&
+         (state?.type === "Off" || state?.type === "Failed") &&
+         Date.now() - savedOn.current < SAVE_GRACE_MS;
+      if (!semanticBusy(state) && !starting) return;
       const t = setTimeout(() => void read(), SEMANTIC_POLL_MS);
       return () => clearTimeout(t);
-   }, [state, read]);
+   }, [state, read, on]);
 
    const save = async (semantic: boolean) => {
       const before = on;
@@ -66,6 +77,7 @@ export function SemanticSearchSection({ client }: { client: HarnessClient }) {
       setBusy(true);
       try {
          await client.setAppSetting("search", { semantic } satisfies SearchSettings);
+         if (semantic) savedOn.current = Date.now();
          await read();
          return true;
       } catch (e) {
@@ -128,7 +140,10 @@ export function SemanticSearchSection({ client }: { client: HarnessClient }) {
    );
 }
 
-/** How far semantic search is, with the action that fits: Cancel, Retry or Remove downloads. */
+/**
+ * How far semantic search is, with the actions that fit: Cancel, Retry or Remove downloads (also when failed: a
+ * broken download is removed and fetched again by the next turn on).
+ */
 function StateLine({
    state,
    busy,
@@ -189,6 +204,7 @@ function StateLine({
                   {state.error}
                </span>
                {action("Retry", onRetry)}
+               {action("Remove downloads", onRemove)}
             </div>
          );
    }

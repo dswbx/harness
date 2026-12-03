@@ -317,13 +317,15 @@ impl Harness {
         sessions.sort_by_key(|s| !s.log().is_dirty());
         self.terminals.kill_everything();
         self.shared.mcp.stop();
-        // The helper first (a batch in flight fails at once), then the indexer and embed worker
-        // (they end after their current batch); joined off the runtime.
+        // The helper first (it is killed, so a batch in flight fails at once), then the indexer
+        // and embed worker (they end after their current batch); joined off the runtime. Both
+        // share one deadline.
         let (shared, semantic) = (self.shared.clone(), self.semantic.clone());
         let stop_timeout = self.shutdown_timeout / 5;
         let search = tokio::task::spawn_blocking(move || {
+            let until = std::time::Instant::now() + stop_timeout;
             semantic.shutdown(stop_timeout);
-            shared.search.shutdown(stop_timeout);
+            shared.search.shutdown(until.saturating_duration_since(std::time::Instant::now()));
         });
         self.base_fetches.abort_all().await;
         // The Agent's process group goes with its connection (the ACP crate kills it on drop).

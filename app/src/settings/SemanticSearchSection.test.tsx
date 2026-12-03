@@ -68,4 +68,28 @@ describe("SemanticSearchSection", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       await waitFor(() => expect(save).toHaveBeenCalledWith("search", { semantic: true }));
    });
+
+   it("failed: Remove downloads turns it off, then removes them", async () => {
+      const { save, client } = await setup("failed");
+      const remove = vi.spyOn(client, "removeSemanticDownloads");
+      fireEvent.click(await screen.findByRole("button", { name: "Remove downloads" }));
+      await waitFor(() => expect(remove).toHaveBeenCalledOnce());
+      expect(save).toHaveBeenCalledWith("search", { semantic: false });
+      expect(await screen.findByText("Downloads removed.")).toBeTruthy();
+   });
+
+   it("after turning it on, reads again while the host still reports the state from before", async () => {
+      const { toggle, client } = await setup();
+      const real = client.search.bind(client);
+      // The first read after the save: the host has not started yet.
+      vi.spyOn(client, "search").mockImplementationOnce(async (q) => ({
+         ...(await real(q)),
+         semantic: { type: "Off" },
+      }));
+      fireEvent.click(toggle);
+      expect(await screen.findByText("Starting…")).toBeTruthy();
+      expect(
+         await screen.findByText(/^Downloading helper and model/, {}, { timeout: 3000 }),
+      ).toBeTruthy();
+   });
 });
