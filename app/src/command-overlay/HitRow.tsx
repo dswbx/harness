@@ -1,12 +1,15 @@
 import { baseName, formatAge, type HarnessClient, type SessionSummary } from "@harness/api";
 import { Badge, CommandItem, cn } from "@harness/ui";
 import {
+   Activity,
    AppWindow,
    Bot,
    FileText,
+   LayoutTemplate,
    type LucideIcon,
    MessageSquare,
    PanelRight,
+   Shapes,
    Share2,
    SquareCheck,
    SquareTerminal,
@@ -51,6 +54,15 @@ const HIT_ICON: Record<HitKind, LucideIcon> = {
    terminal: SquareTerminal,
    app: AppWindow,
 };
+
+/** A Session's icon: the Frontend it uses (chat, canvas…). Unknown Frontends get a generic one. */
+const FRONTEND_ICON: Record<string, LucideIcon> = {
+   chat: MessageSquare,
+   canvas: Shapes,
+   inspector: Activity,
+};
+export const sessionIcon = (s: Pick<SessionSummary, "frontend_id">): LucideIcon =>
+   FRONTEND_ICON[s.frontend_id] ?? LayoutTemplate;
 
 /** The type icon in a rounded box, with the Session's status dot on its corner. */
 function TypeIcon({ icon: Icon, tone }: { icon: LucideIcon; tone?: Tone }) {
@@ -100,7 +112,7 @@ function rowParts(item: OverlayItem, ctx: RowContext) {
       case "session": {
          const s = item.session;
          return {
-            icon: MessageSquare,
+            icon: sessionIcon(s),
             tone: toneOf(s),
             title: s.title,
             meta: metaLine(s, ctx.agentName, ctx.now),
@@ -269,7 +281,10 @@ function SearchHitRow({
       };
    return (
       <CommandItem value={item.key} onSelect={onSelect} className="gap-3 rounded-lg px-2.5 py-2">
-         <TypeIcon icon={HIT_ICON[hit.kind]} tone={tone} />
+         <TypeIcon
+            icon={hit.kind === "session" && s ? sessionIcon(s) : HIT_ICON[hit.kind]}
+            tone={tone}
+         />
          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate text-[11px] text-muted-foreground">{crumb}</span>
             <Highlighted
