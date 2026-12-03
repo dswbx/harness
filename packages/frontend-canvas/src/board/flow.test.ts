@@ -11,6 +11,15 @@ const fixture = (): CanvasDoc => {
 };
 
 describe("toFlow", () => {
+   it("nodes of a known size carry `measured`, so a rebuilt node keeps its handles (edges stay mounted)", () => {
+      const { nodes } = createFlowMapper()(fixture(), [], null);
+      const by = (id: string) => nodes.find((n) => n.id === id)!;
+      expect(by("a2::to").measured).toEqual({ width: 2, height: 2 });
+      expect(by("r1").measured).toEqual({ width: by("r1").width, height: by("r1").height });
+      // A text measures itself.
+      expect(by("t1").measured).toBeUndefined();
+   });
+
    it("maps elements to nodes in z-order and arrows to edges", () => {
       const { nodes, edges } = createFlowMapper()(fixture(), [], null);
       expect(nodes.map((n) => [n.id, n.type, n.zIndex])).toEqual([

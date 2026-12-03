@@ -56,12 +56,15 @@ export function Toolbar({
    canUndo,
    canRedo,
    onInsert,
+   onPickIcon,
 }: {
    board: Board;
    canUndo: boolean;
    canRedo: boolean;
    /** Puts a note or a terminal in the middle of the view. */
    onInsert: (what: Insertable) => void;
+   /** Puts the picked icon in the middle of the view. */
+   onPickIcon: (name: string) => void;
 }) {
    const tool = useUi(board.ui, (s) => s.tool);
    const picker = useUi(board.ui, (s) => s.iconPicker);
@@ -111,7 +114,7 @@ export function Toolbar({
                      variant="ghost"
                      size="icon"
                      aria-label="Icon"
-                     data-active={tool === "icon" || picker}
+                     data-active={picker}
                      className="size-8 rounded-lg text-muted-foreground data-[active=true]:bg-[var(--cv-sel)] data-[active=true]:text-white [&_svg]:size-[18px]"
                   >
                      <Shapes />
@@ -119,7 +122,7 @@ export function Toolbar({
                </PopoverTrigger>
             </Tooltip>
             <PopoverContent side="bottom" align="center" className="w-auto p-2">
-               <IconPicker onPick={board.pickIcon} />
+               <IconPicker onPick={onPickIcon} />
             </PopoverContent>
          </Popover>
          <span className="mx-1 h-6 w-px bg-border" />

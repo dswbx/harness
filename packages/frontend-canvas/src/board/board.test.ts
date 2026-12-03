@@ -303,11 +303,13 @@ describe("Board groups", () => {
       expect(by(icon.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
    });
 
-   it("picking an icon starts the icon tool with its name; another tool forgets it", () => {
-      board.pickIcon("server");
-      expect(board.ui.get()).toMatchObject({ tool: "icon", icon: "server", iconPicker: false });
-      board.setTool("rect");
-      expect(board.ui.get().icon).toBeNull();
+   it("picking an icon places it centered on the given point, selected, picker closed", () => {
+      board.ui.set({ iconPicker: true });
+      board.pickIcon("server", { x: 200, y: 100 });
+      const icon = els().find((e) => e.type === "icon");
+      expect(icon).toMatchObject({ name: "server", x: 176, y: 76, w: 48, h: 48 });
+      expect(board.ui.get()).toMatchObject({ tool: "select", iconPicker: false });
+      expect(board.ui.get().selection).toEqual([icon!.id]);
    });
 
    it("a brace and an icon can be edited (label)", () => {

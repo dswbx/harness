@@ -13,7 +13,7 @@ import {
 } from "../doc/groups";
 import { LINK_CARD, linkSize, makeLink, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
-import { makeNote, makeTerminal } from "../doc/make";
+import { ICON_SIZE, makeIcon, makeNote, makeTerminal } from "../doc/make";
 import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
 import {
    type CanvasDoc,
@@ -202,15 +202,19 @@ export class Board {
       this.stopEditing();
       this.ui.set({
          tool,
-         ...(tool === "icon" ? {} : { icon: null }),
          ...(tool === "select" ? {} : { selection: [], drill: null }),
       });
    };
 
-   /** Picks an icon to place: the next click or drag on the board makes it. */
-   pickIcon = (name: string) => {
-      this.setTool("icon");
-      this.ui.set({ icon: name, iconPicker: false });
+   /** Places icon `name` centered on `at` (canvas px, the middle of the view) and selects it. */
+   pickIcon = (name: string, at: Point) => {
+      this.ui.set({ iconPicker: false });
+      const half = ICON_SIZE / 2;
+      const at0 = { x: Math.round(at.x - half), y: Math.round(at.y - half), size: ICON_SIZE };
+      const el = makeIcon(name, at0, this.ui.get().style);
+      if (!this.apply([{ op: "create", element: el }])) return;
+      this.ui.set({ tool: "select" });
+      this.select([el.id]);
    };
 
    /** Sets `patch` on the selected elements of `types` (the style panel: facing, label place, icon). */

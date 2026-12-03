@@ -128,6 +128,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
       void (what === "note" ? board.insertNote(at) : board.insertTerminal(at));
    };
    const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
+   const pickIcon = (name: string) => board.pickIcon(name, viewCenter(rf, wrap.current));
 
    const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
       useBoardGestures(board, wrap, tool, space);
@@ -222,6 +223,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      canUndo={snap.canUndo}
                      canRedo={snap.canRedo}
                      onInsert={insert}
+                     onPickIcon={pickIcon}
                   />
                   <StylePanel board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">

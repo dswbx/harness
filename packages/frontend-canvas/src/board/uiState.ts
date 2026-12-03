@@ -11,8 +11,7 @@ export type Tool =
    | "arrow"
    | "line"
    | "area"
-   | "brace"
-   | "icon";
+   | "brace";
 
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
@@ -33,8 +32,6 @@ export type UiState = {
    /** The element shown as a drop target while an arrow end is dragged. */
    hoverTarget: string | null;
    style: StyleDefaults;
-   /** The icon the `icon` tool places (a Lucide name); set when one is picked. */
-   icon: string | null;
    /** The icon picker in the toolbar is open. */
    iconPicker: boolean;
    /** Space is held: drag pans. */
@@ -76,7 +73,6 @@ export class UiStore {
       editing: null,
       hoverTarget: null,
       style: DEFAULT_STYLE,
-      icon: null,
       iconPicker: false,
       space: false,
       shift: false,

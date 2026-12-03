@@ -24,8 +24,8 @@ const MARGIN: Record<LabelAt, React.CSSProperties> = {
 
 /**
  * The label of a brace or icon, beside its box (inside the element's node, which is `relative`):
- * auto width like a text (no wrapping, one line per line break), editable by double-click. It is
- * decoration: selection, hit test and arrow binding use the box only.
+ * auto width like a text (no wrapping, one line per line break). It is part of the node, so a click
+ * on it selects the element and a double-click edits it. Hit test and arrow binding use the box only.
  */
 export function BoxLabel({
    el,
@@ -41,7 +41,7 @@ export function BoxLabel({
    if (!editing && !el.label) return null;
    return (
       <div
-         className={cn("absolute w-max", PLACE[at], !editing && "pointer-events-none")}
+         className={cn("absolute w-max", PLACE[at], !editing && "cursor-default")}
          style={MARGIN[at]}
       >
          <EditableText
