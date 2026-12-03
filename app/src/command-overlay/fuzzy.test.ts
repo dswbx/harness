@@ -11,6 +11,11 @@ describe("fuzzyScore", () => {
       expect(fuzzyScore("xyz", "New Session")).toBeNull();
       expect(fuzzyScore("sn", "New")).toBeNull();
    });
+   it("no match for letters spread inside words", () => {
+      expect(fuzzyScore("port", "Ping and pong greeting")).toBeNull();
+      expect(fuzzyScore("port", "Agent apps port mapping")).not.toBeNull();
+      expect(fuzzyScore("aapm", "Agent apps port mapping")).not.toBeNull();
+   });
    it("a prefix and consecutive letters beat scattered ones", () => {
       const prefix = fuzzyScore("set", "Settings")!;
       const scattered = fuzzyScore("set", "Session test")!;

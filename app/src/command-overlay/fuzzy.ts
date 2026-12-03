@@ -1,16 +1,31 @@
 const BOUNDARY = /[\s\-_./·:]/;
 
+const isWordStart = (t: string, at: number) => at === 0 || BOUNDARY.test(t[at - 1] ?? "");
+
+/**
+ * Where `ch` may match next: right after the previous letter, or else at the next word start. Letters
+ * spread inside words do not match, so "port" does not match "Ping and pong greeting".
+ */
+function nextAt(t: string, ch: string, from: number, prev: number): number {
+   if (prev < 0) return t.indexOf(ch, from);
+   if (t[prev + 1] === ch) return prev + 1;
+   for (let at = t.indexOf(ch, from); at >= 0; at = t.indexOf(ch, at + 1)) {
+      if (isWordStart(t, at)) return at;
+   }
+   return -1;
+}
+
 /** Greedy match of `q` in `t` from `start` (where its first letter is); null when it runs out. */
 function scoreFrom(q: string, t: string, start: number): number | null {
    let score = 0;
    let ti = start;
    let prev = -2;
    for (const ch of q) {
-      const at = t.indexOf(ch, ti);
+      const at = nextAt(t, ch, ti, prev);
       if (at < 0) return null;
       score += 1;
       if (at === prev + 1) score += 3;
-      if (at === 0 || BOUNDARY.test(t[at - 1] ?? "")) score += 2;
+      if (isWordStart(t, at)) score += 2;
       score -= Math.min(at - ti, 5) * 0.1;
       prev = at;
       ti = at + 1;
@@ -19,8 +34,8 @@ function scoreFrom(q: string, t: string, start: number): number | null {
 }
 
 /**
- * Subsequence match of `query` in `text`, case-insensitive, spaces in the query ignored. Higher is better;
- * null: no match. Consecutive letters, word starts and an early start score more; gaps score less. Each
+ * Match of `query` in `text`, case-insensitive, spaces in the query ignored. Each letter after the first
+ * must follow the one before it or start a word. Higher is better; null: no match. Consecutive letters, word starts and an early start score more; gaps score less. Each
  * place the first letter occurs is tried, so a whole word later in the text beats letters spread early.
  *
  * Example: "nse" in "New Session" matches N, the S of "Session", then e.
@@ -32,7 +47,7 @@ export function fuzzyScore(query: string, text: string): number | null {
    let best: number | null = null;
    for (let at = t.indexOf(q[0]!); at >= 0; at = t.indexOf(q[0]!, at + 1)) {
       const s = scoreFrom(q, t, at);
-      if (s === null) break;
+      if (s === null) continue;
       if (best === null || s > best) best = s;
    }
    if (best === null) return null;
