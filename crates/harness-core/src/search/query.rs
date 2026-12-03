@@ -13,9 +13,8 @@ const OPEN: char = '\u{1}';
 const CLOSE: char = '\u{2}';
 /// Candidates read before the rerank and collapse.
 const CANDIDATES: usize = 300;
-/// Best full-text matches ranked before the filters.
-const INNER: usize = 1000;
-/// Matches counted for `counts`: past it, counts are only a lower bound.
+/// Matches ranked and counted at most, the newest first (highest rowid): a word in most documents
+/// would otherwise rank every one of them. Past it, `counts` are only a lower bound.
 pub const COUNT_CAP: usize = 5000;
 /// Default and largest `limit`.
 pub const DEFAULT_LIMIT: u32 = 40;
@@ -116,10 +115,26 @@ struct Candidate {
     score: f64,
 }
 
-/// Rows of a candidate query (`COLS`, then the rank), with the rerank score.
-fn candidates(conn: &Connection, sql: &str, params: &[&dyn ToSql], filters: &SearchFilters, now_ms: i64) -> rusqlite::Result<Vec<Candidate>> {
+/// Rows of the candidate query (`COLS`, the rank, then one match count per kind of `kinds`) with
+/// the rerank score, and the counts.
+fn candidates(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn ToSql],
+    kinds: &[Kind],
+    filters: &SearchFilters,
+    now_ms: i64,
+) -> rusqlite::Result<(Vec<Candidate>, Vec<i64>)> {
     let mut stmt = conn.prepare_cached(sql)?;
-    stmt.query_map(params, |r| {
+    let mut counts = vec![0; kinds.len()];
+    let mut out = Vec::new();
+    let mut rows = stmt.query(params)?;
+    while let Some(r) = rows.next()? {
+        if out.is_empty() {
+            for (i, n) in counts.iter_mut().enumerate() {
+                *n = r.get(9 + i)?;
+            }
+        }
         let kind: String = r.get(1)?;
         let rank: f64 = r.get(8)?;
         let ts_ms: i64 = r.get::<_, Option<i64>>(6)?.unwrap_or(0);
@@ -129,10 +144,28 @@ fn candidates(conn: &Connection, sql: &str, params: &[&dyn ToSql], filters: &Sea
         if folder.is_some() && folder == filters.current_folder {
             score *= 1.1;
         }
-        let Some(kind) = Kind::parse(&kind) else { return Ok(None) };
-        Ok(Some(Candidate { id: r.get(0)?, kind, session_id: r.get(2)?, thread_id: r.get(3)?, seq: r.get(4)?, path: r.get(5)?, ts_ms, score }))
+        let Some(kind) = Kind::parse(&kind) else { continue };
+        out.push(Candidate { id: r.get(0)?, kind, session_id: r.get(2)?, thread_id: r.get(3)?, seq: r.get(4)?, path: r.get(5)?, ts_ms, score });
+    }
+    Ok((out, counts))
+}
+
+/// Marked title and snippet of each of `ids`, in one pass over the matches: a prefix with no
+/// prefix index (4 or more characters) is looked up once, not once per hit.
+fn marks(conn: &Connection, fts: &str, ids: impl Iterator<Item = i64>) -> rusqlite::Result<HashMap<i64, (String, String)>> {
+    let ids: Vec<i64> = ids.collect();
+    let (Some(min), Some(max)) = (ids.iter().min(), ids.iter().max()) else { return Ok(HashMap::new()) };
+    let list: Vec<String> = ids.iter().map(i64::to_string).collect();
+    // `rowid + 0`: a filter on the rows, not one FTS5 lookup per id. The range limits the scan.
+    let sql = format!(
+        "SELECT rowid, highlight(docs_fts, 0, char(1), char(2)), snippet(docs_fts, 1, char(1), char(2), '…', 16) FROM docs_fts \
+         WHERE docs_fts MATCH ?1 AND rowid BETWEEN {min} AND {max} AND rowid + 0 IN ({})",
+        list.join(",")
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    stmt.query_map([fts], |r| {
+        Ok((r.get::<_, i64>(0)?, (r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get::<_, Option<String>>(2)?.unwrap_or_default())))
     })?
-    .filter_map(|r| r.transpose())
     .collect()
 }
 
@@ -167,28 +200,17 @@ pub fn run(
     }
     let refs: Vec<&dyn ToSql> = params.iter().map(|p| p.as_ref()).collect();
 
-    // Ranked on the full-text index alone first (the best `INNER`), then filtered: a word in
-    // most documents would otherwise read every one of them. When the filters leave too few of
-    // those and there are more matches, or one Session is asked for, all matches are ranked.
-    // Snippets and highlights come last, only for the hits kept (they read the text).
+    // Every match that passes the filters is ranked and counted, up to the `COUNT_CAP` newest of
+    // them (rowid order is index order, which follows the logs). Snippets and highlights come
+    // last, only for the hits kept (they read the text).
     const COLS: &str = "d.id, d.kind, d.session_id, d.thread_id, d.seq, d.path, d.ts_ms, d.folder";
-    let inner = format!(
-        "SELECT {COLS}, f.r FROM (SELECT rowid, bm25(docs_fts, 8.0, 1.0) AS r FROM docs_fts WHERE docs_fts MATCH ?1 ORDER BY r LIMIT {INNER}) f \
-         JOIN docs d ON d.id = f.rowid WHERE {cond} ORDER BY f.r LIMIT {CANDIDATES}"
+    let count_cols: Vec<String> = kinds.iter().map(|k| format!("sum(kind = '{}') OVER ()", k.as_str())).collect();
+    let sql = format!(
+        "SELECT *, {} FROM (SELECT {COLS}, bm25(docs_fts, 8.0, 1.0) AS r FROM docs_fts JOIN docs d ON d.id = docs_fts.rowid \
+         WHERE docs_fts MATCH ?1 AND {cond} ORDER BY docs_fts.rowid DESC LIMIT {COUNT_CAP}) ORDER BY r LIMIT {CANDIDATES}",
+        count_cols.join(", ")
     );
-    let full = format!(
-        "SELECT {COLS}, bm25(docs_fts, 8.0, 1.0) AS r FROM docs_fts JOIN docs d ON d.id = docs_fts.rowid \
-         WHERE docs_fts MATCH ?1 AND {cond} ORDER BY r LIMIT {CANDIDATES}"
-    );
-    let mut cands = candidates(conn, if filters.session_id.is_some() { &full } else { &inner }, &refs, filters, now_ms)?;
-    if filters.session_id.is_none() && cands.len() < CANDIDATES {
-        let matches: i64 = conn
-            .prepare_cached(&format!("SELECT count(*) FROM (SELECT 1 FROM docs_fts WHERE docs_fts MATCH ?1 LIMIT {})", INNER + 1))?
-            .query_row([fts], |r| r.get(0))?;
-        if matches > INNER as i64 {
-            cands = candidates(conn, &full, &refs, filters, now_ms)?;
-        }
-    }
+    let (mut cands, kind_counts) = candidates(conn, &sql, &refs, kinds, filters, now_ms)?;
     cands.sort_by(|a, b| b.score.total_cmp(&a.score));
 
     // One hit per Session and kind, unless one Session is asked for.
@@ -211,16 +233,10 @@ pub fn run(
     // Message hits carry their Session's title.
     let mut titles: HashMap<String, String> = HashMap::new();
     let mut title_stmt = conn.prepare_cached("SELECT title FROM docs WHERE key = ?1")?;
-    let mut marks = conn.prepare_cached(
-        "SELECT highlight(docs_fts, 0, char(1), char(2)), snippet(docs_fts, 1, char(1), char(2), '…', 16) FROM docs_fts WHERE docs_fts MATCH ?1 AND rowid = ?2",
-    )?;
+    let marked = marks(conn, fts, picked.iter().map(|(c, _)| c.id)).unwrap_or_default();
     let mut hits = Vec::with_capacity(picked.len());
     for (c, more) in picked {
-        let (marked_title, marked_snippet): (String, String) = marks
-            .query_row(rusqlite::params![fts, c.id], |r| {
-                Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, Option<String>>(1)?.unwrap_or_default()))
-            })
-            .unwrap_or_default();
+        let (marked_title, marked_snippet) = marked.get(&c.id).map(|(t, s)| (t.as_str(), s.as_str())).unwrap_or_default();
         let (title, title_ranges, matched) = match c.kind {
             Kind::UserMessage | Kind::AgentMessage => {
                 let sid = c.session_id.clone().unwrap_or_default();
@@ -235,12 +251,12 @@ pub fn run(
                 (title, Vec::new(), SearchMatch::Body)
             }
             _ => {
-                let (title, r) = ranges(&marked_title);
+                let (title, r) = ranges(marked_title);
                 let m = if r.is_empty() { SearchMatch::Body } else { SearchMatch::Title };
                 (title, r, m)
             }
         };
-        let (snippet, snippet_ranges) = ranges(&marked_snippet);
+        let (snippet, snippet_ranges) = ranges(marked_snippet);
         hits.push(SearchHit {
             kind: c.kind.search_kind(),
             session_id: c.session_id,
@@ -258,14 +274,11 @@ pub fn run(
         });
     }
 
-    let count_sql = format!(
-        "SELECT d.kind, count(*) FROM (SELECT rowid FROM docs_fts WHERE docs_fts MATCH ?1 LIMIT {COUNT_CAP}) f JOIN docs d ON d.id = f.rowid WHERE {cond} GROUP BY d.kind"
-    );
-    let mut stmt = conn.prepare_cached(&count_sql)?;
-    let mut counts: Vec<SearchCount> = stmt
-        .query_map(refs.as_slice(), |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
-        .filter_map(|r| r.ok())
-        .filter_map(|(k, n)| Some(SearchCount { kind: Kind::parse(&k)?.search_kind(), count: u32::try_from(n).unwrap_or(u32::MAX) }))
+    let mut counts: Vec<SearchCount> = kinds
+        .iter()
+        .zip(kind_counts)
+        .filter(|(_, n)| *n > 0)
+        .map(|(k, n)| SearchCount { kind: k.search_kind(), count: u32::try_from(n).unwrap_or(u32::MAX) })
         .collect();
     counts.sort_by_key(|c| c.kind as u8);
     Ok((hits, counts))
@@ -321,7 +334,7 @@ mod tests {
     #[test]
     fn every_built_query_is_valid_fts5() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE VIRTUAL TABLE t USING fts5(title, body, tokenize=\"unicode61 remove_diacritics 2\", prefix='2 3'); INSERT INTO t VALUES ('Port map', 'binds to port 8787 append_unless');").unwrap();
+        conn.execute_batch("CREATE VIRTUAL TABLE t USING fts5(title, body, tokenize=\"unicode61 remove_diacritics 2\", prefix='3'); INSERT INTO t VALUES ('Port map', 'binds to port 8787 append_unless');").unwrap();
         for input in [
             "port",
             "a NEAR b",

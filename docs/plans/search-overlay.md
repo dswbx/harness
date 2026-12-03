@@ -181,6 +181,8 @@ frontend-canvas ignores `reveal` for now. `app/` still imports only `frontend`.
 - Index at most 1.5x the indexed text. SQLite page cache capped at 8 MB.
 - Bench: `#[ignore]` test `tests/search_perf.rs`, 50k made-up docs, p50/p95/p99 (`cargo test --release -- --ignored search_perf`). `app/src/command-overlay/fuzzy.bench.test.ts`: 2 000 Sessions plus Commands under 2 ms.
 
+Measured (2026-12-03, release, 50k docs, 74.6 MB text, load 18 to 35): p50 6.7 ms, p95 12.7 ms, p99 16.4 ms; indexing 22.2 MB/s; index 2.0x the text. The size misses 1.5x because `docs.body` stores the text for snippets. Reaching 1.5x needs a compressed body (new crate); not done. Queries that match more than 5000 docs rank only the 5000 newest matches.
+
 ## 9. Order (PR-sized)
 
 1. **Store, extract, query builder** (sections 1 and 3, not wired). Verifies unit tests and bench. Parallel with 4 and 5.

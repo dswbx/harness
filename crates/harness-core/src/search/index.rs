@@ -9,7 +9,9 @@ use super::extract::Kind;
 
 /// A different value in `meta` (newer or older build) drops and rebuilds the index. No migrations:
 /// the index is a cache.
-pub const SCHEMA_VERSION: &str = "1";
+pub const SCHEMA_VERSION: &str = "2";
+/// Larger pages than the 4 KiB default: message rows (about 1 KB of text each) waste less space.
+const PAGE_SIZE: i64 = 8192;
 pub const FILE: &str = "index.sqlite";
 
 const SCHEMA: &str = r#"
@@ -21,22 +23,28 @@ CREATE TABLE docs(id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, kind TEXT NO
   folder TEXT, archived INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '');
 CREATE INDEX docs_session ON docs(session_id, kind);
 CREATE VIRTUAL TABLE docs_fts USING fts5(title, body, content='docs', content_rowid='id',
-  tokenize="unicode61 remove_diacritics 2", prefix='2 3');
+  tokenize="unicode61 remove_diacritics 2", prefix='3');
+-- Rows written in the open transaction and not yet in docs_fts: `commit` adds them in one
+-- statement. FTS5 flushes its pending terms into a new segment at the start of every statement
+-- in a transaction, so one docs_fts write per row made one small segment (and merges) per row.
+CREATE TABLE fts_pending(id INTEGER PRIMARY KEY);
 CREATE TRIGGER docs_ai AFTER INSERT ON docs BEGIN
-  INSERT INTO docs_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  INSERT OR IGNORE INTO fts_pending(id) VALUES (new.id);
 END;
 CREATE TRIGGER docs_ad AFTER DELETE ON docs BEGIN
-  INSERT INTO docs_fts(docs_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+  INSERT INTO docs_fts(docs_fts, rowid, title, body) SELECT 'delete', old.id, old.title, old.body
+    WHERE NOT EXISTS (SELECT 1 FROM fts_pending WHERE id = old.id);
+  DELETE FROM fts_pending WHERE id = old.id;
 END;
-CREATE TRIGGER docs_au AFTER UPDATE OF title, body ON docs BEGIN
+CREATE TRIGGER docs_au AFTER UPDATE OF title, body ON docs WHEN NOT EXISTS (SELECT 1 FROM fts_pending WHERE id = old.id) BEGIN
   INSERT INTO docs_fts(docs_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
-  INSERT INTO docs_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+  INSERT INTO fts_pending(id) VALUES (new.id);
 END;
 "#;
 
 const DROP: &str = r#"
 DROP TRIGGER IF EXISTS docs_ai; DROP TRIGGER IF EXISTS docs_ad; DROP TRIGGER IF EXISTS docs_au;
-DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS files;
+DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS fts_pending; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS files;
 DROP TABLE IF EXISTS sources; DROP TABLE IF EXISTS meta;
 "#;
 
@@ -84,8 +92,12 @@ fn try_open(file: &Path) -> anyhow::Result<Connection> {
     let existed = file.exists();
     let conn = Connection::open(file)?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    // Only takes effect on a new file (before WAL mode is set).
+    conn.pragma_update(None, "page_size", PAGE_SIZE)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    // A large batch grows the WAL past the checkpoint size: cut it back after the checkpoint.
+    conn.pragma_update(None, "journal_size_limit", 4 << 20)?;
     // 8 MB page cache (negative: KiB).
     conn.pragma_update(None, "cache_size", -8192)?;
     if existed {
@@ -94,9 +106,25 @@ fn try_open(file: &Path) -> anyhow::Result<Connection> {
     }
     let version: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0)).optional().unwrap_or(None);
     if version.as_deref() != Some(SCHEMA_VERSION) {
+        if existed {
+            // Another version: start from a new file (frees the old pages, takes the page size).
+            drop(conn);
+            remove(file);
+            anyhow::ensure!(!file.exists(), "could not remove {}", file.display());
+            return try_open(file);
+        }
         recreate(&conn)?;
     }
     Ok(conn)
+}
+
+/// Removes the index file and its WAL files.
+fn remove(file: &Path) {
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let _ = std::fs::remove_file(file);
+    for ext in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(file.with_file_name(format!("{name}{ext}")));
+    }
 }
 
 /// A connection for queries beside the writer (WAL lets them run at the same time).
@@ -104,6 +132,9 @@ pub fn open_reader(dir: &Path) -> anyhow::Result<Connection> {
     let conn = Connection::open(path(dir))?;
     conn.busy_timeout(std::time::Duration::from_secs(2))?;
     conn.pragma_update(None, "cache_size", -8192)?;
+    // Reads through a memory map: no copy into the page cache per query. The file is only ever
+    // renamed or removed, never truncated, under a reader.
+    conn.pragma_update(None, "mmap_size", 256i64 << 20)?;
     conn.pragma_update(None, "query_only", true)?;
     Ok(conn)
 }
@@ -148,6 +179,14 @@ pub struct Doc<'a> {
     pub archived: bool,
     pub title: &'a str,
     pub body: &'a str,
+}
+
+/// Adds the rows written in `tx` to docs_fts, then commits. Every write transaction ends here.
+pub fn commit(tx: Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "INSERT INTO docs_fts(rowid, title, body) SELECT d.id, d.title, d.body FROM fts_pending p JOIN docs d ON d.id = p.id; DELETE FROM fts_pending;",
+    )?;
+    tx.commit()
 }
 
 pub fn upsert(tx: &Transaction, d: &Doc) -> rusqlite::Result<()> {
@@ -244,6 +283,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn new_files_use_the_larger_page_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(dir.path()).unwrap();
+        let n: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, PAGE_SIZE);
+    }
+
+    #[test]
     fn a_schema_of_another_version_is_rebuilt() {
         let dir = tempfile::tempdir().unwrap();
         let conn = open(dir.path()).unwrap();
@@ -292,13 +339,26 @@ mod tests {
         };
         upsert(&tx, &doc).unwrap();
         append_body(&tx, "m:s:1", "port 8787").unwrap();
-        tx.commit().unwrap();
+        commit(tx).unwrap();
         let count = |conn: &Connection, q: &str| -> i64 { conn.query_row("SELECT count(*) FROM docs_fts WHERE docs_fts MATCH ?1", [q], |r| r.get(0)).unwrap() };
         assert_eq!(count(&conn, "\"port\""), 1);
         assert_eq!(count(&conn, "\"binds\""), 1);
+        // A row already in docs_fts, changed in a later transaction.
         let tx = conn.transaction().unwrap();
+        append_body(&tx, "m:s:1", " and host").unwrap();
+        commit(tx).unwrap();
+        assert_eq!(count(&conn, "\"port\" \"host\""), 1);
+        // Made and removed in one transaction: never reaches docs_fts.
+        let tx = conn.transaction().unwrap();
+        upsert(&tx, &Doc { key: "m:s:2", seq: Some(2), body: "gone", ..doc }).unwrap();
+        delete_doc(&tx, "m:s:2").unwrap();
         delete_doc(&tx, "m:s:1").unwrap();
-        tx.commit().unwrap();
+        commit(tx).unwrap();
         assert_eq!(count(&conn, "\"port\""), 0);
+        assert_eq!(count(&conn, "\"gone\""), 0);
+        let check: rusqlite::Result<()> = conn.execute_batch("INSERT INTO docs_fts(docs_fts, rank) VALUES ('integrity-check', 1)");
+        assert!(check.is_ok(), "{check:?}");
+        let pending: i64 = conn.query_row("SELECT count(*) FROM fts_pending", [], |r| r.get(0)).unwrap();
+        assert_eq!(pending, 0);
     }
 }

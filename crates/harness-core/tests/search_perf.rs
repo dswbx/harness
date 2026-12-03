@@ -1,4 +1,4 @@
-//! Search Index timing (ADR 0036, plan section 8): 50 000 made-up message documents (about 60 MB
+//! Search Index timing (ADR 0036, plan section 8): 50 000 made-up message documents (about 75 MB
 //! of text) in 500 Session Logs. Reports indexing speed, index size and query p50/p95/p99.
 //! Run: `cargo test --release -p harness-core --test search_perf -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
@@ -67,9 +67,10 @@ fn vocabulary(rng: &mut Rng, n: usize) -> Vec<String> {
         .collect()
 }
 
-fn write_logs(root: &Path, vocab: &[String], rng: &mut Rng) -> (Vec<SessionSource>, u64) {
+/// The Sessions, the log bytes and the message text bytes.
+fn write_logs(root: &Path, vocab: &[String], rng: &mut Rng) -> (Vec<SessionSource>, u64, u64) {
     let mut sessions = Vec::new();
-    let mut bytes = 0u64;
+    let (mut bytes, mut text_bytes) = (0u64, 0u64);
     for s in 0..SESSIONS {
         let id = format!("perf-{s:04}");
         let dir = root.join("sessions").join(&id);
@@ -79,6 +80,7 @@ fn write_logs(root: &Path, vocab: &[String], rng: &mut Rng) -> (Vec<SessionSourc
         for m in 0..MESSAGES {
             let text: Vec<&str> = (0..WORDS).map(|_| vocab[rng.zipf(vocab.len())].as_str()).collect();
             let text = text.join(" ");
+            text_bytes += text.len() as u64;
             let kind = if m % 2 == 0 {
                 EventKind::TurnStarted { turn_id: format!("t{m}"), text, attachments: vec![], context: None, origin: None }
             } else {
@@ -107,11 +109,17 @@ fn write_logs(root: &Path, vocab: &[String], rng: &mut Rng) -> (Vec<SessionSourc
             updated_ms: s as i64,
         });
     }
-    (sessions, bytes)
+    (sessions, bytes, text_bytes)
 }
 
 fn dir_size(dir: &Path) -> u64 {
-    std::fs::read_dir(dir).unwrap().flatten().map(|e| e.metadata().map(|m| m.len()).unwrap_or(0)).sum()
+    let mut total = 0;
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let n = e.metadata().map(|m| m.len()).unwrap_or(0);
+        println!("  {}: {:.1} MB", e.file_name().to_string_lossy(), n as f64 / 1e6);
+        total += n;
+    }
+    total
 }
 
 #[test]
@@ -120,7 +128,7 @@ fn search_perf() {
     let tmp = tempfile::tempdir().unwrap();
     let mut rng = Rng(0x5eed_1234_abcd_0001);
     let vocab = vocabulary(&mut rng, 20_000);
-    let (sessions, log_bytes) = write_logs(tmp.path(), &vocab, &mut rng);
+    let (sessions, log_bytes, text_bytes) = write_logs(tmp.path(), &vocab, &mut rng);
 
     let ix = SearchIndex::open(tmp.path());
     let started = Instant::now();
@@ -129,7 +137,6 @@ fn search_perf() {
     let took = started.elapsed();
     let index_bytes = dir_size(&tmp.path().join("search"));
     let docs = SESSIONS * MESSAGES;
-    let text_bytes = (docs * WORDS * 6) as f64;
     println!(
         "indexed {docs} docs, {:.1} MB of log in {:.2}s: {:.1} MB/s; index {:.1} MB",
         log_bytes as f64 / 1e6,
@@ -137,7 +144,7 @@ fn search_perf() {
         log_bytes as f64 / 1e6 / took.as_secs_f64(),
         index_bytes as f64 / 1e6
     );
-    println!("index / approx. text: {:.2}x", index_bytes as f64 / text_bytes);
+    println!("index / text ({:.1} MB): {:.2}x", text_bytes as f64 / 1e6, index_bytes as f64 / text_bytes as f64);
 
     // Common, mid and rare words, prefixes, two words, phrases.
     let mut queries: Vec<String> = Vec::new();

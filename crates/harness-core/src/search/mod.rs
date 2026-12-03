@@ -171,7 +171,7 @@ impl SearchIndex {
         let Some(conn) = store.as_mut() else { return };
         let result = conn.transaction().and_then(|tx| {
             index::forget(&tx, session_id)?;
-            tx.commit()
+            index::commit(tx)
         });
         if let Err(e) = result {
             tracing::warn!("search index: forgetting {session_id}: {e}");

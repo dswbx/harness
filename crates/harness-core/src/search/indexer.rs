@@ -354,7 +354,7 @@ impl Indexer {
             src = index::Source::default();
         }
         if len == src.byte_offset {
-            tx.commit()?;
+            index::commit(tx)?;
             return Ok(false);
         }
         let mut reader = BufReader::new(std::fs::File::open(&file)?);
@@ -399,7 +399,7 @@ impl Indexer {
         }
         src.byte_offset += bytes;
         index::set_source(&tx, &s.id, &src)?;
-        tx.commit()?;
+        index::commit(tx)?;
         drop(store);
         if title_changed {
             self.work.meta.insert(s.id.clone());
@@ -452,7 +452,7 @@ impl Indexer {
             )?;
             index::set_file(&tx, &key, mtime_ms, size)?;
         }
-        tx.commit()?;
+        index::commit(tx)?;
         Ok(())
     }
 
@@ -528,7 +528,7 @@ impl Indexer {
             )?;
             index::set_file(&tx, &key, f.version, 0)?;
         }
-        tx.commit()?;
+        index::commit(tx)?;
         Ok(())
     }
 
@@ -595,7 +595,7 @@ impl Indexer {
                 index::forget(&tx, id)?;
             }
         }
-        tx.commit()?;
+        index::commit(tx)?;
         Ok(())
     }
 }
