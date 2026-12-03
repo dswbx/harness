@@ -715,3 +715,66 @@ async fn frontend_file_change_is_reported() {
     tokio::time::sleep(Duration::from_millis(900)).await;
     assert_eq!(*changed.lock().unwrap(), vec!["canvas.json".to_owned()]);
 }
+
+/// A board stays on screen while its Session is archived and unarchived: it read once, so the watch
+/// that archive stopped must start again with the unarchive.
+#[tokio::test(flavor = "multi_thread")]
+async fn unarchive_restarts_the_frontend_watch() {
+    use harness_core::api::AppEvent;
+    use std::sync::Mutex;
+    let (_dir, repo, data) = repo();
+    let h = harness(&data);
+    let sid = create(&h, &repo, None, true).await.unwrap();
+    let fe = data.join("sessions").join(&sid).join("frontend");
+    let changed = Arc::new(Mutex::new(Vec::new()));
+    let c = changed.clone();
+    let s = sid.clone();
+    h.subscribe_app(Box::new(move |e: &AppEvent| {
+        if let AppEvent::FrontendFileChanged { session_id, path } = e
+            && *session_id == s
+        {
+            c.lock().unwrap().push(path.clone());
+        }
+        true
+    }));
+    let write = |text: &str| std::fs::write(fe.join("canvas.json"), text).unwrap();
+
+    h.execute(Command::FrontendRead { session_id: sid.clone(), path: "canvas.json".into() }).await.unwrap();
+    h.execute(Command::ArchiveSession { session_id: sid.clone() }).await.unwrap();
+    write("{}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(changed.lock().unwrap().is_empty(), "archived: no watch");
+
+    h.execute(Command::UnarchiveSession { session_id: sid.clone() }).await.unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    write(r#"{"version":1,"elements":[]}"#);
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(*changed.lock().unwrap(), vec!["canvas.json".to_owned()], "unarchived: watched again, without a new read");
+
+    // Again: the watch that the unarchive started is stopped and started again too.
+    h.execute(Command::ArchiveSession { session_id: sid.clone() }).await.unwrap();
+    h.execute(Command::UnarchiveSession { session_id: sid.clone() }).await.unwrap();
+    changed.lock().unwrap().clear();
+    std::thread::sleep(Duration::from_millis(150));
+    write("{}");
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(*changed.lock().unwrap(), vec!["canvas.json".to_owned()], "watched after a second unarchive");
+
+    // Not watched at the archive (no read of `frontend/` in this run): not watched after it.
+    let other = create(&h, &repo, None, true).await.unwrap();
+    let other_fe = data.join("sessions").join(&other).join("frontend");
+    h.execute(Command::ArchiveSession { session_id: other.clone() }).await.unwrap();
+    h.execute(Command::UnarchiveSession { session_id: other.clone() }).await.unwrap();
+    let seen = Arc::new(Mutex::new(false));
+    let (s2, o) = (seen.clone(), other.clone());
+    h.subscribe_app(Box::new(move |e: &AppEvent| {
+        if matches!(e, AppEvent::FrontendFileChanged { session_id, .. } if *session_id == o) {
+            *s2.lock().unwrap() = true;
+        }
+        true
+    }));
+    std::fs::create_dir_all(&other_fe).unwrap();
+    std::fs::write(other_fe.join("canvas.json"), "{}").unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!*seen.lock().unwrap(), "no watch without a read");
+}

@@ -231,6 +231,7 @@ export interface SessionApi {
    /**
     * Calls back with the path (relative to `frontend/`) of each file that changed, once per burst of
     * writes, the app's own writes included: compare hashes to skip those. Needs a `frontendRead` first.
+    * Not while the Session is archived: the unarchive starts the watch again.
     */
    frontendFileChanged(onChange: (path: string) => void): Promise<Unsubscribe>;
    /** Files under `dir` (recursive, relative to `frontend/`). */

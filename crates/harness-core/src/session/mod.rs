@@ -53,6 +53,9 @@ pub struct Session {
     frontend_write_lock: parking_lot::Mutex<()>,
     /// Watches `frontend/` once a window read a file with `FrontendRead`.
     frontend_watch: parking_lot::Mutex<Option<crate::panels::Watcher>>,
+    /// An archive stopped the `frontend/` watch: unarchive starts it again (a board can stay on
+    /// screen meanwhile; it reads only once, so no new read would start it).
+    frontend_rewatch: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -246,6 +249,7 @@ impl Session {
             panels_watch: Default::default(),
             frontend_write_lock: Default::default(),
             frontend_watch: Default::default(),
+            frontend_rewatch: Default::default(),
         }
     }
 

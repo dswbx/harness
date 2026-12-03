@@ -377,7 +377,7 @@ impl Session {
     }
 
     /// Starts the watch on `frontend/` once; a failure is only logged (windows still re-read on focus).
-    fn watch_frontend(&self) {
+    pub(super) fn watch_frontend(&self) {
         let mut watch = self.frontend_watch.lock();
         if watch.is_some() {
             return;

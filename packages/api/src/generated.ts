@@ -67,7 +67,8 @@ title_explicit: boolean } |
 /**
  *  A file in the Session's `frontend/` folder changed (`path` relative to it), by the app or
  *  from outside: windows that show it re-read it and compare hashes. Sent once per burst of
- *  writes, after a Frontend read a file with `FrontendRead`. Live only and not logged.
+ *  writes, after a Frontend read a file with `FrontendRead`. Not while the Session is archived (the
+ *  unarchive starts the watch again). Live only and not logged.
  */
 { type: "FrontendFileChanged"; session_id: string; path: string } | 
 /**
