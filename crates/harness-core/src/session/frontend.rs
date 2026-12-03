@@ -60,9 +60,15 @@ pub struct FrontendErrorEntry {
 /// How long a Frontend Tool that `replies` waits for a window.
 const FRONTEND_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// A Frontend request waiting for its answer: who waits, and whether a window took it on.
+struct Waiting {
+    tx: tokio::sync::oneshot::Sender<crate::api::FrontendAnswer>,
+    claimed: bool,
+}
+
 /// Frontend requests waiting for their answer: request id -> who waits.
 #[derive(Default)]
-pub(super) struct FrontendRequests(parking_lot::Mutex<HashMap<String, tokio::sync::oneshot::Sender<crate::api::FrontendAnswer>>>);
+pub(super) struct FrontendRequests(parking_lot::Mutex<HashMap<String, Waiting>>);
 
 /// Removes a request from `FrontendRequests` when the wait ends in any way, also when the future is dropped.
 struct PendingFrontendRequest<'a>(&'a FrontendRequests, String);
@@ -78,7 +84,7 @@ impl FrontendRequests {
     async fn wait(&self, timeout: Duration, emit: impl FnOnce(String)) -> anyhow::Result<crate::api::FrontendAnswer> {
         let request_id = uuid::Uuid::now_v7().to_string();
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.0.lock().insert(request_id.clone(), tx);
+        self.0.lock().insert(request_id.clone(), Waiting { tx, claimed: false });
         let _pending = PendingFrontendRequest(self, request_id.clone());
         emit(request_id);
         match tokio::time::timeout(timeout, rx).await {
@@ -87,10 +93,16 @@ impl FrontendRequests {
         }
     }
 
+    /// True for the first claim of a waiting request only: that window answers it, the others
+    /// leave it. False for an unknown id (answered, timed out, or never made).
+    fn claim(&self, request_id: &str) -> bool {
+        self.0.lock().get_mut(request_id).is_some_and(|w| !std::mem::replace(&mut w.claimed, true))
+    }
+
     /// The first answer wins; later ones and unknown ids do nothing.
     fn answer(&self, request_id: &str, answer: crate::api::FrontendAnswer) {
-        if let Some(tx) = self.0.lock().remove(request_id) {
-            let _ = tx.send(answer);
+        if let Some(w) = self.0.lock().remove(request_id) {
+            let _ = w.tx.send(answer);
         }
     }
 }
@@ -108,20 +120,33 @@ impl Session {
         self.shared.frontends.read().iter().find(|f| f.id == id).map(|f| f.frontend_tools.clone()).unwrap_or_default()
     }
 
-    /// Asks the Session's windows to answer a Frontend Tool call (`FrontendToolDecl::replies`).
-    pub async fn request_frontend(&self, tool: &str, input: serde_json::Value) -> anyhow::Result<crate::api::FrontendAnswer> {
+    /// Asks the Session's windows to answer a Frontend Tool call (`FrontendToolDecl::replies`) the
+    /// Agent of `thread` made.
+    pub async fn request_frontend(&self, thread: &ThreadId, tool: &str, input: serde_json::Value) -> anyhow::Result<crate::api::FrontendAnswer> {
         let last_seq = self.log.last_seq()?;
+        let turn_id = self.log.thread_running_turn(thread)?;
+        let frontend_id = self.meta.lock().frontend_id.clone();
         self.frontend_requests
             .wait(FRONTEND_REQUEST_TIMEOUT, |request_id| {
                 self.shared.app_events.emit(crate::api::AppEvent::FrontendRequest {
                     session_id: self.id(),
                     request_id,
+                    thread_id: thread.clone(),
+                    turn_id,
+                    frontend_id,
                     tool: tool.to_owned(),
                     input,
                     last_seq,
                 });
             })
             .await
+    }
+
+    /// A window takes on a Frontend request before it answers: true for the first window only, so
+    /// exactly one runs the Frontend's handler (a `canvas_edit` applies once). A window that claims
+    /// and then closes leaves the Agent waiting until the request times out.
+    pub fn claim_frontend_request(&self, request_id: &str) -> bool {
+        self.frontend_requests.claim(request_id)
     }
 
     pub fn answer_frontend_request(&self, request_id: &str, answer: crate::api::FrontendAnswer) {
@@ -174,10 +199,6 @@ impl Session {
             return Err(crate::error::policy_denied(format!("{rel} is outside the Frontend's directory")));
         }
         Ok(path)
-    }
-
-    pub fn frontend_read(&self, rel: &str) -> anyhow::Result<String> {
-        Ok(std::fs::read_to_string(self.frontend_path(rel)?)?)
     }
 
     /// The Session State (ADR 0015); `{}` before the first change.
@@ -310,14 +331,69 @@ impl Session {
         Ok((mime.to_owned(), base64::engine::general_purpose::STANDARD.encode(std::fs::read(&p)?)))
     }
 
-    pub fn frontend_write(&self, rel: &str, content: &str) -> anyhow::Result<()> {
+    /// Writes a file in `frontend/` and returns its hash. With `base_hash`, refuses (`conflict`)
+    /// when the file's hash is no longer it (`""`: the file must not exist).
+    pub fn frontend_write(&self, rel: &str, content: &str, base_hash: Option<&str>) -> anyhow::Result<String> {
         let path = self.frontend_path(rel)?;
         if rel.trim().is_empty() {
             return Err(crate::error::invalid("path is required"));
         }
+        let _guard = self.frontend_write_lock.lock();
+        if let Some(base) = base_hash
+            && base != read_hashed(&path)?.1
+        {
+            return Err(crate::error::conflict(format!("{rel} changed elsewhere: reload it")));
+        }
         std::fs::create_dir_all(crate::fsutil::parent_of(&path)?)?;
         crate::fsutil::write_atomic(&path, content.as_bytes())?;
-        Ok(())
+        Ok(hash(content))
+    }
+
+    /// Writes a panel source file as the user, e.g. a canvas note (ADR 0023); `name` is checked as
+    /// for `PanelSourceRead`. Refused (`conflict`) when `base_hash` is set and the file's hash is no
+    /// longer it (empty: the file must not exist). Returns the new hash.
+    pub fn panel_source_write(&self, name: &str, content: &str, base_hash: Option<&str>) -> anyhow::Result<String> {
+        if content.len() as u64 > crate::panels::MAX_BYTES {
+            return Err(crate::error::invalid(format!("source {name:?} would be larger than 1 MB")));
+        }
+        let path = crate::panels::source_path(&self.panels_dir(), name)?;
+        let _guard = self.frontend_write_lock.lock();
+        if let Some(base) = base_hash
+            && base != read_hashed(&path)?.1
+        {
+            return Err(crate::error::conflict(format!("{name} changed elsewhere: reload it")));
+        }
+        std::fs::create_dir_all(crate::fsutil::parent_of(&path)?)?;
+        crate::fsutil::write_atomic(&path, content.as_bytes())?;
+        Ok(hash(content))
+    }
+
+    /// A file in `frontend/` and its hash; `(None, "")` when it does not exist. Starts watching
+    /// `frontend/` so windows hear of changes (`FrontendFileChanged`).
+    pub fn frontend_read(&self, rel: &str) -> anyhow::Result<(Option<String>, String)> {
+        let path = self.frontend_path(rel)?;
+        self.watch_frontend();
+        read_hashed(&path)
+    }
+
+    /// Starts the watch on `frontend/` once; a failure is only logged (windows still re-read on focus).
+    pub(super) fn watch_frontend(&self) {
+        let mut watch = self.frontend_watch.lock();
+        if watch.is_some() {
+            return;
+        }
+        let dir = match self.frontend_root() {
+            Ok(d) => d,
+            Err(e) => return tracing::warn!("watching frontend/ of {}: {e:#}", self.dir.display()),
+        };
+        let shared = self.shared.clone();
+        let session_id = self.id();
+        let emit = move |path: String| shared.app_events.emit(crate::api::AppEvent::FrontendFileChanged { session_id: session_id.clone(), path });
+        let accept = |name: &str| (!is_temp_file(name)).then(|| name.to_owned());
+        match crate::panels::watch_with(&dir, crate::panels::DEBOUNCE, accept, emit) {
+            Ok(w) => *watch = Some(w),
+            Err(e) => tracing::warn!("watching {}: {e:#}", dir.display()),
+        }
     }
 
     pub fn frontend_list(&self, rel: &str) -> anyhow::Result<Vec<String>> {
@@ -357,5 +433,78 @@ mod frontend_request_tests {
         let wait = requests.wait(Duration::from_secs(60), |_| {});
         assert!(tokio::time::timeout(Duration::from_millis(1), wait).await.is_err());
         assert!(requests.0.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_the_first_claim_wins_and_a_claimed_request_still_times_out() {
+        let requests = FrontendRequests::default();
+        let id = parking_lot::Mutex::new(String::new());
+        let err = requests
+            .wait(Duration::from_millis(50), |r| {
+                *id.lock() = r.clone();
+                assert!(requests.claim(&r), "the first claim");
+                assert!(!requests.claim(&r), "a second window");
+            })
+            .await
+            .unwrap_err();
+        // The claiming window never answered (it closed): the wait still ends.
+        assert!(err.to_string().starts_with("No app window answered in time"), "{err}");
+        assert!(!requests.claim(&id.lock()), "gone after the timeout");
+        assert!(!requests.claim("unknown"));
+    }
+
+    #[tokio::test]
+    async fn a_claimed_request_takes_its_answer() {
+        let requests = std::sync::Arc::new(FrontendRequests::default());
+        let r2 = requests.clone();
+        let answer = requests
+            .wait(Duration::from_secs(5), move |id| {
+                assert!(r2.claim(&id));
+                r2.answer(&id, crate::api::FrontendAnswer { text: Some("ok".into()), ..Default::default() });
+            })
+            .await
+            .unwrap();
+        assert_eq!(answer.text.as_deref(), Some("ok"));
+        assert!(requests.0.lock().is_empty());
+    }
+}
+
+/// sha256 of `content` (hex).
+fn hash(content: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(content.as_bytes()))
+}
+
+/// A file's text and hash; `(None, "")` when it does not exist.
+fn read_hashed(path: &Path) -> anyhow::Result<(Option<String>, String)> {
+    match std::fs::read_to_string(path) {
+        Ok(c) => {
+            let h = hash(&c);
+            Ok((Some(c), h))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((None, String::new())),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// A temp file of `fsutil::write_atomic` (`<name>.tmp<pid>-<n>`): not a change of its own.
+fn is_temp_file(name: &str) -> bool {
+    let leaf = name.rsplit('/').next().unwrap_or(name);
+    leaf.rsplit_once(".tmp").is_some_and(|(_, rest)| {
+        rest.split_once('-').is_some_and(|(pid, n)| !pid.is_empty() && !n.is_empty() && pid.bytes().chain(n.bytes()).all(|b| b.is_ascii_digit()))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_temp_file;
+
+    #[test]
+    fn temp_files_of_write_atomic_are_skipped() {
+        assert!(is_temp_file("canvas.json.tmp123-0"));
+        assert!(is_temp_file("sub/a.tmp1-22"));
+        assert!(!is_temp_file("canvas.json"));
+        assert!(!is_temp_file("notes.tmp"));
+        assert!(!is_temp_file("a.tmpx-1"));
     }
 }

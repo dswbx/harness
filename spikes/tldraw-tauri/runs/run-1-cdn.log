@@ -1,0 +1,104 @@
+[rs] start
+[js] +0ms location.href=tauri://localhost
+[js] +0ms location.origin=tauri://localhost
+[js] +0ms location.protocol=tauri:
+[js] +0ms location.hostname=localhost
+[js] +0ms import.meta.env.MODE=production PROD=true
+[js] +15ms assets=default (cdn)
+[js] +32ms console.log: -------------------------------------------------------------------
+[js] +33ms console.log: No tldraw license key provided!
+[js] +33ms console.log: A license is required for production deployments.
+[js] +33ms console.log: Please reach out to sales@tldraw.com to purchase a license.
+[js] +33ms console.log: -------------------------------------------------------------------
+[js] +45ms csp: connect-src blocked https://cdn.tldraw.com/5.6.2/watermarks/watermark-track.svg?version=5.6.2&license_type=unlicensed&url=tauri%3A%2F%2Flocalhost&environment=production (disposition enforce)
+[js] +77ms onMount license.state=unlicensed-production isDevelopment=false
+[js] +583ms console.error: NetworkError:  A network error occurred.
+[js] +583ms console.error: NetworkError:  A network error occurred.
+[js] +583ms console.error: NetworkError:  A network error occurred.
+[js] +583ms console.error: NetworkError:  A network error occurred.
+[js] +583ms console.error: NetworkError:  A network error occurred.
+[js] +583ms console.error: NetworkError:  A network error occurred.
+[js] +583ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +584ms console.error: NetworkError:  A network error occurred.
+[js] +585ms console.error: NetworkError:  A network error occurred.
+[js] +585ms console.error: NetworkError:  A network error occurred.
+[js] +585ms console.error: NetworkError:  A network error occurred.
+[js] +585ms console.error: NetworkError:  A network error occurred.
+[js] +585ms console.error: NetworkError:  A network error occurred.
+[js] +585ms console.error: NetworkError:  A network error occurred.
+[js] +585ms console.error: NetworkError:  A network error occurred.
+[js] +585ms console.error: NetworkError:  A network error occurred.
+[js] +632ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/Shantell_Sans-Informal_Regular.woff2 (disposition enforce)
+[js] +632ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/Shantell_Sans-Informal_Bold.woff2 (disposition enforce)
+[js] +632ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/Shantell_Sans-Informal_Regular_Italic.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/Shantell_Sans-Informal_Bold_Italic.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexSans-Medium.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexSans-Bold.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexSans-MediumItalic.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexSans-BoldItalic.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexSerif-Medium.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexSerif-Bold.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexSerif-MediumItalic.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexSerif-BoldItalic.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexMono-Medium.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexMono-Bold.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexMono-MediumItalic.woff2 (disposition enforce)
+[js] +633ms csp: font-src blocked https://cdn.tldraw.com/5.6.2/fonts/IBMPlexMono-BoldItalic.woff2 (disposition enforce)
+[js] +636ms t=0.5s created geo shape; shapes=1
+[js] +639ms csp: img-src blocked blob (disposition enforce)
+[js] +639ms csp: img-src blocked blob (disposition enforce)
+[js] +639ms csp: img-src blocked blob (disposition enforce)
+[js] +639ms csp: img-src blocked blob (disposition enforce)
+[js] +639ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +640ms csp: img-src blocked blob (disposition enforce)
+[js] +1018ms [t=1s] .tl-container=1200x768 display=block visibility=visible
+[js] +1018ms [t=1s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +1019ms [t=1s] watermark=[] licenseGate=absent
+[js] +1019ms [t=1s] shapes=1 editor.isDisposed=false license.state=unlicensed-production isDevelopment=false root.children=1
+[js] +1019ms [t=1s] body.innerText="Move focus to canvas |  |  | Page 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 100% |  |  |  |  |  |  |  |  |  |  |  | "
+[js] +4017ms [t=4s] .tl-container=1200x768 display=block visibility=visible
+[js] +4017ms [t=4s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +4017ms [t=4s] watermark=[] licenseGate=absent
+[js] +4017ms [t=4s] shapes=1 editor.isDisposed=false license.state=unlicensed-production isDevelopment=false root.children=1
+[js] +4017ms [t=4s] body.innerText="Move focus to canvas |  |  | Page 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 100% |  |  |  |  |  |  |  |  |  |  |  | "
+[js] +7017ms [t=7s] .tl-container=1200x768 display=block visibility=visible
+[js] +7018ms [t=7s] .tl-canvas=missing
+[js] +7018ms [t=7s] watermark=[] licenseGate=present
+[js] +7018ms [t=7s] shapes=1 editor.isDisposed=true license.state=unlicensed-production isDevelopment=false root.children=1
+[js] +7018ms [t=7s] body.innerText=""
+[js] +12017ms [t=12s] .tl-container=1200x768 display=block visibility=visible
+[js] +12017ms [t=12s] .tl-canvas=missing
+[js] +12017ms [t=12s] watermark=[] licenseGate=present
+[js] +12017ms [t=12s] shapes=1 editor.isDisposed=true license.state=unlicensed-production isDevelopment=false root.children=1
+[js] +12017ms [t=12s] body.innerText=""
+[js] +13017ms t=13s quit
+[rs] quit
+[run.sh] exit=0

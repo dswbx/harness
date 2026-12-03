@@ -6,6 +6,8 @@ import {
    type TaskSummary,
    topicProgress,
 } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { META_CHIP, PriorityIcon, STATUS_LABEL, StatusMenu } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,
@@ -38,8 +40,6 @@ import {
    useRef,
    useState,
 } from "react";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
-import { META_CHIP } from "./chips";
 import { dayDate, dueTone } from "./DuePicker";
 import {
    canNest,
@@ -49,8 +49,6 @@ import {
    moveTargets,
    type TaskList,
 } from "./listModel";
-import { PriorityIcon } from "./PriorityMenu";
-import { STATUS_LABEL, StatusMenu } from "./StatusMenu";
 import { sessionTitle } from "./sessionTitle";
 import { WaitsOnChip } from "./TaskRow";
 import { upstreamText } from "./UpstreamField";

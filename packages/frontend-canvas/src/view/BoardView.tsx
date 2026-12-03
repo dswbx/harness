@@ -1,0 +1,227 @@
+import "@xyflow/react/dist/base.css";
+import "./canvas.css";
+import { ContextMenu, ContextMenuTrigger } from "@harness/ui";
+import {
+   ConnectionMode,
+   type EdgeTypes,
+   type NodeTypes,
+   ReactFlow,
+   ReactFlowProvider,
+   SelectionMode,
+   useReactFlow,
+} from "@xyflow/react";
+import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { Board, BoardContext, newGestureKey } from "../board/board";
+import { viewCenter } from "../board/camera";
+import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
+import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
+import type { Insertable } from "../board/keys";
+import { useUi } from "../board/uiState";
+import { ArrowEdge } from "../elements/ArrowEdge";
+import { NoteNode } from "../elements/NoteNode";
+import {
+   FileNode,
+   GeoNode,
+   ImageNode,
+   PlaceholderNode,
+   PointNode,
+   TextNode,
+} from "../elements/nodes";
+import { TerminalNode } from "../elements/TerminalNode";
+import { Finder, FinderButton } from "../finder/Finder";
+import { finderStore } from "../finder/search";
+import { ResolvedToggle } from "../side/SideChats";
+import type { CanvasStore } from "../store";
+import { FileDropLayer, FlashStyle } from "./BoardOverlays";
+import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { Minimap, MinimapButton } from "./Minimap";
+import { minimapStore } from "./minimapState";
+import { StylePanel } from "./StylePanel";
+import { Toolbar } from "./Toolbar";
+import { useBoardCamera } from "./useBoardCamera";
+import { useBoardDrop } from "./useBoardDrop";
+import { GesturePreview, useBoardGestures } from "./useBoardGestures";
+import { useBoardKeys } from "./useBoardKeys";
+import { ZoomBar } from "./ZoomBar";
+
+const nodeTypes: NodeTypes = {
+   rect: GeoNode,
+   ellipse: GeoNode,
+   text: TextNode,
+   image: ImageNode,
+   file: FileNode,
+   note: NoteNode,
+   terminal: TerminalNode,
+   point: PointNode,
+   placeholder: PlaceholderNode,
+};
+const edgeTypes: EdgeTypes = { arrow: ArrowEdge };
+
+/**
+ * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
+ * it in screen space (the Master Chat), outside the board's own input handling, with the board
+ * (`useBoard`) and React Flow (`useReactFlow`) in reach.
+ */
+export function BoardView({
+   sessionId,
+   store,
+   children,
+}: {
+   sessionId: string;
+   store: CanvasStore;
+   children?: ReactNode;
+}) {
+   const board = useMemo(() => {
+      const b = new Board(store);
+      // The Finder and the minimap as the user left them in this Session.
+      b.ui.set({
+         finder: finderStore(sessionId).get().open,
+         minimap: minimapStore(sessionId).get(),
+      });
+      return b;
+   }, [store, sessionId]);
+   useEffect(() => () => board.dispose(), [board]);
+   useEffect(() => board.watchAgent(), [board]);
+   return (
+      <BoardContext.Provider value={board}>
+         <ReactFlowProvider>
+            <BoardInner board={board} sessionId={sessionId} />
+            {children}
+         </ReactFlowProvider>
+      </BoardContext.Provider>
+   );
+}
+
+function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
+   const snap = useSyncExternalStore(board.store.subscribe, board.store.getSnapshot);
+   const doc = snap.doc;
+   const selection = useUi(board.ui, (s) => s.selection);
+   const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
+   const tool = useUi(board.ui, (s) => s.tool);
+   const space = useUi(board.ui, (s) => s.space);
+   const rf = useReactFlow<FlowNode, FlowEdge>();
+   const wrap = useRef<HTMLDivElement>(null);
+   const toFlow = useMemo(createFlowMapper, []);
+   const { nodes, edges } = useMemo(
+      () => toFlow(doc, selection, editingId),
+      [toFlow, doc, selection, editingId],
+   );
+
+   // The document changed (undo, a reload): drop selected ids that are gone.
+   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on document change
+   useEffect(() => board.dropGone(), [board, doc]);
+
+   // Notes and terminals go in the middle of the view.
+   const insertRef = useRef<(what: Insertable) => void>(() => {});
+   insertRef.current = (what) => {
+      const at = viewCenter(rf, wrap.current);
+      void (what === "note" ? board.insertNote(at) : board.insertTerminal(at));
+   };
+   const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
+
+   const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
+      useBoardGestures(board, wrap, tool, space);
+   useBoardKeys(board, wrap, insert);
+   const { onDragOver, onDragLeave, onDrop } = useBoardDrop(board, wrap);
+   const { initial, onInit, onMoveEnd } = useBoardCamera(board, sessionId);
+
+   const isSelect = tool === "select" && !space;
+   const rect = wrap.current?.getBoundingClientRect();
+
+   return (
+      <ContextMenu>
+         <ContextMenuTrigger asChild>
+            <div
+               ref={wrap}
+               tabIndex={-1}
+               className="harness-canvas relative h-full w-full overflow-hidden bg-background outline-none"
+               style={{ cursor }}
+               onPointerDownCapture={onPointerDownCapture}
+               onMouseDownCapture={onMouseDownCapture}
+               onDoubleClick={onDoubleClick}
+               onContextMenu={(e) => onBoardContextMenu(board, e)}
+               onDragOver={onDragOver}
+               onDragLeave={onDragLeave}
+               onDrop={onDrop}
+            >
+               <ReactFlow<FlowNode, FlowEdge>
+                  nodes={nodes}
+                  edges={edges}
+                  nodeTypes={nodeTypes}
+                  edgeTypes={edgeTypes}
+                  onNodesChange={(ch) => applyNodeChanges(board, ch)}
+                  onEdgesChange={(ch) => applyEdgeChanges(board, ch)}
+                  onNodeDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
+                  onSelectionDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
+                  onNodeDragStop={() => board.ui.set({ gesture: null })}
+                  onSelectionDragStop={() => board.ui.set({ gesture: null })}
+                  onNodeDoubleClick={(e, n) => {
+                     if (e.metaKey || e.ctrlKey) return;
+                     if (n.data.el.type === "file") board.openFile(n.id);
+                     else board.startEditing(ownerOf(n.id));
+                  }}
+                  onEdgeDoubleClick={(e, edge) => {
+                     if (!e.metaKey && !e.ctrlKey) board.startEditing(edge.id);
+                  }}
+                  onInit={onInit}
+                  onMoveEnd={onMoveEnd}
+                  proOptions={{ hideAttribution: true }}
+                  zIndexMode="manual"
+                  minZoom={0.1}
+                  maxZoom={8}
+                  defaultViewport={initial ?? { x: 0, y: 0, zoom: 1 }}
+                  // Navigation like tldraw: wheel pans, pinch or Cmd+wheel zooms, Space+drag pans.
+                  panOnScroll
+                  zoomOnScroll={false}
+                  zoomOnPinch
+                  zoomActivationKeyCode="Meta"
+                  zoomOnDoubleClick={false}
+                  panActivationKeyCode="Space"
+                  panOnDrag={tool === "hand" ? true : [1]}
+                  selectionOnDrag={isSelect}
+                  selectionMode={SelectionMode.Partial}
+                  selectionKeyCode={null}
+                  multiSelectionKeyCode="Shift"
+                  deleteKeyCode={null}
+                  elementsSelectable={isSelect}
+                  nodesDraggable={isSelect}
+                  nodesConnectable={false}
+                  connectionMode={ConnectionMode.Loose}
+                  edgesReconnectable={false}
+                  nodeDragThreshold={2}
+                  paneDragThreshold={2}
+                  autoPanOnNodeFocus={false}
+                  nodesFocusable={false}
+                  edgesFocusable={false}
+                  disableKeyboardA11y
+               />
+               {preview && rect && <GesturePreview g={preview} ox={rect.left} oy={rect.top} />}
+               <FlashStyle board={board} />
+               <FileDropLayer board={board} />
+               <div className="cv-ui pointer-events-none absolute inset-0">
+                  <Toolbar
+                     board={board}
+                     canUndo={snap.canUndo}
+                     canRedo={snap.canRedo}
+                     onInsert={insert}
+                  />
+                  <StylePanel board={board} />
+                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">
+                     <MinimapButton board={board} />
+                     <FinderButton board={board} />
+                     <ZoomBar />
+                  </div>
+                  {/* Above that row: the Finder (or "Show resolved") over the minimap. Clear of the style panel: below it,
+                      or left of it (`keepFinderClear` in the style panel sets the two variables). */}
+                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[var(--cv-finder-max,calc(100%-5rem))] flex-col items-end gap-2">
+                     <Finder board={board} sessionId={sessionId} />
+                     <ResolvedToggle board={board} />
+                     <Minimap board={board} sessionId={sessionId} />
+                  </div>
+               </div>
+            </div>
+         </ContextMenuTrigger>
+         <ElementMenu board={board} />
+      </ContextMenu>
+   );
+}

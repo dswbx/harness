@@ -258,6 +258,9 @@ impl Session {
         if self.meta().archived {
             return Err(crate::error::conflict("already archived"));
         }
+        if self.frontend_watch.lock().is_some() {
+            self.frontend_rewatch.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.stop_processes("archived");
         if let Some(wt) = self.meta().workspace.worktree {
             if wt.path.exists() && crate::git::is_dirty(&wt.path).await? {
@@ -281,6 +284,9 @@ impl Session {
             crate::git::restore_worktree(&wt).await?;
         }
         self.update_meta(|m| m.archived = false)?;
+        if self.frontend_rewatch.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.watch_frontend();
+        }
         self.shared.app_events.emit(crate::api::AppEvent::SessionsChanged);
         self.log.append_or_report(None, EventKind::SessionArchived { archived: false });
         self.sync_log().await;

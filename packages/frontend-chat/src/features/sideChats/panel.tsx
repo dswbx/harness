@@ -1,21 +1,15 @@
 import type { AttachmentInput, ThreadInfo } from "@harness/api";
 import { errText, threadTitle } from "@harness/api";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
+import { clearDraft, startSideThreadWith } from "@harness/frontend-kit/prompt";
+import { addReviewComment, composerKey, setReviewComments } from "@harness/frontend-kit/review";
+import { waitsForUser } from "@harness/frontend-kit/state";
 import { MessagesSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
-import { waitsForUser } from "../../state/waiting";
 import { changesPanel } from "../changes/panel";
 import { type InlineModel, useInlineThreads } from "../inlineThreads/model";
-import { clearDraft } from "../prompt/drafts";
-import type { PendingMessage } from "../prompt/pendingMessages";
-import { deliverPending } from "../prompt/usePendingSend";
 import { useEnv } from "../renderUi/runtime";
-import {
-   addReviewComment,
-   composerKey,
-   lineCommentIds,
-   setReviewComments,
-} from "../review/reviewComments";
 import { type SideChatStatus, SidePanel } from "./SidePanel";
 import type { SideStart } from "./ThreadView";
 import {
@@ -203,9 +197,9 @@ export const sideChatsPanel = definePanel<SideChatsModel>({
             const title = threadTitle(text) ?? "Side chat";
             // The tab takes its title at once, in place.
             if (draft) setSent((m) => ({ ...m, [draft]: title }));
-            let thread_id: string;
+            let started: Awaited<ReturnType<typeof startSideThreadWith>>;
             try {
-               ({ thread_id } = await api.startSideThread(s));
+               started = await startSideThreadWith(api, s, text, attachments, item);
             } catch (e) {
                setError(errText(e));
                if (draft)
@@ -215,18 +209,7 @@ export const sideChatsPanel = definePanel<SideChatsModel>({
                   });
                throw e;
             }
-            // The message shows in the new tab right away: starting the Agent (and forking) takes a while.
-            const key = composerKey(api.sessionId, thread_id);
-            const send = item
-               ? deliverPending(
-                    key,
-                    item,
-                    0,
-                    () => api.prompt(text, attachments, thread_id, lineCommentIds(item.comments)),
-                    // Its row says it was not sent, with Retry.
-                    () => {},
-                 )
-               : api.prompt(text, attachments, thread_id);
+            const { threadId: thread_id, sent: send } = started;
             // A draft tab that closed meanwhile does not take it: a new tab opens, and shows the panel.
             const own = takesDraftTab(tabsRef.current, draft);
             setSent((m) => ({ ...m, [thread_id]: title }));

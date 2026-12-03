@@ -115,6 +115,8 @@ struct Projections {
     open_turn: HashMap<ThreadId, bool>,
     /// Thread -> `seq` of its newest `TurnStarted`.
     turn_started: HashMap<ThreadId, u64>,
+    /// Thread -> `turn_id` of its newest `TurnStarted`.
+    turn_ids: HashMap<ThreadId, crate::api::TurnId>,
     /// Thread -> the options array of its newest `ConfigOptionsChanged` that has one.
     config: HashMap<ThreadId, Vec<Value>>,
     /// Threads (None: Session level) whose newest `AuthRequired` nothing answered since: no sign-in
@@ -313,8 +315,9 @@ impl Projections {
                         self.auth_open.remove(&Some(t.clone()));
                     }
                     self.open_turn.insert(t.clone(), started);
-                    if started {
+                    if let EventKind::TurnStarted { turn_id, .. } = &e.kind {
                         self.turn_started.insert(t.clone(), e.seq);
+                        self.turn_ids.insert(t.clone(), turn_id.clone());
                     }
                 }
             }
@@ -1453,6 +1456,12 @@ impl SessionLog {
         self.project(|i| i.proj.open_turn.get(thread).copied().unwrap_or(false))
     }
 
+    /// The `turn_id` of the Thread's running Turn (its newest `TurnStarted` with no `TurnEnded`
+    /// after it). Projection, no scan.
+    pub fn thread_running_turn(&self, thread: &ThreadId) -> anyhow::Result<Option<crate::api::TurnId>> {
+        self.project(|i| i.proj.open_turn.get(thread).copied().unwrap_or(false).then(|| i.proj.turn_ids.get(thread).cloned()).flatten())
+    }
+
     /// `seq` of the Thread's newest `TurnStarted`. Projection, no scan.
     pub fn thread_turn_started(&self, thread: &ThreadId) -> anyhow::Result<Option<u64>> {
         self.project(|i| i.proj.turn_started.get(thread).copied())
@@ -1595,6 +1604,28 @@ mod tests {
             std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().contains("log.jsonl.corrupt-")).collect();
         v.sort();
         v
+    }
+
+    #[test]
+    fn the_running_turn_of_a_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = open_in(dir.path());
+        let (a, b): (ThreadId, ThreadId) = ("a".into(), "b".into());
+        let start = |t: &str| EventKind::TurnStarted { turn_id: t.into(), text: "go".into(), attachments: vec![], context: None, origin: None };
+        let end = |t: &str| EventKind::TurnEnded { turn_id: t.into(), stop_reason: "end_turn".into() };
+        assert_eq!(log.thread_running_turn(&a).unwrap(), None);
+        log.append(Some(a.clone()), start("t1")).unwrap();
+        log.append(Some(b.clone()), start("t9")).unwrap();
+        assert_eq!(log.thread_running_turn(&a).unwrap().as_deref(), Some("t1"));
+        log.append(Some(a.clone()), end("t1")).unwrap();
+        assert_eq!(log.thread_running_turn(&a).unwrap(), None, "ended");
+        log.append(Some(a.clone()), start("t2")).unwrap();
+        assert_eq!(log.thread_running_turn(&a).unwrap().as_deref(), Some("t2"));
+        assert_eq!(log.thread_running_turn(&b).unwrap().as_deref(), Some("t9"), "per Thread");
+        // Reopened: an earlier run's Turn was closed (`close_dangling`), so none runs.
+        log.sync().unwrap();
+        drop(log);
+        assert_eq!(open_in(dir.path()).thread_running_turn(&a).unwrap(), None);
     }
 
     #[test]

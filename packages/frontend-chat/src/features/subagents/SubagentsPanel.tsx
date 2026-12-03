@@ -1,8 +1,8 @@
 import type { SubagentRow } from "@harness/api";
+import { formatDuration } from "@harness/frontend-kit/lib";
 import { ScrollArea, Spinner } from "@harness/ui";
 import { Check, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { formatDuration } from "../../lib/time";
 import { PanelHeader } from "../../panels/PanelHeader";
 
 /** Ticks every second while `on`, for live durations. */

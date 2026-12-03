@@ -11,10 +11,17 @@ for (const pkg of readdirSync("packages").filter((d) => d.startsWith("frontend-"
    const dir = resolve("packages", pkg);
    const manifestPath = join(dir, "manifest.json");
    if (!existsSync(manifestPath)) continue;
-   const toolsFile = join(dir, "src/features/renderUi/tools.ts");
-   const toolsPath = existsSync(toolsFile) ? toolsFile : undefined;
-   const tools: { name: string; description: string; schema: unknown; replies?: boolean }[] =
-      toolsPath ? (await import(toolsPath)).frontendTools : [];
+   // `src/tools.ts`, else chat's older place.
+   const toolsPath = ["src/tools.ts", "src/features/renderUi/tools.ts"]
+      .map((f) => join(dir, f))
+      .find((f) => existsSync(f));
+   const tools: {
+      name: string;
+      description: string;
+      schema: unknown;
+      replies?: boolean;
+      effect?: "read" | "write";
+   }[] = toolsPath ? (await import(toolsPath)).frontendTools : [];
    const instructionsPath = join(dir, "instructions.md");
    const instructions = existsSync(instructionsPath)
       ? readFileSync(instructionsPath, "utf8").trim()
@@ -28,6 +35,8 @@ for (const pkg of readdirSync("packages").filter((d) => d.startsWith("frontend-"
          description: t.description,
          input_schema: JSON.parse(JSON.stringify(t.schema)),
          replies: t.replies ?? false,
+         // Only a write is written: read is the default (`FrontendToolDecl::effect`).
+         ...(t.effect === "write" ? { effect: "write" } : {}),
       })),
    };
    const text = JSON.stringify(next, null, 2) + "\n";

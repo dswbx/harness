@@ -6,16 +6,15 @@ import {
    topicProgress,
    useStoredValue,
 } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { PriorityIcon, StatusIcon } from "@harness/frontend-kit/tasks";
 import { Button, cn, ScrollArea } from "@harness/ui";
 import { Check, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { dueTone, formatDue } from "./DuePicker";
 import { PREVIEW_SPACE } from "./FloatingPreview";
 import type { SessionInfo } from "./ListView";
 import type { TaskFilter } from "./listModel";
-import { PriorityIcon } from "./PriorityMenu";
-import { StatusIcon } from "./StatusMenu";
 import { sessionTitle } from "./sessionTitle";
 import {
    collapseAll,

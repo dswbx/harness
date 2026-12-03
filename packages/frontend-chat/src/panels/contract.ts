@@ -1,6 +1,6 @@
 import type { SessionApi, SessionStatus, SharedArtifactMeta, ViewVariant } from "@harness/api";
+import type { ThreadState } from "@harness/frontend-kit/state";
 import type { ComponentType, LazyExoticComponent } from "react";
-import type { ChatState } from "../state/reducer";
 
 /** The panel contract: what a panel is, and what the host gives it. Imports no `shell/` or `features/`. */
 
@@ -21,7 +21,7 @@ export type PanelStatus = {
 /** What the host gives every panel. Changes identity only when one of its inputs does. */
 export type PanelCtx = {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    variant: ViewVariant;
    /** Shows a panel, at `target` when it takes one. */
    // biome-ignore lint/suspicious/noConfusingVoidType: `void` is the "no target" marker of a PanelRef

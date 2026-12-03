@@ -1,5 +1,5 @@
+import type { DecodedRenderUi } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
-import type { DecodedRenderUi } from "../../state/types";
 import { decodeTool } from "./decode";
 import type { RenderUiInput } from "./tools";
 

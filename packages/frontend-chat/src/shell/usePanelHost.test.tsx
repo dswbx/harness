@@ -1,4 +1,5 @@
 import type { SessionApi } from "@harness/api";
+import { initialState } from "@harness/frontend-kit/state";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { type ComponentType, lazy, Suspense, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +10,6 @@ import {
    type PanelSelf,
 } from "../panels/contract";
 import { usePanelTarget } from "../panels/usePanelTarget";
-import { initialState } from "../state/reducer";
 import { defaultLayout, isOpen, type Layout } from "./dock/model";
 import { usePanelHost } from "./usePanelHost";
 

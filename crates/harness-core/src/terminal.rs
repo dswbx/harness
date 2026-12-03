@@ -243,12 +243,15 @@ impl Terminals {
         }
     }
 
-    /// Kills every shell of the Session and forgets its tabs.
+    /// Kills every shell of the Session and forgets its tabs. Views hear it (`TerminalsChanged`), so
+    /// a view that shows a tab of it (a canvas terminal after archive) learns the tab is gone.
     pub fn kill_all(&self, session_id: &str) {
-        if let Some(s) = self.map.lock().remove(session_id) {
+        let removed = self.map.lock().remove(session_id);
+        if let Some(s) = removed {
             for t in s.slots.into_iter().filter_map(|x| x.term) {
                 let _ = t.killer.lock().kill();
             }
+            self.notify(session_id);
         }
     }
 
@@ -621,6 +624,20 @@ mod tests {
         assert!(terms.input("m", 1, b"x").is_err());
         terms.kill_all("m");
         assert_eq!(terms.list("m").len(), 1, "a fresh first tab after kill_all");
+    }
+
+    #[test]
+    fn kill_all_tells_views_the_tabs_are_gone() {
+        let heard = Arc::new(Mutex::new(Vec::<String>::new()));
+        let h = heard.clone();
+        let terms = Terminals::new(move |s| h.lock().push(s.to_owned()));
+        // A Session without tabs: nothing to forget, nothing to tell.
+        terms.kill_all("none");
+        assert!(heard.lock().is_empty());
+        terms.open("k");
+        heard.lock().clear();
+        terms.kill_all("k");
+        assert_eq!(*heard.lock(), ["k"]);
     }
 
     fn alive(pid: &str) -> bool {

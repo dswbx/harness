@@ -1,9 +1,9 @@
+import { planToAutoOpen } from "@harness/frontend-kit/plan";
 import { ClipboardList } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
 import { usePanelTarget } from "../../panels/usePanelTarget";
 import { PlanPanel } from "./PlanPanel";
-import { planToAutoOpen } from "./plans";
 
 export type PlanModel = {
    /** The version shown (its `requestId`); null: the latest. */

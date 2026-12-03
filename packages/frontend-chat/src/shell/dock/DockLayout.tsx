@@ -1,4 +1,4 @@
-import { cn, ResizeHandle, useDragDelta } from "@harness/ui";
+import { cn, ResizeHandle, useDragDelta, useIslandGap } from "@harness/ui";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PanelContext } from "../../panels/PanelHeader";
 import {
@@ -6,6 +6,7 @@ import {
    computeRects,
    dropRects,
    type Geometry,
+   insetRect,
    type Rect,
    type ResizeKind,
 } from "./geometry";
@@ -183,6 +184,11 @@ export function DockLayout({
    const h = size?.h ?? 0;
    const g: Geometry = computeRects(layout, w, h);
    const o = layout.open;
+   // Islands layout: the chat and each docked panel are cards, half a gap in from each side they share
+   // with another zone, so islands sit one gap apart; sides on the dock's edge get no gap.
+   const gap = useIslandGap();
+   const islands = gap > 0 && !floating;
+   const island = (r: Rect) => (islands ? insetRect(r, gap / 2, w, h) : r);
 
    const handles: {
       kind: ResizeKind;
@@ -273,14 +279,21 @@ export function DockLayout({
       >
          {size && (
             <>
-               <div data-drop-region className="absolute flex flex-col" style={px(g.chat)}>
+               <div
+                  data-drop-region
+                  className={cn(
+                     "absolute flex flex-col",
+                     islands && "overflow-hidden rounded-island bg-background",
+                  )}
+                  style={px(island(g.chat))}
+               >
                   {chat}
                </div>
                {panels.map((p) => {
                   const zone = ZONES.find((z) => o[z] === p.id) ?? null;
                   const full = zone ? g.zones[zone] : undefined;
                   const float = floating && !!zone && !isBottomZone(zone);
-                  const rect = full && float ? floatRect(full, zone!, o) : full;
+                  const rect = full && (float ? floatRect(full, zone!, o) : island(full));
                   const isExpanded = expanded === p.id && !!rect;
                   const home = zone ?? zoneOf(layout, p.id) ?? "rightTop";
                   return (
@@ -319,7 +332,9 @@ export function DockLayout({
                                  ? "fixed inset-x-[3vw] inset-y-[5vh] z-50 rounded-lg border shadow-lg"
                                  : float
                                    ? "absolute rounded-xl border shadow-overlay"
-                                   : cn("absolute", zone && borders(zone, o)),
+                                   : islands
+                                     ? "absolute rounded-island"
+                                     : cn("absolute", zone && borders(zone, o)),
                            )}
                            style={rect && !isExpanded ? px(rect) : undefined}
                         >

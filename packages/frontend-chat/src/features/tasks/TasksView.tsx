@@ -9,6 +9,9 @@ import {
    useStoredValue,
    useTasks,
 } from "@harness/api";
+import { OpenSession, useNow } from "@harness/frontend-kit/lib";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { PRIORITY_LABEL } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,
@@ -30,11 +33,8 @@ import {
 } from "@harness/ui";
 import { ChevronDown, ListTodo, Plus, Search, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { OpenSession } from "../../lib/OpenSession";
 import { Segmented } from "../../lib/Segmented";
-import { useNow } from "../../lib/time";
 import type { PanelCtx } from "../../panels/contract";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { FloatingPreview } from "./FloatingPreview";
 import { GraphView, LinesMenu } from "./GraphView";
 import { GroupByMenu, groupByStore } from "./GroupByMenu";
@@ -53,7 +53,6 @@ import {
    type TaskFilter,
 } from "./listModel";
 import { PreviewColumn } from "./PreviewColumn";
-import { PRIORITY_LABEL } from "./PriorityMenu";
 import { QuickAdd } from "./QuickAdd";
 import { TreeView } from "./TreeView";
 import { appTaskApi } from "./taskApi";

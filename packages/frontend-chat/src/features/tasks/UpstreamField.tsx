@@ -1,4 +1,5 @@
 import { type TaskUpstream, upstreamId, webLink } from "@harness/api";
+import { FIELD_CHIP } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,
@@ -10,7 +11,6 @@ import {
 } from "@harness/ui";
 import { Link2, Pencil } from "lucide-react";
 import { useState } from "react";
-import { FIELD_CHIP } from "./chips";
 
 const host = (url: string) => {
    try {

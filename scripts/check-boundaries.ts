@@ -1,14 +1,17 @@
-// Frontends may import only their own files, @harness/api, @harness/ui, react and the deps their
-// own package.json declares (so they stay portable to another host), and must not read raw Agent
-// payloads or name Agents (ADR 0012).
+// Frontends may import only their own files, @harness/api, @harness/ui, @harness/frontend-kit/<area>, react
+// and the deps their own package.json declares (so they stay portable to another host), never another
+// Frontend (deep paths too), and must not read raw Agent payloads or name Agents (ADR 0012).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import {
    apiEntryViolation,
+   apiViolation,
    appViolation,
+   canvasLayerViolation,
    importedNames,
    importSpecs,
    importViolation,
+   kitViolation,
    knownDuplicates,
    layerViolation,
    leaks,
@@ -23,11 +26,11 @@ import {
  * the typed Event fields or `@harness/api` helpers.
  */
 const RAW_ALLOWED: Record<string, string> = {
-   "frontend-chat/src/state/slices/timeline.ts":
+   "frontend-kit/src/state/slices/timeline.ts":
       "folds Events: stores raw_input/raw_output for the raw JSON view, and hands raw_input to the @harness/api fallback for old logs",
    "frontend-chat/src/state/syntheticLog.ts":
       "test helper (builds a synthetic log for the reducer benchmark and equivalence tests), not shipped",
-   "frontend-chat/src/features/toolDisplay/raw.ts":
+   "frontend-kit/src/toolDisplay/raw.ts":
       "the raw JSON viewers (a call's Input and Output folds) read rawInput/rawOutput as the Agent sent them",
 };
 
@@ -67,19 +70,27 @@ for (const pkg of readdirSync("packages").filter((d) => d.startsWith("frontend-"
       // Tests are not shipped: they may use vitest and read raw payloads.
       if (/\.test\.tsx?$/.test(file)) continue;
       for (const spec of importSpecs(src)) {
-         const why = importViolation(spec, file, root, declared);
+         const why =
+            importViolation(spec, file, root, declared) ??
+            (pkg === "frontend-kit" ? kitViolation(spec) : null);
          if (why) {
             console.error(`${file}: forbidden import "${spec}": ${why}`);
             bad++;
          }
       }
-      if (pkg === "frontend-chat") {
+      const layers =
+         pkg === "frontend-chat"
+            ? layerViolation
+            : pkg === "frontend-canvas"
+              ? canvasLayerViolation
+              : null;
+      if (layers) {
          const srcDir = resolve(root, "src");
          for (const spec of importSpecs(src)) {
             if (!spec.startsWith(".")) continue;
             const from = relative(srcDir, file);
             const to = relative(srcDir, resolve(dirname(file), spec));
-            const why = layerViolation(from, to);
+            const why = layers(from, to);
             if (why) {
                console.error(`${from} -> ${to}: ${why}`);
                bad++;
@@ -96,10 +107,11 @@ for (const pkg of readdirSync("packages").filter((d) => d.startsWith("frontend-"
    }
 }
 
-// Pure chat modules meant to move to @harness/api later stay React-free and state-free.
+// Pure Frontend modules meant to move to @harness/api later stay React-free and state-free.
 for (const f of PORTABLE_FILES) {
-   for (const spec of importSpecs(readFileSync(resolve("packages/frontend-chat/src", f), "utf8"))) {
-      const why = portableViolation(f, spec);
+   const inSrc = f.split("/").slice(2).join("/");
+   for (const spec of importSpecs(readFileSync(resolve("packages", f), "utf8"))) {
+      const why = portableViolation(inSrc, spec);
       if (why) {
          console.error(`${f}: forbidden import "${spec}": ${why}`);
          bad++;
@@ -112,6 +124,18 @@ for (const file of walk(resolve("packages/ui/src"))) {
    if (/\.test\.tsx?$/.test(file)) continue;
    for (const spec of importSpecs(readFileSync(file, "utf8"))) {
       const why = uiViolation(spec);
+      if (why) {
+         console.error(`${file}: forbidden import "${spec}": ${why}`);
+         bad++;
+      }
+   }
+}
+
+// The API imports no Frontend and not the kit (the kit builds on it).
+for (const file of walk(resolve("packages/api/src"))) {
+   if (/\.test\.tsx?$/.test(file)) continue;
+   for (const spec of importSpecs(readFileSync(file, "utf8"))) {
+      const why = apiViolation(spec);
       if (why) {
          console.error(`${file}: forbidden import "${spec}": ${why}`);
          bad++;

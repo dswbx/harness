@@ -1,0 +1,64 @@
+{
+   "name": "@harness/frontend-kit",
+   "version": "0.1.0",
+   "private": true,
+   "type": "module",
+   "exports": {
+      "./artifacts": "./src/artifacts/index.ts",
+      "./changes": "./src/changes/index.ts",
+      "./conversation": "./src/conversation/index.ts",
+      "./files": "./src/files/index.ts",
+      "./lib": "./src/lib/index.ts",
+      "./markdown": "./src/markdown/index.ts",
+      "./plan": "./src/plan/index.ts",
+      "./prRefs": "./src/prRefs/index.ts",
+      "./prompt": "./src/prompt/index.ts",
+      "./review": "./src/review/index.ts",
+      "./state": "./src/state/index.ts",
+      "./tasks": "./src/tasks/index.ts",
+      "./terminal": "./src/terminal/index.ts",
+      "./toolDisplay": "./src/toolDisplay/index.tsx"
+   },
+   "scripts": {
+      "typecheck": "tsc -p ."
+   },
+   "devDependencies": {
+      "@lexical/headless": "^0.53.0",
+      "@types/node": "^22",
+      "@types/react": "^19",
+      "@types/react-dom": "^19",
+      "react": "^19",
+      "react-dom": "^19",
+      "remark-parse": "^11.0.0",
+      "remark-rehype": "^11.1.2",
+      "unified": "^11.0.5",
+      "vite": "^8"
+   },
+   "dependencies": {
+      "@git-diff-view/react": "^0.1.8",
+      "@harness/api": "workspace:*",
+      "@harness/ui": "workspace:*",
+      "@lexical/code": "^0.53.0",
+      "@lexical/link": "^0.53.0",
+      "@lexical/list": "^0.53.0",
+      "@lexical/markdown": "^0.53.0",
+      "@lexical/react": "^0.53.0",
+      "@lexical/rich-text": "^0.53.0",
+      "@xterm/addon-fit": "^0.11.0",
+      "@xterm/addon-webgl": "^0.19.0",
+      "@xterm/xterm": "^6.0.0",
+      "lexical": "^0.53.0",
+      "lowlight": "^3.3.0",
+      "lucide-react": "^1.0.0",
+      "mermaid": "^11.17.2",
+      "react-markdown": "^10.0.0",
+      "rehype-raw": "^7.0.0",
+      "rehype-sanitize": "^6.0.0",
+      "remark-breaks": "^4.0.0",
+      "remark-gfm": "^4.0.0"
+   },
+   "peerDependencies": {
+      "react": "^19",
+      "react-dom": "^19"
+   }
+}

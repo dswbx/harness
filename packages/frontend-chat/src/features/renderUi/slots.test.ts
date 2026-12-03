@@ -1,6 +1,6 @@
 import type { Event, EventKind } from "@harness/api";
+import { initialState } from "@harness/frontend-kit/state";
 import { describe, expect, it, test } from "vitest";
-import { initialState } from "../../state/reducer";
 import { reduce } from "./chatReducer";
 import { lastSlot, nextSeen, type Slot, slotDot, slotToAutoOpen, splitRenderUi } from "./slots";
 

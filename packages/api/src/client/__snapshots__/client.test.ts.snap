@@ -252,6 +252,13 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "Cancel",
     },
   ],
+  "claimFrontendRequest": [
+    {
+      "request_id": "r",
+      "session_id": "s1",
+      "type": "ClaimFrontendRequest",
+    },
+  ],
   "continueWithSummary": [
     {
       "attachments": [],
@@ -334,11 +341,26 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "ExportPlan",
     },
   ],
+  "frontendAddFiles": [
+    {
+      "dir": "canvas/files",
+      "files": [],
+      "session_id": "s1",
+      "type": "FrontendAddFiles",
+    },
+  ],
   "frontendList": [
     {
       "dir": undefined,
       "session_id": "s1",
       "type": "FrontendList",
+    },
+  ],
+  "frontendOpenFile": [
+    {
+      "path": "canvas/files/a.png",
+      "session_id": "s1",
+      "type": "FrontendOpenFile",
     },
   ],
   "frontendRead": [
@@ -357,6 +379,7 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
   ],
   "frontendWrite": [
     {
+      "base_hash": "h0",
       "content": "c",
       "path": "p",
       "session_id": "s1",
@@ -475,6 +498,15 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "name": "n",
       "session_id": "s1",
       "type": "PanelSourceRead",
+    },
+  ],
+  "panelSourceWrite": [
+    {
+      "base_hash": "",
+      "content": "c",
+      "name": "n.md",
+      "session_id": "s1",
+      "type": "PanelSourceWrite",
     },
   ],
   "patchArtifactState": [

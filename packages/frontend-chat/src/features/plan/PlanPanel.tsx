@@ -1,4 +1,9 @@
 import { errText, inTauri, revealPath, type SessionApi } from "@harness/api";
+import { diffLines } from "@harness/frontend-kit/changes";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { approvedMeta, PlanActions } from "@harness/frontend-kit/plan";
+import { quotableAttrs } from "@harness/frontend-kit/review";
+import type { PlanEntry, ThreadState } from "@harness/frontend-kit/state";
 import {
    cn,
    DropdownMenuItem,
@@ -13,12 +18,6 @@ import { CheckCircle2, ClipboardList, Copy, FolderOpen, SquarePen } from "lucide
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Segmented } from "../../lib/Segmented";
 import { PanelHeader } from "../../panels/PanelHeader";
-import type { ChatState, PlanEntry } from "../../state/reducer";
-import { diffLines } from "../changes/diff";
-import { Markdown } from "../markdown/Markdown";
-import { quotableAttrs } from "../review/SelectionComment";
-import { PlanActions } from "./PlanActions";
-import { approvedMeta } from "./PlanNote";
 
 /** Added lines on green, removed lines struck through on red; unchanged lines as they are. */
 function PlanChanges({ prev, next }: { prev: string; next: string }) {
@@ -77,7 +76,7 @@ export function PlanPanel({
    onSelect,
 }: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    /** The version shown (its `requestId`); null: the latest. */
    selected: string | null;
    onSelect: (requestId: string) => void;

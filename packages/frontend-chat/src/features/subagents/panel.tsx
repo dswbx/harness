@@ -1,8 +1,9 @@
 import { listSubagents, type SubagentRow } from "@harness/api";
+import { threadRowsOf } from "@harness/frontend-kit/conversation";
 import { Bot } from "lucide-react";
 import { useMemo } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
-import { chatRowsOf, renderUiOf } from "../conversation/chatRows";
+import { renderUiOf } from "../renderUi/renderUiOf";
 import { SubagentsPanel } from "./SubagentsPanel";
 
 type Model = { rows: SubagentRow[]; running: number };
@@ -23,9 +24,9 @@ export const subagentsPanel = definePanel<Model>({
          [turnRunning, state.items],
       );
       return useMemo(() => {
-         const { subagents } = chatRowsOf(
+         const { subagents } = threadRowsOf(
             state.items,
-            renderUiOf(state.items, state.sharedAttached, state.panelEdits),
+            renderUiOf(state.items, state.sharedAttached, state.panelEdits).inline,
          );
          // Most Sessions have none: no walk over the items then.
          if (subagents.size === 0) return NONE;

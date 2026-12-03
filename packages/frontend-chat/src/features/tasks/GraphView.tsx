@@ -6,6 +6,14 @@ import {
    type TaskSummary,
    useStoredValue,
 } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import {
+   COLORED_STATUSES,
+   PriorityIcon,
+   STATUS_COLOR,
+   STATUS_LABEL,
+   StatusIcon,
+} from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,
@@ -26,7 +34,6 @@ import {
    useRef,
    useState,
 } from "react";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { dueTone, formatDue } from "./DuePicker";
 import { PREVIEW_SPACE } from "./FloatingPreview";
 import {
@@ -36,8 +43,6 @@ import {
    layoutGraph,
    MIN_WIDTH,
 } from "./graphLayout";
-import { PriorityIcon } from "./PriorityMenu";
-import { COLORED_STATUSES, STATUS_COLOR, STATUS_LABEL, StatusIcon } from "./StatusMenu";
 import { type Sessions, sessionTitle } from "./sessionTitle";
 import { WaitsOnChip } from "./TaskRow";
 import { underSheet } from "./TaskSheet";

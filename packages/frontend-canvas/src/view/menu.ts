@@ -1,0 +1,104 @@
+import {
+   ArrowDownToLine,
+   ArrowUpToLine,
+   Copy,
+   ExternalLink,
+   FolderSearch,
+   MessageCirclePlus,
+   RotateCcw,
+   Trash,
+} from "lucide-react";
+import type { Board } from "../board/board";
+
+/**
+ * One entry of the element menu. Entries with the same `group` sit together, groups are split by a
+ * line. Later steps add entries here (Ask Main Thread, Side chat here).
+ */
+export type MenuEntry = {
+   id: string;
+   group: string;
+   label: string;
+   icon: typeof Copy;
+   shortcut?: string;
+   destructive?: boolean;
+   /** Shown only when this is true for the selection (default: always). */
+   when?: (board: Board) => boolean;
+   run: (board: Board) => void;
+};
+
+/** Runs `fn` with the file or image selected alone. */
+const onFile = (fn: (b: Board, id: string) => void) => (b: Board) => {
+   const el = b.selectedFile();
+   if (el) fn(b, el.id);
+};
+
+export const ELEMENT_MENU: MenuEntry[] = [
+   {
+      id: "side-chat",
+      group: "chat",
+      label: "Side chat here",
+      icon: MessageCirclePlus,
+      shortcut: "⌘ double-click",
+      run: (b) => b.sideChatOnSelection(),
+   },
+   {
+      id: "open",
+      group: "file",
+      label: "Open",
+      icon: ExternalLink,
+      when: (b) => !!b.selectedFile(),
+      run: onFile((b, id) => b.openFile(id)),
+   },
+   {
+      id: "reveal",
+      group: "file",
+      label: "Show in Finder",
+      icon: FolderSearch,
+      when: (b) => !!b.selectedFile(),
+      run: onFile((b, id) => b.revealFile(id)),
+   },
+   {
+      id: "restart-shell",
+      group: "terminal",
+      label: "Restart shell",
+      icon: RotateCcw,
+      when: (b) => !!b.selectedTerminal(),
+      run: (b) => {
+         const el = b.selectedTerminal();
+         if (el) void b.restartTerminal(el.id);
+      },
+   },
+   {
+      id: "front",
+      group: "order",
+      label: "Bring to front",
+      icon: ArrowUpToLine,
+      shortcut: "]",
+      run: (b) => b.reorder("front"),
+   },
+   {
+      id: "back",
+      group: "order",
+      label: "Send to back",
+      icon: ArrowDownToLine,
+      shortcut: "[",
+      run: (b) => b.reorder("back"),
+   },
+   {
+      id: "duplicate",
+      group: "edit",
+      label: "Duplicate",
+      icon: Copy,
+      shortcut: "⌘D",
+      run: (b) => b.duplicate(),
+   },
+   {
+      id: "delete",
+      group: "edit",
+      label: "Delete",
+      icon: Trash,
+      shortcut: "⌫",
+      destructive: true,
+      run: (b) => b.deleteSelection(),
+   },
+];

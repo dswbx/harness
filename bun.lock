@@ -29,6 +29,7 @@
         "@fontsource-variable/outfit": "^5.3.0",
         "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
         "@harness/api": "workspace:*",
+        "@harness/frontend-canvas": "workspace:*",
         "@harness/frontend-chat": "workspace:*",
         "@harness/frontend-inspector": "workspace:*",
         "@harness/ui": "workspace:*",
@@ -62,46 +63,46 @@
         "react": "^19",
       },
     },
+    "packages/frontend-canvas": {
+      "name": "@harness/frontend-canvas",
+      "version": "0.1.0",
+      "dependencies": {
+        "@harness/api": "workspace:*",
+        "@harness/frontend-kit": "workspace:*",
+        "@harness/ui": "workspace:*",
+        "@xyflow/react": "13.0.3",
+        "jsonv-ts": "^0.11.1",
+        "lucide-react": "^1.0.0",
+      },
+      "devDependencies": {
+        "@types/react": "^19",
+        "react": "^19",
+        "vite": "^8",
+      },
+      "peerDependencies": {
+        "react": "^19",
+      },
+    },
     "packages/frontend-chat": {
       "name": "@harness/frontend-chat",
       "version": "0.1.0",
       "dependencies": {
-        "@git-diff-view/react": "^0.1.8",
         "@harness/api": "workspace:*",
+        "@harness/frontend-kit": "workspace:*",
         "@harness/ui": "workspace:*",
         "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
-        "@lexical/code": "^0.53.0",
-        "@lexical/link": "^0.53.0",
-        "@lexical/list": "^0.53.0",
-        "@lexical/markdown": "^0.53.0",
-        "@lexical/react": "^0.53.0",
-        "@lexical/rich-text": "^0.53.0",
-        "@xterm/addon-fit": "^0.11.0",
-        "@xterm/addon-webgl": "^0.19.0",
-        "@xterm/xterm": "^6.0.0",
         "jsonv-ts": "^0.11.1",
-        "lexical": "^0.53.0",
-        "lowlight": "^3.3.0",
         "lucide-react": "^1.0.0",
-        "mermaid": "^11.17.2",
         "quickjs-emscripten-core": "^0.32.0",
-        "react-markdown": "^10.0.0",
         "recharts": "^3.10.1",
-        "rehype-raw": "^7.0.0",
-        "rehype-sanitize": "^6.0.0",
-        "remark-breaks": "^4.0.0",
-        "remark-gfm": "^4.0.0",
       },
       "devDependencies": {
-        "@lexical/headless": "^0.53.0",
         "@types/node": "^22",
         "@types/react": "^19",
         "@types/react-dom": "^19",
+        "lexical": "^0.53.0",
         "react": "^19",
         "react-dom": "^19",
-        "remark-parse": "^11.0.0",
-        "remark-rehype": "^11.1.2",
-        "unified": "^11.0.5",
         "vite": "^8",
       },
       "peerDependencies": {
@@ -123,6 +124,49 @@
       },
       "peerDependencies": {
         "react": "^19",
+      },
+    },
+    "packages/frontend-kit": {
+      "name": "@harness/frontend-kit",
+      "version": "0.1.0",
+      "dependencies": {
+        "@git-diff-view/react": "^0.1.8",
+        "@harness/api": "workspace:*",
+        "@harness/ui": "workspace:*",
+        "@lexical/code": "^0.53.0",
+        "@lexical/link": "^0.53.0",
+        "@lexical/list": "^0.53.0",
+        "@lexical/markdown": "^0.53.0",
+        "@lexical/react": "^0.53.0",
+        "@lexical/rich-text": "^0.53.0",
+        "@xterm/addon-fit": "^0.11.0",
+        "@xterm/addon-webgl": "^0.19.0",
+        "@xterm/xterm": "^6.0.0",
+        "lexical": "^0.53.0",
+        "lowlight": "^3.3.0",
+        "lucide-react": "^1.0.0",
+        "mermaid": "^11.17.2",
+        "react-markdown": "^10.0.0",
+        "rehype-raw": "^7.0.0",
+        "rehype-sanitize": "^6.0.0",
+        "remark-breaks": "^4.0.0",
+        "remark-gfm": "^4.0.0",
+      },
+      "devDependencies": {
+        "@lexical/headless": "^0.53.0",
+        "@types/node": "^22",
+        "@types/react": "^19",
+        "@types/react-dom": "^19",
+        "react": "^19",
+        "react-dom": "^19",
+        "remark-parse": "^11.0.0",
+        "remark-rehype": "^11.1.2",
+        "unified": "^11.0.5",
+        "vite": "^8",
+      },
+      "peerDependencies": {
+        "react": "^19",
+        "react-dom": "^19",
       },
     },
     "packages/ui": {
@@ -329,9 +373,13 @@
 
     "@harness/app": ["@harness/app@workspace:app"],
 
+    "@harness/frontend-canvas": ["@harness/frontend-canvas@workspace:packages/frontend-canvas"],
+
     "@harness/frontend-chat": ["@harness/frontend-chat@workspace:packages/frontend-chat"],
 
     "@harness/frontend-inspector": ["@harness/frontend-inspector@workspace:packages/frontend-inspector"],
+
+    "@harness/frontend-kit": ["@harness/frontend-kit@workspace:packages/frontend-kit"],
 
     "@harness/ui": ["@harness/ui@workspace:packages/ui"],
 
@@ -869,6 +917,10 @@
 
     "@xterm/xterm": ["@xterm/xterm@6.0.0", "", {}, "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="],
 
+    "@xyflow/react": ["@xyflow/react@13.0.3", "", { "dependencies": { "@xyflow/system": "1.0.1", "classcat": "^5.0.5", "react-compiler-runtime": "^1.0.0", "zustand": "^5.0.15" }, "peerDependencies": { "@types/react": ">=18", "@types/react-dom": ">=18", "react": ">=18", "react-dom": ">=18" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-deKfJUYe1aAMd2j6g/LL+5YRbqIeebOXNfwHhdu6qk4L+h7XRY9UcBgqVSYT8WyXSX+3k6ZGr/hnfx7hLfgUtA=="],
+
+    "@xyflow/system": ["@xyflow/system@1.0.1", "", { "dependencies": { "@types/d3-drag": "^3.0.7", "@types/d3-interpolate": "^3.0.4", "@types/d3-selection": "^3.0.11", "@types/d3-transition": "^3.0.9", "@types/d3-zoom": "^3.0.8", "d3-drag": "^3.0.0", "d3-interpolate": "^3.0.1", "d3-selection": "^3.0.0", "d3-zoom": "^3.0.0" } }, "sha512-0vMyv9EbnV9lNe15USaIbBxJVuLF2awbzZNT+foIOd59Mpc2rw04oaozoms1TaSetTa376aHl7mJ/YNKqIoqJA=="],
+
     "ansi-regex": ["ansi-regex@5.0.1", "", {}, "sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ=="],
 
     "ansi-styles": ["ansi-styles@5.2.0", "", {}, "sha512-Cxwpt2SfTzTtXcfOlzGEee8O+c+MmUgGrNiBcXnuWxuFJHe6a5Hz7qwhwe5OgaSYI0IJvkLqWX1ASG+cJOkEiA=="],
@@ -908,6 +960,8 @@
     "check-error": ["check-error@2.1.3", "", {}, "sha512-PAJdDJusoxnwm1VwW07VWwUN1sl7smmC3OKggvndJFadxxDRyFJBX/ggnu/KE4kQAB7a3Dp8f/YXC1FlUprWmA=="],
 
     "class-variance-authority": ["class-variance-authority@0.7.1", "", { "dependencies": { "clsx": "^2.1.1" } }, "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg=="],
+
+    "classcat": ["classcat@5.0.5", "", {}, "sha512-JhZUT7JFcQy/EzW605k/ktHtncoo9vnyW/2GspNYwFlN1C/WmjuV/xtS04e9SOkL2sTdw0VAZ2UGCcQ9lR6p6w=="],
 
     "clsx": ["clsx@2.1.1", "", {}, "sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA=="],
 
@@ -1341,6 +1395,8 @@
 
     "react": ["react@19.3.1", "", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
 
+    "react-compiler-runtime": ["react-compiler-runtime@1.0.0", "", { "peerDependencies": { "react": "^17.0.0 || ^18.0.0 || ^19.0.0 || ^0.0.0-experimental" } }, "sha512-rRfjYv66HlG8896yPUDONgKzG5BxZD1nV9U6rkm+7VCuvQc903C4MjcoZR4zPw53IKSOX9wMQVpA1IAbRtzQ7w=="],
+
     "react-day-picker": ["react-day-picker@9.14.0", "", { "dependencies": { "@date-fns/tz": "^1.4.1", "@tabby_ai/hijri-converter": "1.0.5", "date-fns": "^4.1.0", "date-fns-jalali": "4.1.0-0" }, "peerDependencies": { "react": ">=16.8.0" } }, "sha512-tBaoDWjPwe0M5pGrum4H0SR6Lyk+BO9oHnp9JbKpGKW2mlraNPgP9BMfsg5pWpwrssARmeqk7YBl2oXutZTaHA=="],
 
     "react-dom": ["react-dom@19.3.1", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.1" } }, "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="],
@@ -1514,6 +1570,8 @@
     "yaml": ["yaml@2.9.1", "", { "bin": { "yaml": "bin.mjs" } }, "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw=="],
 
     "yjs": ["yjs@13.6.33", "", { "dependencies": { "lib0": "^0.2.99" } }, "sha512-q/UYvr1gOk4XII+Cu1CW2dINjYqJJFifTzogEaIARznrvX7uOlHsdTEXcnOBMuIsrCGEEKdNxi74kyMLZlKVfw=="],
+
+    "zustand": ["zustand@5.1.0", "", { "peerDependencies": { "@types/react": ">=18.0.0", "immer": ">=9.0.6", "react": ">=18.0.0", "use-sync-external-store": ">=1.2.0" }, "optionalPeers": ["@types/react", "immer", "react", "use-sync-external-store"] }, "sha512-ciJZlP48M1PTQbVQq81CGVFxHTLpZNrFjKqwjtCU34AWuXTZT/jrF3p9+fI84Cf1eSCMLapxqBy/SNTfwOBuqA=="],
 
     "zwitch": ["zwitch@2.0.4", "", {}, "sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A=="],
 

@@ -1,4 +1,6 @@
 import { errText, htmlFrameUrl, openExternalUrl, type StatePatchOp } from "@harness/api";
+import { lru } from "@harness/frontend-kit/lib";
+import { InExpanded } from "@harness/frontend-kit/markdown";
 import {
    createContext,
    useCallback,
@@ -9,9 +11,7 @@ import {
    useState,
 } from "react";
 import { hashText } from "../../lib/hash";
-import { lru } from "../../lib/lru";
 import { PanelContext } from "../../panels/PanelHeader";
-import { InExpanded } from "../markdown/Expandable";
 import { buildSrcdoc, currentTheme, type FrameMessage, onceEach } from "./htmlBridge";
 
 const MAX_HEIGHT = 2000;

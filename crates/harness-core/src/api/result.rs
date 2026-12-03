@@ -111,6 +111,26 @@ pub enum CommandResult {
     FileContent {
         content: String,
     },
+    /// A file of the Session's Frontend state (`FrontendRead`): `content` null and `hash` empty
+    /// when it does not exist; else `hash` is the sha256 of `content` (hex). `path`: the file,
+    /// absolute (so a Frontend knows where `frontend/` is).
+    FrontendFile {
+        content: Option<String>,
+        hash: String,
+        path: String,
+    },
+    /// `FrontendAddFiles`: one per file, in the order given.
+    AddedFiles {
+        files: Vec<AddedFile>,
+    },
+    /// `ClaimFrontendRequest`: true when this window answers the request.
+    Claimed {
+        claimed: bool,
+    },
+    /// The hash of a file just written (`FrontendWrite`, `PanelSourceWrite`), as `FrontendFile::hash`.
+    FileHash {
+        hash: String,
+    },
     /// A panel source file; `hash`: sha256 of `content` (hex), to skip re-renders when unchanged;
     /// `mtime_ms`: when the file was last written (ms epoch, 0 when unknown); `path`: the file,
     /// absolute (for "copy path").

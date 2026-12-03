@@ -1,0 +1,173 @@
+import { createSessionApi, HarnessClient } from "@harness/api";
+import { MockTransport } from "@harness/api/mock";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_STYLE } from "../doc/look";
+import { makeArrow, makeNote, makeShape } from "../doc/make";
+import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
+import { CanvasStore } from "../store";
+import { Board, measuredOps, newGestureKey } from "./board";
+
+let store: CanvasStore;
+let board: Board;
+
+beforeEach(async () => {
+   const mock = new MockTransport([], []);
+   const sid = await new HarnessClient(mock).createSession({
+      folder: "/tmp/trips",
+      agentId: "codex",
+      frontendId: "canvas",
+   });
+   vi.useFakeTimers();
+   store = new CanvasStore(createSessionApi(mock, sid));
+   await store.load();
+   board = new Board(store);
+});
+
+afterEach(() => {
+   board.dispose();
+   store.dispose();
+   vi.useRealTimers();
+});
+
+const box = { x: 0, y: 0, w: 100, h: 80 };
+const add = (el: CanvasElement) => board.apply([{ op: "create", element: el }]);
+const els = () => store.getSnapshot().doc.elements;
+
+describe("Board", () => {
+   it("a new text left empty is removed and leaves no undo step", () => {
+      const text = makeShape("text", box, DEFAULT_STYLE);
+      const key = newGestureKey("create");
+      board.apply([{ op: "create", element: text }], { undoKey: key });
+      board.startEditing(text.id, { key, created: true });
+      board.stopEditing();
+      expect(els()).toEqual([]);
+      expect(store.getSnapshot().canUndo).toBe(false);
+   });
+
+   it("an existing text emptied is removed in its edit's undo step", () => {
+      const text = { ...makeShape("text", box, DEFAULT_STYLE), text: "Tent" } as CanvasElement;
+      add(text);
+      board.startEditing(text.id);
+      board.setText(text.id, "text", "");
+      board.stopEditing();
+      expect(els()).toEqual([]);
+      board.undo();
+      expect(els()).toMatchObject([{ id: text.id, text: "Tent" }]);
+   });
+
+   it("typing in one edit is one undo step", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      add(r);
+      board.startEditing(r.id);
+      for (const label of ["M", "Ma", "Map"]) board.setText(r.id, "label", label);
+      board.stopEditing();
+      board.undo();
+      expect(els()[0]).toMatchObject({ label: "" });
+   });
+
+   it("applies a style to the elements that have it and keeps it as the default", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      const t = makeShape("text", box, DEFAULT_STYLE);
+      add(r);
+      add(t);
+      board.select([r.id, t.id]);
+      board.applyStyle({ color: "red", fill: "solid", size: "xl" });
+      const [r2, t2] = els();
+      expect(r2?.style).toMatchObject({ color: "red", fill: "solid", size: "xl" });
+      expect(t2).toMatchObject({ style: { color: "red" }, fontSize: 44 });
+      expect(t2?.style.fill).toBeUndefined();
+      expect(board.ui.get().style).toMatchObject({ color: "red", fill: "solid", size: "xl" });
+   });
+
+   it("duplicate and repeated pastes keep arrows bound and move further each time", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      const e = makeShape("ellipse", { ...box, x: 300 }, DEFAULT_STYLE);
+      const a = makeArrow({ element: r.id }, { element: e.id }, DEFAULT_STYLE);
+      for (const el of [r, e, a]) add(el);
+      board.select([r.id, e.id, a.id]);
+      const text = board.copy()!;
+      expect(board.paste(text)).toBe(true);
+      expect(board.paste(text)).toBe(true);
+      const doc: CanvasDoc = store.getSnapshot().doc;
+      expect(doc.elements).toHaveLength(9);
+      const rects = doc.elements.filter((x) => x.type === "rect").map((x) => x.x);
+      expect(rects).toEqual([0, 24, 48]);
+      const arrows = doc.elements.filter((x): x is ArrowElement => x.type === "arrow");
+      const last = arrows.at(-1)!;
+      expect(last.from).toEqual({ element: doc.elements[6]!.id });
+      expect(last.to).toEqual({ element: doc.elements[7]!.id });
+      // The pasted elements are the selection.
+      expect(board.ui.get().selection).toEqual(doc.elements.slice(6).map((x) => x.id));
+      expect(board.paste("not board elements")).toBe(false);
+   });
+
+   it("a pasted or duplicated note gets its own file with a copy of the text, in one undo step", async () => {
+      const path = await store.notes.create("# Tents");
+      const note = makeNote(path, { x: 0, y: 0 });
+      add(note);
+      board.select([note.id]);
+      board.duplicate();
+      await vi.waitFor(() => expect(els()).toHaveLength(2));
+      const copy = els()[1] as Extract<CanvasElement, { type: "note" }>;
+      expect(copy.path).not.toBe(path);
+      await store.notes.load([copy.path]);
+      expect(store.notes.text(copy.path)).toBe("# Tents");
+      // Editing the copy leaves the original as it was.
+      store.notes.edit(copy.path, "# Tarps");
+      expect(store.notes.get(path).content).toBe("# Tents");
+      expect(board.ui.get().selection).toEqual([copy.id]);
+      board.undo();
+      expect(els().map((e) => e.id)).toEqual([note.id]);
+
+      board.select([note.id]);
+      expect(board.paste(board.copy()!)).toBe(true);
+      await vi.waitFor(() => expect(els()).toHaveLength(2));
+      expect((els()[1] as typeof copy).path).not.toBe(path);
+   });
+
+   it("delete and reorder act on the selection", () => {
+      const ids = ["a", "b", "c"].map(() => makeShape("rect", box, DEFAULT_STYLE));
+      for (const el of ids) add(el);
+      board.select([ids[0]!.id]);
+      board.reorder("front");
+      expect(els().map((x) => x.id)).toEqual([ids[1]!.id, ids[2]!.id, ids[0]!.id]);
+      board.deleteSelection();
+      expect(els().map((x) => x.id)).toEqual([ids[1]!.id, ids[2]!.id]);
+      expect(board.ui.get().selection).toEqual([]);
+   });
+
+   it("writes measured sizes and arrow bounds, not as an undo step", async () => {
+      const t = makeShape("text", box, DEFAULT_STYLE);
+      add(t);
+      const undoSteps = store.getSnapshot().canUndo;
+      board.measured(t.id, 120.4, 30);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(els()[0]?.measured).toEqual({ w: 120.4, h: 30 });
+      expect(store.getSnapshot().canUndo).toBe(undoSteps);
+      board.undo();
+      expect(els()).toEqual([]);
+   });
+});
+
+describe("measuredOps", () => {
+   it("updates only what differs from the document", () => {
+      const r = { ...makeShape("rect", box, DEFAULT_STYLE), id: "r" };
+      const a = {
+         ...makeArrow({ x: 0, y: 200 }, { x: 100, y: 200 }, DEFAULT_STYLE),
+         id: "a",
+         x: 0,
+         y: 200,
+         w: 100,
+         h: 0,
+      };
+      const doc: CanvasDoc = { version: 1, elements: [r, a] };
+      expect(measuredOps(doc, new Map([["r", { w: 100, h: 80 }]]))).toEqual([]);
+      expect(measuredOps(doc, new Map([["r", { w: 100, h: 90 }]]))).toEqual([
+         { op: "update", id: "r", patch: { measured: { w: 100, h: 90 } } },
+      ]);
+      const moved = { ...doc, elements: [r, { ...a, to: { x: 100, y: 260 } }] };
+      expect(measuredOps(moved, new Map())).toEqual([
+         { op: "update", id: "a", patch: { x: 0, y: 200, w: 100, h: 60 } },
+      ]);
+   });
+});

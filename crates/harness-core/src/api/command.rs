@@ -220,7 +220,10 @@ pub enum Command {
     RemoveMcpServer {
         server_id: String,
     },
-    /// Reads a file of the Session's Frontend state (`frontend/` in the Session Directory).
+    /// Reads a file of the Session's Frontend state (`frontend/` in the Session Directory) with its
+    /// hash (sha256, hex; returns `FrontendFile`): `content` null and `hash` empty when the file
+    /// does not exist. Pass `hash` back as `FrontendWrite::base_hash`. Starts the watch on
+    /// `frontend/` that sends `FrontendFileChanged`.
     FrontendRead {
         session_id: SessionId,
         path: String,
@@ -230,6 +233,17 @@ pub enum Command {
     PanelSourceRead {
         session_id: SessionId,
         name: String,
+    },
+    /// Writes a file-backed panel's source as the user (a canvas note); returns its new hash
+    /// (`FileHash`). `name` as for `PanelSourceRead`. Refused (`conflict`) when `base_hash` is set
+    /// and the file's hash is no longer it (empty: the file must not exist); without it the write
+    /// always wins.
+    PanelSourceWrite {
+        session_id: SessionId,
+        name: String,
+        content: String,
+        #[serde(default)]
+        base_hash: Option<String>,
     },
     /// An app setting (appearance, imported themes): JSON the app owns, null until saved.
     GetAppSetting {
@@ -241,8 +255,15 @@ pub enum Command {
         #[specta(type = Option<specta_typescript::Unknown>)]
         value: Option<Json>,
     },
-    /// Answers a `FrontendRequest` AppEvent. The first answer wins; an answer for an unknown
-    /// `request_id` does nothing (several windows may answer).
+    /// A window takes on a `FrontendRequest` AppEvent before it runs the Frontend's handler
+    /// (returns `Claimed`): `claimed` is true for the first window only, and only that window
+    /// answers. False for an unknown `request_id` (answered or timed out).
+    ClaimFrontendRequest {
+        session_id: SessionId,
+        request_id: String,
+    },
+    /// Answers a `FrontendRequest` AppEvent (after `ClaimFrontendRequest`). The first answer wins;
+    /// an answer for an unknown `request_id` does nothing.
     AnswerFrontendRequest {
         session_id: SessionId,
         request_id: String,
@@ -375,10 +396,30 @@ pub enum Command {
         session_id: SessionId,
         path: String,
     },
+    /// Writes a file of the Session's Frontend state; returns its new hash (`FileHash`).
+    /// Refused (`conflict`) when `base_hash` is set and the file's hash is no longer it (empty: the
+    /// file must not exist); without it the write always wins.
     FrontendWrite {
         session_id: SessionId,
         path: String,
         content: String,
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+    /// Copies files into `frontend/<dir>/`, e.g. dropped on the canvas (`dir` "canvas/files"),
+    /// and returns `AddedFiles`. `dir`: a folder of plain names, not `tools` or `files` (the
+    /// core's). A clashing name gets a suffix (`a-2.png`): never overwrites. Images (PNG, JPEG,
+    /// GIF, WebP) up to 20 MB, other files up to 100 MB; one refused file refuses all.
+    FrontendAddFiles {
+        session_id: SessionId,
+        dir: String,
+        files: Vec<AttachmentInput>,
+    },
+    /// Opens a file a Frontend added (`path` relative to `frontend/`) in its default app: a regular
+    /// file in a folder of `frontend/` (never a top-level file, never in `tools/` or `files/`).
+    FrontendOpenFile {
+        session_id: SessionId,
+        path: String,
     },
     /// Files under `dir` (recursive, relative to `frontend/`).
     FrontendList {
@@ -876,4 +917,16 @@ pub struct Attachment {
 pub enum AttachmentKind {
     Image,
     File,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Command;
+
+    /// A `FrontendWrite` from before `base_hash` still parses, as a write that always wins.
+    #[test]
+    fn frontend_write_without_base_hash_parses() {
+        let cmd: Command = serde_json::from_str(r#"{"type":"FrontendWrite","session_id":"s1","path":"canvas.json","content":"{}"}"#).unwrap();
+        assert!(matches!(cmd, Command::FrontendWrite { base_hash: None, .. }));
+    }
 }
