@@ -13,6 +13,8 @@ Example: the user presses ⌘K and types `port`. The overlay shows the Session "
 - The Session Log stays the truth (ADR 0003). Deleting the `search/` folder is always safe: the next start rebuilds it.
 - A `schema_version` row. A different version (newer or older build) drops and rebuilds the index. No migrations.
 - If the database cannot open or is corrupt, it is moved aside and rebuilt. Search shows "Indexing…" meanwhile. Nothing else in the app depends on it.
+- **Rebuild on demand.** A Command `RebuildSearchIndex` drops every table and reindexes all sources in the background. Settings has a "Rebuild search index" button, and the overlay has the same Command. Search keeps working on the partial index while the rebuild runs.
+- The index is never part of a Session export, an archive or a backup format. It is ephemeral.
 - Tantivy was the other option. It has no vector support, so v2 would need a second store. SQLite gives both in one file.
 
 **What is indexed** (one row per document, keyed by source):
@@ -22,12 +24,11 @@ Example: the user presses ⌘K and types `port`. The overlay shows the Session "
 | `session` | `session.json`, workspace meta | title, folder name, branch, Agent name |
 | `user_message` | `TurnStarted` | `text` (not attachments) |
 | `agent_message` | a run of `AgentMessageChunk` Events of one thread (keyed by the first chunk's `seq`) | text |
-| `tool_call` | `ToolCall` | title and file paths in `locations`, not raw input or output |
 | `panel` | files in `<session dir>/panels/` (ADR 0023) | `.md` text, `.html` with tags stripped, `.json` string values; max 1 MB per file |
 | `shared_artifact` | `<data dir>/shared/<id>/` (ADR 0024) | title and content |
 | `task` | the task store (ADR 0028) | title and body |
 
-Each row carries `session_id`, `thread_id` (main or Side Thread), `seq` (for log rows), `ts_ms`, `folder` and `archived`, so hits can be filtered and opened at the right place. Agent thoughts are not indexed (noise). Archived Sessions are indexed and hidden unless the filter asks for them.
+Each row carries `session_id`, `thread_id` (main or Side Thread), `seq` (for log rows), `ts_ms`, `folder` and `archived`, so hits can be filtered and opened at the right place. Agent thoughts, subagent text and tool calls are not indexed (noise). Archived Sessions are indexed and hidden unless the filter asks for them.
 
 **Not indexed, scanned live.** Terminal output is not in the Session Log (ADR 0017) and is lost on quit, so it is not indexed. The query also scans the in-memory replay buffers of open Terminals (512 KB each, ANSI stripped) and App logs (ADR 0035) with a plain substring match. These hits are marked live and vanish when the shell or App ends.
 

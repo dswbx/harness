@@ -1,6 +1,6 @@
 # Search Index and Command Overlay plan
 
-Status: proposed (2026-12-03)
+Status: accepted (2026-12-03)
 
 Design: [ADR 0036](../adr/0036-search-index-and-command-overlay.md). This plan builds v1 in full and outlines v2 and v3.
 
@@ -18,7 +18,8 @@ Directories: `crates/harness-core/src/search/` (new), `crates/harness-core/src/{
 
 ## Rules
 
-- The index is a cache. Never read it to decide anything except search results.
+- The index is ephemeral. It is a cache, never read to decide anything except search results. Deleting `search/` or running `RebuildSearchIndex` always gives the same result as before.
+- Not indexed: tool calls, agent thoughts, subagent text.
 - The log writer never blocks on the index. Only `try_send`.
 - No change to the Session Log format. No user input reaches FTS5 as syntax.
 - Fixtures and test text are made up.
@@ -57,7 +58,7 @@ Open: missing file, create it. Different `schema_version`, drop all tables and r
 
 ## 2. Indexer thread
 
-- Channel: `std::sync::mpsc::sync_channel::<Signal>(1024)`. `Signal`: `Log(SessionId)`, `Panels(SessionId)`, `Meta`, `Shared(String)`, `Tasks(Vec<String>)`, `Stop`.
+- Channel: `std::sync::mpsc::sync_channel::<Signal>(1024)`. `Signal`: `Log(SessionId)`, `Panels(SessionId)`, `Meta`, `Shared(String)`, `Tasks(Vec<String>)`, `Rebuild`, `Stop`.
 - `SessionLog::open` gets an optional `Notifier` (wraps the sender) from `Session::open`. `Inner::write` calls `notifier.log(&self.session_id)` (`try_send`; full channel drops the signal).
 - Loop: collect signals into a set, then wait 250 ms more so the writer thread finishes the line. Up to 2 000 lines or 4 MB per transaction. Re-queue a Session that got a signal while it was processed.
 - Log pass for one Session:
@@ -66,7 +67,6 @@ Open: missing file, create it. Different `schema_version`, drop all tables and r
   3. Map Events to rows:
      - `TurnStarted.text`: `user_message`.
      - A run of `AgentMessageChunk` with the same thread and `parent_tool_call_id == None`: one `agent_message`, keyed by its first `seq`. A batch that ends mid-run stores the row id in `sources.open_msg`; the next batch appends to it. Any other Event ends the run.
-     - `ToolCall`: `tool_call` (`title` plus `locations[].path`).
      - `SessionInfoUpdated`: updates the `session` row.
   4. Update `sources` in the same transaction.
   5. If the newest mtime in `<session dir>/panels/` changed, rescan that folder against `files`.
@@ -75,6 +75,7 @@ Open: missing file, create it. Different `schema_version`, drop all tables and r
   - Session meta through `shared.host` (`Weak<Harness>`).
   - `delete_session` also calls `SearchIndex::forget(session_id)` (direct delete under the writer's lock).
 - Start-up pass: Sessions newest `updated_ms` first, index the gap between `byte_offset` and checkpoint `byte_len` (or file length). Then scan `shared/` and the task store against `files`. Progress in an `AtomicU32` pair `done/total` for `IndexState`. Yields between batches.
+- Rebuild: Command `RebuildSearchIndex` (result `Ok`). The indexer gets `Signal::Rebuild`, drops and recreates all tables in one transaction, resets `sources` and `files`, and runs the start-up pass again. `IndexState` shows progress. Settings (`app/src/settings/`) gets a "Rebuild search index" button with the index state; the overlay lists it under Commands.
 - Shutdown: `shutdown_once` calls `shared.search.shutdown(grace)` next to `terminals.kill_everything()`. It sends `Stop` (blocking send with timeout). The thread commits or rolls back the open batch and exits; joined on `spawn_blocking`. `Session::stop_processes` needs nothing: the index is not per Session.
 
 ## 3. Query
@@ -84,7 +85,7 @@ Types (`api/command.rs`, `api/result.rs`, new `api/search.rs`):
 ```rust
 Search { query: String, #[serde(default)] scopes: Vec<SearchScope>,
          #[serde(default)] filters: SearchFilters, limit: Option<u32> }
-enum SearchScope { Sessions, Messages, ToolCalls, Panels, SharedArtifacts, Tasks, Live }
+enum SearchScope { Sessions, Messages, Panels, SharedArtifacts, Tasks, Live }
 struct SearchFilters { session_id: Option<SessionId>, folder: Option<String>,
                        current_folder: Option<String>, include_archived: bool }
 CommandResult::SearchResults { hits: Vec<SearchHit>, counts: Vec<SearchCount>, index: IndexState }
@@ -166,7 +167,8 @@ frontend-canvas ignores `reveal` for now. `app/` still imports only `frontend`.
   - After a Turn, Search finds user and agent text with the right `seq` and `thread_id`.
   - A Side Thread hit has its own thread id.
   - Archive hides hits unless `include_archived`. Delete removes them.
-  - Remove `search/`, restart: index rebuilt.
+  - Remove `search/`, restart: index rebuilt with the same hits.
+  - `RebuildSearchIndex` while indexing: ends with the same hits as a fresh index.
   - Shutdown joins the indexer within `shutdown_timeout`.
   - A full channel loses nothing after the next signal.
 - `tests/golden.rs`: index every `tests/golden/*.jsonl`, compare `(kind, seq)` lists with `tests/golden/search-index.json`. Pins old logs.
@@ -213,7 +215,5 @@ frontend-canvas ignores `reveal` for now. `app/` still imports only `frontend`.
 ## Unresolved questions
 
 - Second `trigram` table for substring hits in code-like text? Suggestion: not in v1. Measure misses first.
-- Index subagent text (`parent_tool_call_id` set)? Suggestion: no in v1, noisy like thoughts.
-- Index tool call `plan` and `report` fields? Suggestion: `plan` yes, `report` no.
 - Signal timing: `Inner::write` runs before the line is on disk. Suggestion: keep the 250 ms wait; if tests flake, signal from the writer thread.
 - Ship v1 as one PR or the 7 steps? Suggestion: steps 1+2, 3, 4+5, 6+7 (four PRs).
