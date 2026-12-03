@@ -19,6 +19,10 @@ import {
    type TaskSummary,
    topicProgress,
 } from "@harness/api";
+import { OpenSession, useNow } from "@harness/frontend-kit/lib";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
+import { PriorityMenu, STATUS_LABEL, StatusIcon, StatusMenu } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,
@@ -54,19 +58,13 @@ import {
    useRef,
    useState,
 } from "react";
-import { OpenSession } from "../../lib/OpenSession";
-import { useNow } from "../../lib/time";
 import type { PanelCtx } from "../../panels/contract";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
-import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
 import { AddFilesButton, AssetStrip, type StripAsset } from "./AssetStrip";
 import { DepPicker } from "./DepPicker";
 import { DuePicker } from "./DuePicker";
 import { ParentPicker } from "./ParentPicker";
-import { PriorityMenu } from "./PriorityMenu";
 import { PropsField } from "./PropsField";
 import { QuickAdd } from "./QuickAdd";
-import { STATUS_LABEL, StatusIcon, StatusMenu } from "./StatusMenu";
 import { type Sessions, sessionTitle } from "./sessionTitle";
 import { TaskRow, WaitsOnChip } from "./TaskRow";
 import type { TaskApi } from "./taskApi";

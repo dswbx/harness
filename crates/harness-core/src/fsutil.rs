@@ -23,6 +23,22 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     sync_dir(parent_of(path)?)
 }
 
+/// Removes `dir` and all it holds. A late writer (an Agent that exits while its Session is deleted)
+/// can add a file between the walk and the last `rmdir` ("Directory not empty"): the walk runs
+/// again, a few times.
+pub fn remove_dir_all(dir: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty && tries < 4 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            r => return r,
+        }
+    }
+}
+
 /// `fsync` of a directory, which makes a rename or a new file in it durable.
 pub fn sync_dir(dir: &Path) -> anyhow::Result<()> {
     File::open(dir)?.sync_all()?;

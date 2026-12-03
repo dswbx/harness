@@ -10,9 +10,10 @@ import {
    type Transport,
    type ViewVariant,
 } from "@harness/api";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { useStartFromTask } from "../composer/useStartFromTask";
 import { registry } from "./registry";
+import { markShown } from "./shownSessions";
 
 /** Mounts the Frontend's View for a Session, keyed by session id so state never leaks between Sessions. */
 export function ViewHost({
@@ -66,6 +67,8 @@ export function ViewHost({
    const client = useMemo(() => new HarnessClient(transport), [transport]);
    const fromTask = useStartFromTask({ client, onCreated: (id) => onOpenSession?.(id) });
    const startFromTask = onStartFromTask ?? (onOpenSession ? fromTask.start : undefined);
+   // Frontend requests of this Session go to a window that shows it first (`FrontendRequests`).
+   useEffect(() => markShown(sessionId), [sessionId]);
    const fe = registry[frontendId];
    if (!fe)
       return <div className="p-6 text-sm text-destructive">Unknown Frontend: {frontendId}</div>;

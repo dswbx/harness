@@ -1,7 +1,7 @@
 import type { Event, EventKind, SessionApi } from "@harness/api";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { type ChatState, initialState } from "../../state/reducer";
 import { reduceBatch } from "../renderUi/chatReducer";
 import type { UiEnv } from "../renderUi/RenderUi";
 import { MessageList, useRows } from "./MessageList";
@@ -31,7 +31,7 @@ const created = [
 ];
 
 /** The Main Thread's list, wired like the chat view wires it. */
-function List({ state }: { state: ChatState }) {
+function List({ state }: { state: ThreadState }) {
    const { ui, rows, subagents } = useRows(state.items, state.sharedAttached);
    return (
       <MessageList

@@ -54,6 +54,10 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    RemoveNoteImage: { type: "Note", note },
    ReadImageFile: { type: "Attachment", mime: "image/png", data: "eA==" },
    FrontendReadImage: { type: "Attachment", mime: "image/png", data: "eA==" },
+   FrontendRead: { type: "FrontendFile", content: null, hash: "", path: "/s/frontend/p" },
+   FrontendAddFiles: { type: "AddedFiles", files: [] },
+   FrontendWrite: { type: "FileHash", hash: "h" },
+   PanelSourceWrite: { type: "FileHash", hash: "h" },
    StartSideThread: { type: "ThreadStarted", thread_id: "t2", forked: false },
    ListSessions: { type: "Sessions", sessions: [] },
    GitStatus: { type: "GitStatus", status: { files: [] } as never },
@@ -65,7 +69,7 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    LookupPrs: { type: "PrLookup", prs: [] },
    SearchPrs: { type: "PrSearch", prs: [] },
    BranchPr: { type: "BranchPr", repo: null, pr: null, base: null },
-   FrontendRead: { type: "FileContent", content: "x" },
+   ClaimFrontendRequest: { type: "Claimed", claimed: true },
    PanelSourceRead: { type: "PanelSource", content: "c", hash: "h", path: "p", mtime_ms: 1 },
    GetEditor: { type: "Editor", editor: null },
    ExportPlan: { type: "PlanFile", path: "/p.md" },
@@ -124,6 +128,7 @@ type Plain = Exclude<
    | "subscribe"
    | "readLogPage"
    | "panelSourceChanged"
+   | "frontendFileChanged"
    | "terminalsChanged"
    | "terminalAttach"
    | "sharedChanged"
@@ -162,6 +167,7 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    branchPr: (a) => a.branchPr(),
    frontendRead: (a) => a.frontendRead("p"),
    panelSourceRead: (a) => a.panelSourceRead("n"),
+   panelSourceWrite: (a) => a.panelSourceWrite("n.md", "c", ""),
    openInEditor: (a) => a.openInEditor(),
    getEditor: (a) => a.getEditor(),
    exportPlan: (a) => a.exportPlan("n", "# m", true),
@@ -172,10 +178,13 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    getState: (a) => a.getState(),
    patchState: (a) => a.patchState([{ op: "remove", path: "/x" }]),
    reportFrontendError: (a) => a.reportFrontendError("t", "i", "m"),
+   claimFrontendRequest: (a) => a.claimFrontendRequest("r"),
    answerFrontendRequest: (a) => a.answerFrontendRequest("r", { text: "t" }),
    frontendReadImage: (a) => a.frontendReadImage("p"),
-   frontendWrite: (a) => a.frontendWrite("p", "c"),
+   frontendWrite: (a) => a.frontendWrite("p", "c", "h0"),
    frontendList: (a) => a.frontendList(),
+   frontendAddFiles: (a) => a.frontendAddFiles("canvas/files", []),
+   frontendOpenFile: (a) => a.frontendOpenFile("canvas/files/a.png"),
    authenticate: (a) => a.authenticate("m"),
    openAuthTerminal: (a) => a.openAuthTerminal("m"),
    authInTerminal: (a) => a.authInTerminal("m", "t"),

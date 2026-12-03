@@ -1,0 +1,83 @@
+import { newId } from "../doc/make";
+import { parseValue } from "../doc/parse";
+import {
+   type ArrowEnd,
+   type CanvasDoc,
+   type CanvasElement,
+   centerOf,
+   isArrow,
+   isBound,
+   NO_TERMINAL,
+} from "../doc/schema";
+
+// Copy and paste inside a board: the copied elements as JSON text on the clipboard. Arrows between
+// copied elements stay bound to the copies; an end bound to an element that was not copied becomes
+// a loose end where that element's center was. A note copy still names the original's file and a
+// terminal copy has no shell: `Board` gives the note a copy of its file before placing it.
+
+/** Marks the clipboard text as elements of a board. */
+const MARK = "harness-canvas";
+
+/** The clipboard text for the elements `ids` (kept in z-order); null when none of them exist. */
+export function toClipboard(doc: CanvasDoc, ids: readonly string[]): string | null {
+   const picked = new Set(ids);
+   const byId = new Map(doc.elements.map((e) => [e.id, e]));
+   const loose = (end: ArrowEnd): ArrowEnd => {
+      if (!isBound(end) || picked.has(end.element)) return end;
+      const target = byId.get(end.element);
+      return target ? centerOf(target) : { x: 0, y: 0 };
+   };
+   const elements = doc.elements
+      .filter((e) => picked.has(e.id))
+      .map((e) => (isArrow(e) ? { ...e, from: loose(e.from), to: loose(e.to) } : e));
+   if (!elements.length) return null;
+   return JSON.stringify({ [MARK]: 1, elements });
+}
+
+/**
+ * New elements from clipboard text: new ids, moved by `offset`, made now by the user. Null when the
+ * text is not elements of a board (or one of them is invalid).
+ */
+export function fromClipboard(text: string, offset: number): CanvasElement[] | null {
+   let value: unknown;
+   try {
+      value = JSON.parse(text);
+   } catch {
+      return null;
+   }
+   const v = value as { [MARK]?: unknown; elements?: unknown } | null;
+   if (typeof v !== "object" || v === null || v[MARK] !== 1 || !Array.isArray(v.elements))
+      return null;
+   // Checked like a file: valid elements and unique ids.
+   const parsed = parseValue({ version: 1, elements: v.elements });
+   if (!parsed.ok) return null;
+   const els = parsed.doc.elements;
+   const idMap = new Map(els.map((e) => [e.id, newId(e.type)]));
+   const now = Date.now();
+   const shift = (end: ArrowEnd): ArrowEnd => {
+      if (!isBound(end)) return { x: end.x + offset, y: end.y + offset };
+      const to = idMap.get(end.element);
+      return to ? { element: to } : end;
+   };
+   const out: CanvasElement[] = [];
+   for (const e of els) {
+      // A pin is a side chat's place: a copy would point at the same chat. Not copied.
+      if (e.type === "pin") continue;
+      const common = {
+         id: idMap.get(e.id)!,
+         x: e.x + offset,
+         y: e.y + offset,
+         createdAt: now,
+         createdBy: "user",
+      };
+      // A terminal copy gets no shell: the original keeps its own ("Start a new shell" on the copy).
+      out.push(
+         isArrow(e)
+            ? { ...e, ...common, from: shift(e.from), to: shift(e.to) }
+            : e.type === "terminal"
+              ? { ...e, ...common, terminalId: NO_TERMINAL }
+              : { ...e, ...common },
+      );
+   }
+   return out;
+}

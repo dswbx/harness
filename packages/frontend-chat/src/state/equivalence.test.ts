@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Event } from "@harness/api";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
 import { reduceBatch } from "../features/renderUi/chatReducer";
-import { type ChatState, initialState } from "./reducer";
 import { syntheticLog } from "./syntheticLog";
 
 // Proof that restructuring the reducer changed nothing it computes. `equivalence.json` was recorded
@@ -30,7 +30,7 @@ function stable(v: unknown): unknown {
          .map((k) => [k, stable(o[k])]),
    );
 }
-const hash = (s: ChatState) =>
+const hash = (s: ThreadState) =>
    createHash("sha256")
       .update(JSON.stringify(stable(s)))
       .digest("hex")

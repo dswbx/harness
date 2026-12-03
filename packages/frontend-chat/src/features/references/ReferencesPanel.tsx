@@ -1,4 +1,15 @@
 import { displayRef, formatAge, formatDateTime, openExternalUrl, prKey } from "@harness/api";
+import {
+   FilePreview,
+   type FileReader,
+   type FileRef,
+   lineLabel,
+   refWindow,
+   useFileRefs,
+} from "@harness/frontend-kit/files";
+import { localPref, useNow } from "@harness/frontend-kit/lib";
+import { prStateVisual, usePrRefs } from "@harness/frontend-kit/prRefs";
+import type { Item } from "@harness/frontend-kit/state";
 import { Button, cn, DropdownMenuItem, noAutocorrect, ScrollArea, Tooltip } from "@harness/ui";
 import {
    ChevronDown,
@@ -25,14 +36,7 @@ import {
    useRef,
    useState,
 } from "react";
-import { localPref } from "../../lib/localPref";
-import { useNow } from "../../lib/time";
 import { PanelHeader } from "../../panels/PanelHeader";
-import type { Item } from "../../state/reducer";
-import { FilePreview, type FileReader, useFileRefs } from "../files/FileRef";
-import { type FileRef, lineLabel, refWindow } from "../files/fileRefs";
-import { usePrRefs } from "../prRefs/prRefs";
-import { prStateVisual } from "../renderUi/UiPullRequest";
 import {
    byRecency,
    collectReferences,

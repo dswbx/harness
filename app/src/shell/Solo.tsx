@@ -76,7 +76,8 @@ export function Solo({
             statusRef={setStatus}
             indicatorRef={setIndicator}
             menuRef={setMenu}
-            leading={trafficLights && <div className="w-12 shrink-0" />}
+            // The same room as the main window header with the sidebar hidden (`Shell`: `pl-[68px]`).
+            leading={trafficLights && <div className="w-[68px] shrink-0" />}
          />
          <div className="min-h-0 flex-1">
             <ViewHost

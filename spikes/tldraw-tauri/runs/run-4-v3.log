@@ -1,0 +1,48 @@
+[rs] start
+[js] +0ms location.href=tauri://localhost
+[js] +1ms location.origin=tauri://localhost
+[js] +1ms location.protocol=tauri:
+[js] +1ms location.hostname=localhost
+[js] +1ms import.meta.env.MODE=production PROD=true
+[js] +12ms assets=self-hosted
+[js] +173ms csp: connect-src blocked data (disposition enforce)
+[js] +179ms unhandledrejection: TypeError: Load failed
+[js] +199ms onMount licenseManager=unreachable
+[js] +262ms csp: connect-src blocked data (disposition enforce)
+[js] +266ms unhandledrejection: TypeError: Load failed
+[js] +266ms csp: img-src blocked blob (disposition enforce)
+[js] +266ms csp: img-src blocked blob (disposition enforce)
+[js] +266ms csp: img-src blocked blob (disposition enforce)
+[js] +266ms csp: img-src blocked blob (disposition enforce)
+[js] +266ms csp: img-src blocked blob (disposition enforce)
+[js] +266ms csp: img-src blocked blob (disposition enforce)
+[js] +266ms csp: img-src blocked blob (disposition enforce)
+[js] +266ms csp: img-src blocked blob (disposition enforce)
+[js] +517ms t=0.5s created geo shape; shapes=1
+[js] +1014ms [t=1s] .tl-container=1200x768 display=block visibility=visible
+[js] +1015ms [t=1s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +1015ms [t=1s] watermark=["div.tl-watermark_SEE-LICENSE"] licenseGate=absent
+[js] +1016ms [t=1s] watermarkEl=div.tl-watermark_SEE-LICENSE child=button title=made with tldraw text="" href=none rect=1096,728 100x36 visibility=visible display=flex opacity=1 pointerEvents=all btnOpacity=0.38 btnPointerEvents=none
+[js] +1016ms [t=1s] shapes=1 editor.isDisposed=false licenseManager=unreachable root.children=1
+[js] +1016ms [t=1s] body.innerText="Move focus to canvas |  |  | Page 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 100% |  |  |  |  |  |  |  |  |  |  |  | "
+[js] +4013ms [t=4s] .tl-container=1200x768 display=block visibility=visible
+[js] +4014ms [t=4s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +4014ms [t=4s] watermark=["div.tl-watermark_SEE-LICENSE"] licenseGate=absent
+[js] +4015ms [t=4s] watermarkEl=div.tl-watermark_SEE-LICENSE child=button title=made with tldraw text="" href=none rect=1096,728 100x36 visibility=visible display=flex opacity=1 pointerEvents=all btnOpacity=0.38 btnPointerEvents=none
+[js] +4015ms [t=4s] shapes=1 editor.isDisposed=false licenseManager=unreachable root.children=1
+[js] +4015ms [t=4s] body.innerText="Move focus to canvas |  |  | Page 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 100% |  |  |  |  |  |  |  |  |  |  |  | "
+[js] +7013ms [t=7s] .tl-container=1200x768 display=block visibility=visible
+[js] +7014ms [t=7s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +7015ms [t=7s] watermark=["div.tl-watermark_SEE-LICENSE"] licenseGate=absent
+[js] +7015ms [t=7s] watermarkEl=div.tl-watermark_SEE-LICENSE child=button title=made with tldraw text="" href=none rect=1096,728 100x36 visibility=visible display=flex opacity=1 pointerEvents=all btnOpacity=0.38 btnPointerEvents=none
+[js] +7016ms [t=7s] shapes=1 editor.isDisposed=false licenseManager=unreachable root.children=1
+[js] +7016ms [t=7s] body.innerText="Move focus to canvas |  |  | Page 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 100% |  |  |  |  |  |  |  |  |  |  |  | "
+[js] +12014ms [t=12s] .tl-container=1200x768 display=block visibility=visible
+[js] +12015ms [t=12s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +12015ms [t=12s] watermark=["div.tl-watermark_SEE-LICENSE"] licenseGate=absent
+[js] +12016ms [t=12s] watermarkEl=div.tl-watermark_SEE-LICENSE child=button title=made with tldraw text="" href=none rect=1096,728 100x36 visibility=visible display=flex opacity=1 pointerEvents=all btnOpacity=0.38 btnPointerEvents=none
+[js] +12016ms [t=12s] shapes=1 editor.isDisposed=false licenseManager=unreachable root.children=1
+[js] +12016ms [t=12s] body.innerText="Move focus to canvas |  |  | Page 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 100% |  |  |  |  |  |  |  |  |  |  |  | "
+[js] +13017ms t=13s quit
+[rs] quit
+[run.sh] exit=0

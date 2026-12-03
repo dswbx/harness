@@ -1,5 +1,6 @@
 //! A Session: its Session Directory, Session Log, and the Agent connection backing its Threads.
 
+mod added_files;
 mod artifacts;
 mod comments;
 mod frontend;
@@ -48,6 +49,13 @@ pub struct Session {
     frontend_requests: FrontendRequests,
     /// Watches `panels/` once a window read a source file from it (ADR 0023).
     panels_watch: parking_lot::Mutex<Option<crate::panels::Watcher>>,
+    /// Serializes Frontend file writes (check `base_hash`, then write).
+    frontend_write_lock: parking_lot::Mutex<()>,
+    /// Watches `frontend/` once a window read a file with `FrontendRead`.
+    frontend_watch: parking_lot::Mutex<Option<crate::panels::Watcher>>,
+    /// An archive stopped the `frontend/` watch: unarchive starts it again (a board can stay on
+    /// screen meanwhile; it reads only once, so no new read would start it).
+    frontend_rewatch: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -239,6 +247,9 @@ impl Session {
             note_lock: Default::default(),
             frontend_requests: Default::default(),
             panels_watch: Default::default(),
+            frontend_write_lock: Default::default(),
+            frontend_watch: Default::default(),
+            frontend_rewatch: Default::default(),
         }
     }
 
@@ -479,7 +490,8 @@ impl Session {
         // Stop the log first: an Agent's late exit must not write into the directory being removed.
         self.log.close();
         self.panels_watch.lock().take();
-        std::fs::remove_dir_all(&self.dir)?;
+        self.frontend_watch.lock().take();
+        crate::fsutil::remove_dir_all(&self.dir)?;
         let folder = Path::new(&m.folder);
         if m.quick && folder.file_name().is_some_and(|n| n == m.id.as_str()) && folder.exists() {
             std::fs::remove_dir_all(folder)?;
@@ -621,10 +633,11 @@ impl Session {
         &self.jobs
     }
 
-    /// Stops what runs for the Session: its job watchers and its Agent process. The one path for
+    /// Stops what runs for the Session: its job watchers, its `frontend/` watch and its Agent process. The one path for
     /// archive and delete (shutdown stops them in `shutdown_stop`, which also waits).
     pub(crate) fn stop_processes(&self, reason: &str) {
         self.jobs.stop_all();
+        self.frontend_watch.lock().take();
         self.agent.shutdown(reason);
     }
 

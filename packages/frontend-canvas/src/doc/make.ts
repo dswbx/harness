@@ -1,0 +1,104 @@
+import { FONT, LEADING, type StyleDefaults } from "./look";
+import type { ArrowElement, ArrowEnd, CanvasElement } from "./schema";
+
+/** Types the user can draw from the toolbar. */
+export type ShapeType = "rect" | "ellipse" | "text";
+
+/** Size of a shape made by a click (no drag). */
+export const DEFAULT_SIZE: Record<"rect" | "ellipse", [number, number]> = {
+   rect: [160, 110],
+   ellipse: [160, 110],
+};
+
+/** Padding of a text element, around its text (`TextNode`). */
+export const TEXT_PAD = { x: 4, y: 2 };
+
+let counter = 0;
+/** A short id, unique in practice: type, time, a counter and a random part. */
+export function newId(type: string): string {
+   const rand = Math.floor(Math.random() * 36 ** 3).toString(36);
+   return `${type}_${Date.now().toString(36)}${(counter++).toString(36)}${rand}`;
+}
+
+const base = (type: string, x: number, y: number, w: number, h: number) => ({
+   id: newId(type),
+   x,
+   y,
+   w,
+   h,
+   createdAt: Date.now(),
+   createdBy: "user",
+});
+
+/**
+ * A new shape at a box. A text with `w` 0 has auto width: it grows with its text and does not
+ * wrap; a resize gives it a fixed width.
+ */
+export function makeShape(
+   type: ShapeType,
+   box: { x: number; y: number; w: number; h: number },
+   st: StyleDefaults,
+): CanvasElement {
+   if (type === "text") {
+      const fontSize = FONT[st.size];
+      return {
+         ...base("text", box.x, box.y, box.w, Math.round(fontSize * LEADING + TEXT_PAD.y * 2)),
+         type: "text",
+         style: { color: st.color },
+         text: "",
+         fontSize,
+         weight: st.weight,
+         align: st.align,
+      };
+   }
+   return {
+      ...base(type, box.x, box.y, box.w, box.h),
+      type,
+      style: { color: st.color, fill: st.fill, strokeWidth: st.strokeWidth, size: st.size },
+      label: "",
+   };
+}
+
+export function makeArrow(from: ArrowEnd, to: ArrowEnd, st: StyleDefaults): ArrowElement {
+   return {
+      ...base("arrow", 0, 0, 0, 0),
+      type: "arrow",
+      style: { color: st.color, strokeWidth: st.strokeWidth },
+      from,
+      to,
+      bend: 0,
+      heads: st.heads,
+      label: "",
+   };
+}
+
+/** Size of a new note and a new terminal. */
+export const NOTE_SIZE: [number, number] = [320, 220];
+export const TERMINAL_SIZE: [number, number] = [560, 340];
+
+/** A new note centered on `at`, showing the Markdown file at `path` (relative to `panels/`). */
+export function makeNote(
+   path: string,
+   at: { x: number; y: number },
+   createdBy = "user",
+): CanvasElement {
+   const [w, h] = NOTE_SIZE;
+   return {
+      ...base("note", Math.round(at.x - w / 2), Math.round(at.y - h / 2), w, h),
+      createdBy,
+      type: "note",
+      style: {},
+      path,
+   };
+}
+
+/** A new terminal centered on `at`, showing the Session's Terminal tab `terminalId`. */
+export function makeTerminal(terminalId: number, at: { x: number; y: number }): CanvasElement {
+   const [w, h] = TERMINAL_SIZE;
+   return {
+      ...base("terminal", Math.round(at.x - w / 2), Math.round(at.y - h / 2), w, h),
+      type: "terminal",
+      style: {},
+      terminalId,
+   };
+}

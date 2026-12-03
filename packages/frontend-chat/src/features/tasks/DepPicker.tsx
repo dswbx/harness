@@ -1,4 +1,6 @@
 import { type TaskDepKind, type TaskSummary, wouldLoop } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { StatusIcon } from "@harness/frontend-kit/tasks";
 import {
    Command,
    CommandEmpty,
@@ -14,9 +16,7 @@ import {
 } from "@harness/ui";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { InlineMarkdown } from "../markdown/InlineMarkdown";
 import { sortTasks } from "./listModel";
-import { StatusIcon } from "./StatusMenu";
 
 /**
  * Adds a dependency to the task (ADR 0029): a + button that opens a search over all tasks, with "Link as" blocks

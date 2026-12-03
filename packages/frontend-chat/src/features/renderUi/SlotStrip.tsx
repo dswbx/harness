@@ -1,7 +1,7 @@
+import { quotableAttrs } from "@harness/frontend-kit/review";
 import { cn } from "@harness/ui";
 import { X } from "lucide-react";
 import { useState } from "react";
-import { quotableAttrs } from "../review/SelectionComment";
 import { RenderUi, type UiEnv } from "./RenderUi";
 import type { Slot } from "./slots";
 

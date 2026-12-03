@@ -1,0 +1,237 @@
+@import "tailwindcss";
+
+/* Dark theme tokens copied from packages/ui/src/styles.css (:root.dark). */
+@theme {
+  --color-background: oklch(0.16 0 0);
+  --color-foreground: oklch(0.96 0 0);
+  --color-card: oklch(0.2 0 0);
+  --color-primary: oklch(0.92 0 0);
+  --color-muted: oklch(0.27 0 0);
+  --color-muted-foreground: oklch(0.7 0 0);
+  --color-accent: oklch(0.3 0 0);
+  --color-destructive: oklch(0.7 0.19 22);
+  --color-border: oklch(1 0 0 / 12%);
+  --color-ring: oklch(0.55 0 0);
+  --radius: 0.5rem;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --shadow-overlay: 0 6px 16px -2px rgb(0 0 0 / 0.25), 0 2px 4px -1px rgb(0 0 0 / 0.12);
+}
+
+:root {
+  color-scheme: dark;
+  /* tldraw-like selection blue */
+  --sel: #4f8cff;
+}
+
+* {
+  border-color: var(--color-border);
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+
+.panel {
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-overlay);
+}
+
+/* ---- React Flow: make it look like a whiteboard, not a node graph ---- */
+
+.react-flow {
+  --xy-background-color: transparent;
+  background: transparent;
+}
+
+.react-flow__node {
+  /* React Flow default node chrome off */
+  border: none;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  cursor: default;
+}
+
+.react-flow__node.selected:not(.is-editing) {
+  outline: 1.5px solid var(--sel);
+  outline-offset: 0;
+}
+/* Rounded shapes look odd with a square outline; the resizer line already shows it. */
+.react-flow__node-markdown.selected,
+.react-flow__node-terminal.selected {
+  outline-offset: 2px;
+}
+
+.react-flow__node.pt-node {
+  pointer-events: none !important;
+  outline: none !important;
+}
+
+.hidden-handle {
+  opacity: 0;
+  pointer-events: none;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  border: 0 !important;
+  top: 50% !important;
+  left: 50% !important;
+}
+
+.react-flow__selection {
+  background: color-mix(in oklab, var(--sel) 10%, transparent);
+  border: 1px solid var(--sel);
+}
+.react-flow__nodesselection-rect {
+  background: transparent;
+  border: 1.5px solid var(--sel);
+  cursor: move;
+}
+
+/* resizer handles like tldraw: small white squares, thin blue lines */
+.react-flow__resize-control.tl-handle {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: #fff;
+  border: 1.5px solid var(--sel);
+}
+.react-flow__resize-control.tl-handle-side {
+  width: 8px;
+  height: 22px;
+  border-radius: 4px;
+  top: 50%;
+}
+.react-flow__resize-control.line.tl-line {
+  border-color: var(--sel);
+}
+
+.is-drop-target {
+  filter: drop-shadow(0 0 6px color-mix(in oklab, var(--sel) 80%, transparent));
+}
+.react-flow__node.is-editing {
+  outline: none;
+}
+
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge:focus .react-flow__edge-path {
+  stroke: inherit;
+}
+
+.arrow-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid var(--sel);
+  pointer-events: all;
+  cursor: grab;
+  z-index: 2;
+}
+.arrow-handle.is-mid {
+  width: 10px;
+  height: 10px;
+  background: var(--sel);
+  border-color: #fff;
+}
+
+/* ---- markdown preview: values from the prompt editor theme + typeset headings ---- */
+
+.md {
+  line-height: 1.25rem;
+  overflow-wrap: break-word;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md p {
+  margin: 0.5em 0 0;
+}
+.md h1,
+.md h2,
+.md h3 {
+  font-weight: 600;
+  margin: 0.75em 0 0;
+  line-height: 1.35;
+}
+.md h1 {
+  font-size: 1.5em;
+}
+.md h2 {
+  font-size: 1.2em;
+}
+.md h3 {
+  font-size: 1.05em;
+}
+.md strong {
+  font-weight: 600;
+}
+.md a {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md ul,
+.md ol {
+  margin: 0.5em 0 0;
+  padding-left: 1.25rem;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li {
+  margin: 0.125rem 0;
+}
+.md code {
+  border-radius: 0.25rem;
+  background: var(--color-muted);
+  padding: 0 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.md pre {
+  margin: 0.5em 0 0;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--color-background) 60%, transparent);
+  padding: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.md pre code {
+  background: transparent;
+  padding: 0;
+}
+.md blockquote {
+  margin: 0.5em 0 0;
+  border-left: 2px solid var(--color-border);
+  padding-left: 0.75rem;
+  color: var(--color-muted-foreground);
+}
+
+/* xterm: transparent background so the node card shows through */
+.xterm .xterm-viewport {
+  background: transparent !important;
+}
+
+/* Arrow labels and arrow handles sit above all shapes (edge SVGs get z-index from the doc order). */
+.react-flow__edgelabel-renderer {
+  z-index: 100000;
+}

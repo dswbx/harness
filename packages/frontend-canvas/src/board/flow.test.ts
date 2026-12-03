@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import v1 from "../doc/fixtures/v1.json?raw";
+import { parse } from "../doc/parse";
+import type { CanvasDoc } from "../doc/schema";
+import { createFlowMapper, ownerOf, pointEnd, pointId } from "./flow";
+
+const fixture = (): CanvasDoc => {
+   const r = parse(v1);
+   if (!r.ok) throw new Error(r.error);
+   return r.doc;
+};
+
+describe("toFlow", () => {
+   it("maps elements to nodes in z-order and arrows to edges", () => {
+      const { nodes, edges } = createFlowMapper()(fixture(), [], null);
+      expect(nodes.map((n) => [n.id, n.type, n.zIndex])).toEqual([
+         ["r1", "rect", 0],
+         ["e1", "ellipse", 1],
+         ["t1", "text", 2],
+         // a2's loose end: a point node centered on it.
+         ["a2::to", "point", 4],
+         ["n1", "note", 5],
+         ["x1", "terminal", 6],
+         ["i1", "image", 7],
+         ["f1", "file", 8],
+         // Pins are not nodes: the side chat layer draws them.
+      ]);
+      expect(edges.map((e) => [e.id, e.source, e.target, e.zIndex])).toEqual([
+         ["a1", "r1", "e1", 3],
+         ["a2", "e1", "a2::to", 4],
+      ]);
+      const pt = nodes.find((n) => n.id === "a2::to")!;
+      expect(pt).toMatchObject({ position: { x: 720, y: 300 }, origin: [0.5, 0.5] });
+   });
+
+   it("gives shapes their size; a text only its width, none while it has auto width", () => {
+      const doc = fixture();
+      const toFlow = createFlowMapper();
+      const byId = (d: CanvasDoc) => new Map(toFlow(d, [], null).nodes.map((n) => [n.id, n]));
+      const nodes = byId(doc);
+      expect(nodes.get("r1")).toMatchObject({
+         width: 200,
+         height: 120,
+         position: { x: 80, y: 80 },
+      });
+      expect(nodes.get("t1")).toMatchObject({ width: 260 });
+      expect(nodes.get("t1")?.height).toBeUndefined();
+      const auto = {
+         ...doc,
+         elements: doc.elements.map((e) => (e.id === "t1" ? { ...e, w: 0 } : e)),
+      };
+      expect(byId(auto).get("t1")?.width).toBeUndefined();
+   });
+
+   it("marks the selection (an arrow's point nodes too) and the element in edit mode", () => {
+      const { nodes, edges } = createFlowMapper()(fixture(), ["r1", "a2"], "t1");
+      const node = (id: string) => nodes.find((n) => n.id === id)!;
+      expect(node("r1").selected).toBe(true);
+      expect(node("e1").selected).toBe(false);
+      expect(node("a2::to").selected).toBe(true);
+      expect(edges.find((e) => e.id === "a2")?.selected).toBe(true);
+      expect(node("t1")).toMatchObject({ draggable: false, className: "is-editing" });
+      expect(node("r1").draggable).toBe(true);
+   });
+
+   it("reuses a node object while nothing about it changed", () => {
+      const doc = fixture();
+      const toFlow = createFlowMapper();
+      const first = toFlow(doc, [], null).nodes;
+      const moved = {
+         ...doc,
+         elements: doc.elements.map((e) => (e.id === "r1" ? { ...e, x: 90 } : e)),
+      };
+      const second = toFlow(moved, [], null).nodes;
+      const same = (id: string) =>
+         first.find((n) => n.id === id) === second.find((n) => n.id === id);
+      expect(same("r1")).toBe(false);
+      expect(same("e1")).toBe(true);
+      expect(same("a2::to")).toBe(true);
+      // Selecting makes a new object only for the selected node.
+      const third = toFlow(moved, ["e1"], null).nodes;
+      expect(third.find((n) => n.id === "r1")).toBe(second.find((n) => n.id === "r1"));
+      expect(third.find((n) => n.id === "e1")).not.toBe(second.find((n) => n.id === "e1"));
+   });
+
+   it("draws an end bound to a missing element as a loose end", () => {
+      const doc = fixture();
+      const broken = {
+         ...doc,
+         elements: doc.elements.filter((e) => e.id !== "r1"),
+      };
+      const { nodes, edges } = createFlowMapper()(broken, [], null);
+      expect(edges.find((e) => e.id === "a1")).toMatchObject({ source: "a1::from", target: "e1" });
+      expect(nodes.find((n) => n.id === "a1::from")?.position).toEqual({ x: 0, y: 0 });
+   });
+
+   it("point ids name their arrow and end", () => {
+      expect(pointId("a1", "to")).toBe("a1::to");
+      expect(ownerOf("a1::to")).toBe("a1");
+      expect(ownerOf("r1")).toBe("r1");
+      expect(pointEnd("a1::from")).toBe("from");
+      expect(pointEnd("r1")).toBeNull();
+   });
+});

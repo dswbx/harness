@@ -1,19 +1,20 @@
 import { errText } from "@harness/api";
-import { useEffect, useState } from "react";
-import { Markdown } from "../markdown/Markdown";
-import { RenderUi, type UiEnv } from "../renderUi/RenderUi";
-import type { Artifact } from "./artifacts";
-import type { Shoot } from "./Capture";
+import type { Shoot } from "@harness/frontend-kit/artifacts";
 import {
+   dataUrl,
    type ExportFormat,
    fileName,
    markdownTableRows,
    mermaidFormats,
    mermaidSvg,
+   svgToPng,
    tableFormats,
-   uiFormats,
-} from "./exportFormats";
-import { dataUrl, svgToPng } from "./toPng";
+} from "@harness/frontend-kit/artifacts";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { useEffect, useState } from "react";
+import { RenderUi, type UiEnv } from "../renderUi/RenderUi";
+import type { Artifact } from "./artifacts";
+import { uiFormats } from "./uiFormats";
 
 /** The artifact itself, as the chat shows it. */
 export function ArtifactPreview({ a, env }: { a: Artifact; env: UiEnv }) {

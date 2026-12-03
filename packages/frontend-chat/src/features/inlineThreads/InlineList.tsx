@@ -1,3 +1,8 @@
+import { plural } from "@harness/frontend-kit/lib";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { getDraft } from "@harness/frontend-kit/prompt";
+import { composerKey } from "@harness/frontend-kit/review";
+import type { ThreadState } from "@harness/frontend-kit/state";
 import {
    Button,
    Collapsible,
@@ -9,11 +14,6 @@ import {
 } from "@harness/ui";
 import { ChevronRight, PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { plural } from "../../lib/plural";
-import type { ChatState } from "../../state/reducer";
-import { Markdown } from "../markdown/Markdown";
-import { getDraft } from "../prompt/drafts";
-import { composerKey } from "../review/reviewComments";
 import { type InlineModel, type InlineThread, lastReply } from "./model";
 
 /** The plain text of a saved composer draft (Lexical JSON): its text nodes, joined. */
@@ -33,7 +33,7 @@ const SNIPPET =
    "[--typeset-size:calc(var(--chat-font-size,14px)*0.93)] [&_:is(p,ul,ol,pre,blockquote,h1,h2,h3,h4)]:my-0";
 
 /** The Thread's own messages (user and agent), for "N messages". */
-const messageCount = (t: ChatState | null) =>
+const messageCount = (t: ThreadState | null) =>
    t?.items.filter((i) => i.type === "user" || (i.type === "agent" && i.parent === null)).length ??
    0;
 
@@ -107,7 +107,7 @@ function OpenInSideChats({ onClick }: { onClick: () => void }) {
    );
 }
 
-function ThreadState({ inline, t }: { inline: InlineModel; t: InlineThread }) {
+function ThreadStatus({ inline, t }: { inline: InlineModel; t: InlineThread }) {
    const status = inline.statusOf(t.id);
    const n = plural(messageCount(t.state), "message");
    if (status === "running")
@@ -181,7 +181,7 @@ export function InlineList({
                            </>
                         ) : (
                            <>
-                              <ThreadState inline={inline} t={t} />
+                              <ThreadStatus inline={inline} t={t} />
                               <RowAction onClick={() => inline.showInChat(t.id)}>
                                  Show in chat
                               </RowAction>

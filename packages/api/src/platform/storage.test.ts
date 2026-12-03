@@ -246,6 +246,7 @@ describe("registry", () => {
          "app harness.settings.section",
          "app harness:window-frame:{name}",
          "app harness.panelWindows.reopen",
+         "app harness.canvas.styleCollapsed",
          "session harness.chat.layout.{session}",
          "session harness.chat.dockPanels.{session}",
          "session harness.chat.sideThreads.{session}",
@@ -262,6 +263,10 @@ describe("registry", () => {
          "session harness.panelWindow.{session}#{name}",
          "session harness.panelWindowFrame.{session}#{name}",
          "session harness.panelOpen.{session}#{name}",
+         "session harness.canvas.view.{session}",
+         "session harness.canvas.chat.{session}",
+         "session harness.canvas.finder.{session}",
+         "session harness.canvas.minimap.{session}",
       ]);
    });
 
@@ -305,6 +310,10 @@ describe("forgetSession", () => {
          "harness.panelWindow.s1#plan",
          "harness.panelWindowFrame.s1#slot:a b",
          "harness.panelOpen.s1#slot:a b",
+         "harness.canvas.view.s1",
+         "harness.canvas.chat.s1",
+         "harness.canvas.finder.s1",
+         "harness.canvas.minimap.s1",
       ];
       const others = [
          "harness.chat.layout.s10",

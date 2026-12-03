@@ -1,4 +1,6 @@
 import type { SessionApi } from "@harness/api";
+import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
+import { groupConfigOptions, initialState, type ThreadState } from "@harness/frontend-kit/state";
 import {
    Button,
    cn,
@@ -23,10 +25,7 @@ import {
    X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { groupConfigOptions } from "../../state/configGroups";
-import { type ChatState, initialState } from "../../state/reducer";
 import type { DiffScope } from "../changes/DiffPanel";
-import { PromptBox, type PromptBoxHandle } from "../prompt/PromptBox";
 import type { UiEnv } from "../renderUi/RenderUi";
 import { type AnchorRegistry, isDraftAnchor } from "./anchors";
 import { InlineMessages } from "./InlineMessages";
@@ -73,7 +72,7 @@ export function InlinePopover({
 }: {
    api: SessionApi;
    /** The Main Thread's state. */
-   state: ChatState;
+   state: ThreadState;
    inline: InlineModel;
    registry: AnchorRegistry;
    env: UiEnv;
@@ -128,7 +127,7 @@ export function InlinePopover({
       [state.configOptions],
    );
    const mode = mainMode ? (picked ?? state.sideMode ?? mainMode.currentValue) : undefined;
-   const draftState = useMemo<ChatState>(
+   const draftState = useMemo<ThreadState>(
       () => ({
          ...initialState(),
          commands: state.commands,

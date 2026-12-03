@@ -1,31 +1,9 @@
+import { describeRange, type TextQuote } from "@harness/frontend-kit/lib";
+import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
+import { addReviewComment, composerKey, QUOTABLE } from "@harness/frontend-kit/review";
 import { Button } from "@harness/ui";
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { describeRange, type TextQuote } from "../../lib/textQuote";
-import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
-import { addReviewComment, composerKey } from "./reviewComments";
-
-/** Elements whose selected text can be commented on (chat messages). */
-export const QUOTABLE = "data-quotable";
-
-/**
- * Marks a message of a Thread as quotable (`data-side`: its quote goes to that Side Thread's prompt box).
- * `from`: the quote comes from the plan or an artifact (named by `label`), not a message. Without a thread id,
- * the quote goes to the Main Thread's prompt box.
- */
-export function quotableAttrs(
-   threadId: string | null,
-   side: boolean,
-   from: { source?: "plan" | "artifact"; label?: string } = {},
-) {
-   return {
-      [QUOTABLE]: "",
-      ...(threadId && { "data-thread-id": threadId }),
-      "data-side": side ? "1" : "0",
-      ...(from.source && { "data-source": from.source }),
-      ...(from.label && { "data-label": from.label }),
-   };
-}
 
 type Spot = {
    quote: string;

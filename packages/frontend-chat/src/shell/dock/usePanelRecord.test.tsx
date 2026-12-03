@@ -1,8 +1,8 @@
 import type { SessionApi } from "@harness/api";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { definePanel, definePanelFamily } from "../../panels/contract";
-import { type ChatState, initialState } from "../../state/reducer";
 import { usePanelHost } from "../usePanelHost";
 import { availablePanels, renderablePanels } from "../viewState";
 import { shownOpen } from "./geometry";
@@ -49,7 +49,7 @@ const FAMILIES = [slots];
 type Frame = { open: Zone | null; shown: string | null; mounted: string[] };
 let frames: Frame[] = [];
 
-function Harness({ state, overlay = false }: { state: ChatState; overlay?: boolean }) {
+function Harness({ state, overlay = false }: { state: ThreadState; overlay?: boolean }) {
    const { lay, update, placesRef, setPlaces } = useDockLayout("s1", overlay ? "overlay" : "main");
    const host = usePanelHost({
       api: { sessionId: "s1" } as SessionApi,
@@ -102,7 +102,7 @@ function Harness({ state, overlay = false }: { state: ChatState; overlay?: boole
    );
 }
 
-const loaded = (): ChatState => ({ ...initialState(), loaded: true });
+const loaded = (): ThreadState => ({ ...initialState(), loaded: true });
 
 const mem = new Map<string, string>();
 beforeEach(() => {
