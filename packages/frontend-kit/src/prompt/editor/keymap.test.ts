@@ -6,16 +6,18 @@ import {
    $getRoot,
    $getSelection,
    $isRangeSelection,
+   $isTextNode,
    KEY_BACKSPACE_COMMAND,
    KEY_ENTER_COMMAND,
    KEY_TAB_COMMAND,
    type LexicalCommand,
    type LexicalEditor,
+   PASTE_COMMAND,
 } from "lexical";
 import { describe, expect, it, vi } from "vitest";
 import { $isPrRefNode } from "../../prRefs/PrRefNode";
 import { $exportMarkdown, PROMPT_NODES, PROMPT_TRANSFORMERS } from "../promptMarkdown";
-import { type MenuKey, type PromptKeyProps, registerPromptKeys } from "./keymap";
+import { linkTarget, type MenuKey, type PromptKeyProps, registerPromptKeys } from "./keymap";
 
 /** A headless editor holding `md`, with the key commands registered; the caret is placed by `place`. */
 function setup(md: string, place: () => void, over: Partial<PromptKeyProps> = {}) {
@@ -217,5 +219,52 @@ describe("newlineOnEnter: typing Markdown after Enter", () => {
       type("tail");
       expect(types()).toEqual(["list", "paragraph"]);
       expect(md(editor)).toBe("- a\n\ntail");
+   });
+});
+
+describe("paste a URL over selected text", () => {
+   const paste = (editor: LexicalEditor, text: string) => {
+      const e = {
+         clipboardData: { types: ["text/plain"], getData: () => text },
+         preventDefault: vi.fn(),
+      } as unknown as ClipboardEvent;
+      editor.dispatchCommand(PASTE_COMMAND, e);
+      editor.update(() => {}, { discrete: true });
+   };
+   /** Selects `from`..`to` in the first text node. */
+   const select = (from: number, to: number) => () => {
+      const t = $getRoot().getFirstDescendant();
+      if ($isTextNode(t)) t.select(from, to);
+   };
+
+   it("links the selected text, keeping it", () => {
+      const { editor } = setup("hello world", select(6, 11));
+      paste(editor, "https://example.com/a?b=1");
+      expect(md(editor)).toBe("hello [world](https://example.com/a?b=1)");
+   });
+   it("replaces a selected URL with the pasted one", () => {
+      // A URL in imported Markdown becomes a link chip: set it as plain text, as typed before it turns.
+      const { editor } = setup("fetch", () => {
+         const t = $getRoot().getFirstDescendant();
+         if ($isTextNode(t)) t.setTextContent("fetch https://api.x/v1").select(6, 22);
+      });
+      paste(editor, "https://api.x/v2");
+      expect(md(editor)).toBe("fetch https://api.x/v2");
+   });
+   it("pastes the URL as text with no selection", () => {
+      const { editor } = setup("hello ", endOfLast);
+      paste(editor, "https://example.com");
+      expect(md(editor)).toBe("hello https://example.com");
+   });
+   it("replaces the selection when the text is not a URL", () => {
+      const { editor } = setup("hello world", select(6, 11));
+      paste(editor, "there");
+      expect(md(editor)).toBe("hello there");
+   });
+   it("linkTarget takes http(s) and mailto, nothing with spaces", () => {
+      expect(linkTarget(" https://a.b/c \n")).toBe("https://a.b/c");
+      expect(linkTarget("mailto:x@y.z")).toBe("mailto:x@y.z");
+      expect(linkTarget("see https://a.b")).toBeNull();
+      expect(linkTarget("example.com")).toBeNull();
    });
 });

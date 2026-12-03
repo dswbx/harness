@@ -1,3 +1,4 @@
+import type { Transformer } from "@lexical/markdown";
 import {
    $createParagraphNode,
    $createTextNode,
@@ -16,9 +17,10 @@ function $reset() {
    return para;
 }
 
-export function handle(editor: LexicalEditor): PromptEditorHandle {
+/** `transformers`: the Markdown the editor reads and writes (a document's also has headings). */
+export function handle(editor: LexicalEditor, transformers: Transformer[]): PromptEditorHandle {
    return {
-      getMarkdown: () => editor.getEditorState().read($exportMarkdown),
+      getMarkdown: () => editor.getEditorState().read(() => $exportMarkdown(transformers)),
       setText: (text) => {
          editor.update(() => {
             const t = $createTextNode(text);
@@ -48,7 +50,7 @@ export function handle(editor: LexicalEditor): PromptEditorHandle {
          // Discrete: committed before the history is cleared, so undo cannot go back past the load.
          editor.update(
             () => {
-               $importMarkdown(md);
+               $importMarkdown(md, transformers);
                $setSelection(null);
             },
             { discrete: true },
