@@ -6,7 +6,13 @@ import { arrowBounds, arrowGeo, bindable, type Sizes } from "../doc/geometry";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
 import { makeNote, makeTerminal } from "../doc/make";
 import { type Applied, type Op, OpError } from "../doc/ops";
-import { type CanvasDoc, type CanvasElement, isArrow, type PinAnchor } from "../doc/schema";
+import {
+   type CanvasDoc,
+   type CanvasElement,
+   isArrow,
+   NO_TERMINAL,
+   type PinAnchor,
+} from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { fromClipboard, toClipboard } from "./clipboard";
 import { type Tool, UiStore } from "./uiState";
@@ -284,17 +290,30 @@ export class Board {
    };
 
    /**
-    * A terminal element with no tab (a copy, or the tab is gone: tabs live while the app runs) gets
-    * a new tab. Not an undo step: undo would bring back the dead tab.
+    * A terminal element gets a new tab: when it has none (a copy, or the tab is gone: tabs live while
+    * the app runs, archive ends them) or from the menu's Restart shell (a stuck shell). The old tab
+    * closes. Not an undo step: undo would bring back the dead tab.
     */
    restartTerminal = async (id: string): Promise<void> => {
+      const old = this.find(id);
       try {
          const terminalId = await this.store.api.terminalOpen();
          this.apply([{ op: "update", id, patch: { terminalId } }], { undoable: false });
       } catch (e) {
          this.notify(`The terminal could not be opened: ${errText(e)}`);
+         return;
       }
+      // The old tab's shell ends (a stuck one too); a tab that is already gone is a no-op.
+      if (old?.type === "terminal" && old.terminalId !== NO_TERMINAL)
+         this.store.api.terminalClose(old.terminalId).catch(() => {});
    };
+
+   /** The terminal selected alone (the menu's Restart shell). */
+   selectedTerminal(): Extract<CanvasElement, { type: "terminal" }> | null {
+      const ids = this.selected();
+      const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
+      return el?.type === "terminal" ? el : null;
+   }
 
    /** The file or image selected alone (the menu's Open and Show in Finder). */
    selectedFile(): Extract<CanvasElement, { type: "file" | "image" }> | null {

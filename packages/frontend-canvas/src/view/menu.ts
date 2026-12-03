@@ -5,6 +5,7 @@ import {
    ExternalLink,
    FolderSearch,
    MessageCirclePlus,
+   RotateCcw,
    Trash,
 } from "lucide-react";
 import type { Board } from "../board/board";
@@ -55,6 +56,17 @@ export const ELEMENT_MENU: MenuEntry[] = [
       icon: FolderSearch,
       when: (b) => !!b.selectedFile(),
       run: onFile((b, id) => b.revealFile(id)),
+   },
+   {
+      id: "restart-shell",
+      group: "terminal",
+      label: "Restart shell",
+      icon: RotateCcw,
+      when: (b) => !!b.selectedTerminal(),
+      run: (b) => {
+         const el = b.selectedTerminal();
+         if (el) void b.restartTerminal(el.id);
+      },
    },
    {
       id: "front",

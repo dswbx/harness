@@ -39,6 +39,7 @@ type CanvasApi = Pick<
    | "panelSourceWrite"
    | "panelSourceChanged"
    | "terminalOpen"
+   | "terminalClose"
    | "terminalList"
    | "terminalsChanged"
    | "terminalAttach"
