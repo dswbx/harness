@@ -2,7 +2,7 @@ import { EdgeLabelRenderer, type EdgeProps, useReactFlow } from "@xyflow/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { newGestureKey, swallowNextClick, useBoard, useDoc } from "../board/board";
 import { useUi } from "../board/uiState";
-import { arrowGeo, bendFromPoint, hitTest } from "../doc/geometry";
+import { arrowGeo, bendFromPoint, endAnchor, hitTest, isLine, snapAngle } from "../doc/geometry";
 import { FONT, STROKE, strokeColor, styleOf } from "../doc/look";
 import { type ArrowElement, isArrow, isBound } from "../doc/schema";
 import { EditableText } from "./EditableText";
@@ -35,6 +35,11 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
       const { a, b } = geo;
       const other = arrow[which === "from" ? "to" : "from"];
       const exclude = new Set([id, ...(isBound(other) ? [other.element] : [])]);
+      // Lines (`heads: "none"`) never bind, so their ends skip the hit test and the drop-target
+      // highlight. An arrow switched to no heads is a line from then on: ends already bound stay
+      // bound until moved, but a moved end only ever becomes a point.
+      const binds = !isLine(arrow);
+      const anchor = endAnchor(board.doc(), other, board.sizes);
       const toFlow = (ev: PointerEvent) =>
          rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
       const move = (ev: PointerEvent) => {
@@ -46,8 +51,11 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
                board.apply([{ op: "update", id, patch: { bend } }], { undoKey: key });
             return;
          }
-         board.ui.set({ hoverTarget: hitTest(board.doc(), p, exclude, board.sizes) });
-         board.apply([{ op: "connect", id, end: which, target: { x: p.x, y: p.y } }], {
+         const hit = binds ? hitTest(board.doc(), p, exclude, board.sizes) : null;
+         board.ui.set({ hoverTarget: hit });
+         // Shift: 15° steps relative to the other end (unless the end is about to bind).
+         const q = board.ui.get().shift && !hit ? snapAngle(anchor, p) : p;
+         board.apply([{ op: "connect", id, end: which, target: { x: q.x, y: q.y } }], {
             undoKey: key,
          });
       };
@@ -57,7 +65,7 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
          board.ui.set({ hoverTarget: null });
          swallowNextClick();
          if (which === "mid") return;
-         const hit = hitTest(board.doc(), toFlow(ev), exclude, board.sizes);
+         const hit = binds ? hitTest(board.doc(), toFlow(ev), exclude, board.sizes) : null;
          if (hit)
             board.apply([{ op: "connect", id, end: which, target: { element: hit } }], {
                undoKey: key,

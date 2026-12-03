@@ -11,6 +11,8 @@ export const TOOL_KEYS: Record<string, Tool> = {
    o: "ellipse",
    t: "text",
    a: "arrow",
+   // L is taken by the area tool, so the line tool has N.
+   n: "line",
    l: "area",
 };
 

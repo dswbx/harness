@@ -3,6 +3,7 @@ import {
    ArrowUpRight,
    Circle,
    Hand,
+   Minus,
    MousePointer2,
    Redo2,
    Square,
@@ -24,6 +25,7 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["ellipse", "Ellipse", "O", Circle],
    ["text", "Text", "T", Type],
    ["arrow", "Arrow", "A", ArrowUpRight],
+   ["line", "Line", "N", Minus],
    ["area", "Side chat on an area", "L", SquareDashedMousePointer],
 ];
 

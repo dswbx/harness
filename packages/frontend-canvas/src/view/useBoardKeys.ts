@@ -26,6 +26,7 @@ export function useBoardKeys(
       const keydown = (e: KeyboardEvent) => {
          if (!focused()) return;
          const ui = board.ui.get();
+         if (e.key === "Shift" && !ui.shift) board.ui.set({ shift: true });
          if (e.code === "Space" && !ui.editing && !isTyping(e.target) && !e.metaKey && !e.ctrlKey) {
             if (!ui.space) board.ui.set({ space: true });
             return;
@@ -110,9 +111,11 @@ export function useBoardKeys(
       };
       const keyup = (e: KeyboardEvent) => {
          if (e.code === "Space" && board.ui.get().space) board.ui.set({ space: false });
+         if (e.key === "Shift" && board.ui.get().shift) board.ui.set({ shift: false });
       };
       const blur = () => {
-         if (board.ui.get().space) board.ui.set({ space: false });
+         const { space, shift } = board.ui.get();
+         if (space || shift) board.ui.set({ space: false, shift: false });
       };
       const ours = (e: Event) => focused() && !isTyping(e.target) && !board.ui.get().editing;
       // WebKit enables the menu's Copy and Paste only when the page asks for them.

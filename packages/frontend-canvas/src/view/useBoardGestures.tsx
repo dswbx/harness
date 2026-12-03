@@ -10,19 +10,39 @@ import { type Board, newGestureKey, round, swallowNextClick } from "../board/boa
 import type { FlowEdge, FlowNode } from "../board/flow";
 import { isTyping } from "../board/keys";
 import type { Tool } from "../board/uiState";
-import { arrowBounds, arrowGeo, hitTest } from "../doc/geometry";
+import {
+   arrowBounds,
+   arrowGeo,
+   constrainSquare,
+   hitTest,
+   type Pt,
+   snapAngle,
+} from "../doc/geometry";
 import { STROKE } from "../doc/look";
 import { DEFAULT_SIZE, makeArrow, makeShape, type ShapeType } from "../doc/make";
 import type { ArrowEnd, CanvasElement } from "../doc/schema";
 
 /** Tools that draw on a drag (or click) instead of selecting. */
-const GESTURE_TOOLS = new Set<Tool>(["rect", "ellipse", "text", "arrow", "area"]);
+const GESTURE_TOOLS = new Set<Tool>(["rect", "ellipse", "text", "arrow", "line", "area"]);
 /** An area for a side chat smaller than this (canvas px, each side) is a click: nothing happens. */
 const AREA_MIN = 8;
 /** Under this many screen px a press is a click, not a drag. */
 const DRAG_MIN = 4;
 
 type Gesture = { tool: Tool; sx: number; sy: number; cx: number; cy: number };
+
+/**
+ * The end of a drawing gesture (screen px) with Shift: a rectangle becomes a square, an ellipse a
+ * circle, an arrow or line snaps to 15° steps. Screen scale is uniform, so this equals the canvas.
+ */
+export function constrainGesture(g: Gesture, shift: boolean): Pt {
+   const a = { x: g.sx, y: g.sy };
+   const b = { x: g.cx, y: g.cy };
+   if (!shift) return b;
+   if (g.tool === "rect" || g.tool === "ellipse") return constrainSquare(a, b);
+   if (g.tool === "arrow" || g.tool === "line") return snapAngle(a, b);
+   return b;
+}
 
 /**
  * Pointer input on the board `wrap`: drawing with the shape, arrow and area tools, a double-click
@@ -52,7 +72,8 @@ export function useBoardGestures(
       const key = newGestureKey("create");
       const dragged = Math.hypot(g.cx - g.sx, g.cy - g.sy) > DRAG_MIN;
       const a = toFlowPt(g.sx, g.sy);
-      const b = toFlowPt(g.cx, g.cy);
+      const end = constrainGesture(g, board.ui.get().shift);
+      const b = toFlowPt(end.x, end.y);
       const box = {
          x: round(Math.min(a.x, b.x)),
          y: round(Math.min(a.y, b.y)),
@@ -64,14 +85,19 @@ export function useBoardGestures(
          if (dragged && box.w >= AREA_MIN && box.h >= AREA_MIN) board.startSideChat({ area: box });
          return;
       }
-      if (g.tool === "arrow") {
+      if (g.tool === "arrow" || g.tool === "line") {
          board.ui.set({ hoverTarget: null });
          if (!dragged) return;
-         const fromHit = hitTest(doc, a, undefined, board.sizes);
-         const toHit = hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes);
-         const end = (hit: string | null, p: { x: number; y: number }): ArrowEnd =>
+         // Lines never bind: no hit test, both ends are points.
+         const line = g.tool === "line";
+         const fromHit = line ? null : hitTest(doc, a, undefined, board.sizes);
+         const toHit = line
+            ? null
+            : hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes);
+         const endOf = (hit: string | null, p: { x: number; y: number }): ArrowEnd =>
             hit ? { element: hit } : { x: round(p.x), y: round(p.y) };
-         const arrow = makeArrow(end(fromHit, a), end(toHit, b), style);
+         const arrow = makeArrow(endOf(fromHit, a), endOf(toHit, b), style);
+         if (line) arrow.heads = "none";
          Object.assign(
             arrow,
             arrowBounds(arrowGeo(doc, arrow, STROKE[style.strokeWidth], board.sizes)),
@@ -107,6 +133,8 @@ export function useBoardGestures(
       const move = (ev: PointerEvent) => {
          g.cx = ev.clientX;
          g.cy = ev.clientY;
+         // Shift as the pointer reports it, in case the key went down outside the window.
+         if (ev.shiftKey !== board.ui.get().shift) board.ui.set({ shift: ev.shiftKey });
          if (g.tool === "arrow")
             board.ui.set({
                hoverTarget: hitTest(
@@ -194,12 +222,24 @@ export function useBoardGestures(
 }
 
 /** The outline of the shape, arrow or area being drawn (screen px; `ox`, `oy`: the board's top left). */
-export function GesturePreview({ g, ox, oy }: { g: Gesture; ox: number; oy: number }) {
+export function GesturePreview({
+   g: raw,
+   ox,
+   oy,
+   shift,
+}: {
+   g: Gesture;
+   ox: number;
+   oy: number;
+   shift: boolean;
+}) {
+   const end = constrainGesture(raw, shift);
+   const g = { ...raw, cx: end.x, cy: end.y };
    const x = Math.min(g.sx, g.cx) - ox;
    const y = Math.min(g.sy, g.cy) - oy;
    const w = Math.abs(g.cx - g.sx);
    const h = Math.abs(g.cy - g.sy);
-   if (g.tool === "arrow")
+   if (g.tool === "arrow" || g.tool === "line")
       return (
          <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
             <line

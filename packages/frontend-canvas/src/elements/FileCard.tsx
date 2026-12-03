@@ -31,9 +31,7 @@ export function FileCard({ el }: { el: Extract<CanvasElement, { type: "file" }> 
       <div className="flex h-full w-full items-center gap-3 overflow-hidden rounded-lg border border-border bg-card px-3 text-card-foreground shadow-sm">
          <Icon className="size-6 shrink-0 text-muted-foreground" strokeWidth={1.5} />
          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium" title={el.name}>
-               {el.name}
-            </div>
+            <div className="truncate text-sm font-medium">{el.name}</div>
             <div className="text-xs text-muted-foreground">{formatBytes(el.size)}</div>
          </div>
       </div>

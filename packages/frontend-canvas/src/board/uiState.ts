@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { DEFAULT_STYLE, type StyleDefaults } from "../doc/look";
 import type { PinAnchor } from "../doc/schema";
 
-export type Tool = "select" | "hand" | "rect" | "ellipse" | "text" | "arrow" | "area";
+export type Tool = "select" | "hand" | "rect" | "ellipse" | "text" | "arrow" | "line" | "area";
 
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
@@ -23,6 +23,8 @@ export type UiState = {
    style: StyleDefaults;
    /** Space is held: drag pans. */
    space: boolean;
+   /** Shift is held: gestures constrain (square, 15° steps, one axis, aspect ratio). */
+   shift: boolean;
    /** Bumped when a measured size changes, so arrows clip to the new size. */
    measureTick: number;
    /** The undo key of the drag or resize in progress: one undo step per gesture. */
@@ -58,6 +60,7 @@ export class UiStore {
       hoverTarget: null,
       style: DEFAULT_STYLE,
       space: false,
+      shift: false,
       measureTick: 0,
       gesture: null,
       flash: [],

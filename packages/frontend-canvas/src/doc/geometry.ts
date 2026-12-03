@@ -174,3 +174,45 @@ export function bendFromPoint(a: Pt, b: Pt, p: Pt): number {
    const bend = (p.x - m.x) * perp.x + (p.y - m.y) * perp.y;
    return Math.abs(bend) < 6 ? 0 : Math.round(bend);
 }
+
+// Shift constraints (plan: canvas-design-tools, section 5). Pure, so every gesture shares them.
+
+/** The angle step Shift snaps lines and arrows to. */
+export const SNAP_DEG = 15;
+/** Drops float noise (`cos 90°` is 6e-17) so snapped points land on clean values. */
+const clean = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/** `b` moved so the box `a`-`b` is a square: the longer side wins, `b` keeps its quadrant. */
+export function constrainSquare(a: Pt, b: Pt): Pt {
+   const dx = b.x - a.x;
+   const dy = b.y - a.y;
+   const s = Math.max(Math.abs(dx), Math.abs(dy));
+   return { x: clean(a.x + (dx < 0 ? -s : s)), y: clean(a.y + (dy < 0 ? -s : s)) };
+}
+
+/** `b` turned around `a` to the nearest multiple of `stepDeg`, keeping its distance. */
+export function snapAngle(a: Pt, b: Pt, stepDeg = SNAP_DEG): Pt {
+   const dx = b.x - a.x;
+   const dy = b.y - a.y;
+   const r = Math.hypot(dx, dy);
+   if (!r) return { x: b.x, y: b.y };
+   const step = (stepDeg * Math.PI) / 180;
+   const ang = Math.round(Math.atan2(dy, dx) / step) * step;
+   return { x: clean(a.x + r * Math.cos(ang)), y: clean(a.y + r * Math.sin(ang)) };
+}
+
+/** `p` pinned to the axis it moved furthest along from `start` (a drag with Shift held). */
+export function lockAxis(start: Pt, p: Pt): Pt {
+   return Math.abs(p.x - start.x) >= Math.abs(p.y - start.y)
+      ? { x: p.x, y: start.y }
+      : { x: start.x, y: p.y };
+}
+
+/** Where an arrow end sits for snapping the other end: the point, or the bound element's center. */
+export function endAnchor(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes): Pt {
+   const info = resolveEnd(doc, end, sizes);
+   return info.kind === "point" ? info.p : center(info.box);
+}
+
+/** A line is an arrow without heads. Lines never bind to elements (their ends stay points). */
+export const isLine = (a: Pick<ArrowElement, "heads">) => a.heads === "none";

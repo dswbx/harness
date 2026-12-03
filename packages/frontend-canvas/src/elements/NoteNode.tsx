@@ -1,4 +1,3 @@
-import { baseName } from "@harness/api";
 import { Markdown } from "@harness/frontend-kit/markdown";
 import { MarkdownEditor } from "@harness/frontend-kit/prompt";
 import { cn, ScrollArea, Tooltip } from "@harness/ui";
@@ -50,14 +49,8 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
          bodyClassName={cn(editing && "cursor-text")}
          minWidth={160}
          minHeight={100}
-         coverTip={
-            <>
-               {baseName(el.path)}
-               <span className="text-muted-foreground"> · double-click to edit</span>
-            </>
-         }
          footer={
-            // Only problems show under the text; the file name is in the cover's tooltip.
+            // Only problems show under the text; the file is under "Open source" in the menu.
             ((note.conflict && editing) || (note.error && note.status === "ready")) && (
                <div className="flex items-center gap-1 pt-1 text-xs">
                   {note.conflict && editing && (

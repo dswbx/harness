@@ -1,10 +1,29 @@
-import type { EdgeChangeset, NodeChangeset } from "@xyflow/react";
+import type { EdgeChangeset, NodeChange, NodeChangeset } from "@xyflow/react";
+import { endAnchor, lockAxis, snapAngle } from "../doc/geometry";
 import type { Op } from "../doc/ops";
-import { isArrow } from "../doc/schema";
+import { type CanvasDoc, isArrow } from "../doc/schema";
 import { type Board, newGestureKey, round } from "./board";
 import { type FlowEdge, type FlowNode, ownerOf, pointEnd } from "./flow";
 
 // React Flow -> document
+
+/** Where each node was when its drag began, per drag gesture (Shift locks to the dominant axis). */
+const dragStarts = new WeakMap<
+   Board,
+   { key: string | null; at: Map<string, { x: number; y: number }> }
+>();
+
+/** The doc position React Flow's node `id` stands for: an element's corner or a loose arrow end. */
+function nodeAt(doc: CanvasDoc, id: string) {
+   const owner = doc.elements.find((e) => e.id === ownerOf(id));
+   if (!owner) return null;
+   const end = pointEnd(id);
+   if (end && isArrow(owner)) {
+      const e = owner[end];
+      return "element" in e ? null : { x: e.x, y: e.y };
+   }
+   return { x: owner.x, y: owner.y };
+}
 
 /** Node changes from React Flow (moves, resizes, measured sizes, selection) applied to the board. */
 export function applyNodeChanges(board: Board, changes: NodeChangeset<FlowNode>) {
@@ -23,6 +42,9 @@ export function applyNodeChanges(board: Board, changes: NodeChangeset<FlowNode>)
          if (ch.resizing || ch.setAttributes) resized.set(ch.id, { w, h });
       } else if (ch.type === "select") (ch.selected ? on : off).add(ownerOf(ch.id));
    }
+   // Shift while dragging: moved loose ends snap to 15° around the other end (alone), else the
+   // move locks to its dominant axis, measured from where the drag began.
+   constrainDrag(board, cur, [...changes], positions, resized);
    const ops: Op[] = [];
    // Resizes: position (left or top handle) and size in one update.
    for (const [id, size] of resized) {
@@ -76,4 +98,43 @@ export function applyEdgeChanges(board: Board, changes: EdgeChangeset<FlowEdge>)
    if (!on.size && !off.size) return;
    const cur = board.ui.get().selection;
    board.select([...new Set([...cur.filter((id) => !off.has(id) || on.has(id)), ...on])]);
+}
+
+/** Records drag starts and, with Shift held, rewrites `positions` in place. */
+function constrainDrag(
+   board: Board,
+   doc: CanvasDoc,
+   changes: NodeChange<FlowNode>[],
+   positions: Map<string, { x: number; y: number }>,
+   resized: Map<string, { w: number; h: number }>,
+) {
+   const gesture = board.ui.get().gesture;
+   let rec = dragStarts.get(board);
+   if (!rec || rec.key !== gesture) {
+      rec = { key: gesture, at: new Map() };
+      dragStarts.set(board, rec);
+   }
+   const dragging = new Set(
+      changes.flatMap((c) => (c.type === "position" && c.dragging ? [c.id] : [])),
+   );
+   for (const id of dragging) {
+      if (rec.at.has(id)) continue;
+      const at = nodeAt(doc, id);
+      if (at) rec.at.set(id, at);
+   }
+   if (!board.ui.get().shift) return;
+   const moved = [...positions.keys()].filter((id) => dragging.has(id) && !resized.has(id));
+   const only = moved.length === 1 ? moved[0]! : null;
+   const end = only ? pointEnd(only) : null;
+   const arrow = only && end ? doc.elements.find((e) => e.id === ownerOf(only)) : null;
+   for (const id of moved) {
+      const p = positions.get(id)!;
+      if (arrow && isArrow(arrow) && end && id === only) {
+         const anchor = endAnchor(doc, arrow[end === "from" ? "to" : "from"], board.sizes);
+         positions.set(id, snapAngle(anchor, p));
+         continue;
+      }
+      const start = rec.at.get(id);
+      if (start) positions.set(id, lockAxis(start, p));
+   }
 }

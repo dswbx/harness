@@ -103,6 +103,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
    const tool = useUi(board.ui, (s) => s.tool);
    const space = useUi(board.ui, (s) => s.space);
+   const shift = useUi(board.ui, (s) => s.shift);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
@@ -200,7 +201,9 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   edgesFocusable={false}
                   disableKeyboardA11y
                />
-               {preview && rect && <GesturePreview g={preview} ox={rect.left} oy={rect.top} />}
+               {preview && rect && (
+                  <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
+               )}
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
                <div className="cv-ui pointer-events-none absolute inset-0">

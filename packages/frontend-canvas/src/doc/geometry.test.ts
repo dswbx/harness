@@ -4,9 +4,12 @@ import {
    arrowGeo,
    arrowGeometry,
    bendFromPoint,
+   constrainSquare,
    hitTest,
    liveBox,
+   lockAxis,
    resolveEnd,
+   snapAngle,
 } from "./geometry";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "./schema";
 
@@ -166,5 +169,31 @@ describe("hitTest", () => {
          ],
       };
       expect(hitTest(withArrow, { x: 20, y: 50 })).toBe("r");
+   });
+});
+
+describe("shift constraints", () => {
+   it("constrainSquare keeps the quadrant and the longer side", () => {
+      expect(constrainSquare({ x: 10, y: 10 }, { x: 50, y: 30 })).toEqual({ x: 50, y: 50 });
+      expect(constrainSquare({ x: 10, y: 10 }, { x: -20, y: 15 })).toEqual({ x: -20, y: 40 });
+      expect(constrainSquare({ x: 0, y: 0 }, { x: 5, y: -40 })).toEqual({ x: 40, y: -40 });
+   });
+
+   it("snapAngle snaps to 15 degree steps and keeps the length", () => {
+      const h = snapAngle({ x: 0, y: 0 }, { x: 100, y: 3 });
+      expect(h.x).toBeCloseTo(Math.hypot(100, 3));
+      expect(h.y).toBeCloseTo(0);
+      const v = snapAngle({ x: 0, y: 0 }, { x: 3, y: 100 });
+      expect(v.x).toBeCloseTo(0);
+      expect(v.y).toBeCloseTo(Math.hypot(100, 3));
+      const p = snapAngle({ x: 10, y: 10 }, { x: 110, y: 105 }, 45);
+      expect(p.x - 10).toBeCloseTo(p.y - 10);
+      expect(Math.hypot(p.x - 10, p.y - 10)).toBeCloseTo(Math.hypot(100, 95));
+      expect(snapAngle({ x: 1, y: 1 }, { x: 1, y: 1 })).toEqual({ x: 1, y: 1 });
+   });
+
+   it("lockAxis pins to the dominant axis", () => {
+      expect(lockAxis({ x: 0, y: 0 }, { x: 30, y: 10 })).toEqual({ x: 30, y: 0 });
+      expect(lockAxis({ x: 0, y: 0 }, { x: -5, y: 40 })).toEqual({ x: 0, y: 40 });
    });
 });
