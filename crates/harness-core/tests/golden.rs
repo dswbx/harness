@@ -149,3 +149,30 @@ fn apps_fold_from_the_log() {
     std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/codex-basic.jsonl"), &old).unwrap();
     assert!(SessionLog::open("golden".into(), &old).unwrap().apps().unwrap().is_empty());
 }
+
+/// What the Search Index makes of each golden log (ADR 0036): the `(kind, seq)` of every message
+/// document, pinned in `tests/golden/search-index.json`, so an old log keeps the same hits.
+/// `UPDATE_SEARCH_GOLDEN=1` rewrites the file.
+#[test]
+fn golden_logs_index_to_the_pinned_documents() {
+    let mut got = serde_json::Map::new();
+    for path in golden_logs() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("log.jsonl");
+        std::fs::copy(&path, &copy).unwrap();
+        let events = SessionLog::open("golden".into(), &copy).unwrap().events().unwrap();
+        let docs = harness_core::search::extract::log_docs(events.iter().map(|e| (**e).clone()));
+        let rows: Vec<serde_json::Value> = docs.iter().map(|d| serde_json::json!([d.kind.as_str(), d.seq])).collect();
+        got.insert(path.file_name().unwrap().to_string_lossy().into_owned(), serde_json::Value::Array(rows));
+    }
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/search-index.json");
+    let got = serde_json::Value::Object(got);
+    if std::env::var_os("UPDATE_SEARCH_GOLDEN").is_some() {
+        // One line per log.
+        let lines: Vec<String> = got.as_object().unwrap().iter().map(|(k, v)| format!("  {}: {}", serde_json::to_string(k).unwrap(), v)).collect();
+        std::fs::write(&file, format!("{{\n{}\n}}\n", lines.join(",\n"))).unwrap();
+    }
+    let want: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(got, want, "the Search Index reads a golden log differently (UPDATE_SEARCH_GOLDEN=1 after checking why)");
+    assert!(got.as_object().unwrap().values().any(|v| !v.as_array().unwrap().is_empty()));
+}

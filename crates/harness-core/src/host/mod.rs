@@ -159,6 +159,7 @@ impl Harness {
             host: Default::default(),
             notices: Default::default(),
             closing: Default::default(),
+            search: crate::search::SearchIndex::open(&data_dir),
         });
         // One watch on `shared/` for the life of the Host (ADR 0024 addendum): changes from any
         // Session, the no-Session view or an editor reach every View.
@@ -212,6 +213,7 @@ impl Harness {
         });
         let _ = host.shared.host.set(Arc::downgrade(&host));
         crate::sub_sessions::watch(&host);
+        dispatch::start_search(&host.shared);
         Ok(host)
     }
 
@@ -251,6 +253,9 @@ impl Harness {
         session.delete_workspace(force).await?;
         self.sessions.write().remove(session_id);
         session.remove_files()?;
+        let shared = self.shared.clone();
+        let id = session_id.clone();
+        tokio::task::spawn_blocking(move || shared.search.forget(&id)).await?;
         if self.shared.artifacts.forget_session(session_id) {
             self.shared.app_events.emit(AppEvent::SharedArtifactsChanged);
         }
@@ -299,6 +304,10 @@ impl Harness {
         sessions.sort_by_key(|s| !s.log().is_dirty());
         self.terminals.kill_everything();
         self.shared.mcp.stop();
+        // The indexer ends after its current batch; joined off the runtime.
+        let shared = self.shared.clone();
+        let stop_timeout = self.shutdown_timeout / 5;
+        let search = tokio::task::spawn_blocking(move || shared.search.shutdown(stop_timeout));
         self.base_fetches.abort_all().await;
         // The Agent's process group goes with its connection (the ACP crate kills it on drop).
         let grace = self.shutdown_timeout * 3 / 5;
@@ -313,6 +322,8 @@ impl Harness {
         if tokio::time::timeout(left, flushing).await.is_err() {
             tracing::warn!("shutdown: writing the Session Logs took longer than {left:?}");
         }
+        // Waits at most `stop_timeout` itself.
+        let _ = search.await;
     }
 
     fn ensure_open(&self) -> anyhow::Result<()> {
@@ -596,6 +607,8 @@ impl Harness {
             Command::WriteNote { session_id, content, base_hash } => self.cmd_write_note(session_id, content, base_hash),
             Command::AddNoteImages { session_id, files } => self.cmd_add_note_images(session_id, files).await,
             Command::RemoveNoteImage { session_id, path } => self.cmd_remove_note_image(session_id, path),
+            Command::Search { query, scopes, filters, limit } => self.cmd_search(query, scopes, filters, limit).await,
+            Command::RebuildSearchIndex => self.cmd_rebuild_search_index(),
         }
     }
 

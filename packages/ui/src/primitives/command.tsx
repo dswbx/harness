@@ -1,3 +1,4 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Command as CommandPrimitive } from "cmdk";
 import { Search } from "lucide-react";
 import type * as React from "react";
@@ -14,6 +15,42 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
          )}
          {...props}
       />
+   );
+}
+
+/**
+ * A centered dialog for a full-size `Command` (a command palette): no padding and no close button of its own
+ * (Esc closes it). `title` and `description` are for screen readers only.
+ */
+function CommandDialog({
+   title,
+   description,
+   className,
+   children,
+   ...props
+}: React.ComponentProps<typeof DialogPrimitive.Root> & {
+   title: string;
+   description?: string;
+   className?: string;
+}) {
+   return (
+      <DialogPrimitive.Root {...props}>
+         <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40" />
+            <DialogPrimitive.Content
+               className={cn(
+                  "fixed left-1/2 top-[10vh] z-50 flex max-h-[80vh] w-[calc(100vw-2rem)] max-w-[1120px] -translate-x-1/2 flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-2xl outline-none",
+                  className,
+               )}
+            >
+               <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+               <DialogPrimitive.Description className="sr-only">
+                  {description ?? title}
+               </DialogPrimitive.Description>
+               {children}
+            </DialogPrimitive.Content>
+         </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
    );
 }
 
@@ -112,6 +149,7 @@ function CommandItem({ className, ...props }: React.ComponentProps<typeof Comman
 
 export {
    Command,
+   CommandDialog,
    CommandEmpty,
    CommandGroup,
    CommandInput,

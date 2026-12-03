@@ -6,6 +6,7 @@ import {
    type OverlayFrame,
    type PanelWidth,
    type PromptContext,
+   type Reveal,
    type SessionSummary,
    type Transport,
    type ViewVariant,
@@ -37,6 +38,7 @@ export function ViewHost({
    onOpenInstructions,
    onStartFromTask,
    sessions,
+   reveal,
 }: {
    transport: Transport;
    sessionId: string;
@@ -62,6 +64,8 @@ export function ViewHost({
    onStartFromTask?: (taskId: string) => void;
    /** The Sessions the window lists, for live Session titles in the View. */
    sessions?: readonly SessionSummary[];
+   /** Where to go now (the Command Overlay); passed to the View, which acts when its `nonce` changes. */
+   reveal?: Reveal;
 }) {
    const api = useMemo(() => createSessionApi(transport, sessionId), [transport, sessionId]);
    const client = useMemo(() => new HarnessClient(transport), [transport]);
@@ -94,6 +98,7 @@ export function ViewHost({
             onOpenInstructions={onOpenInstructions}
             onStartFromTask={startFromTask}
             sessions={sessions}
+            reveal={reveal}
          />
          {fromTask.dialog}
       </>

@@ -353,6 +353,16 @@ enum Parsed {
     Skipped,
 }
 
+/// One complete log line as an Event, through `upcast` like every read. `None` for a line that
+/// does not parse or whose kind this build does not know (`Unknown`). For readers beside the
+/// log (the Search Index), which never change it.
+pub(crate) fn parse_event(line: &[u8]) -> Option<Event> {
+    match parse_line(line) {
+        Parsed::Event(ev) if !matches!(ev.kind, EventKind::Unknown) => Some(ev),
+        _ => None,
+    }
+}
+
 fn parse_line(line: &[u8]) -> Parsed {
     // Fast path: the current schema parses as is.
     if let Ok(ev) = serde_json::from_slice::<Event>(line)
@@ -930,6 +940,8 @@ struct Inner {
     repaired: bool,
     /// `next_seq` at open: Events below it are from an earlier run.
     opened_next_seq: u64,
+    /// Told after each write, so the Search Index reads the new lines. Never waits.
+    notifier: Option<crate::search::Notifier>,
 }
 
 impl Inner {
@@ -955,6 +967,9 @@ impl Inner {
             self.proj.apply(&ev);
         }
         self.subscribers.retain_mut(|s| s.offer(&ev));
+        if let Some(n) = &self.notifier {
+            n.log(&self.session_id);
+        }
         Ok(())
     }
 
@@ -1109,6 +1124,7 @@ impl SessionLog {
                 closed: false,
                 repaired: read_only.is_some(),
                 opened_next_seq: next_seq,
+                notifier: None,
             })),
             checkpointed_len: Mutex::new(checkpoint.map(|c| (c.byte_len, c.next_seq))),
             closed: AtomicBool::new(false),
@@ -1152,6 +1168,12 @@ impl SessionLog {
             kind: EventKind::AgentProcessState { state: ProcessState::Stopped, message: Some("app_restart".to_owned()) },
         };
         inner.write(event)
+    }
+
+    /// Tells the Search Index after each write (ADR 0036). The signal is dropped when its queue is
+    /// full; the index catches up from its own offset on the next one.
+    pub fn set_notifier(&self, notifier: crate::search::Notifier) {
+        self.inner.lock().notifier = Some(notifier);
     }
 
     /// Leaves an earlier run's dangling Turns and permission requests as they are (an archived Session is not written to).

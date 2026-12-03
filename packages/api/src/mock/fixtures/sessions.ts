@@ -2,6 +2,7 @@ import type { SessionSummary, TextAnchor, WorkspaceInfo } from "../../generated"
 import type { MockTransport } from "../mock";
 import { mockSubSessionLogs } from "../mockSubSessions";
 import { seedCanvas } from "./canvas";
+import { seedSearch } from "./search";
 
 export function seedSessions(mock: MockTransport): void {
    mock.addSession("mock-1", "Mock session (fixture replay)", "chat");
@@ -12,6 +13,7 @@ export function seedSessions(mock: MockTransport): void {
             mock.emit("mock-1", { type: "ArtifactAttached", id: a.meta.id, by: "user" }, null);
    if (mock.fixture.length > 0) seedComments(mock);
    if (mock.fixture.length > 0) seedApps(mock);
+   seedSearch(mock);
    // Sample Sessions covering the sidebar's cases (worktree, PR, plain branch, no git, ages).
    const h = 3600e3;
    const ws = (folder: string, o: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({

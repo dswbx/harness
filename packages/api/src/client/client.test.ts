@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommandError } from "../errors";
-import type { Command, CommandResult, Note, Task } from "../generated";
+import type { Command, CommandResult, Note, SearchHit, Task } from "../generated";
 import type { Transport } from "../transport/transport";
 import { createSessionApi, folderGit, HarnessClient, type SessionApi } from "./client";
 
@@ -320,6 +320,69 @@ describe("HarnessClient wire shape", () => {
    });
 });
 
+describe("search", () => {
+   const hits: SearchHit[] = [
+      {
+         kind: "agent_message",
+         session_id: "s1",
+         thread_id: "t1",
+         seq: 12,
+         path: null,
+         live: null,
+         title: "Port mapping",
+         snippet: "binds to port 8787",
+         title_ranges: [],
+         snippet_ranges: [[9, 13]],
+         ts_ms: 1,
+         match: "body",
+         more_in_session: 2,
+      },
+   ];
+   const results: CommandResult = {
+      type: "SearchResults",
+      hits,
+      counts: [{ kind: "agent_message", count: 3 }],
+      index: { type: "Indexing", done: 1, total: 4 },
+   };
+
+   it("sends Search with defaults and returns hits, counts and index state", async () => {
+      const { transport, sent } = recorder(() => results);
+      const c = new HarnessClient(transport);
+      const r = await c.search({ query: "port" });
+      expect(sent).toEqual([
+         { type: "Search", query: "port", scopes: [], filters: {}, limit: null },
+      ]);
+      expect(r).toEqual({
+         hits,
+         counts: [{ kind: "agent_message", count: 3 }],
+         index: { type: "Indexing", done: 1, total: 4 },
+      });
+   });
+
+   it("passes scopes, filters and limit through", async () => {
+      const { transport, sent } = recorder(() => results);
+      await new HarnessClient(transport).search({
+         query: '"port mapping" app',
+         scopes: ["messages", "live"],
+         filters: { session_id: "s1", include_archived: true },
+         limit: 5,
+      });
+      expect(sent[0]).toEqual({
+         type: "Search",
+         query: '"port mapping" app',
+         scopes: ["messages", "live"],
+         filters: { session_id: "s1", include_archived: true },
+         limit: 5,
+      });
+   });
+
+   it("rebuilds the index", async () => {
+      const { transport, sent } = recorder();
+      await new HarnessClient(transport).rebuildSearchIndex();
+      expect(sent).toEqual([{ type: "RebuildSearchIndex" }]);
+   });
+});
+
 describe("Agent update Commands", () => {
    it("send these Commands and return the updates", async () => {
       const updates = {
@@ -395,6 +458,7 @@ describe("unexpected results", () => {
       ["getWorktreeDir", () => c.getWorktreeDir()],
       ["getBranchPrefix", () => c.getBranchPrefix()],
       ["transcriptSize", () => c.transcriptSize("s1")],
+      ["search", () => c.search({ query: "port" })],
       ["workspace", () => api.workspace()],
       ["session getEditor", () => api.getEditor()],
       ["listShared", () => api.listShared()],

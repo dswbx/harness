@@ -110,6 +110,19 @@ export class MockTransport implements Transport {
    shared = new Map(mockShared().map((a) => [a.meta.id, a]));
    /** Tasks by id (ADR 0028). @internal */
    tasks = new Map(mockTasks().map((t) => [t.id, t]));
+   /**
+    * Terminal output the Search finds as live hits, by `session:terminal id` (the core scans its
+    * replay buffers; the mock shell keeps none). @internal
+    */
+   terminalText = new Map<string, string>();
+   /**
+    * Search answers `Indexing` this many more times before `Ready` (`?searchIndexing` sets 1; a
+    * rebuild sets 2). @internal
+    */
+   searchIndexing =
+      typeof location !== "undefined" && new URLSearchParams(location.search).has("searchIndexing")
+         ? 1
+         : 0;
    /** The number of the next new Task. @internal */
    taskN = this.tasks.size + 1;
    /** Task asset bytes by `<task id>/<name>`. @internal */

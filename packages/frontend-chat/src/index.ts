@@ -13,6 +13,7 @@ import { RenderUiGallery } from "./features/artifacts/Gallery";
 import { SharedArtifactView } from "./features/artifacts/SharedArtifactView";
 import { FolderDiff } from "./features/changes/DiffWindow";
 import { TasksView } from "./features/tasks/TasksView";
+import { PANELS } from "./shell/panels";
 import { View } from "./shell/Root";
 
 export const frontend: Frontend = {
@@ -24,6 +25,7 @@ export const frontend: Frontend = {
    TasksView,
    Gallery: RenderUiGallery,
    MarkdownEditor,
+   panels: PANELS.map((p) => ({ id: p.id, title: p.label })),
    toggles: [
       {
          id: "guess-inline-code",

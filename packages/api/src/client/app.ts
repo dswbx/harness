@@ -46,6 +46,7 @@ import {
    unarchiveSession,
 } from "./commands";
 import { expectResult } from "./expect";
+import { rebuildSearchIndex, type SearchQuery, type SearchResults, search } from "./search";
 import { createSessionApi, type SessionApi } from "./session";
 import {
    attachSharedArtifact,
@@ -575,6 +576,13 @@ export class HarnessClient {
    }
    readTask(id: string): Promise<Task> {
       return readTask(this.transport, id);
+   }
+   /** Full-text search across Sessions, panels, Shared Artifacts, Tasks and live Terminal/App output (ADR 0036). */
+   search(q: SearchQuery): Promise<SearchResults> {
+      return search(this.transport, q);
+   }
+   rebuildSearchIndex(): Promise<void> {
+      return rebuildSearchIndex(this.transport);
    }
    /** `sessionId`: the Session it is created in (its origin); none for the Tasks view. */
    createTask(t: NewTask): Promise<Task> {

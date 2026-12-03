@@ -930,7 +930,20 @@ due?: string | null; upstream?: TaskUpstream | null; deps?: TaskDep[]; props?: {
  *  Deletes one of the Session Note's images: `path` as in `Note::images`. Only files directly
  *  in `attachments/note/`.
  */
-{ type: "RemoveNoteImage"; session_id: string; path: string };
+{ type: "RemoveNoteImage"; session_id: string; path: string } | 
+/**
+ *  Full-text search over Sessions, messages, panels, Shared Artifacts and Tasks (the Search
+ *  Index, ADR 0036), plus open Terminals and running Apps. `query` is plain text: words must all
+ *  match, the last one as a prefix, `"quoted phrases"` as phrases. Answers `SearchResults`.
+ */
+{ type: "Search"; query: string; scopes?: SearchScope[]; filters?: SearchFilters; 
+/**  Most hits after collapse (default 40, at most 200). */
+limit?: number | null } | 
+/**
+ *  Drops the Search Index and builds it again from the Session Logs and files, in the
+ *  background. Search keeps working on the partial index meanwhile.
+ */
+{ type: "RebuildSearchIndex" };
 
 export type CommandResult = { type: "Ok" } | 
 /**  `AddComment`. */
@@ -999,7 +1012,12 @@ export type CommandResult = { type: "Ok" } |
 /**  The artifact's folder (absolute). */
 dir: string } | { type: "Tasks"; tasks: TaskSummary[] } | { type: "Task"; task: Task } | { type: "Note"; note: Note } | 
 /**  `chars`: the length of the transcript text. */
-{ type: "TranscriptSize"; size: TranscriptSize; chars: number };
+{ type: "TranscriptSize"; size: TranscriptSize; chars: number } | 
+/**
+ *  `Search`: the best hits first (live Terminal and App hits last); `counts` per kind before
+ *  collapse and `limit` (see `SearchCount`).
+ */
+{ type: "SearchResults"; hits: SearchHit[]; counts: SearchCount[]; index: IndexState };
 
 /**  The side of a diff a comment is on. */
 export type CommentSide = "old" | "new";
@@ -1426,6 +1444,11 @@ reply?: string | null; duration_ms?: number | null; stop_reason?: string | null;
 /**  `task_add`, `task_update` (ADR 0028): the Tasks added or changed. */
 { type: "tasks"; tasks: ListedTask[] };
 
+/**  Whether the index has caught up with the Session Logs and files. */
+export type IndexState = { type: "Ready" } | 
+/**  Building or catching up: `done` of `total` Sessions. Search works on what is indexed so far. */
+{ type: "Indexing"; done: number; total: number };
+
 /**  What the Harness knows about an installed Agent's files. */
 export type InstallInfo = {
 	/**  sha256 of the downloaded artifact (binary installs); `None` for npx/uvx. */
@@ -1506,6 +1529,9 @@ export type ListedTask = {
 	title: string,
 	status: TaskStatus,
 };
+
+/**  The in-memory buffer a live hit is in. */
+export type LiveRef = { type: "Terminal"; terminal_id: number } | { type: "App"; app_id: string };
 
 /**
  *  One page of a Session Log, read by a View that opens the Session (ADR 0029): the Events with
@@ -1736,6 +1762,73 @@ export type RepoId = {
 export type Resolver = "policy" | "view" | "cancelled";
 
 export type RuleScope = { type: "global" } | { type: "agent"; agent_id: string } | { type: "session"; session_id: string };
+
+/**
+ *  How many documents of a kind match (before collapse and `limit`). Only the first 5 000
+ *  matches of a query are counted: past that, the counts are a lower bound.
+ */
+export type SearchCount = {
+	kind: SearchKind,
+	count: number,
+};
+
+export type SearchFilters = {
+	/**  Only this Session's hits, not collapsed (expands a Session's `more_in_session`). */
+	session_id?: string | null,
+	/**  Only hits from Sessions in this folder. */
+	folder?: string | null,
+	/**  The folder of the Session in view: its hits rank a little higher. */
+	current_folder?: string | null,
+	/**  Hits from archived Sessions too. */
+	include_archived?: boolean,
+};
+
+/**
+ *  One search result. `title_ranges` and `snippet_ranges` are `[start, end)` offsets in UTF-16
+ *  code units into `title` and `snippet`, so TypeScript can slice them directly.
+ */
+export type SearchHit = {
+	kind: SearchKind,
+	session_id: string | null,
+	/**  Messages: the Thread (Main or Side Thread) the message is in. */
+	thread_id: string | null,
+	/**  Messages: the `seq` of the user message (`TurnStarted`) or of the first chunk of the agent message. */
+	seq: number | null,
+	/**  Panels: the file name under `panels/`. Shared Artifacts and Tasks: their id. */
+	path: string | null,
+	live: LiveRef | null,
+	/**  The Session's title for a Session or message hit; the file name, artifact or Task title else. */
+	title: string,
+	snippet: string,
+	title_ranges: ([number, number])[],
+	snippet_ranges: ([number, number])[],
+	ts_ms: number,
+	match: SearchMatch,
+	/**  More hits of this kind in the same Session, collapsed into this one. */
+	more_in_session: number,
+};
+
+export type SearchKind = "session" | "user_message" | "agent_message" | "panel" | "shared_artifact" | "task" | 
+/**  A line in an open Terminal's output. */
+"terminal" | 
+/**  A line in a running App's log. */
+"app_log";
+
+/**  Where the text matched. */
+export type SearchMatch = "title" | "body" | 
+/**  In a Terminal or App buffer: gone when that shell or App ends. */
+"live";
+
+/**  What a `Search` looks in. None given: all of them. */
+export type SearchScope = 
+/**  Session titles, folder names, branches and Agent names. */
+"sessions" | 
+/**  User and agent messages (not tool calls, thoughts or subagent text). */
+"messages" | 
+/**  Panel files (`<session dir>/panels/`). */
+"panels" | "shared_artifacts" | "tasks" | 
+/**  Output of open Terminals and running Apps, in memory only. */
+"live";
 
 /**  What a Session subscription delivers to a View: Events, then possibly one `Lagged`. */
 export type SessionMessage = Event | Lagged;

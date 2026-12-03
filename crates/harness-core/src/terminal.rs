@@ -255,6 +255,22 @@ impl Terminals {
         }
     }
 
+    /// Live search (ADR 0036): lines of running shells' replay buffers that hold every needle,
+    /// at most `cap` per Terminal. `(session id, terminal id, match)`.
+    pub fn search(&self, needles: &[String], cap: usize) -> Vec<(SessionId, u32, crate::search::live::LiveMatch)> {
+        let terms: Vec<(SessionId, u32, Arc<Terminal>)> = {
+            let map = self.map.lock();
+            map.iter().flat_map(|(sid, s)| s.slots.iter().filter_map(|x| Some((sid.clone(), x.id, x.term.clone()?)))).collect()
+        };
+        let mut out = Vec::new();
+        for (sid, id, t) in terms {
+            let bytes = t.out.lock().replay.clone();
+            let lines = crate::search::live::terminal_lines(&bytes);
+            out.extend(crate::search::live::scan(&lines, needles, cap).into_iter().map(|m| (sid.clone(), id, m)));
+        }
+        out
+    }
+
     /// Kills every shell of every Session (Harness shutdown).
     pub fn kill_everything(&self) {
         let all: Vec<Session> = self.map.lock().drain().map(|(_, s)| s).collect();

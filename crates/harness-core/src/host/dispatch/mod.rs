@@ -5,7 +5,10 @@ mod apps;
 mod artifacts;
 mod frontend;
 mod git;
+mod search;
 mod sessions;
 mod settings;
 mod tasks;
 mod terminals;
+
+pub(super) use search::start_search;

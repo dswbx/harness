@@ -139,6 +139,20 @@ export type MarkdownEditorProps = {
    label?: string;
 };
 
+/**
+ * Where the host asks a View to go (the ⌘K Command Overlay, ADR 0036). The View acts each time `nonce`
+ * changes. `seq`: scroll to the row that holds this Event of `threadId` (null or absent: the Main Thread)
+ * and outline it; a Side Thread opens first. `panel`: open that panel id. `path`: a panel file under
+ * `panels/` (its panel, else the Files panel at it), or any other file in the Files panel.
+ */
+export type Reveal = {
+   nonce: number;
+   threadId?: string | null;
+   seq?: number;
+   panel?: string;
+   path?: string;
+};
+
 /** What a Frontend package exports: its Manifest and the View that renders a Session. */
 export interface Frontend {
    manifest: FrontendManifest;
@@ -199,6 +213,8 @@ export interface Frontend {
          folder?: string;
          quick?: boolean;
       }[];
+      /** Where to go now (the host's Command Overlay); acted on when its `nonce` changes. Absent: nothing. */
+      reveal?: Reveal;
    }>;
    /**
     * Answers one request. The host mounts it apart from the View, as the Session may not be on screen, and only
@@ -215,6 +231,8 @@ export interface Frontend {
    toggles?: FrontendToggle[];
    /** A catalog page of what the Agent can render (Settings > UI components). Absent: no such page. */
    Gallery?: ComponentType;
+   /** Its static panels (the Command Overlay's `#` list): stable ids and the names the user sees. Absent: none. */
+   panels?: readonly { id: string; title: string }[];
    /** Its Markdown editor (the prompt box's, Enter makes a new line), for the host's own text fields. Absent: a plain text area. */
    MarkdownEditor?: ComponentType<MarkdownEditorProps>;
 }

@@ -19,14 +19,14 @@ Example: the user presses ⌘K and types `port`. The overlay shows the Session "
 
 **What is indexed** (one row per document, keyed by source):
 
-| Kind | Source | Text |
-|---|---|---|
-| `session` | `session.json`, workspace meta | title, folder name, branch, Agent name |
-| `user_message` | `TurnStarted` | `text` (not attachments) |
-| `agent_message` | a run of `AgentMessageChunk` Events of one thread (keyed by the first chunk's `seq`) | text |
-| `panel` | files in `<session dir>/panels/` (ADR 0023) | `.md` text, `.html` with tags stripped, `.json` string values; max 1 MB per file |
-| `shared_artifact` | `<data dir>/shared/<id>/` (ADR 0024) | title and content |
-| `task` | the task store (ADR 0028) | title and body |
+| Kind              | Source                                                                               | Text                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `session`         | `session.json`, workspace meta                                                       | title, folder name, branch, Agent name                                           |
+| `user_message`    | `TurnStarted`                                                                        | `text` (not attachments)                                                         |
+| `agent_message`   | a run of `AgentMessageChunk` Events of one thread (keyed by the first chunk's `seq`) | text                                                                             |
+| `panel`           | files in `<session dir>/panels/` (ADR 0023)                                          | `.md` text, `.html` with tags stripped, `.json` string values; max 1 MB per file |
+| `shared_artifact` | `<data dir>/shared/<id>/` (ADR 0024)                                                 | title and content                                                                |
+| `task`            | the task store (ADR 0028)                                                            | title and body                                                                   |
 
 Each row carries `session_id`, `thread_id` (main or Side Thread), `seq` (for log rows), `ts_ms`, `folder` and `archived`, so hits can be filtered and opened at the right place. Agent thoughts, subagent text and tool calls are not indexed (noise). Archived Sessions are indexed and hidden unless the filter asks for them.
 

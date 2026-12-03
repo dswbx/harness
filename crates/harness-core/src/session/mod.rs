@@ -230,6 +230,7 @@ impl Session {
     }
 
     fn from_parts(dir: &Path, meta: SessionMeta, log: SessionLog, shared: Arc<Shared>) -> Self {
+        log.set_notifier(shared.search.notifier());
         let (session_id, events) = (meta.id.clone(), shared.clone());
         log.set_health_hook(move |change| {
             let (error, dropped) = match change {
