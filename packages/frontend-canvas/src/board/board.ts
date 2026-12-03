@@ -410,7 +410,8 @@ export class Board {
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
-const round = (v: number) => Math.round(v * 100) / 100;
+/** A canvas coordinate to two decimals. */
+export const round = (v: number) => Math.round(v * 100) / 100;
 
 /** The updates that bring `measured` and arrow bounds in line with what the View drew. */
 export function measuredOps(doc: CanvasDoc, sizes: Sizes): Op[] {

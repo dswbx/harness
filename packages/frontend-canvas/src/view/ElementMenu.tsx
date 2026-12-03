@@ -1,6 +1,7 @@
 import { ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "@harness/ui";
-import { Fragment } from "react";
+import { Fragment, type MouseEvent as ReactMouseEvent } from "react";
 import type { Board } from "../board/board";
+import { ownerOf } from "../board/flow";
 import { useUi } from "../board/uiState";
 import { ELEMENT_MENU } from "./menu";
 
@@ -44,4 +45,18 @@ export function ElementMenu({ board }: { board: Board }) {
          ))}
       </ContextMenuContent>
    );
+}
+
+/** The board's `contextmenu` handler: right-click on an element selects it (unless it is in the selection). */
+export function onBoardContextMenu(board: Board, e: ReactMouseEvent) {
+   const t = e.target as Element;
+   const hit = t.closest?.(".react-flow__node, .react-flow__edge, [data-element]");
+   const raw = hit?.getAttribute("data-id") ?? hit?.getAttribute("data-element");
+   const id = raw ? ownerOf(raw) : null;
+   if (!id || !board.find(id) || board.ui.get().editing) {
+      // No menu on empty canvas or while editing.
+      e.preventDefault();
+      return;
+   }
+   if (!board.ui.get().selection.includes(id)) board.select([id]);
 }

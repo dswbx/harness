@@ -1,0 +1,224 @@
+import { useReactFlow } from "@xyflow/react";
+import {
+   type MouseEvent as ReactMouseEvent,
+   type PointerEvent as ReactPointerEvent,
+   type RefObject,
+   useEffect,
+   useState,
+} from "react";
+import { type Board, newGestureKey, round, swallowNextClick } from "../board/board";
+import type { FlowEdge, FlowNode } from "../board/flow";
+import type { Tool } from "../board/uiState";
+import { arrowBounds, arrowGeo, hitTest } from "../doc/geometry";
+import { STROKE } from "../doc/look";
+import { DEFAULT_SIZE, makeArrow, makeShape, type ShapeType } from "../doc/make";
+import type { ArrowEnd, CanvasElement } from "../doc/schema";
+
+/** Tools that draw on a drag (or click) instead of selecting. */
+const GESTURE_TOOLS = new Set<Tool>(["rect", "ellipse", "text", "arrow", "area"]);
+/** An area for a side chat smaller than this (canvas px, each side) is a click: nothing happens. */
+const AREA_MIN = 8;
+/** Under this many screen px a press is a click, not a drag. */
+const DRAG_MIN = 4;
+
+type Gesture = { tool: Tool; sx: number; sy: number; cx: number; cy: number };
+
+/**
+ * Pointer input on the board `wrap`: drawing with the shape, arrow and area tools, a double-click
+ * that makes a text or starts a side chat, and leaving edit mode on a press elsewhere. Gives the
+ * handlers for the wrap, the cursor, and the gesture to preview (null under a drag).
+ */
+export function useBoardGestures(
+   board: Board,
+   wrap: RefObject<HTMLDivElement | null>,
+   tool: Tool,
+   space: boolean,
+) {
+   const rf = useReactFlow<FlowNode, FlowEdge>();
+   const [gesture, setGesture] = useState<Gesture | null>(null);
+
+   const toFlowPt = (x: number, y: number) => rf.screenToFlowPosition({ x, y });
+
+   const create = (el: CanvasElement, key: string) => {
+      board.apply([{ op: "create", element: el }], { undoKey: key });
+      board.ui.set({ tool: "select" });
+      board.select([el.id]);
+   };
+
+   const finishGesture = (g: Gesture) => {
+      const doc = board.doc();
+      const style = board.ui.get().style;
+      const key = newGestureKey("create");
+      const dragged = Math.hypot(g.cx - g.sx, g.cy - g.sy) > DRAG_MIN;
+      const a = toFlowPt(g.sx, g.sy);
+      const b = toFlowPt(g.cx, g.cy);
+      const box = {
+         x: round(Math.min(a.x, b.x)),
+         y: round(Math.min(a.y, b.y)),
+         w: Math.round(Math.abs(b.x - a.x)),
+         h: Math.round(Math.abs(b.y - a.y)),
+      };
+      if (g.tool === "area") {
+         board.ui.set({ tool: "select" });
+         if (dragged && box.w >= AREA_MIN && box.h >= AREA_MIN) board.startSideChat({ area: box });
+         return;
+      }
+      if (g.tool === "arrow") {
+         board.ui.set({ hoverTarget: null });
+         if (!dragged) return;
+         const fromHit = hitTest(doc, a, undefined, board.sizes);
+         const toHit = hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes);
+         const end = (hit: string | null, p: { x: number; y: number }): ArrowEnd =>
+            hit ? { element: hit } : { x: round(p.x), y: round(p.y) };
+         const arrow = makeArrow(end(fromHit, a), end(toHit, b), style);
+         Object.assign(
+            arrow,
+            arrowBounds(arrowGeo(doc, arrow, STROKE[style.strokeWidth], board.sizes)),
+         );
+         return create(arrow, key);
+      }
+      const type = g.tool as ShapeType;
+      if (type === "text") {
+         const w = dragged && box.w > 24 ? box.w : 0;
+         const el = makeShape("text", { x: round(a.x), y: round(a.y - 16), w, h: 0 }, style);
+         create(el, key);
+         return board.startEditing(el.id, { key, created: true });
+      }
+      const [dw, dh] = DEFAULT_SIZE[type];
+      const el = dragged
+         ? makeShape(type, { ...box, w: Math.max(box.w, 16), h: Math.max(box.h, 16) }, style)
+         : makeShape(type, { x: round(a.x - dw / 2), y: round(a.y - dh / 2), w: dw, h: dh }, style);
+      create(el, key);
+   };
+
+   const inBoard = (t: EventTarget | null) =>
+      t instanceof Node && !!wrap.current?.contains(t) && !(t as Element).closest?.(".cv-ui");
+
+   const onPointerDownCapture = (e: ReactPointerEvent) => {
+      // Keys go to the board once the user works in it.
+      const root = wrap.current;
+      if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
+      if (!GESTURE_TOOLS.has(tool) || e.button !== 0 || space || !inBoard(e.target)) return;
+      e.nativeEvent.stopPropagation();
+      e.preventDefault();
+      const g: Gesture = { tool, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY };
+      setGesture(g);
+      const move = (ev: PointerEvent) => {
+         g.cx = ev.clientX;
+         g.cy = ev.clientY;
+         if (g.tool === "arrow")
+            board.ui.set({
+               hoverTarget: hitTest(
+                  board.doc(),
+                  toFlowPt(ev.clientX, ev.clientY),
+                  undefined,
+                  board.sizes,
+               ),
+            });
+         setGesture({ ...g });
+      };
+      const up = () => {
+         window.removeEventListener("pointermove", move);
+         window.removeEventListener("pointerup", up);
+         setGesture(null);
+         swallowNextClick();
+         finishGesture(g);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+   };
+   const onMouseDownCapture = (e: ReactMouseEvent) => {
+      if (e.button !== 0) return;
+      // d3-zoom listens to mousedown: stop it too, so the pane does not pan or start a marquee.
+      if (GESTURE_TOOLS.has(tool) && !space && inBoard(e.target)) e.nativeEvent.stopPropagation();
+      // A press on the empty board starts no text selection: a marquee dragged over the Master Chat
+      // or a side chat selects elements, not their text. Like a click: a selection made before goes,
+      // and the focus moves to the board (the default action, prevented here, did both).
+      if ((e.target as Element).classList?.contains("react-flow__pane")) {
+         e.preventDefault();
+         window.getSelection()?.removeAllRanges();
+         wrap.current?.focus({ preventScroll: true });
+      }
+   };
+
+   // Like tldraw: a double-click on empty canvas makes a text. Cmd + double-click starts a side chat,
+   // pinned to the element under the pointer, else to the point.
+   const onDoubleClick = (e: ReactMouseEvent) => {
+      if (tool !== "select") return;
+      if (e.metaKey || e.ctrlKey) {
+         if (!inBoard(e.target)) return;
+         const p = toFlowPt(e.clientX, e.clientY);
+         const hit = hitTest(board.doc(), p, undefined, board.sizes);
+         board.select([]);
+         return board.startSideChat(hit ? { element: hit } : { x: round(p.x), y: round(p.y) });
+      }
+      if (!(e.target as HTMLElement).classList.contains("react-flow__pane")) return;
+      const p = toFlowPt(e.clientX, e.clientY);
+      const key = newGestureKey("create");
+      const el = makeShape(
+         "text",
+         { x: round(p.x), y: round(p.y - 16), w: 0, h: 0 },
+         board.ui.get().style,
+      );
+      create(el, key);
+      board.startEditing(el.id, { key, created: true });
+   };
+
+   // A press outside the element in edit mode leaves edit mode.
+   useEffect(() => {
+      const down = (e: PointerEvent) => {
+         const id = board.ui.get().editing?.id;
+         if (!id) return;
+         const t = e.target as Element;
+         const sel = CSS.escape(id);
+         if (t.closest?.(`[data-id="${sel}"], [data-element="${sel}"], .cv-ui`)) return;
+         board.stopEditing();
+      };
+      window.addEventListener("pointerdown", down, true);
+      return () => window.removeEventListener("pointerdown", down, true);
+   }, [board]);
+
+   const cursor =
+      space || tool === "hand" ? "grab" : GESTURE_TOOLS.has(tool) ? "crosshair" : undefined;
+   const preview =
+      gesture && Math.hypot(gesture.cx - gesture.sx, gesture.cy - gesture.sy) > DRAG_MIN
+         ? gesture
+         : null;
+
+   return { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview };
+}
+
+/** The outline of the shape, arrow or area being drawn (screen px; `ox`, `oy`: the board's top left). */
+export function GesturePreview({ g, ox, oy }: { g: Gesture; ox: number; oy: number }) {
+   const x = Math.min(g.sx, g.cx) - ox;
+   const y = Math.min(g.sy, g.cy) - oy;
+   const w = Math.abs(g.cx - g.sx);
+   const h = Math.abs(g.cy - g.sy);
+   if (g.tool === "arrow")
+      return (
+         <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+            <line
+               x1={g.sx - ox}
+               y1={g.sy - oy}
+               x2={g.cx - ox}
+               y2={g.cy - oy}
+               stroke="var(--cv-sel)"
+               strokeWidth={2}
+               strokeDasharray="6 4"
+            />
+         </svg>
+      );
+   if (g.tool === "area")
+      return (
+         <div
+            className="pointer-events-none absolute rounded-md border-[1.5px] border-dashed border-amber-400/80 bg-amber-400/5"
+            style={{ left: x, top: y, width: w, height: h }}
+         />
+      );
+   return (
+      <div
+         className={`pointer-events-none absolute border border-[var(--cv-sel)] ${g.tool === "ellipse" ? "rounded-[50%]" : "rounded-md"}`}
+         style={{ left: x, top: y, width: w, height: h }}
+      />
+   );
+}

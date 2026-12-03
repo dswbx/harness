@@ -64,3 +64,14 @@ export function cameraFor(
       zoom,
    };
 }
+
+/** The canvas point at the middle of the board on screen (where a paste goes). */
+export function viewCenter(
+   rf: { screenToFlowPosition: (p: { x: number; y: number }) => { x: number; y: number } },
+   el: HTMLElement | null,
+) {
+   const r = el?.getBoundingClientRect();
+   return r
+      ? rf.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 })
+      : { x: 0, y: 0 };
+}
