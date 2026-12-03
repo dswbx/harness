@@ -22,7 +22,7 @@ What belongs to the user, not to the board:
 - `pin`: a side chat is the user's own conversation; the user starts it.
 - `terminal`: one of the user's shells; the Agent does not open or see them.
 
-Everything else is in scope, including `link` (from a URL, its preview read like a user paste) and `image` and `file` (copied into the Session from a file the Agent names, like a user drop). These were user-only before this ADR; `docs/plans/canvas-design-tools.md` section 7 adds them.
+Everything else is in scope, including `link` (from a URL, its preview read like a user paste) and `image` and `file` (copied into the Session from a file the Agent names, like a user drop; only from the Workspace or the Session Directory, so the Agent cannot pull arbitrary files from the user's disk onto the board). These were user-only before this ADR; `docs/plans/canvas-design-tools.md` section 7 adds them.
 
 ## Consequences
 

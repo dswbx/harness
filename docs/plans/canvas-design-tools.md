@@ -78,7 +78,7 @@ Shared: `ui.shift` tracked like `ui.space` (keydown/keyup/blur in `useBoardKeys`
 ## 7. Agent creates links, images, files (ADR 0039)
 
 - `link`: `canvas_edit` create with `url` (http/https only, else error). Same path as a user paste: element made by the shared `doc/` helper, then `Board.fetchPreview` reads the page (Link Previews, ADR 0036). Preview fetch must run without the View mounted (Agent edits while board closed): move the trigger to the store if it lives in the View today.
-- `image` / `file`: create with `source`: a path the Agent names (absolute or Workspace-relative). Same copy step as a user drop (`doc/files.ts`): copied into the Session's `frontend/`, so the element never points at the original. `image` reads `naturalW`/`naturalH` from the file, `file` fills `name`, `size`, `mime`. Missing or unreadable file, or non-image for `image` → clear error. Copy runs in the tool handler (TS, via the platform file API), before the op is applied.
+- `image` / `file`: create with `source`: a path the Agent names (absolute or Workspace-relative), limited to the Workspace and the Session Directory. Resolve symlinks and `..` first, then check the real path is inside one of them; anything else → error naming the allowed folders. Same copy step as a user drop (`doc/files.ts`): copied into the Session's `frontend/`, so the element never points at the original. `image` reads `naturalW`/`naturalH` from the file, `file` fills `name`, `size`, `mime`. Missing or unreadable file, or non-image for `image` → clear error. Copy runs in the tool handler (TS, via the platform file API), before the op is applied.
 - Optional `w`/`h`: default like a drop (image fit to a max size, ratio kept).
 - `instructions.md`: drop "you do not make them" for these three; one line each on how. Pins and terminals stay user-only.
 - Tests: tool handler creates each from a fixture file / URL, errors on bad input, result equals a user drop/paste of the same input.
@@ -107,7 +107,4 @@ Each step its own PR. 1+2 and 4 and 5 are independent; 3 touches selection, so d
 - Agent can do everything the user can on the board, wherever possible: ADR 0039 (accepted). Every step here ships its Agent path in the same PR.
 - Agent creates links, images and files (section 7). Pins and terminals stay user-only.
 - Accepted suggestions: images keep ratio, Shift = free; remove both candidate image tooltips (link card URL, file card name); Shift on resize keeps ratio (square only when drawing); double-click on a grouped element drills in first, second edits.
-
-## Unresolved questions
-
-1. Agent image/file `source`: allow any path on disk, or only inside the Workspace and Session folder? Suggest: Workspace + Session only (no reading the user's whole disk into the board without them seeing it).
+- Agent image/file `source` limited to Workspace + Session Directory (real path, symlinks resolved).
