@@ -18,7 +18,6 @@ Example: in the ⌘K overlay, a drag over the list selects nothing. In the previ
 3. **Controls never.** `button`, `summary` and the roles `button`, `menuitem`, `option` and `tab` are `user-select: none`, also inside selectable text, so a selection never picks up a control's label.
 4. **Pickers are chrome.** A dialog that is a list to pick from (the ⌘K overlay: `CommandDialog`) is `select-none` as a whole, like a native menu. Copyable content inside it (its preview) opts back in with `select-text`, value by value, not label by label.
 5. **Label and value apart.** In a label/value pair (`dt`/`dd`, "You" over a message), only the value is selectable, so a copy gives just the value.
-6. **Copy without selecting.** For a value inside a row (a Session's folder, a hit's path) or a whole message, offer a Copy action (context menu item or a copy button) instead of making the row selectable.
 
 ## Checklist for new UI
 
@@ -30,4 +29,3 @@ Example: in the ⌘K overlay, a drag over the list selects nothing. In the previ
 
 - One more thing to think of in every new view, written down here and in `AGENTS.md`.
 - `[role="dialog"]` stays selectable by default, so a new popover is copyable without work. A picker must opt out (rule 4).
-- Copy actions (rule 6) are added where rows hold copyable values; they are not all there yet.
