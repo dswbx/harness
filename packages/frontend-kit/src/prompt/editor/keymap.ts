@@ -192,9 +192,10 @@ export function registerPromptKeys(
             const sel = $getSelection();
             if (!t || !$isRangeSelection(sel)) return false;
             e.preventDefault();
-            // A URL pasted over selected text links that text (the text stays).
+            // A URL pasted over selected text links that text (the text stays). Over a URL it replaces it.
             const url = linkTarget(t);
-            if (url && !sel.isCollapsed() && sel.getTextContent().trim() && !$inCodeBlock(sel)) {
+            const picked = sel.getTextContent();
+            if (url && picked.trim() && !linkTarget(picked) && !$inCodeBlock(sel)) {
                $toggleLink(url);
                return true;
             }

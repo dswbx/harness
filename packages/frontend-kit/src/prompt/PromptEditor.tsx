@@ -8,7 +8,8 @@ import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { ListPlugin } from "@lexical/react/LexicalListPlugin";
 import { MarkdownShortcutPlugin } from "@lexical/react/LexicalMarkdownShortcutPlugin";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
-import { $getRoot } from "lexical";
+import { HeadingNode } from "@lexical/rich-text";
+import { $createParagraphNode, $getRoot } from "lexical";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { $caretToken, type CaretToken, registerAutoChip } from "../prRefs/promptPrRefs";
 import { usePrRefs } from "../prRefs/prRefs";
@@ -178,6 +179,12 @@ function Behavior(props: Props & { onUpdate(): void }) {
          registerAutoChip(editor, () => refs.current),
          registerCodeHighlight(editor),
          registerPromptKeys(editor, () => p.current),
+         // Without headings (a prompt), one pasted from a note becomes a paragraph: its `#` could not be sent.
+         transformers === DOCUMENT_TRANSFORMERS
+            ? () => {}
+            : editor.registerNodeTransform(HeadingNode, (h) => {
+                 h.replace($createParagraphNode(), true);
+              }),
       ];
       return () => offs.forEach((off) => off());
    }, [editor, transformers]);

@@ -242,6 +242,11 @@ describe("paste a URL over selected text", () => {
       paste(editor, "https://example.com/a?b=1");
       expect(md(editor)).toBe("hello [world](https://example.com/a?b=1)");
    });
+   it("replaces a selected URL with the pasted one", () => {
+      const { editor } = setup("fetch https://api.x/v1", select(6, 22));
+      paste(editor, "https://api.x/v2");
+      expect(md(editor)).toBe("fetch https://api.x/v2");
+   });
    it("pastes the URL as text with no selection", () => {
       const { editor } = setup("hello ", endOfLast);
       paste(editor, "https://example.com");
