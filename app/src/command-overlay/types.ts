@@ -41,6 +41,9 @@ export type OverlayHit = {
    panel: string | null;
    title: string;
    snippet: string;
+   /** `[start, end)` UTF-16 offsets of the matched words in `title` and `snippet`. */
+   titleRanges: readonly (readonly [number, number])[];
+   snippetRanges: readonly (readonly [number, number])[];
    tsMs: number;
    match: "title" | "body" | "live";
    moreInSession: number;

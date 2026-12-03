@@ -198,7 +198,7 @@ export function SettingsDialog({
                               <McpPanel client={client} onChanged={onMcpChanged} />
                            )}
                            {section === "components" && Gallery && <Gallery />}
-                           {section === "about" && <AboutPanel busy={busy} />}
+                           {section === "about" && <AboutPanel busy={busy} client={client} />}
                         </div>
                      </ScrollArea>
                   )}

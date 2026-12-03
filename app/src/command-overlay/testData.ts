@@ -46,6 +46,8 @@ export const hit = (o: Partial<OverlayHit> = {}): OverlayHit => ({
    panel: null,
    title: "Made-up title",
    snippet: "binds to port 8787",
+   titleRanges: [],
+   snippetRanges: [[14, 18]],
    tsMs: 0,
    match: "body",
    moreInSession: 0,

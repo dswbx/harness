@@ -17,7 +17,7 @@ import { parseInput } from "./parseInput";
 import { Preview } from "./preview/Preview";
 import { pushRecent, recentCommands } from "./recent";
 import type { OverlayCommand, OverlayItem } from "./types";
-import { useSearch } from "./useSearch";
+import { mergeExpanded, useSearch } from "./useSearch";
 
 const SCOPE_LABEL = {
    commands: "Commands",
@@ -83,19 +83,31 @@ export function CommandOverlay({
    const [input, setInput] = useState("");
    const [value, setValue] = useState("");
    const { scope, query } = parseInput(input);
-   const search = useSearch(query, scope);
+   const currentFolder = current?.folder ?? null;
+   const search = useSearch(client, query, scope, { currentFolder });
+   // A hit's "+N more" opened: that Session's own search, in place of its collapsed hits.
+   const [expanded, setExpanded] = useState<string | null>(null);
+   const more = useSearch(client, expanded ? query : "", scope, {
+      currentFolder,
+      sessionId: expanded,
+   });
+   const hits = useMemo(
+      () => mergeExpanded(search.hits, more.hits, expanded),
+      [search.hits, more.hits, expanded],
+   );
+   // biome-ignore lint/correctness/useExhaustiveDependencies: a new input folds an expanded Session.
+   useEffect(() => setExpanded(null), [input, open]);
    const recent = useStoredValue(recentCommands);
    const agentNames = useAgentNames(client, open);
    const groups = useMemo(
-      () =>
-         queryList(
-            { sessions, current, panels, commands, recent, hits: search.hits },
-            scope,
-            query,
-         ),
-      [sessions, current, panels, commands, recent, search.hits, scope, query],
+      () => queryList({ sessions, current, panels, commands, recent, hits }, scope, query),
+      [sessions, current, panels, commands, recent, hits, scope, query],
    );
    const items = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+   // The expanded Session's first hit row carries its "Fewer" toggle.
+   const firstExpanded = expanded
+      ? items.find((i) => i.kind === "hit" && i.hit.sessionId === expanded)?.key
+      : undefined;
    const selected = items.find((i) => i.key === value) ?? items[0];
    // A new query starts at its first row.
    const firstKey = items[0]?.key ?? "";
@@ -111,11 +123,13 @@ export function CommandOverlay({
    const ctx = useMemo<RowContext>(
       () => ({
          sessions: new Map(sessions.map((s) => [s.id, s])),
+         client,
+         query,
          agentName: (id) => agentNames.get(id) ?? id,
          now: open ? Date.now() : 0,
       }),
       // `open`: ages from when it opened.
-      [sessions, agentNames, open],
+      [sessions, client, query, agentNames, open],
    );
 
    const run = (item: OverlayItem, mod: Modifier) => {
@@ -135,6 +149,17 @@ export function CommandOverlay({
    const onKeyDown = (e: KeyboardEvent) => {
       // Tab is kept for Ask (v3).
       if (e.key === "Tab") e.preventDefault();
+      // → shows all hits of the selected hit's Session, ← folds them back.
+      if (e.key === "ArrowRight" && selected?.kind === "hit" && selected.hit.moreInSession > 0) {
+         e.preventDefault();
+         setExpanded(selected.hit.sessionId);
+         return;
+      }
+      if (e.key === "ArrowLeft" && expanded) {
+         e.preventDefault();
+         setExpanded(null);
+         return;
+      }
       if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
       e.preventDefault();
       if (selected) run(selected, modifierOf(e));
@@ -178,8 +203,8 @@ export function CommandOverlay({
                >
                   <CommandList className="h-full max-h-none [&_[cmdk-list]]:p-2">
                      <CommandEmpty>
-                        {scope === "messages"
-                           ? "Message search is not available yet."
+                        {search.indexing
+                           ? "Nothing found yet: still indexing."
                            : "Nothing matches."}
                      </CommandEmpty>
                      {groups.map((g) => (
@@ -193,6 +218,12 @@ export function CommandOverlay({
                                  key={item.key}
                                  item={item}
                                  ctx={ctx}
+                                 expanded={item.key === firstExpanded}
+                                 onExpand={(open) =>
+                                    setExpanded(
+                                       open && item.kind === "hit" ? item.hit.sessionId : null,
+                                    )
+                                 }
                                  onSelect={() => {
                                     const mod = pointerMod.current;
                                     pointerMod.current = "none";
@@ -232,8 +263,8 @@ export function CommandOverlay({
                />
                <span className="flex-1" />
                {search.indexing && (
-                  <span>
-                     Indexing… {search.indexing.done} / {search.indexing.total}
+                  <span className="tabular-nums">
+                     Indexing {search.indexing.done}/{search.indexing.total}…
                   </span>
                )}
                <Hint keys="esc" label="Close" />

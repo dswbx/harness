@@ -94,10 +94,23 @@ describe("queryList", () => {
       ]);
    });
 
-   it("a scope keeps its group", () => {
+   it("a scope keeps its group, plus the hits `useSearch` found in that scope", () => {
       expect(queryList(s, "commands", "new").map((g) => g.id)).toEqual(["commands"]);
-      expect(queryList(s, "panels", "fil").map((g) => g.id)).toEqual(["panels"]);
+      expect(queryList(s, "panels", "fil").map((g) => g.id)).toEqual(["hits", "panels"]);
       expect(queryList(s, "messages", "port").map((g) => g.id)).toEqual(["hits"]);
+      expect(queryList({ ...s, hits: [] }, "panels", "fil").map((g) => g.id)).toEqual(["panels"]);
+   });
+
+   it("a Session the index found by its title shows once, as the hit", () => {
+      const gs = queryList(
+         { ...s, hits: [hit({ kind: "session", sessionId: "a", match: "title" })] },
+         "all",
+         "port",
+      );
+      const ids = gs.flatMap((g) =>
+         g.items.map((i) => (i.kind === "session" ? `s:${i.session.id}` : i.kind)),
+      );
+      expect(ids).toEqual(["s:b", "hit"]);
    });
 
    it("an empty query is the default list", () => {

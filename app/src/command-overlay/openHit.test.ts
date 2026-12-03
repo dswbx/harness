@@ -1,7 +1,9 @@
+import type { SearchHit } from "@harness/api";
 import { describe, expect, it } from "vitest";
 import { type Modifier, modifierOf, openHit } from "./openHit";
 import { command, hit, session } from "./testData";
 import type { HitKind, OverlayItem } from "./types";
+import { toOverlayHit } from "./useSearch";
 
 const MODS: Modifier[] = ["none", "meta", "alt"];
 const hitItem = (o: Parameters<typeof hit>[0]): OverlayItem => ({
@@ -128,5 +130,59 @@ describe("openHit", () => {
       expect(modifierOf({ metaKey: false, ctrlKey: true, altKey: false })).toBe("meta");
       expect(modifierOf({ metaKey: false, altKey: true })).toBe("alt");
       expect(modifierOf({ metaKey: false, altKey: false })).toBe("none");
+   });
+
+   it("every kind of core hit opens where it is (Enter)", () => {
+      const base: SearchHit = {
+         kind: "session",
+         session_id: "s1",
+         thread_id: null,
+         seq: null,
+         path: null,
+         live: null,
+         title: "t",
+         snippet: "",
+         title_ranges: [],
+         snippet_ranges: [],
+         ts_ms: 0,
+         match: "body",
+         more_in_session: 0,
+      };
+      const open = (o: Partial<SearchHit>) =>
+         openHit({ kind: "hit", key: "k", hit: toOverlayHit({ ...base, ...o }) }, "none");
+      expect(open({})).toEqual({ type: "select", sessionId: "s1" });
+      expect(open({ kind: "user_message", thread_id: "main", seq: 3 })).toEqual({
+         type: "select",
+         sessionId: "s1",
+         reveal: { threadId: "main", seq: 3 },
+      });
+      expect(open({ kind: "agent_message", thread_id: "main", seq: 9 })).toEqual({
+         type: "select",
+         sessionId: "s1",
+         reveal: { threadId: "main", seq: 9 },
+      });
+      expect(open({ kind: "panel", path: "ports.md" })).toEqual({
+         type: "select",
+         sessionId: "s1",
+         reveal: { path: "ports.md" },
+      });
+      expect(open({ kind: "terminal", live: { type: "Terminal", terminal_id: 1 } })).toEqual({
+         type: "select",
+         sessionId: "s1",
+         reveal: { panel: "terminal" },
+      });
+      expect(open({ kind: "app_log", live: { type: "App", app_id: "web" } })).toEqual({
+         type: "select",
+         sessionId: "s1",
+         reveal: { panel: "app:web" },
+      });
+      expect(open({ kind: "shared_artifact", session_id: null, path: "a1" })).toEqual({
+         type: "shared",
+         id: "a1",
+      });
+      expect(open({ kind: "task", session_id: null, path: "t1" })).toEqual({
+         type: "tasks",
+         id: "t1",
+      });
    });
 });

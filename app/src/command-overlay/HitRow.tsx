@@ -1,4 +1,4 @@
-import { baseName, formatAge, type SessionSummary } from "@harness/api";
+import { baseName, formatAge, type HarnessClient, type SessionSummary } from "@harness/api";
 import { Badge, CommandItem, cn } from "@harness/ui";
 import {
    AppWindow,
@@ -13,7 +13,8 @@ import {
    User,
 } from "lucide-react";
 import { branchOf } from "../sessions/sessionGroups";
-import type { HitKind, OverlayItem } from "./types";
+import { focusLine, Highlighted } from "./highlight";
+import type { HitKind, OverlayHit, OverlayItem } from "./types";
 
 /** A Session's state as a row shows it. */
 export type Tone = "running" | "waits" | "error" | "idle";
@@ -85,6 +86,10 @@ export function metaLine(s: SessionSummary, agentName: (id: string) => string, n
 
 export type RowContext = {
    sessions: ReadonlyMap<string, SessionSummary>;
+   /** Reads previews (log pages, panel files). */
+   client: HarnessClient;
+   /** The query as typed (previews mark its words). */
+   query: string;
    agentName: (id: string) => string;
    now: number;
 };
@@ -110,23 +115,8 @@ function rowParts(item: OverlayItem, ctx: RowContext) {
             title: item.command.title,
             shortcut: item.command.shortcut,
          };
-      case "hit": {
-         const { hit } = item;
-         const s = hit.sessionId ? ctx.sessions.get(hit.sessionId) : undefined;
-         return {
-            icon: HIT_ICON[hit.kind],
-            tone: s ? toneOf(s) : undefined,
-            title: hit.title,
-            meta: [
-               hit.snippet,
-               s ? metaLine(s, ctx.agentName, ctx.now) : formatAge(hit.tsMs, ctx.now),
-            ]
-               .filter(Boolean)
-               .join(" · "),
-            match: hit.match,
-            more: hit.moreInSession,
-         };
-      }
+      case "hit":
+         return null;
    }
 }
 
@@ -139,14 +129,32 @@ export function HitRow({
    ctx,
    chips = [],
    onSelect,
+   onExpand,
+   expanded,
 }: {
    item: OverlayItem;
    ctx: RowContext;
    /** Panels the hit's Session has open; at most three show. */
    chips?: readonly string[];
    onSelect: () => void;
+   /** A hit with more in its Session: shows them all (true) or folds them back (false). */
+   onExpand?: (open: boolean) => void;
+   /** This hit's Session is expanded. */
+   expanded?: boolean;
 }) {
+   if (item.kind === "hit")
+      return (
+         <SearchHitRow
+            item={item}
+            hit={item.hit}
+            ctx={ctx}
+            onSelect={onSelect}
+            onExpand={onExpand}
+            expanded={expanded}
+         />
+      );
    const p = rowParts(item, ctx);
+   if (!p) return null;
    const tone = "tone" in p ? p.tone : undefined;
    return (
       <CommandItem value={item.key} onSelect={onSelect} className="gap-3 rounded-lg px-2.5 py-2">
@@ -181,9 +189,6 @@ export function HitRow({
                </span>
             )}
          </span>
-         {"more" in p && p.more ? (
-            <span className="shrink-0 text-[11px] text-muted-foreground">+{p.more} more</span>
-         ) : null}
          {"match" in p && p.match && (
             <Badge
                variant="outline"
@@ -195,6 +200,124 @@ export function HitRow({
          {"shortcut" in p && p.shortcut && (
             <kbd className="shrink-0 font-sans text-[11px] text-muted-foreground">{p.shortcut}</kbd>
          )}
+      </CommandItem>
+   );
+}
+
+/** The badge that says where a hit matched. */
+export function matchLabel(hit: OverlayHit): string {
+   if (hit.match === "live") return "Live";
+   if (hit.match === "title") return "Title";
+   switch (hit.kind) {
+      case "user_message":
+      case "agent_message":
+         return "Message";
+      case "panel":
+         return "Panel";
+      case "shared_artifact":
+         return "Artifact";
+      case "task":
+         return "Task";
+      default:
+         return "Session";
+   }
+}
+
+const KIND_LABEL: Record<HitKind, string> = {
+   session: "Session",
+   user_message: "Your message",
+   agent_message: "Agent reply",
+   panel: "Panel",
+   shared_artifact: "Shared artifact",
+   task: "Task",
+   terminal: "Terminal",
+   app: "App log",
+};
+
+/** Where a hit is: its Session's title (when the hit's own title is not it), then the kind or file. */
+export function breadcrumb(hit: OverlayHit, session: SessionSummary | undefined): string[] {
+   const where = hit.kind === "panel" && hit.path ? hit.path : KIND_LABEL[hit.kind];
+   const parts = session && session.title !== hit.title ? [session.title] : [];
+   return hit.kind === "session" ? parts : [...parts, where];
+}
+
+/** A search hit: status dot, title and snippet with their matches marked, where it is, match badge. */
+function SearchHitRow({
+   item,
+   hit,
+   ctx,
+   onSelect,
+   onExpand,
+   expanded,
+}: {
+   item: OverlayItem;
+   hit: OverlayHit;
+   ctx: RowContext;
+   onSelect: () => void;
+   onExpand?: (open: boolean) => void;
+   expanded?: boolean;
+}) {
+   const s = hit.sessionId ? ctx.sessions.get(hit.sessionId) : undefined;
+   const tone = s ? toneOf(s) : undefined;
+   const line = focusLine(hit.snippet, hit.snippetRanges);
+   const crumb = [...breadcrumb(hit, s), formatAge(hit.tsMs, ctx.now)].filter(Boolean).join(" › ");
+   const toggle =
+      (open: boolean) => (e: { stopPropagation: () => void; preventDefault: () => void }) => {
+         e.stopPropagation();
+         e.preventDefault();
+         onExpand?.(open);
+      };
+   return (
+      <CommandItem value={item.key} onSelect={onSelect} className="gap-3 rounded-lg px-2.5 py-2">
+         <TypeIcon icon={HIT_ICON[hit.kind]} tone={tone} />
+         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-[11px] text-muted-foreground">{crumb}</span>
+            <Highlighted
+               className="truncate font-medium"
+               text={hit.title}
+               ranges={hit.titleRanges}
+            />
+            {line.text && (
+               <Highlighted
+                  className={cn(
+                     "truncate text-xs text-muted-foreground",
+                     (hit.kind === "terminal" || hit.kind === "app") && "font-mono",
+                  )}
+                  text={line.text}
+                  ranges={line.ranges}
+               />
+            )}
+         </span>
+         {hit.moreInSession > 0 && !expanded && (
+            <button
+               type="button"
+               tabIndex={-1}
+               className="shrink-0 rounded px-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+               title="Show all hits in this Session (→)"
+               onPointerDown={toggle(true)}
+               onClick={toggle(true)}
+            >
+               +{hit.moreInSession} more
+            </button>
+         )}
+         {expanded && (
+            <button
+               type="button"
+               tabIndex={-1}
+               className="shrink-0 rounded px-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+               title="Fold this Session's hits (←)"
+               onPointerDown={toggle(false)}
+               onClick={toggle(false)}
+            >
+               Fewer
+            </button>
+         )}
+         <Badge
+            variant="outline"
+            className="shrink-0 px-1.5 py-0 text-[10px] text-muted-foreground"
+         >
+            {matchLabel(hit)}
+         </Badge>
       </CommandItem>
    );
 }

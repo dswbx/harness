@@ -16,7 +16,7 @@ export type ListSource = {
    commands: readonly OverlayCommand[];
    /** Command ids run last, newest first. */
    recent: readonly string[];
-   /** Search hits (the search step fills them; none until then). */
+   /** The Search Index's hits for the query (`useSearch`). */
    hits: readonly OverlayHit[];
 };
 
@@ -46,8 +46,16 @@ const commandItem = (c: OverlayCommand): OverlayItem => ({
    key: `command:${c.id}`,
    command: c,
 });
-const hitItems = (hits: readonly OverlayHit[]): OverlayItem[] =>
-   hits.map((hit, i) => ({ kind: "hit", key: `hit:${i}:${hit.kind}:${hit.sessionId ?? ""}`, hit }));
+/** Hit rows, keyed by where the hit is (not its position), so the selection stays on it when the list moves. */
+function hitItems(hits: readonly OverlayHit[]): OverlayItem[] {
+   const seen = new Map<string, number>();
+   return hits.map((hit) => {
+      const base = `hit:${hit.kind}:${hit.sessionId ?? ""}:${hit.seq ?? ""}:${hit.path ?? hit.panel ?? ""}:${hit.kind === "terminal" || hit.kind === "app" ? hit.snippet : ""}`;
+      const n = seen.get(base) ?? 0;
+      seen.set(base, n + 1);
+      return { kind: "hit", key: n ? `${base}#${n}` : base, hit };
+   });
+}
 
 /** Recent Commands first (in their order), else the full list. */
 function recentCommands(src: ListSource): OverlayCommand[] {
@@ -104,14 +112,21 @@ const sessionTexts = (s: SessionSummary) => [
 ];
 
 /**
- * The list for a query: matching Sessions, the search hits (a seam: empty until the Search Index answers),
- * matching panels of the current Session and matching Commands. A scope keeps only its own group.
+ * The list for a query: matching Sessions, the Search Index's hits, matching panels of the current Session and matching Commands. A scope keeps only its own group.
  */
 export function queryList(src: ListSource, scope: Scope, query: string): OverlayGroup[] {
    if (!query.trim()) return defaultList(src, scope);
    const want = (s: Scope) => scope === "all" || scope === s;
+   // A Session the index found by its title shows once: as that hit, with its matches marked.
+   const hitSessions = new Set(
+      src.hits.flatMap((h) => (h.kind === "session" && h.sessionId ? [h.sessionId] : [])),
+   );
    const sessions = want("sessions")
-      ? fuzzyFilter(offered(src.sessions), query, sessionTexts)
+      ? fuzzyFilter(
+           offered(src.sessions).filter((s) => !hitSessions.has(s.id)),
+           query,
+           sessionTexts,
+        )
            .slice(0, scope === "all" ? PER_GROUP : undefined)
            .map(({ item, field }) => sessionItem(item, SESSION_FIELDS[field]))
       : [];
@@ -125,7 +140,8 @@ export function queryList(src: ListSource, scope: Scope, query: string): Overlay
            commandItem(r.item),
         )
       : [];
-   const hits = scope === "all" || scope === "messages" ? hitItems(src.hits) : [];
+   // The index answers every scope but Commands (`useSearch` asks only for the scope's kinds).
+   const hits = scope === "commands" ? [] : hitItems(src.hits);
    return groups([
       { id: "sessions", heading: "Sessions", items: sessions },
       { id: "hits", heading: "Results", items: hits },

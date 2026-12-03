@@ -1,12 +1,13 @@
-import { openExternalLink } from "@harness/api";
+import { type HarnessClient, openExternalLink } from "@harness/api";
 import { Button } from "@harness/ui";
 import { ArrowUpRight } from "lucide-react";
 import { BusyTip } from "../updates/UpdateFooter";
 import { releaseUrl, useAppVersion, useUpdate, useUpdateCheck } from "../updates/updates";
+import { SearchIndexSection } from "./SearchIndexSection";
 import { SectionHeader } from "./SectionHeader";
 
-/** Version, and the same opt-in update flow as the sidebar footer. */
-export function AboutPanel({ busy }: { busy: boolean }) {
+/** Version, the same opt-in update flow as the sidebar footer, and the Search Index. */
+export function AboutPanel({ busy, client }: { busy: boolean; client: HarnessClient }) {
    const version = useAppVersion();
    const { state, restarting, install, restart } = useUpdate();
    const { checking, result, check } = useUpdateCheck();
@@ -91,6 +92,7 @@ export function AboutPanel({ busy }: { busy: boolean }) {
                )}
             </div>
          </div>
+         <SearchIndexSection client={client} />
       </div>
    );
 }

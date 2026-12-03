@@ -348,8 +348,12 @@ export function Shell({ transport }: { transport: Transport }) {
             toggleSidebar,
             back,
             forward,
+            rebuildSearchIndex: () =>
+               client
+                  .rebuildSearchIndex()
+                  .catch((e) => report("Could not rebuild the search index", e)),
          }),
-      [setComposer, TasksView, openTasks, toggleSidebar, back, forward],
+      [setComposer, TasksView, openTasks, toggleSidebar, back, forward, client, report],
    );
    const onOverlayAction = (a: OverlayAction) => {
       if (a.type === "select") {

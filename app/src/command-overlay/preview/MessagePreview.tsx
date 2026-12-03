@@ -1,0 +1,104 @@
+import type { Event, HarnessClient } from "@harness/api";
+import { cn } from "@harness/ui";
+import { useEffect, useRef, useState } from "react";
+import { Highlighted, termRanges } from "../highlight";
+import type { OverlayHit } from "../types";
+import { type PreviewTurn, turnsAround } from "./turns";
+
+/** How far around the hit a preview reads, and how many pages at most. */
+const SPAN = 400;
+const PAGES = 4;
+/** Text of a message that is not the hit, cut to this length. */
+const CLIP = 600;
+
+/** The log around `seq`, read page by page (ADR 0029). */
+async function readAround(client: HarnessClient, sessionId: string, seq: number): Promise<Event[]> {
+   const api = client.sessionApi(sessionId);
+   const to = seq + SPAN;
+   let from = Math.max(0, seq - SPAN);
+   const out: Event[] = [];
+   for (let i = 0; i < PAGES; i++) {
+      const page = await api.readLogPage(from, to);
+      out.push(...page.events);
+      const last = page.events.at(-1);
+      if (!page.more || !last) break;
+      from = last.seq + 1;
+   }
+   return out;
+}
+
+type State = { turns: PreviewTurn[] } | { error: string } | null;
+
+/** A message hit: 2 Turns before and after it, the hit outlined and scrolled to, the query's words marked. */
+export function MessagePreview({
+   hit,
+   client,
+   query,
+   sessionTitle,
+}: {
+   hit: OverlayHit;
+   client: HarnessClient;
+   query: string;
+   sessionTitle: string;
+}) {
+   const [state, setState] = useState<State>(null);
+   const target = useRef<HTMLDivElement>(null);
+   const { sessionId, seq, threadId } = hit;
+   useEffect(() => {
+      if (!sessionId || seq === null) return;
+      let live = true;
+      setState(null);
+      readAround(client, sessionId, seq).then(
+         (events) => live && setState({ turns: turnsAround(events, threadId, seq) }),
+         (e) => live && setState({ error: String(e) }),
+      );
+      return () => {
+         live = false;
+      };
+   }, [client, sessionId, seq, threadId]);
+   const turns = state && "turns" in state ? state.turns : null;
+   useEffect(() => {
+      if (turns) target.current?.scrollIntoView({ block: "center" });
+   }, [turns]);
+
+   return (
+      <div className="flex flex-col gap-3">
+         <h3 className="text-base font-semibold leading-snug">{sessionTitle}</h3>
+         {state === null && <p className="text-sm text-muted-foreground">Loading…</p>}
+         {state && "error" in state && (
+            <p className="text-sm text-destructive">Could not read the log: {state.error}</p>
+         )}
+         {turns?.length === 0 && (
+            <p className="rounded-md border bg-background p-3 text-sm">
+               <Highlighted text={hit.snippet} ranges={hit.snippetRanges} />
+            </p>
+         )}
+         {turns?.map((t) => (
+            <div key={t.seq} className="flex flex-col gap-2 border-b pb-3 last:border-b-0">
+               {t.messages.map((m) => {
+                  const isHit = m.seq === seq;
+                  const text =
+                     !isHit && m.text.length > CLIP ? `${m.text.slice(0, CLIP)}…` : m.text;
+                  return (
+                     <div
+                        key={m.seq}
+                        ref={isHit ? target : undefined}
+                        data-hit={isHit || undefined}
+                        className={cn(
+                           "whitespace-pre-wrap break-words rounded-md p-2.5 text-sm leading-relaxed",
+                           m.role === "user" ? "bg-muted" : "bg-background",
+                           isHit && "ring-2 ring-sky-500/70",
+                        )}
+                     >
+                        <div className="mb-1 text-[11px] font-medium text-muted-foreground">
+                           {m.role === "user" ? "You" : "Agent"}
+                        </div>
+                        <Highlighted text={text} ranges={termRanges(text, query)} />
+                     </div>
+                  );
+               })}
+            </div>
+         ))}
+      </div>
+   );
+}

@@ -1,6 +1,53 @@
 import type { RowContext } from "../HitRow";
-import type { OverlayItem } from "../types";
+import type { OverlayHit, OverlayItem } from "../types";
+import { MessagePreview } from "./MessagePreview";
+import { PanelPreview } from "./PanelPreview";
 import { SessionPreview } from "./SessionPreview";
+import { TerminalPreview } from "./TerminalPreview";
+import { TextPreview } from "./TextPreview";
+
+/** A search hit's preview, by kind (ADR 0036): each reads the real source, so it shows the current text. */
+function HitPreview({ hit, ctx }: { hit: OverlayHit; ctx: RowContext }) {
+   const s = hit.sessionId ? ctx.sessions.get(hit.sessionId) : undefined;
+   switch (hit.kind) {
+      case "user_message":
+      case "agent_message":
+         return hit.sessionId && hit.seq !== null ? (
+            <MessagePreview
+               hit={hit}
+               client={ctx.client}
+               query={ctx.query}
+               sessionTitle={s?.title ?? hit.title}
+            />
+         ) : (
+            <TextPreview hit={hit} label="Message" />
+         );
+      case "panel":
+         return hit.sessionId && hit.path ? (
+            <PanelPreview
+               hit={hit}
+               client={ctx.client}
+               query={ctx.query}
+               sessionTitle={s?.title ?? null}
+            />
+         ) : (
+            <TextPreview hit={hit} label="Panel" />
+         );
+      case "terminal":
+      case "app":
+         return <TerminalPreview hit={hit} sessionTitle={s?.title ?? null} />;
+      case "shared_artifact":
+         return <TextPreview hit={hit} label="Shared artifact" />;
+      case "task":
+         return <TextPreview hit={hit} label="Task" />;
+      case "session":
+         return s ? (
+            <SessionPreview session={s} ctx={ctx} />
+         ) : (
+            <TextPreview hit={hit} label="Session" />
+         );
+   }
+}
 
 /** The preview pane for the row the keys are on. */
 export function Preview({ item, ctx }: { item: OverlayItem | undefined; ctx: RowContext }) {
@@ -8,17 +55,8 @@ export function Preview({ item, ctx }: { item: OverlayItem | undefined; ctx: Row
    switch (item.kind) {
       case "session":
          return <SessionPreview session={item.session} ctx={ctx} />;
-      case "hit": {
-         const s = item.hit.sessionId ? ctx.sessions.get(item.hit.sessionId) : undefined;
-         return s ? (
-            <SessionPreview session={s} ctx={ctx} snippet={item.hit.snippet} />
-         ) : (
-            <div className="flex flex-col gap-2">
-               <h3 className="text-base font-semibold">{item.hit.title}</h3>
-               <p className="text-sm text-muted-foreground">{item.hit.snippet}</p>
-            </div>
-         );
-      }
+      case "hit":
+         return <HitPreview key={item.key} hit={item.hit} ctx={ctx} />;
       case "panel": {
          const s = ctx.sessions.get(item.sessionId);
          return (
