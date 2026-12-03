@@ -1,6 +1,6 @@
 # Agents integration plan
 
-Status: proposed. Design canvas: https://claude.ai/artifact/GxWhx3gG8poSGDXRUj1uZh (Agents settings, update notices, per-Agent settings, accounts, pickers). ADR 0033 (to write) records the account and settings rules. ADR 0007 gets an addendum for periodic update checks.
+Status: proposed. Design canvas: https://claude.ai/artifact/GxWhx3gG8poSGDXRUj1uZh (Agents settings, update notices, per-Agent settings, accounts, pickers). ADR 0034 (to write) records the account and settings rules. ADR 0007 gets an addendum for periodic update checks.
 
 **Directories** (worktree `.claude/worktrees/agents-integration-improvements-4038a5`):
 
@@ -11,7 +11,7 @@ Status: proposed. Design canvas: https://claude.ai/artifact/GxWhx3gG8poSGDXRUj1u
 - `packages/ui`: new primitives `tabs`, `switch`, `table`, `breadcrumb`, `progress`.
 - `packages/frontend-chat`: `features/prompt/ConfigBar.tsx` (group headers in the Agent menu).
 - `app/src`: `settings/` (Agents panel rewrite), `session-header/`, `platform/toast.tsx`, `shell/Shell.tsx`, `composer/`, `quick/`, `overlay/useQuickDraft.ts`, `platform/transport.ts`.
-- `docs/`: ADR 0033, ADR 0007 addendum, `GLOSSARY.md`, this plan.
+- `docs/`: ADR 0034, ADR 0007 addendum, `GLOSSARY.md`, this plan.
 
 ## Context
 
@@ -285,7 +285,7 @@ Tests:
 
 ## Docs
 
-- ADR 0033 "Agent accounts and settings": the precedence; `None` = inherit; the catalog in `agent_quirks.rs` as data, not ACP handling; env through process env, not argv; Keychain secrets; rules on the source folder; "Sign in" through a Quick Session. Considered: a per-account HOME (breaks other tools), env in `agents.json` (overwritten by updates).
+- ADR 0034 "Agent accounts and settings": the precedence; `None` = inherit; the catalog in `agent_quirks.rs` as data, not ACP handling; env through process env, not argv; Keychain secrets; rules on the source folder; "Sign in" through a Quick Session. Considered: a per-account HOME (breaks other tools), env in `agents.json` (overwritten by updates).
 - ADR 0007 addendum: periodic checks, auto-install modes, waiting, prune of in-use versions.
 - `GLOSSARY.md`:
   - **Agent Account**: one named sign-in of an Agent with its own config folder and env; chosen when a Session is created. _Avoid_: profile, login, identity.
