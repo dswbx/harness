@@ -491,7 +491,7 @@ impl Session {
         self.log.close();
         self.panels_watch.lock().take();
         self.frontend_watch.lock().take();
-        std::fs::remove_dir_all(&self.dir)?;
+        crate::fsutil::remove_dir_all(&self.dir)?;
         let folder = Path::new(&m.folder);
         if m.quick && folder.file_name().is_some_and(|n| n == m.id.as_str()) && folder.exists() {
             std::fs::remove_dir_all(folder)?;
