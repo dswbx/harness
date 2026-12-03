@@ -51,7 +51,7 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    return (
       <div className={cn("group relative h-full w-full", hover && "cv-drop-target")}>
          <HiddenHandle />
-         <Tooltip content={el.url} side="bottom">
+         <Tooltip content={el.url} side="bottom" className="max-w-sm [overflow-wrap:anywhere]">
             <div className="h-full w-full">
                <LinkCard el={el} image={stored ?? el.preview?.image} loading={loading || missing} />
             </div>

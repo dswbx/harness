@@ -9,6 +9,9 @@ import { chipClick, chipIcon, chipLook } from "../prRefs/prChip";
  * span: `active` (caret next to it) shows the hover bg, a click puts the caret on the clicked side (`onCaret`) and
  * Cmd/Ctrl+click opens the URL.
  */
+/** Tooltip box for a full URL: a URL has no spaces, so it wraps at any character, inside a capped width. */
+const URL_TIP = "max-w-sm [overflow-wrap:anywhere]";
+
 export function LinkChip({
    url,
    prompt,
@@ -28,10 +31,9 @@ export function LinkChip({
          {shortUrl(url)}
       </>
    );
-   const tip = <span className="break-all">{url}</span>;
    if (prompt)
       return (
-         <Tooltip content={tip} className="max-w-96">
+         <Tooltip content={url} className={URL_TIP}>
             <span
                className={cls}
                data-link-chip
@@ -46,7 +48,7 @@ export function LinkChip({
          </Tooltip>
       );
    return (
-      <Tooltip content={tip} className="max-w-96">
+      <Tooltip content={url} className={URL_TIP}>
          <a
             href={url}
             target="_blank"

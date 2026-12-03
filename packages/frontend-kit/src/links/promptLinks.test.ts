@@ -1,3 +1,4 @@
+import { $createCodeNode } from "@lexical/code";
 import { createHeadlessEditor } from "@lexical/headless";
 import { $createListItemNode, $createListNode } from "@lexical/list";
 import { registerRichText } from "@lexical/rich-text";
@@ -18,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import {
    $exportMarkdown,
    $importMarkdown,
+   $insertPlainText,
    PROMPT_NODES,
    restoreSnapshot,
    snapshot,
@@ -171,6 +173,43 @@ describe("auto-chip", () => {
       type("https://x.dev/a?b=1", true);
       await flush();
       expect(shape(ed)).toEqual(["see <https://x.dev/a?b=1>"]);
+   });
+   it("a multi-line paste chips the URLs on every line, not text after the caret", async () => {
+      const { ed } = setup("see  https://old.dev");
+      run(ed, () => void $getRoot().getAllTextNodes()[0]!.select(4, 4));
+      run(ed, () => {
+         $addUpdateTag(PASTE_TAG);
+         $insertPlainText(`https://a.dev/x\nx https://b.dev y, ${PR}\n\nhttps://c.dev`);
+      });
+      await flush();
+      expect(shape(ed)).toEqual([
+         "see <https://a.dev/x>",
+         `x <https://b.dev> y, ${PR}`,
+         "",
+         "<https://c.dev> https://old.dev",
+      ]);
+      expect(mdOf(ed)).toBe(
+         `see https://a.dev/x\nx https://b.dev y, ${PR}\n\nhttps://c.dev https://old.dev`,
+      );
+   });
+   it("a multi-line paste into code chips nothing", async () => {
+      const ed = newEditor();
+      registerRichText(ed);
+      registerLinkChips(ed, () => true);
+      run(ed, () => {
+         const t = $createTextNode("x");
+         $getRoot().append($createCodeNode().append(t));
+         t.selectEnd();
+      });
+      run(ed, () => {
+         $addUpdateTag(PASTE_TAG);
+         $insertPlainText("\nhttps://a.dev\nhttps://b.dev");
+      });
+      await flush();
+      expect(ed.getEditorState().read(() => $getRoot().getTextContent())).toBe(
+         "x\nhttps://a.dev\nhttps://b.dev",
+      );
+      expect(shape(ed).join("")).not.toContain("<");
    });
    it("a PR URL is left to the PR chips while they work, else it is a link chip", async () => {
       const a = setup("");

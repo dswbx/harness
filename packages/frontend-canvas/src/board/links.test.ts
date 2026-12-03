@@ -71,6 +71,41 @@ describe("paste a link", () => {
       expect({ w: failed!.w, h: failed!.h }).toEqual(LINK_CARD_PLAIN);
    });
 
+   it("repeated pastes at the same point cascade while the last one still sits there", async () => {
+      const png = new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" });
+      const els = () => store.getSnapshot().doc.elements;
+      const corner = (i: number) => ({ x: els()[i]!.x, y: els()[i]!.y });
+      board.pasteFrom("https://example.test/a", [], center);
+      board.pasteFrom("https://example.test/a", [], center);
+      await board.pasteFrom("", [png], center);
+      const first = corner(0);
+      expect(corner(1)).toEqual({ x: first.x + 24, y: first.y + 24 });
+      const img = els()[2]!;
+      expect({ x: img.x + img.w / 2, y: img.y + img.h / 2 }).toEqual({
+         x: center.x + 48,
+         y: center.y + 48,
+      });
+      // Moved away: the next paste lands at the point again.
+      board.apply([{ op: "update", id: img.id, patch: { x: 0, y: 0 } }]);
+      board.pasteFrom("https://example.test/b", [], center);
+      expect(corner(3)).toEqual(first);
+      // Another point starts over there.
+      board.pasteFrom("https://example.test/c", [], { x: 0, y: 0 });
+      board.pasteFrom("https://example.test/c", [], center);
+      expect(corner(5)).toEqual(first);
+      // Board elements: a step from the copied ones, one more per repeat; again one step once the last was moved.
+      board.select([els()[0]!.id]);
+      const text = board.copy()!;
+      board.pasteFrom(text, [], center);
+      board.pasteFrom(text, [], center);
+      expect(corner(6)).toEqual({ x: first.x + 24, y: first.y + 24 });
+      expect(corner(7)).toEqual({ x: first.x + 48, y: first.y + 48 });
+      board.apply([{ op: "update", id: els()[7]!.id, patch: { x: 0, y: 0 } }]);
+      board.pasteFrom(text, [], center);
+      expect(corner(8)).toEqual({ x: first.x + 24, y: first.y + 24 });
+      await settled();
+   });
+
    it("text that is not one URL alone is not ours, as before", () => {
       expect(board.pasteFrom("read https://example.test later", [], center)).toBeNull();
       expect(board.pasteFrom("example.test", [], center)).toBeNull();

@@ -31,7 +31,7 @@ import { type Tool, UiStore } from "./uiState";
 /** Element types with an edit (or interact) mode. */
 const EDITABLE = new Set<CanvasElement["type"]>(["rect", "ellipse", "text", "note", "terminal"]);
 
-/** How far a paste or duplicate is moved from the copied elements, per repeat. */
+/** How far a duplicate is moved from the copied elements, and a repeated paste from the one before. */
 const PASTE_STEP = 24;
 /** Quiet time before measured sizes are written to the document. */
 const MEASURE_MS = 400;
@@ -58,7 +58,13 @@ export class Board {
    /** Sizes React Flow measured, by element id (a text's real height). */
    readonly sizes = new Map<string, { w: number; h: number }>();
    private measureTimer: ReturnType<typeof setTimeout> | undefined;
-   private clip: { text: string; pastes: number } | null = null;
+   /** The text last copied in this board. */
+   private clip: string | null = null;
+   /**
+    * The last paste, for the cascade: `key` is what was pasted (copied elements) or where (files, a link), `step` how
+    * many `PASTE_STEP`s it was moved, `spots` where its elements were placed.
+    */
+   private lastPaste: { key: string; step: number; spots: Map<string, Point> } | null = null;
    private flashTimer: ReturnType<typeof setTimeout> | undefined;
    private noticeTimer: ReturnType<typeof setTimeout> | undefined;
    /** Link elements whose page is being read (`fetchPreview`). */
@@ -184,20 +190,39 @@ export class Board {
 
    // Clipboard
 
-   /** The clipboard text of the selection (null: nothing selected); later pastes start over. */
+   /** The clipboard text of the selection (null: nothing selected). */
    copy = (): string | null => {
       const text = toClipboard(this.doc(), this.selected());
-      if (text) this.clip = { text, pastes: 0 };
+      if (text) this.clip = text;
       return text;
    };
 
-   /** Pastes clipboard text; false when it is not elements of a board. */
+   /**
+    * How many `PASTE_STEP`s to move a paste of `key`: one more than the last paste when that was the same `key` and its
+    * elements all still sit where they were placed (so repeated pastes cascade, not stack), else `first`.
+    */
+   private pasteStep(key: string, first: number): number {
+      const last = this.lastPaste;
+      if (last?.key !== key || !last.spots.size) return first;
+      for (const [id, at] of last.spots) {
+         const el = this.find(id);
+         if (!el || el.x !== at.x || el.y !== at.y) return first;
+      }
+      return last.step + 1;
+   }
+
+   private pasted(key: string, step: number, els: readonly CanvasElement[]) {
+      this.lastPaste = { key, step, spots: new Map(els.map((e) => [e.id, { x: e.x, y: e.y }])) };
+   }
+
+   /** Pastes clipboard text; false when it is not elements of a board. Moved by a step from the copied elements, and
+    * by one more per repeat while the last paste still sits there. */
    paste = (text: string): boolean => {
-      const same = this.clip?.text === text;
-      const pastes = same && this.clip ? this.clip.pastes + 1 : 1;
-      const els = fromClipboard(text, PASTE_STEP * pastes);
+      const key = `elements:${text}`;
+      const step = this.pasteStep(key, 1);
+      const els = fromClipboard(text, PASTE_STEP * step);
       if (!els?.length) return false;
-      this.clip = { text, pastes };
+      this.pasted(key, step, els);
       void this.placeCopies(els);
       return true;
    };
@@ -225,7 +250,8 @@ export class Board {
 
    /**
     * A paste event's content: board elements from its text first (the board's own copy), else its
-    * files, else a link when the text is one web URL alone, placed around `center`. Null when it has
+    * files, else a link when the text is one web URL alone, placed around `center` (moved a step
+    * further per repeat at the same `center` while the last paste still sits there). Null when it has
     * none of these (the event is not ours); else resolves once the elements are on the board.
     */
    pasteFrom(
@@ -234,18 +260,22 @@ export class Board {
       center: Point,
    ): Promise<void> | null {
       if (text && this.paste(text)) return Promise.resolve();
-      if (files.length) return this.addFileList(files, center);
-      const urls = webUrls(undefined, text);
-      if (!urls.length) return null;
-      this.addLinks(urls, center);
+      const urls = files.length ? [] : webUrls(undefined, text);
+      if (!files.length && !urls.length) return null;
+      const key = `at:${center.x},${center.y}`;
+      const step = this.pasteStep(key, 0);
+      const at = { x: center.x + PASTE_STEP * step, y: center.y + PASTE_STEP * step };
+      if (files.length)
+         return this.addFileList(files, at).then((els) => this.pasted(key, step, els));
+      this.pasted(key, step, this.addLinks(urls, at));
       return Promise.resolve();
    }
 
    // Links: web pages, shown as a card with the page's preview or as a chip (ADR 0036)
 
-   /** Link elements for `urls` around `at` (canvas px), as one undo step, selected; then their previews. */
-   addLinks(urls: readonly string[], at: Point) {
-      if (!urls.length) return;
+   /** Link elements for `urls` around `at` (canvas px), as one undo step, selected; then their previews. Returns them. */
+   addLinks(urls: readonly string[], at: Point): LinkElement[] {
+      if (!urls.length) return [];
       const corners = layoutAround(
          urls.map(() => LINK_CARD),
          at,
@@ -253,11 +283,12 @@ export class Board {
       const els = urls.map((url, i) =>
          makeLink(url, { x: corners[i]!.x + LINK_CARD.w / 2, y: corners[i]!.y + LINK_CARD.h / 2 }),
       );
-      if (!this.apply(els.map((element) => ({ op: "create", element })))) return;
+      if (!this.apply(els.map((element) => ({ op: "create", element })))) return [];
       this.stopEditing();
       this.ui.set({ tool: "select" });
       this.select(els.map((e) => e.id));
       for (const e of els) void this.fetchPreview(e.id);
+      return els;
    }
 
    /**
@@ -321,31 +352,34 @@ export class Board {
 
    // Files: images and other files, copied into the Session by the core
 
-   /** Files from an HTML5 drop or a paste, placed around `at` (canvas px). */
-   addFileList = async (files: readonly File[], at: Point): Promise<void> => {
+   /** Files from an HTML5 drop or a paste, placed around `at` (canvas px). Resolves to the elements placed. */
+   addFileList = async (files: readonly File[], at: Point): Promise<CanvasElement[]> => {
       let inputs: AttachmentInput[];
       try {
          inputs = await inputsOf(files);
       } catch (e) {
-         return this.notify(errText(e));
+         this.notify(errText(e));
+         return [];
       }
       return this.addFiles(inputs, at);
    };
 
    /**
     * Copies files into the Session and places them around `at` (canvas px), as one undo step, and
-    * selects them. A refused file (too large) refuses all and shows why.
+    * selects them. A refused file (too large) refuses all and shows why. Resolves to the elements placed.
     */
-   addFiles = async (inputs: AttachmentInput[], at: Point): Promise<void> => {
-      if (!inputs.length) return;
+   addFiles = async (inputs: AttachmentInput[], at: Point): Promise<CanvasElement[]> => {
+      if (!inputs.length) return [];
       try {
          const els = fileElements(await this.store.addFiles(inputs), at);
-         if (!this.apply(els.map((element) => ({ op: "create", element })))) return;
+         if (!this.apply(els.map((element) => ({ op: "create", element })))) return [];
          this.stopEditing();
          this.ui.set({ tool: "select" });
          this.select(els.map((e) => e.id));
+         return els;
       } catch (e) {
          this.notify(`The files could not be added: ${errText(e)}`);
+         return [];
       }
    };
 
@@ -442,7 +476,7 @@ export class Board {
    }
 
    /** The text last copied in this board, for a paste when the system clipboard gives nothing. */
-   lastCopied = () => this.clip?.text ?? null;
+   lastCopied = () => this.clip;
 
    duplicate = () => {
       const text = toClipboard(this.doc(), this.selected());

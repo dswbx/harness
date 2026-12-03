@@ -29,6 +29,7 @@ import { describe, expect, it } from "vitest";
 import { LinkChipNode } from "../links/LinkChipNode";
 import {
    $exportMarkdown,
+   $insertPlainText,
    PROMPT_NODES,
    PROMPT_TRANSFORMERS,
    restoreSnapshot,
@@ -396,6 +397,24 @@ describe("auto-chip", () => {
       settle(k(spark, 17), found(k(spark, 17)));
       await flush();
       expect(shape(ed)).toEqual([`see [${url}]`]);
+   });
+   it("a multi-line paste chips refs and PR URLs on every line; a missing PR's URL is a link chip", async () => {
+      const url = "https://github.com/supabase/spark/pull/17";
+      const gone = "https://github.com/dswbx/harness/pull/99";
+      const { ed, settle } = setup("see ");
+      run(ed, () => {
+         $addUpdateTag(PASTE_TAG);
+         $insertPlainText(`harness#23 and\n${url}\n${gone} end`);
+      });
+      settle(k(harness, 23), found(k(harness, 23)));
+      settle(k(spark, 17), found(k(spark, 17)));
+      settle(k(harness, 99), { status: "missing" });
+      await flush();
+      expect(shape(ed)).toEqual(["see [harness#23] and", `[${url}]`, `${gone} end`]);
+      expect(
+         ed.getEditorState().read(() => $nodesOfType(LinkChipNode).map((n) => n.getURL())),
+      ).toEqual([gone]);
+      expect(mdOf(ed)).toBe(`see dswbx/harness#23 and\n${url}\n${gone} end`);
    });
    it("a bare #N stays text; the # menu picks those", () => {
       const { requested, type, ed } = setup("see #23");

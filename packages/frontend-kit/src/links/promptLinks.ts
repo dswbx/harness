@@ -15,7 +15,7 @@ import {
    type NodeKey,
    PASTE_TAG,
 } from "lexical";
-import { $noChips, justEnded } from "../prRefs/promptPrRefs";
+import { $inputRanges, $noChips, justEnded } from "../prRefs/promptPrRefs";
 import { $createLinkChipNode, $isLinkChipNode, LinkChipNode } from "./LinkChipNode";
 
 /** A bare URL, starting at the start, after whitespace or `(` (as `findUrls`). */
@@ -86,11 +86,12 @@ function $enteredAfter(prev: EditorState): { key: NodeKey; text: string } | null
 
 /**
  * Auto-chip for bare URLs: a URL becomes a link chip when the user types a boundary character after it (space,
- * punctuation), pastes it, or presses Enter right after it (new paragraph or list item). `skipPrUrls`: PR URLs are left
- * to the PR auto-chip (it makes a link chip when the PR is missing). Undo/redo never chips.
+ * punctuation), pastes it (on any line of the paste), or presses Enter right after it (new paragraph or list item).
+ * `skipPrUrls`: PR URLs are left to the PR auto-chip (it makes a link chip when the PR is missing). Undo/redo never
+ * chips.
  */
 export function registerLinkChips(editor: LexicalEditor, skipPrUrls: () => boolean): () => void {
-   return editor.registerUpdateListener(({ editorState, prevEditorState, tags }) => {
+   return editor.registerUpdateListener(({ editorState, prevEditorState, dirtyLeaves, tags }) => {
       if (tags.has("historic")) return;
       const skip = skipPrUrls() ? isPrUrl : undefined;
       const found = editorState.read(() => {
@@ -98,25 +99,17 @@ export function registerLinkChips(editor: LexicalEditor, skipPrUrls: () => boole
          if (entered) {
             const { key, text } = entered;
             const end = text.length;
-            return { key, chips: findUrls(text).filter((m) => m.end === end && !skip?.(m.url)) };
+            return findUrls(text)
+               .filter((m) => m.end === end && !skip?.(m.url))
+               .map((m) => ({ key, m }));
          }
-         const sel = $getSelection();
-         if (!$isRangeSelection(sel) || !sel.isCollapsed() || sel.anchor.type !== "text")
-            return null;
-         const node = sel.anchor.getNode();
-         if (!$isTextNode(node) || $noChips(node)) return null;
-         const key = node.getKey();
-         const text = node.getTextContent();
-         // Only after input (the caret's node grew); what was input starts where it differs from before.
-         const prev = prevEditorState.read(() => $getNodeByKey(key)?.getTextContent()) ?? "";
-         if (text.length <= prev.length) return null;
-         let from = 0;
-         while (from < prev.length && prev[from] === text[from]) from++;
-         const paste = tags.has(PASTE_TAG);
-         return { key, chips: linkChips(text, from, sel.anchor.offset, { paste, skip }) };
+         return $inputRanges(prevEditorState, dirtyLeaves, tags.has(PASTE_TAG)).flatMap(
+            ({ key, text, from, to, paste }) =>
+               linkChips(text, from, to, { paste, skip }).map((m) => ({ key, m })),
+         );
       });
-      if (!found?.chips.length) return;
+      if (!found.length) return;
       // Last first: splitting keeps the node's key on the text before, where the earlier URLs are.
-      editor.update(() => found.chips.reverse().forEach((m) => $chipUrl(found.key, m)));
+      editor.update(() => found.reverse().forEach(({ key, m }) => $chipUrl(key, m)));
    });
 }
