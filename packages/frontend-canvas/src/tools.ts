@@ -1,5 +1,5 @@
 import { type Static, s } from "jsonv-ts";
-import { COLORS } from "./doc/schema";
+import { COLORS, FRAMES } from "./doc/schema";
 
 // Frontend Tools of the canvas Frontend, serialized into manifest.json by `bun run gen-manifests`. All
 // reply: the `Request` component answers them through the Session's `CanvasStore` (`agent/`).
@@ -45,17 +45,20 @@ const fields = {
    bend: num().optional(),
    heads: s.string({ enum: ["none", "start", "end", "both"] }).optional(),
    style: style.optional(),
+   frame: s.string({ enum: FRAMES }).optional(),
+   fit: s.string({ enum: ["none", "height"] }).optional(),
+   /** A note's Markdown or an html element's HTML: written to its file. */
+   markdown: s.string().optional(),
+   html: s.string().optional(),
 };
 
 /** The schema of each op of `canvas_edit`, by its `op`. */
 export const EDIT_OPS = {
    create: s.strictObject({
       op: s.literal("create"),
-      type: s.string({ enum: ["rect", "ellipse", "text", "arrow", "note"] }),
+      type: s.string({ enum: ["rect", "ellipse", "text", "arrow", "note", "html"] }),
       ref: id().optional(),
       ...fields,
-      /** A note's first Markdown (its file is made with it). */
-      markdown: s.string().optional(),
       from: end.optional(),
       to: end.optional(),
       index: s.integer({ minimum: 0 }).optional(),
@@ -80,6 +83,7 @@ export const getSchema = s.strictObject({
    ids: ids().optional(),
    area: area.optional(),
    query: s.string({ minLength: 1 }).optional(),
+   content: s.boolean().optional(),
 });
 export const editSchema = s.strictObject({
    ops: s.array(s.anyOf(Object.values(EDIT_OPS)), { minItems: 1, maxItems: 200 }),
@@ -107,7 +111,7 @@ export const frontendTools: {
          "`ids`: these elements. `area` {x, y, w, h}: elements inside or touching it. `query`: elements whose text, label or title contains it (any case). Given filters all apply. " +
          "Each element has all its fields, `measured` (its size on screen, when known) and `arrows` (arrows bound to it: id, from, to). Pins are side chats: `threadId` is their Thread. " +
          "Images and files the user dropped on the board have `absPath`: the copied file, read it there. " +
-         "A note's Markdown is a file: `path` (in panels_dir) and `absPath`; read and change it with your file tools. A terminal is one of the user's shells (`terminalId`); its output is not given.",
+         "A note's Markdown and an html element's HTML are files: `path` (in panels_dir) and `absPath`; read and change them with your file tools. `content: true` also gives each note's and html element's text as `content` (cut when long). An html element whose scripts failed has `errors`. A terminal is one of the user's shells (`terminalId`); its output is not given.",
       schema: getSchema,
       replies: true,
    },
@@ -115,9 +119,15 @@ export const frontendTools: {
       name: CANVAS_EDIT,
       description:
          "Change the board: a list of ops, applied in order as one change (all or none). The user can undo it. " +
-         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note", "ref"?: a name for later ops in this call, ...fields}. ' +
+         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html", "ref"?: a name for later ops in this call, ...fields}. ' +
          "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, bend (px off the straight line), heads (default end). " +
-         "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path; later, edit that file). Notes, terminals and images take x, y, w, h in update (keep an image's naturalW:naturalH ratio unless asked). " +
+         "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path in `files`). " +
+         "html: x, y, w (default 400), h (default 300), html (a new .html file, as for a note), fit (none: fixed size, default, the page is the element's size, so height: 100vh fills it; height: h follows the content). It runs in a sandboxed frame like render_ui Html: inline scripts and styles only, no network; window.harness reads and patches the Session State and sends messages. " +
+         "Note and html: frame card (default) or none (no background: the board shows through; for a label, badge or diagram that should look drawn on the board). " +
+         "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
+         COLORS.map((c) => `--cv-${c}`).join(", ") +
+         "), so it fits light and dark mode. " +
+         "update: set markdown (a note) or html (an html element) to replace the file's text; or change it with your file tools. Notes, html elements, terminals and images take x, y, w, h in update (keep an image's naturalW:naturalH ratio unless asked). " +
          'An arrow end is {"element": id or ref} (follows that element) or {"x", "y"}. ' +
          'update: {"op": "update", "id", "set": {fields}} (style merges; to move an arrow use move). move: {"op": "move", "ids", "dx", "dy"} (by an offset). ' +
          'connect: {"op": "connect", "id": arrow, "from"?, "to"?}. delete: {"op": "delete", "ids"}. reorder: {"op": "reorder", "ids", "to": "front"|"back"|index}. ' +

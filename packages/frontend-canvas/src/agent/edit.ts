@@ -1,9 +1,9 @@
 import { countChanges, receiptLabel } from "../doc/changes";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
 import { FONT, LEADING, STROKE, styleOf } from "../doc/look";
-import { DEFAULT_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../doc/make";
+import { DEFAULT_SIZE, HTML_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
-import type { ArrowEnd, CanvasDoc, CanvasElement } from "../doc/schema";
+import { type ArrowEnd, type CanvasDoc, type CanvasElement, isUnknownElement } from "../doc/schema";
 import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";
 
@@ -22,8 +22,10 @@ export type EditPlan = {
    created: { ref?: string; id: string; type: string }[];
    /** What changed, e.g. "+2 elements, moved 1". */
    summary: string;
-   /** Note files to make (in `panels/`) before the ops apply. */
-   notes: { path: string; markdown: string }[];
+   /** Files of new notes and html elements to make (in `panels/`) before the ops apply. */
+   files: { path: string; content: string }[];
+   /** Files of existing notes and html elements to write (`set.markdown`, `set.html`). */
+   writes: { path: string; content: string }[];
 };
 
 /** Fields an op may set, per element type (all types: x, y, w, h, style). */
@@ -32,12 +34,15 @@ const TYPE_FIELDS: Record<string, string[]> = {
    ellipse: ["label"],
    text: ["text", "fontSize", "weight", "align"],
    arrow: ["label", "bend", "heads"],
-   // A note's text is its file (edited with file tools); a terminal is the user's shell.
-   note: [],
+   // A note's or html element's text is its file: `markdown`, `html` write it. A terminal is the user's shell.
+   note: ["frame", "markdown"],
+   html: ["frame", "fit", "html"],
    terminal: [],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
    image: [],
 };
+/** Fields that are a file's text, not the element's: written to the file. */
+const CONTENT = ["markdown", "html"];
 const BOX = ["x", "y", "w", "h", "style"];
 const SET_FIELDS = Object.keys(EDIT_OPS.update.properties.set.properties);
 
@@ -72,7 +77,8 @@ export function planEdit(
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
-   const notes: EditPlan["notes"] = [];
+   const files: EditPlan["files"] = [];
+   const writes: EditPlan["writes"] = [];
    const ops: Op[] = [];
    let cur = doc;
    const id = (x: string) => refs.get(x) ?? x;
@@ -98,9 +104,11 @@ export function planEdit(
       switch (op.op) {
          case "create": {
             const o = op as Record<string, unknown> & typeof op;
-            allowed(op.type, o, SET_FIELDS);
             if (op.markdown !== undefined && op.type !== "note")
                fail(`markdown is for notes, not a ${op.type}`);
+            if (op.html !== undefined && op.type !== "html")
+               fail(`html is for html elements, not a ${op.type}`);
+            allowed(op.type, o, SET_FIELDS);
             if (op.ref !== undefined) {
                if (refs.has(op.ref)) fail(`ref ${op.ref} is used twice`);
                if (cur.elements.some((e) => e.id === op.ref))
@@ -139,7 +147,7 @@ export function planEdit(
                if (op.x === undefined || op.y === undefined) fail(`a ${op.type} needs x and y`);
                if (op.type === "note") {
                   const path = newNotePath();
-                  notes.push({ path, markdown: op.markdown ?? "" });
+                  files.push({ path, content: op.markdown ?? "" });
                   el = {
                      ...base,
                      type: "note",
@@ -148,6 +156,21 @@ export function planEdit(
                      w: op.w ?? NOTE_SIZE[0],
                      h: op.h ?? NOTE_SIZE[1],
                      path,
+                     ...(op.frame ? { frame: op.frame } : {}),
+                  };
+               } else if (op.type === "html") {
+                  const path = newNotePath("html");
+                  files.push({ path, content: op.html ?? "" });
+                  el = {
+                     ...base,
+                     type: "html",
+                     x: op.x!,
+                     y: op.y!,
+                     w: op.w ?? HTML_SIZE[0],
+                     h: op.h ?? HTML_SIZE[1],
+                     path,
+                     ...(op.frame ? { frame: op.frame } : {}),
+                     ...(op.fit ? { fit: op.fit } : {}),
                   };
                } else if (op.type === "text") {
                   const text = op.text ?? "";
@@ -197,9 +220,19 @@ export function planEdit(
             const set = op.set as Record<string, unknown>;
             const keys = Object.keys(set);
             if (!keys.length) fail("set is empty");
+            if (isUnknownElement(el!))
+               fail(
+                  `${op.id} is of type "${el!.type}", unknown to this build (a newer version wrote it): it can only be moved or deleted`,
+               );
             if (!TYPE_FIELDS[el!.type]) fail(`a ${el!.type} cannot be changed with canvas_edit`);
             allowed(el!.type, set, keys);
-            const patch = pick(set, keys);
+            for (const k of CONTENT)
+               if (typeof set[k] === "string" && "path" in el!)
+                  writes.push({ path: el!.path, content: set[k] as string });
+            const patch = pick(
+               set,
+               keys.filter((k) => !CONTENT.includes(k)),
+            );
             if (set.style) patch.style = { ...el!.style, ...(set.style as object) };
             // A text's size comes from its content: the View measures it again.
             const resized =
@@ -209,12 +242,14 @@ export function planEdit(
                const fontSize = (set.fontSize as number | undefined) ?? el!.fontSize;
                if (set.h === undefined) patch.h = textHeight(text, fontSize);
             }
-            step.push({
-               op: "update",
-               id: el!.id,
-               patch,
-               ...(resized && el!.measured ? { unset: ["measured"] } : {}),
-            });
+            // Only the file's text: no change to the element.
+            if (Object.keys(patch).length)
+               step.push({
+                  op: "update",
+                  id: el!.id,
+                  patch,
+                  ...(resized && el!.measured ? { unset: ["measured"] } : {}),
+               });
             break;
          }
          case "move":
@@ -249,29 +284,33 @@ export function planEdit(
       }
       ops.push(...step);
    }
-   const summary = receiptLabel(countChanges(ops))?.replace(/^Canvas: /, "") ?? "no change";
-   return { ops, created, summary, notes };
+   const changes = receiptLabel(countChanges(ops))?.replace(/^Canvas: /, "");
+   const wrote = writes.length ? `wrote ${writes.length} file${writes.length > 1 ? "s" : ""}` : "";
+   const summary = [changes, wrote].filter(Boolean).join(", ") || "no change";
+   return { ops, created, summary, files, writes };
 }
 
 /**
- * The answer to the Agent: new ids by ref, what changed, and the files of new notes (relative to
- * `panels/`, and absolute when known) by id.
+ * The answer to the Agent: new ids by ref, what changed, and the files of new notes and html
+ * elements (relative to `panels/`, and absolute when known) by id.
  */
 export function editAnswer(
    plan: EditPlan,
    absNote: (path: string) => string | null = () => null,
 ): string {
    const refs = Object.fromEntries(plan.created.filter((c) => c.ref).map((c) => [c.ref, c.id]));
-   const noteIds = plan.ops.flatMap((o) =>
-      o.op === "create" && o.element.type === "note" ? [[o.element.id, o.element.path]] : [],
+   const fileIds = plan.ops.flatMap((o) =>
+      o.op === "create" && (o.element.type === "note" || o.element.type === "html")
+         ? [[o.element.id, o.element.path]]
+         : [],
    );
-   const notes = Object.fromEntries(
-      noteIds.map(([id, path]) => [id, { path, absPath: absNote(path!) ?? undefined }]),
+   const files = Object.fromEntries(
+      fileIds.map(([id, path]) => [id, { path, absPath: absNote(path!) ?? undefined }]),
    );
    return JSON.stringify({
       summary: plan.summary,
       ...(Object.keys(refs).length ? { refs } : {}),
       created: plan.created.map((c) => c.id),
-      ...(noteIds.length ? { notes } : {}),
+      ...(fileIds.length ? { files } : {}),
    });
 }

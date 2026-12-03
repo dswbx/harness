@@ -37,6 +37,18 @@ describe("NoteFiles", () => {
       expect(panel(path)).toBe("# Hi");
    });
 
+   it("makes and copies html files as .html, notes as .md", async () => {
+      const html = await notes.create("<p>Robin</p>", undefined, "html");
+      expect(html).toMatch(/^canvas\/html-[a-z0-9]+\.html$/);
+      const copy = await notes.copy(html);
+      expect(copy).toMatch(/\.html$/);
+      expect(copy).not.toBe(html);
+      expect(panel(copy)).toBe("<p>Robin</p>");
+      const md = await notes.copy(await notes.create("# Wren"));
+      expect(md).toMatch(/^canvas\/note-[a-z0-9]+\.md$/);
+      expect(panel(md)).toBe("# Wren");
+   });
+
    it("writes the user's edits after a pause, as one write", async () => {
       const path = await notes.create("");
       const before = writes();

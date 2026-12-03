@@ -99,6 +99,7 @@ const table: Record<Command["type"], () => Command> = {
       name: "n.md",
       content: "x",
    }),
+   OpenPanelSource: () => ({ type: "OpenPanelSource", session_id: S, name: "n.md" }),
    GetAppSetting: () => ({ type: "GetAppSetting", key: "appearance" }),
    SetAppSetting: () => ({ type: "SetAppSetting", key: "appearance", value: {} }),
    ClaimFrontendRequest: () => ({ type: "ClaimFrontendRequest", session_id: S, request_id: "r" }),

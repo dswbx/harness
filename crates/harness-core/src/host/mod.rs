@@ -518,6 +518,7 @@ impl Harness {
             Command::SetInstructions { scope, text } => self.cmd_set_instructions(scope, text),
             Command::MoveInstructions { from, to } => self.cmd_move_instructions(from, to),
             Command::OpenInEditor { session_id, path, line } => self.cmd_open_in_editor(session_id, path, line).await,
+            Command::OpenPanelSource { session_id, name } => self.cmd_open_panel_source(session_id, name).await,
             Command::ExportPlan { session_id, name, markdown, open_in_editor } => self.cmd_export_plan(session_id, name, markdown, open_in_editor).await,
             Command::ListSessionFiles { session_id } => self.cmd_list_session_files(session_id).await,
             Command::ReadSessionFile { session_id, path, start, end } => self.cmd_read_session_file(session_id, path, start, end).await,

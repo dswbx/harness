@@ -40,6 +40,9 @@ type CanvasApi = Pick<
    | "panelSourceRead"
    | "panelSourceWrite"
    | "panelSourceChanged"
+   | "patchState"
+   | "prompt"
+   | "openPanelSource"
    | "terminalOpen"
    | "terminalClose"
    | "terminalList"
@@ -138,8 +141,13 @@ export class CanvasStore {
    private readonly agentListeners = new Set<(g: AgentGroup) => void>();
    /** The absolute path of `frontend/`, known after the first read. */
    private dir: string | null = null;
-   /** The Markdown files of the board's notes (in `panels/`). */
+   /** The files of the board's notes and html elements (in `panels/`). */
    readonly notes: NoteFiles;
+   /** The Session State (ADR 0015) as the chats' fold last saw it: what html frames get. */
+   private state: unknown = null;
+   private readonly stateListeners = new Set<() => void>();
+   /** Script errors of html elements' frames, by element id (`canvas_get` gives them). */
+   private readonly frameErrors = new Map<string, string[]>();
 
    constructor(
       /** The Session: also what terminal elements attach with. */
@@ -335,6 +343,33 @@ export class CanvasStore {
    addFiles(files: AttachmentInput[]): Promise<AddedFile[]> {
       return this.api.frontendAddFiles(FILES_DIR, files);
    }
+
+   readonly subscribeState = (l: () => void) => {
+      this.stateListeners.add(l);
+      return () => void this.stateListeners.delete(l);
+   };
+
+   readonly sessionState = () => this.state;
+
+   setSessionState(state: unknown) {
+      if (state === this.state) return;
+      this.state = state;
+      for (const l of this.stateListeners) l();
+   }
+
+   /** Notes a script error of an html element's frame (at most 5 different ones per element). */
+   reportFrameError(id: string, message: string) {
+      const list = this.frameErrors.get(id) ?? [];
+      if (list.includes(message) || list.length >= 5) return;
+      this.frameErrors.set(id, [...list, message]);
+   }
+
+   /** The html element's content changed: its old errors are gone. */
+   clearFrameErrors(id: string) {
+      this.frameErrors.delete(id);
+   }
+
+   frameErrorsOf = (id: string): readonly string[] | undefined => this.frameErrors.get(id);
 
    /**
     * The preview of a web page for a link element; its image is copied next to the board's files

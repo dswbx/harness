@@ -1,6 +1,7 @@
 import {
    ArrowDownToLine,
    ArrowUpToLine,
+   Code,
    Copy,
    ExternalLink,
    FolderSearch,
@@ -9,6 +10,7 @@ import {
    PanelTop,
    RefreshCw,
    RotateCcw,
+   Square,
    Trash,
 } from "lucide-react";
 import type { Board } from "../board/board";
@@ -65,6 +67,53 @@ export const ELEMENT_MENU: MenuEntry[] = [
       icon: FolderSearch,
       when: (b) => !!b.selectedFile(),
       run: onFile((b, id) => b.revealFile(id)),
+   },
+   {
+      id: "frame-none",
+      group: "embed",
+      label: "No background",
+      icon: Square,
+      when: (b) => {
+         const el = b.selectedEmbed();
+         return !!el && (el.frame ?? "card") === "card";
+      },
+      run: (b) => {
+         const el = b.selectedEmbed();
+         if (el) b.setFrame(el.id, "none");
+      },
+   },
+   {
+      id: "frame-card",
+      group: "embed",
+      label: "Card background",
+      icon: PanelTop,
+      when: (b) => b.selectedEmbed()?.frame === "none",
+      run: (b) => {
+         const el = b.selectedEmbed();
+         if (el) b.setFrame(el.id, "card");
+      },
+   },
+   {
+      id: "open-source",
+      group: "embed",
+      label: "Open source",
+      icon: Code,
+      when: (b) => !!b.selectedEmbed(),
+      run: (b) => {
+         const el = b.selectedEmbed();
+         if (el) b.openSource(el.id);
+      },
+   },
+   {
+      id: "reload-frame",
+      group: "embed",
+      label: "Reload",
+      icon: RefreshCw,
+      when: (b) => b.selectedEmbed()?.type === "html",
+      run: (b) => {
+         const el = b.selectedEmbed();
+         if (el) b.reloadFrame(el.id);
+      },
    },
    {
       id: "open-link",

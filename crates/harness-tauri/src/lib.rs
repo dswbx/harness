@@ -346,7 +346,7 @@ fn drop_webview(app: &tauri::AppHandle, label: &str) {
     tauri::async_runtime::spawn_blocking(move || dropped.release(&harness));
 }
 
-/// Same as `HTML_CSP` in the Chat Frontend's `htmlBridge.ts`.
+/// Same as `HTML_CSP` in the kit's `htmlFrame/htmlBridge.ts`.
 const FRAME_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'";
 
 /// Loader of an Html frame (ADR 0013 addendum): takes its document from the host and writes it over itself.

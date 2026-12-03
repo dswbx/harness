@@ -15,6 +15,7 @@ type FrontendFiles = Pick<
    | "panelSourceRead"
    | "panelSourceWrite"
    | "panelSourceChanged"
+   | "openPanelSource"
    | "getState"
    | "patchState"
    | "reportFrontendError"
@@ -54,6 +55,8 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
       transport.subscribeApp(
          (e) => e.type === "PanelSourceChanged" && e.session_id === sessionId && onChange(e.name),
       ),
+   openPanelSource: (name) =>
+      run(transport, { type: "OpenPanelSource", session_id: sessionId, name }),
    getState: async () =>
       (await expectResult(transport, { type: "GetState", session_id: sessionId }, "State")).state,
    patchState: (ops) => run(transport, { type: "PatchState", session_id: sessionId, ops }),

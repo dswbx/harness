@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { type Board, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
-import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../doc/look";
+import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
 import type { CanvasElement } from "../doc/schema";
 import { EditableText } from "./EditableText";
@@ -199,15 +199,21 @@ export function FileNode({ data }: NodeProps<FlowNode>) {
 }
 
 /** An element type this version does not know (a newer build wrote it): a labeled box. */
-export function PlaceholderNode({ data }: NodeProps<FlowNode>) {
-   const el = data.el;
-   const name =
-      "name" in el ? el.name : "title" in el ? el.title : "path" in el ? el.path : el.type;
+export function PlaceholderNode({ id, data, selected }: NodeProps<FlowNode>) {
+   const board = useBoard();
+   const { single } = useNodeUi(board, id);
    return (
       <div className="flex h-full w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-2 text-xs text-muted-foreground">
          <HiddenHandle />
          <File className="size-4 shrink-0" />
-         <span className="truncate">{name}</span>
+         <span className="line-clamp-3 text-center break-words">{unknownLabel(data.el.type)}</span>
+         <NodeResizer
+            isVisible={selected && single}
+            minWidth={16}
+            minHeight={16}
+            {...resizeGesture(board)}
+            {...resizerLook}
+         />
       </div>
    );
 }

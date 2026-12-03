@@ -7,6 +7,7 @@ import {
    storedNumber,
 } from "@harness/api";
 import { useCapture } from "@harness/frontend-kit/artifacts";
+import { FillFrame } from "@harness/frontend-kit/htmlFrame";
 import { formatRelativeTime, useNow } from "@harness/frontend-kit/lib";
 import {
    Button,
@@ -40,7 +41,6 @@ import { PanelIcon } from "../renderUi/panelIcon";
 import { RenderUi, type UiEnv } from "../renderUi/RenderUi";
 import { sharedSourceText, useSharedArtifact } from "../renderUi/sharedSource";
 import { sharedNode } from "../renderUi/tools";
-import { FillFrame } from "../renderUi/UiHtml";
 import { ArtifactImage } from "./ArtifactExport";
 import { Source, sessionCount } from "./ArtifactsPanel";
 import type { Artifact } from "./artifacts";

@@ -5,7 +5,7 @@ const TERMINAL_ID = 2;
 
 /**
  * A made-up board for the canvas Frontend's fixture Session (`frontend/canvas.json`): one element of
- * each type, and two pins (one resolved).
+ * each type (two html elements: a card and one with no background), and two pins (one resolved).
  */
 const BOARD = {
    version: 1,
@@ -136,6 +136,32 @@ const BOARD = {
          terminalId: TERMINAL_ID,
       },
       {
+         id: "h1",
+         type: "html",
+         x: 80,
+         y: 640,
+         w: 360,
+         h: 200,
+         style: {},
+         createdAt: 1764000008500,
+         createdBy: "user",
+         path: "canvas/html-distances.html",
+         fit: "height",
+      },
+      {
+         id: "h2",
+         type: "html",
+         x: 500,
+         y: 640,
+         w: 220,
+         h: 120,
+         style: {},
+         createdAt: 1764000008600,
+         createdBy: "user",
+         path: "canvas/html-camp-badge.html",
+         frame: "none",
+      },
+      {
          id: "p1",
          type: "pin",
          x: 280,
@@ -176,6 +202,28 @@ const ROUTE_NOTE = `## Route
 Camp spots: north shore, east bay.
 `;
 
+/** The html element `h1`'s file: a small chart drawn with the board's colors. */
+const DISTANCES_HTML = `<div style="padding: 12px 14px">
+<div style="font-weight: 600; margin-bottom: 8px">Distance per day</div>
+<div id="bars"></div>
+</div>
+<script>
+const days = [["Day 1", 42, "--cv-blue"], ["Day 2", 30, "--cv-green"], ["Day 3", 36, "--cv-orange"]];
+document.getElementById("bars").innerHTML = days.map(([d, km, c]) =>
+  '<div style="display:flex;align-items:center;gap:8px;margin:4px 0">' +
+  '<span style="width:48px;color:var(--muted-foreground)">' + d + '</span>' +
+  '<span style="height:14px;border-radius:4px;width:' + km * 5 + 'px;background:var(' + c + ')"></span>' +
+  '<span>' + km + ' km</span></div>').join("");
+</script>`;
+
+/** The html element `h2`'s file: a badge with no background of its own (`frame: "none"`). */
+const CAMP_BADGE_HTML = `<div style="height: 100vh; display: grid; place-items: center">
+<svg width="200" height="100" viewBox="0 0 200 100">
+<path d="M20 90 L60 20 L100 90 Z" fill="none" stroke="var(--cv-violet)" stroke-width="4"/>
+<text x="112" y="62" fill="var(--foreground)" font-size="20" font-family="sans-serif">Camp</text>
+</svg>
+</div>`;
+
 /** The image `i1`: a made-up sketch, drawn as SVG (the mock has no PNG encoder). */
 const LAKE_SKETCH = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
 <rect width="640" height="400" fill="#bfdbfe"/>
@@ -209,7 +257,14 @@ export function seedCanvas(mock: MockTransport): void {
    s.created_ms = Date.now() - 3 * 3600e3;
    s.updated_ms = Date.now() - 1800e3;
    mock.frontendFiles.set(sid, new Map([["canvas.json", `${JSON.stringify(BOARD, null, 2)}\n`]]));
-   mock.panelFiles.set(sid, new Map([["canvas/note-route.md", ROUTE_NOTE]]));
+   mock.panelFiles.set(
+      sid,
+      new Map([
+         ["canvas/note-route.md", ROUTE_NOTE],
+         ["canvas/html-distances.html", DISTANCES_HTML],
+         ["canvas/html-camp-badge.html", CAMP_BADGE_HTML],
+      ]),
+   );
    mock.addedFiles.set(`${sid}/canvas/files/lake-sketch.png`, {
       mime: "image/svg+xml",
       data: btoa(LAKE_SKETCH),

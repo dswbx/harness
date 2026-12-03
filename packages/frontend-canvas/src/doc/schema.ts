@@ -71,8 +71,27 @@ const arrow = s.object({
    heads: s.string({ enum: ["none", "start", "end", "both"] }),
    label: s.string(),
 });
+/** How a note or html element is drawn: on a card (default) or with no background of its own. */
+export const FRAMES = ["card", "none"] as const;
+const frame = s.string({ enum: FRAMES }).optional();
 /** A Markdown artifact: `path` relative to the Session's `panels/` folder. */
-const note = s.object({ ...base, type: s.literal("note"), path: s.string({ minLength: 1 }) });
+const note = s.object({
+   ...base,
+   type: s.literal("note"),
+   path: s.string({ minLength: 1 }),
+   frame,
+});
+/**
+ * An HTML file in the Session's `panels/` folder (`path` relative to it), shown in a sandboxed frame
+ * like render_ui `Html`. `fit`: `none` (default) keeps `w`×`h`; `height` grows `h` to the content.
+ */
+const html = s.object({
+   ...base,
+   type: s.literal("html"),
+   path: s.string({ minLength: 1 }),
+   frame,
+   fit: s.string({ enum: ["none", "height"] }).optional(),
+});
 /**
  * One of the Session's Terminal tabs. Tabs live while the app runs; `terminalId` 0 (`NO_TERMINAL`)
  * is none: a copy, or a tab of an earlier run of the app. The element then offers a new shell.
@@ -140,6 +159,7 @@ export const ELEMENT_SCHEMAS = {
    text,
    arrow,
    note,
+   html,
    terminal,
    image,
    file,
@@ -153,6 +173,16 @@ type Known<T> = T extends readonly (infer U)[]
    : T extends object
      ? { [K in keyof T as string extends K ? never : K]: Known<T[K]> }
      : T;
+
+/** What an element of a type this build does not know must have: the box fields and a type. */
+export const unknownElementSchema = s.object({
+   id: base.id,
+   type: s.string({ minLength: 1 }),
+   x: num,
+   y: num,
+   w: base.w,
+   h: base.h,
+});
 
 export type ElementType = keyof typeof ELEMENT_SCHEMAS;
 export type ArrowEnd = Known<Static<typeof arrowEnd>>;
@@ -169,6 +199,15 @@ export type CanvasDoc = { version: 1; elements: CanvasElement[] };
 /** The top level, checked before the elements (each by its own type, for clear errors). */
 export const docSchema = s.object({ version: s.literal(1), elements: s.array(s.object({})) });
 
+/**
+ * An element of a type this build does not know (a newer build wrote it). Parse keeps it with all
+ * its fields; only `id`, `type`, `x`, `y`, `w`, `h` are checked. The View draws a placeholder, and
+ * it can be moved, resized and deleted, nothing else. `CanvasDoc.elements` is typed as
+ * `CanvasElement[]` and may hold one at runtime: code that reads a type-specific field narrows by
+ * `type` (an unknown type never matches), and code that must treat it apart uses this check.
+ * It may lack `style`, `createdAt` and `createdBy`.
+ */
+export const isUnknownElement = (e: { type: string }) => !Object.hasOwn(ELEMENT_SCHEMAS, e.type);
 export const isArrow = (e: CanvasElement): e is ArrowElement => e.type === "arrow";
 export const isBound = (end: ArrowEnd | PinAnchor): end is { element: string } => "element" in end;
 

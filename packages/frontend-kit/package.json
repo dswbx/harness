@@ -8,6 +8,7 @@
       "./changes": "./src/changes/index.ts",
       "./conversation": "./src/conversation/index.ts",
       "./files": "./src/files/index.ts",
+      "./htmlFrame": "./src/htmlFrame/index.ts",
       "./lib": "./src/lib/index.ts",
       "./markdown": "./src/markdown/index.ts",
       "./plan": "./src/plan/index.ts",

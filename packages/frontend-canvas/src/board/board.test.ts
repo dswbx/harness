@@ -125,6 +125,40 @@ describe("Board", () => {
       expect((els()[1] as typeof copy).path).not.toBe(path);
    });
 
+   it("a duplicated html element gets its own .html file; frame and fit height change it", async () => {
+      const path = await store.notes.create("<p>Lantern</p>", undefined, "html");
+      const html: CanvasElement = {
+         ...makeNote(path, { x: 0, y: 0 }),
+         type: "html",
+         path,
+         fit: "height",
+      } as CanvasElement;
+      add(html);
+      board.select([html.id]);
+      expect(board.selectedEmbed()?.id).toBe(html.id);
+      board.duplicate();
+      await vi.waitFor(() => expect(els()).toHaveLength(2));
+      const copy = els()[1] as Extract<CanvasElement, { type: "html" }>;
+      expect(copy.path).toMatch(/\.html$/);
+      expect(copy.path).not.toBe(path);
+      await store.notes.load([copy.path]);
+      expect(store.notes.text(copy.path)).toBe("<p>Lantern</p>");
+
+      board.setFrame(html.id, "none");
+      expect(els()[0]).toMatchObject({ frame: "none" });
+      board.undo();
+      expect(els()[0]).not.toHaveProperty("frame");
+
+      // The frame's height, not an undo step; only with fit height.
+      const undoable = store.getSnapshot().canUndo;
+      board.fitHeight(html.id, 512.4);
+      expect(els()[0]).toMatchObject({ h: 512 });
+      expect(store.getSnapshot().canUndo).toBe(undoable);
+      board.apply([{ op: "update", id: copy.id, patch: { fit: "none" } }]);
+      board.fitHeight(copy.id, 90);
+      expect(els()[1]).toMatchObject({ h: copy.h });
+   });
+
    it("delete and reorder act on the selection", () => {
       const ids = ["a", "b", "c"].map(() => makeShape("rect", box, DEFAULT_STYLE));
       for (const el of ids) add(el);

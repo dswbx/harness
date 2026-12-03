@@ -36,6 +36,7 @@ export function elementText(el: CanvasElement): string {
       case "text":
          return el.text;
       case "note":
+      case "html":
       case "image":
          return baseName(el.path);
       case "file":
@@ -46,6 +47,9 @@ export function elementText(el: CanvasElement): string {
          return `Terminal ${el.terminalId}`;
       case "link":
          return el.preview?.title || linkLabel(el.url);
+      default:
+         // An element of an unknown type (a newer build wrote it).
+         return "";
    }
 }
 
@@ -88,7 +92,7 @@ export function elementLines(doc: CanvasDoc, el: CanvasElement, tag?: string): s
    if (el.type === "text" || el.type === "rect" || el.type === "ellipse" || el.type === "arrow")
       lines.push(`- ${el.type === "text" ? "Text" : "Label"}: ${quoted(text)}`);
    else if (text) lines.push(`- Name: ${quoted(text)}`);
-   if (el.type === "note" || el.type === "image" || el.type === "file")
+   if (el.type === "note" || el.type === "html" || el.type === "image" || el.type === "file")
       lines.push(`- Path: \`${el.path}\``);
    if (el.type === "link") lines.push(`- URL: ${el.url}`);
    lines.push(`- Bounds: ${areaText(boxOf(el))}`);

@@ -1,0 +1,45 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "n1",
+         "type": "note",
+         "x": 80,
+         "y": 80,
+         "w": 320,
+         "h": 220,
+         "style": {},
+         "createdAt": 1765000000000,
+         "createdBy": "user",
+         "path": "canvas/note-bird-list.md",
+         "frame": "none"
+      },
+      {
+         "id": "h1",
+         "type": "html",
+         "x": 460,
+         "y": 80,
+         "w": 400,
+         "h": 300,
+         "style": {},
+         "createdAt": 1765000001000,
+         "createdBy": "thread-main",
+         "path": "canvas/html-feeder-chart.html"
+      },
+      {
+         "id": "h2",
+         "type": "html",
+         "x": 460,
+         "y": 420,
+         "w": 240,
+         "h": 120,
+         "style": {},
+         "createdAt": 1765000002000,
+         "createdBy": "thread-main",
+         "path": "canvas/html-sun-badge.html",
+         "frame": "none",
+         "fit": "height",
+         "measured": { "w": 240, "h": 164 }
+      }
+   ]
+}

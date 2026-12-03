@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import { getSchema } from "../tools";
-import { canvasGet } from "./get";
+import { CONTENT_MAX_CHARS, canvasGet } from "./get";
 
 const base = { style: {}, createdAt: 1, createdBy: "user" };
 const rect = (id: string, x: number, y: number, label = ""): CanvasElement => ({
@@ -146,6 +146,36 @@ describe("canvas_get", () => {
       expect(r.elements).toEqual([{ ...note, absPath: "/s/panels/canvas/note-a.md" }]);
       // Without the text (not read), a note is not found by a query.
       expect(JSON.parse(canvasGet(d, { query: "ferry" })).matched).toBe(0);
+   });
+
+   it("gives html content when asked (cut when long) and its script errors", () => {
+      const html: CanvasElement = {
+         ...base,
+         id: "h",
+         type: "html",
+         x: 0,
+         y: 900,
+         w: 400,
+         h: 300,
+         path: "canvas/html-a.html",
+      };
+      const long = `<p>${"gull ".repeat(CONTENT_MAX_CHARS)}</p>`;
+      const notes = {
+         abs: (p: string) => `/s/panels/${p}`,
+         text: () => long,
+         errors: (id: string) => (id === "h" ? ["TypeError: x is null"] : undefined),
+      };
+      const d = { ...doc, elements: [html] };
+      const r = JSON.parse(canvasGet(d, { content: true }, 100_000, undefined, notes));
+      expect(r.elements[0]).toMatchObject({
+         absPath: "/s/panels/canvas/html-a.html",
+         contentCut: true,
+         errors: ["TypeError: x is null"],
+      });
+      expect(r.elements[0].content).toHaveLength(CONTENT_MAX_CHARS);
+      expect(JSON.parse(canvasGet(d, { query: "gull" }, 100_000, undefined, notes)).matched).toBe(
+         1,
+      );
    });
 
    it("its schema refuses unknown or wrong arguments", () => {

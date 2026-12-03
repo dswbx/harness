@@ -213,6 +213,13 @@ export const frontendFilesHandlers = {
       mock.writePanelFile(cmd.session_id, cmd.name, cmd.content);
       return { type: "FileHash", hash: mockHash(cmd.content) };
    },
+   OpenPanelSource: (mock, cmd) => {
+      if (!mock.editor) throw new CommandError("invalid", "choose an editor in Settings first");
+      const path = `/Users/mock/.harness-dev/sessions/${cmd.session_id}/panels/${cmd.name}`;
+      mock.opened.push({ path, line: null });
+      console.info("[mock] open panel source in editor", mock.editor.type, path);
+      return { type: "Ok" };
+   },
    GetState: (mock, cmd) => {
       return { type: "State", state: mock.states.get(cmd.session_id) ?? {} };
    },

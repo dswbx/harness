@@ -1,11 +1,19 @@
 import { baseName } from "@harness/api";
+import { FillFrame, HtmlFrame } from "@harness/frontend-kit/htmlFrame";
 import { Markdown } from "@harness/frontend-kit/markdown";
-import { File, Image, StickyNote, Terminal } from "lucide-react";
+import { cn } from "@harness/ui";
+import { File, FileCode, Image, StickyNote, Terminal } from "lucide-react";
 import { arrowGeo } from "../doc/geometry";
-import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../doc/look";
+import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
-import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
+import {
+   type ArrowElement,
+   type CanvasDoc,
+   type CanvasElement,
+   isUnknownElement,
+} from "../doc/schema";
 import { FileCard } from "../elements/FileCard";
+import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
 import { LinkCard } from "../elements/LinkCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
@@ -13,7 +21,8 @@ import { boundsOf, touches } from "./area";
 // The board drawn without React Flow, for `canvas_view`: plain HTML and SVG at canvas px, no input,
 // so it renders off screen and needs no measuring. It draws as the View does (`elements/`).
 
-const ICON = { note: StickyNote, terminal: Terminal, image: Image, file: File };
+const ICON = { note: StickyNote, html: FileCode, terminal: Terminal, image: Image, file: File };
+const CARD = "rounded-2xl border bg-card shadow-sm dark:border-card";
 
 function Shape({ el }: { el: Extract<CanvasElement, { type: "rect" | "ellipse" }> }) {
    const st = styleOf(el);
@@ -122,8 +131,15 @@ function Arrow({ doc, el }: { doc: CanvasDoc; el: ArrowElement }) {
 
 function Placeholder({ el }: { el: CanvasElement }) {
    const Icon = ICON[el.type as keyof typeof ICON] ?? File;
-   const name =
-      "name" in el ? el.name : "title" in el ? el.title : "path" in el ? el.path : el.type;
+   const name = isUnknownElement(el)
+      ? unknownLabel(el.type)
+      : "name" in el
+        ? el.name
+        : "title" in el
+          ? el.title
+          : "path" in el
+            ? el.path
+            : el.type;
    return (
       <div className="flex h-full w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-2 text-xs text-muted-foreground">
          <Icon className="size-4 shrink-0" />
@@ -142,13 +158,56 @@ function ImageShot({ el, url }: { el: Extract<CanvasElement, { type: "image" }>;
 function NoteShot({ el, text }: { el: Extract<CanvasElement, { type: "note" }>; text?: string }) {
    if (text === undefined) return <Placeholder el={el} />;
    return (
-      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-card px-3 pt-3 pb-2 shadow-sm dark:border-card">
+      <div
+         className={cn(
+            "flex h-full w-full flex-col overflow-hidden px-3 pt-3 pb-2",
+            el.frame !== "none" && CARD,
+         )}
+      >
          <div className="min-h-0 flex-1 overflow-hidden px-1">
             <Markdown html className="text-sm">
                {text}
             </Markdown>
          </div>
          <div className="truncate px-1 pt-1 text-xs text-muted-foreground">{baseName(el.path)}</div>
+      </div>
+   );
+}
+
+const none = async () => {};
+
+/**
+ * An html element as on the board: its HTML in a live frame (the capture takes the frame's snapshot),
+ * with the Session State; it cannot change the state or send. A box with its path while unread.
+ */
+function HtmlShot({
+   el,
+   text,
+   state,
+   report,
+}: {
+   el: Extract<CanvasElement, { type: "html" }>;
+   text?: string;
+   state: unknown;
+   report?: (message: string) => void;
+}) {
+   if (text === undefined) return <Placeholder el={el} />;
+   const bare = el.frame === "none";
+   return (
+      <div className={cn("relative h-full w-full", !bare && cn("overflow-hidden", CARD))}>
+         <FillFrame.Provider value>
+            <HtmlFrame
+               html={text}
+               state={state}
+               patch={none}
+               send={none}
+               run={none}
+               checkActions={() => NO_ACTIONS}
+               report={report}
+               transparent={bare}
+               vars={CV_VARS}
+            />
+         </FillFrame.Provider>
       </div>
    );
 }
@@ -178,8 +237,9 @@ function PinMark({ box }: { box: Area }) {
 /**
  * `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. `images`:
  * data URLs of the images by path, link cards' stored images too (read before; one missing is drawn
- * as a box with its name, a card without its image). `notes`:
- * the notes' Markdown by path (read before; one missing is drawn as a box with its path).
+ * as a box with its name, a card without its image). `notes`: the text of notes and html elements by
+ * path (read before; one missing is drawn as a box with its path). Html elements run in frames with
+ * `state` (the Session State); their script errors go to `report`.
  */
 export function StaticBoard({
    doc,
@@ -187,12 +247,16 @@ export function StaticBoard({
    zoom,
    images = new Map(),
    notes = new Map(),
+   state = null,
+   report,
 }: {
    doc: CanvasDoc;
    area: Area;
    zoom: number;
    images?: ReadonlyMap<string, string>;
    notes?: ReadonlyMap<string, string | undefined>;
+   state?: unknown;
+   report?: (message: string) => void;
 }) {
    const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
    return (
@@ -234,6 +298,8 @@ export function StaticBoard({
                         <FileCard el={el} />
                      ) : el.type === "note" ? (
                         <NoteShot el={el} text={notes.get(el.path)} />
+                     ) : el.type === "html" ? (
+                        <HtmlShot el={el} text={notes.get(el.path)} state={state} report={report} />
                      ) : el.type === "terminal" ? (
                         <TerminalShot el={el} />
                      ) : el.type === "link" ? (

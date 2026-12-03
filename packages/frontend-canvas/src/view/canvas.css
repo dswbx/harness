@@ -115,6 +115,26 @@
    filter: drop-shadow(0 0 6px color-mix(in oklab, var(--cv-sel) 80%, transparent));
 }
 
+/* A note or html element with no background (`frame: "none"`): a dashed box on hover shows its bounds. */
+.harness-canvas .react-flow__node:not(.selected):hover .cv-bare {
+   outline: 1px dashed color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+   outline-offset: 2px;
+}
+
+/* A note's or html element's file changed from outside (the Agent): a short violet flash. */
+.harness-canvas .cv-changed {
+   animation: cv-changed 0.9s ease-out;
+}
+
+@keyframes cv-changed {
+   from {
+      box-shadow: 0 0 0 2px var(--cv-flash);
+   }
+   to {
+      box-shadow: 0 0 0 2px transparent;
+   }
+}
+
 .harness-canvas .react-flow__edge.selected .react-flow__edge-path,
 .harness-canvas .react-flow__edge:focus .react-flow__edge-path {
    stroke: inherit;

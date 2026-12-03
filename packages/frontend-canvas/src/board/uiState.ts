@@ -44,6 +44,8 @@ export type UiState = {
    unread: Readonly<Record<string, number>>;
    /** Pins whose side chat is resolved (from `SideChats`). */
    resolved: readonly string[];
+   /** How often each html element was reloaded from the menu (a new count loads its frame again). */
+   reloads: Readonly<Record<string, number>>;
    /** Link elements whose page is being read (`Board.fetchPreview`). */
    fetching: readonly string[];
 };
@@ -67,6 +69,7 @@ export class UiStore {
       minimap: false,
       unread: {},
       resolved: [],
+      reloads: {},
       fetching: [],
    };
    private readonly listeners = new Set<() => void>();

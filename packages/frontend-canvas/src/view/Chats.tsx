@@ -2,6 +2,8 @@ import type { SessionApi } from "@harness/api";
 import { FileRefProvider } from "@harness/frontend-kit/files";
 import { PrRefProvider } from "@harness/frontend-kit/prRefs";
 import { useSessionLog } from "@harness/frontend-kit/state";
+import { useEffect } from "react";
+import { useBoard } from "../board/board";
 import { MasterChat } from "../chat/MasterChat";
 import { canvasReducer } from "../chat/reducer";
 import { SideChats } from "../side/SideChats";
@@ -23,6 +25,9 @@ export function Chats(props: { api: SessionApi; onRightInset: (px: number) => vo
 function ChatsBody({ api, onRightInset }: { api: SessionApi; onRightInset: (px: number) => void }) {
    // `inert`: a cached fold not confirmed whole yet can be behind the log (`useSessionLog`).
    const { state, inert } = useSessionLog(api, canvasReducer);
+   // Html elements' frames show the Session State: the same fold gives it.
+   const store = useBoard().store;
+   useEffect(() => store.setSessionState(state.uiState), [store, state.uiState]);
    return (
       <>
          <SideChats api={api} state={state} inert={inert} />
