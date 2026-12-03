@@ -26,7 +26,6 @@ type Latest = { turns: PreviewTurn[] } | { error: string } | null;
 
 /**
  * The Session's last Turns of the Main Thread, so a title hit or a recent Session still shows what it is about.
- * With a query, a note says no message matched (a message hit is its own row).
  */
 function LatestTurns({ session, ctx }: { session: SessionSummary; ctx: RowContext }) {
    const [state, setState] = useState<Latest>(null);
@@ -42,10 +41,9 @@ function LatestTurns({ session, ctx }: { session: SessionSummary; ctx: RowContex
          live = false;
       };
    }, [ctx.client, session.id]);
-   const label = ctx.query.trim() ? "No message matches · latest messages" : "Latest messages";
    return (
       <div className="flex flex-col gap-2">
-         <h4 className="text-xs font-medium text-muted-foreground">{label}</h4>
+         <h4 className="text-xs font-medium text-muted-foreground">Latest messages</h4>
          {state === null && <p className="text-sm text-muted-foreground">Loading…</p>}
          {state && "error" in state && (
             <p className="text-sm text-destructive">Could not read the log: {state.error}</p>

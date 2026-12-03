@@ -1,20 +1,18 @@
 import { baseName, formatAge, type HarnessClient, type SessionSummary } from "@harness/api";
 import { Badge, CommandItem, cn } from "@harness/ui";
 import {
-   Activity,
    AppWindow,
    Bot,
    FileText,
-   LayoutTemplate,
    type LucideIcon,
    MessageSquare,
    PanelRight,
-   Shapes,
    Share2,
    SquareCheck,
    SquareTerminal,
    User,
 } from "lucide-react";
+import { frontendIcon } from "../composer/FrontendField";
 import { branchOf } from "../sessions/sessionGroups";
 import { focusLine, Highlighted } from "./highlight";
 import type { HitKind, OverlayHit, OverlayItem } from "./types";
@@ -55,14 +53,9 @@ const HIT_ICON: Record<HitKind, LucideIcon> = {
    app: AppWindow,
 };
 
-/** A Session's icon: the Frontend it uses (chat, canvas…). Unknown Frontends get a generic one. */
-const FRONTEND_ICON: Record<string, LucideIcon> = {
-   chat: MessageSquare,
-   canvas: Shapes,
-   inspector: Activity,
-};
+/** A Session's icon: the icon of its Frontend, the same as in the New Session dialog. */
 export const sessionIcon = (s: Pick<SessionSummary, "frontend_id">): LucideIcon =>
-   FRONTEND_ICON[s.frontend_id] ?? LayoutTemplate;
+   frontendIcon(s.frontend_id);
 
 /** The type icon in a rounded box, with the Session's status dot on its corner. */
 function TypeIcon({ icon: Icon, tone }: { icon: LucideIcon; tone?: Tone }) {
