@@ -180,7 +180,7 @@ function Behavior(props: Props & { onUpdate(): void }) {
          registerPromptKeys(editor, () => p.current),
       ];
       return () => offs.forEach((off) => off());
-   }, [editor]);
+   }, [editor, transformers]);
 
    return null;
 }
