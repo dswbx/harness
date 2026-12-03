@@ -13,6 +13,7 @@ import type {
    GitStatus,
    KnownRepo,
    LineComment,
+   LinkPreview,
    LogPage,
    Note,
    PrInfo,
@@ -249,6 +250,15 @@ export interface SessionApi {
    frontendAddFiles(dir: string, files: AttachmentInput[]): Promise<AddedFile[]>;
    /** Opens a file `frontendAddFiles` added (`path` relative to `frontend/`) in its default app. */
    frontendOpenFile(path: string): Promise<void>;
+   /**
+    * The preview of a web page: its Open Graph tags, else its title, description and icon (cached
+    * in the core for an hour; `fresh` reads the page again). With `imageDir`, the preview image is
+    * also copied into `frontend/<imageDir>/` (`image_file`; null when it could not be read).
+    */
+   frontendLinkPreview(
+      url: string,
+      opts?: { fresh?: boolean; imageDir?: string },
+   ): Promise<LinkPreview>;
    /** For an AuthRequired method of kind "agent": the Agent runs its own sign-in (often a browser). */
    authenticate(methodId: string): Promise<void>;
    /** For an AuthRequired method of kind "terminal": opens Terminal.app running the Agent's login (the fallback to `authInTerminal`). */

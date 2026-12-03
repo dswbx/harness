@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFinderKey, isTyping, shortcutFor } from "./keys";
+import { hasTextSelection, isFinderKey, isTyping, shortcutFor } from "./keys";
 
 type Key = Parameters<typeof shortcutFor>[0];
 const key = (k: string, o: Partial<Key> = {}): Key => ({
@@ -118,5 +118,15 @@ describe("isFinderKey", () => {
 
    it("is not a board shortcut", () => {
       expect(shortcutFor(key("f", { code: "KeyF", metaKey: true }), false)).toBeNull();
+   });
+});
+
+describe("hasTextSelection", () => {
+   const sel = (isCollapsed: boolean, text: string) => ({ isCollapsed, toString: () => text });
+   it("is true for selected text, false for none or whitespace", () => {
+      expect(hasTextSelection(sel(false, "UTC+10:30"))).toBe(true);
+      expect(hasTextSelection(sel(true, ""))).toBe(false);
+      expect(hasTextSelection(sel(false, "  \n"))).toBe(false);
+      expect(hasTextSelection(null)).toBe(false);
    });
 });

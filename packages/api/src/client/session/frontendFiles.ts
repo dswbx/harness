@@ -11,6 +11,7 @@ type FrontendFiles = Pick<
    | "frontendList"
    | "frontendAddFiles"
    | "frontendOpenFile"
+   | "frontendLinkPreview"
    | "panelSourceRead"
    | "panelSourceWrite"
    | "panelSourceChanged"
@@ -110,6 +111,20 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
       ).files,
    frontendOpenFile: (path) =>
       run(transport, { type: "FrontendOpenFile", session_id: sessionId, path }),
+   frontendLinkPreview: async (url, opts = {}) =>
+      (
+         await expectResult(
+            transport,
+            {
+               type: "FrontendLinkPreview",
+               session_id: sessionId,
+               url,
+               fresh: opts.fresh ?? false,
+               image_dir: opts.imageDir ?? null,
+            },
+            "LinkPreview",
+         )
+      ).preview,
    frontendList: async (dir) =>
       (await expectResult(transport, { type: "FrontendList", session_id: sessionId, dir }, "Files"))
          .files,

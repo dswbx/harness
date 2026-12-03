@@ -11,6 +11,7 @@ import { $createCodeNode } from "@lexical/code";
 import { createHeadlessEditor } from "@lexical/headless";
 import { $convertFromMarkdownString } from "@lexical/markdown";
 import {
+   $addUpdateTag,
    $createNodeSelection,
    $createParagraphNode,
    $createTextNode,
@@ -21,11 +22,15 @@ import {
    $setSelection,
    type ElementNode,
    type LexicalEditor,
+   PASTE_TAG,
    type ParagraphNode,
 } from "lexical";
 import { describe, expect, it } from "vitest";
+import { LinkChipNode } from "../links/LinkChipNode";
+import { registerLinkChips } from "../links/promptLinks";
 import {
    $exportMarkdown,
+   $insertPlainText,
    PROMPT_NODES,
    PROMPT_TRANSFORMERS,
    restoreSnapshot,
@@ -121,6 +126,59 @@ describe("PrRefNode", () => {
          "see supabase/spark#17, and `dswbx/harness#2`\n\n```\nsupabase/spark#3\n```",
       );
    });
+   it("a chip of a PR URL exports that exact URL (it may point inside the PR)", () => {
+      const url = "https://github.com/supabase/spark/pull/17/commits/4459fa2c0ffee";
+      const ed = newEditor();
+      run(ed, () =>
+         $getRoot().append(
+            $createParagraphNode().append(
+               $createTextNode("see "),
+               $createPrRefNode(k(spark, 17), url, url),
+            ),
+         ),
+      );
+      expect(mdOf(ed)).toBe(`see ${url}`);
+      const snap = snapshot(ed);
+      run(ed, () => void $getRoot().clear().append($createParagraphNode()));
+      restoreSnapshot(ed, snap);
+      expect(mdOf(ed)).toBe(`see ${url}`);
+   });
+   it("loads a draft written before chips kept URLs (no `url`): exports the qualified ref", () => {
+      const ed = newEditor();
+      const old = {
+         root: {
+            type: "root",
+            version: 1,
+            direction: null,
+            format: "",
+            indent: 0,
+            children: [
+               {
+                  type: "paragraph",
+                  version: 1,
+                  direction: null,
+                  format: "",
+                  indent: 0,
+                  textFormat: 0,
+                  textStyle: "",
+                  children: [
+                     {
+                        type: "pr-ref",
+                        version: 1,
+                        owner: "supabase",
+                        repo: "spark",
+                        number: 17,
+                        typed: "https://github.com/supabase/spark/pull/17",
+                     },
+                  ],
+               },
+            ],
+         },
+      };
+      expect(restoreSnapshot(ed, old as never)).toBe(true);
+      expect(shape(ed)).toEqual(["[https://github.com/supabase/spark/pull/17]"]);
+      expect(mdOf(ed)).toBe("supabase/spark#17");
+   });
    it("plain text import (setText) chips every qualified ref, not `#N` or `a/b#3x`", () => {
       const ed = newEditor();
       run(ed, () => {
@@ -197,6 +255,14 @@ describe("autoChips", () => {
       expect(at("see #23 ")).toBeNull();
       expect(at("see harness#23")).toBeNull();
       expect(at("harness#23x ")).toBeNull();
+   });
+   it("a typed PR URL ends only at whitespace or a closing bracket, after any punctuation", () => {
+      const url = "https://github.com/supabase/spark/pull/9";
+      expect(at(`${url}.`)).toBeNull();
+      expect(at(`${url}?`)).toBeNull();
+      expect(autoChips(`${url}. `, url.length + 1, url.length + 2, ctx)[0]?.raw).toBe(url);
+      expect(at(`(${url})`)?.raw).toBe(url);
+      expect(at("spark#17.")?.key).toEqual(k(spark, 17));
    });
    it("every ref whose boundary lies in the typed range, none before it", () => {
       const t = "spark#1 spark#2 #3 spark#4 x";
@@ -312,6 +378,76 @@ describe("auto-chip", () => {
       await flush();
       expect(shape(ed)).toEqual(["see [harness#23] and [spark#17], ok"]);
       expect(mdOf(ed)).toBe("see dswbx/harness#23 and supabase/spark#17, ok");
+   });
+   it("a PR URL chips with its exact URL; a missing PR's URL becomes a link chip", async () => {
+      const url = "https://github.com/supabase/spark/pull/17/files";
+      const a = setup(`see ${url}`);
+      a.type(" ");
+      a.settle(k(spark, 17), found(k(spark, 17)));
+      await flush();
+      expect(shape(a.ed)).toEqual([`see [${url}] `]);
+      expect(mdOf(a.ed)).toBe(`see ${url} `);
+      const b = setup(url);
+      b.type(".");
+      expect(b.requested).toEqual([]);
+      b.type(" ");
+      b.settle(k(spark, 17), { status: "missing" });
+      await flush();
+      expect(mdOf(b.ed)).toBe(`${url}. `);
+      expect(
+         b.ed.getEditorState().read(() => $nodesOfType(LinkChipNode).map((n) => n.getURL())),
+      ).toEqual([url]);
+   });
+   it("a PR URL typed one character at a time becomes a PR chip with its exact URL, never a link chip early", async () => {
+      const url = "https://github.com/supabase/spark/pull/17/commits/4459fa2c0ffee";
+      const ed = newEditor();
+      const s = fakeStore();
+      registerAutoChip(ed, () => ({ ctx, store: s.store }));
+      registerLinkChips(ed, () => true);
+      run(ed, () => {
+         const t = $createTextNode("");
+         $getRoot().append($createParagraphNode().append(t));
+         t.select(0, 0);
+      });
+      for (const c of `see ${url} `) {
+         run(ed, () => void $getSelection()!.insertText(c));
+         await flush();
+      }
+      expect(s.requested).toEqual(["supabase/spark#17"]);
+      expect(ed.getEditorState().read(() => $nodesOfType(LinkChipNode).length)).toBe(0);
+      s.settle(k(spark, 17), found(k(spark, 17)));
+      await flush();
+      expect(shape(ed)).toEqual([`see [${url}] `]);
+      expect(mdOf(ed)).toBe(`see ${url} `);
+   });
+   it("a pasted PR URL chips without a boundary after it", async () => {
+      const url = "https://github.com/supabase/spark/pull/17";
+      const { ed, settle } = setup("see ");
+      run(ed, () => {
+         $addUpdateTag(PASTE_TAG);
+         $getSelection()!.insertText(url);
+      });
+      settle(k(spark, 17), found(k(spark, 17)));
+      await flush();
+      expect(shape(ed)).toEqual([`see [${url}]`]);
+   });
+   it("a multi-line paste chips refs and PR URLs on every line; a missing PR's URL is a link chip", async () => {
+      const url = "https://github.com/supabase/spark/pull/17";
+      const gone = "https://github.com/dswbx/harness/pull/99";
+      const { ed, settle } = setup("see ");
+      run(ed, () => {
+         $addUpdateTag(PASTE_TAG);
+         $insertPlainText(`harness#23 and\n${url}\n${gone} end`);
+      });
+      settle(k(harness, 23), found(k(harness, 23)));
+      settle(k(spark, 17), found(k(spark, 17)));
+      settle(k(harness, 99), { status: "missing" });
+      await flush();
+      expect(shape(ed)).toEqual(["see [harness#23] and", `[${url}]`, `${gone} end`]);
+      expect(
+         ed.getEditorState().read(() => $nodesOfType(LinkChipNode).map((n) => n.getURL())),
+      ).toEqual([gone]);
+      expect(mdOf(ed)).toBe(`see dswbx/harness#23 and\n${url}\n${gone} end`);
    });
    it("a bare #N stays text; the # menu picks those", () => {
       const { requested, type, ed } = setup("see #23");

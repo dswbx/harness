@@ -161,8 +161,12 @@ The board of a canvas Session: one JSON file, `frontend/canvas.json` in the Sess
 _Avoid_: board file, canvas state, scene
 
 **Element**:
-One item on a canvas board: a shape, text, arrow, note, html, terminal, image, file or Pin (ADR 0033).
+One item on a canvas board: a shape, text, arrow, note, html, terminal, image, file, link or Pin (ADR 0033).
 _Avoid_: shape (for all kinds), node, object, item
+
+**Link Preview**:
+What a web page says about itself (title, description, site name, image, icon), read by the core from the page's Open Graph tags (else its `<title>`, meta description and icon) with `FrontendLinkPreview`. A canvas `link` element keeps a copy, so its card shows offline (ADR 0036).
+_Avoid_: unfurl, embed, OG data
 
 **Pin**:
 The place of a Side Thread on a canvas board: an Element tied to another Element, a point or an area, which opens that Side Thread. It is made when the first message starts the Side Thread (ADR 0033).

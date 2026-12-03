@@ -17,6 +17,7 @@ import {
    FileCode,
    FileText,
    Image,
+   Link2,
    MessageCircle,
    Search,
    Square,
@@ -61,6 +62,7 @@ const ICON: Record<CanvasElement["type"], typeof Square> = {
    terminal: SquareTerminal,
    image: Image,
    file: File,
+   link: Link2,
    pin: MessageCircle,
 };
 

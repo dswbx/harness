@@ -27,6 +27,7 @@ import {
    $indentListItems,
    $insertPlainText,
    $quoteBreak,
+   DOCUMENT_TRANSFORMERS,
    type EnterCtx,
    enterAction,
    fenceLanguage,
@@ -587,5 +588,30 @@ describe("code block escape", () => {
       expect(ed.getEditorState().read(() => $isParagraphNode($getRoot().getFirstChild()))).toBe(
          true,
       );
+   });
+});
+
+describe("headings (a note: DOCUMENT_TRANSFORMERS)", () => {
+   const editor = () =>
+      createHeadlessEditor({
+         nodes: PROMPT_NODES,
+         onError: (e) => {
+            throw e;
+         },
+      });
+   const load = (md: string) => {
+      const ed = editor();
+      ed.update(() => $importMarkdown(md, DOCUMENT_TRANSFORMERS), { discrete: true });
+      return ed;
+   };
+   const save = (ed: LexicalEditor) =>
+      ed.getEditorState().read(() => $exportMarkdown(DOCUMENT_TRANSFORMERS));
+   it.each(["## Route\n\n- Day 1\n- Day 2", "# Title\n\ntext", "### a\n\nb\nc"])(
+      "%j comes back as written",
+      (md) => expect(save(load(md))).toBe(md),
+   );
+   it("reads `# ` as a heading", () => {
+      const ed = load("## Route\n\ntext");
+      expect(ed.getEditorState().read(() => $getRoot().getFirstChild()?.getType())).toBe("heading");
    });
 });

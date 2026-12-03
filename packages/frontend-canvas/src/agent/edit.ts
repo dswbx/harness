@@ -38,6 +38,8 @@ const TYPE_FIELDS: Record<string, string[]> = {
    note: ["frame", "markdown"],
    html: ["frame", "fit", "html"],
    terminal: [],
+   // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
+   image: [],
 };
 /** Fields that are a file's text, not the element's: written to the file. */
 const CONTENT = ["markdown", "html"];

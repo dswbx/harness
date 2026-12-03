@@ -5,6 +5,7 @@ import {
    Copy,
    ExternalLink,
    FolderSearch,
+   Link2,
    MessageCirclePlus,
    PanelTop,
    RefreshCw,
@@ -28,6 +29,12 @@ export type MenuEntry = {
    /** Shown only when this is true for the selection (default: always). */
    when?: (board: Board) => boolean;
    run: (board: Board) => void;
+};
+
+/** Runs `fn` with the link selected alone. */
+const onLink = (fn: (b: Board, id: string) => void) => (b: Board) => {
+   const el = b.selectedLink();
+   if (el) fn(b, el.id);
 };
 
 /** Runs `fn` with the file or image selected alone. */
@@ -107,6 +114,38 @@ export const ELEMENT_MENU: MenuEntry[] = [
          const el = b.selectedEmbed();
          if (el) b.reloadFrame(el.id);
       },
+   },
+   {
+      id: "open-link",
+      group: "link",
+      label: "Open link",
+      icon: ExternalLink,
+      when: (b) => !!b.selectedLink(),
+      run: onLink((b, id) => b.openLink(id)),
+   },
+   {
+      id: "show-as-card",
+      group: "link",
+      label: "Show as card",
+      icon: PanelTop,
+      when: (b) => b.selectedLink()?.display === "link",
+      run: onLink((b, id) => b.setLinkDisplay(id, "card")),
+   },
+   {
+      id: "show-as-link",
+      group: "link",
+      label: "Show as link",
+      icon: Link2,
+      when: (b) => b.selectedLink()?.display === "card",
+      run: onLink((b, id) => b.setLinkDisplay(id, "link")),
+   },
+   {
+      id: "refresh-preview",
+      group: "link",
+      label: "Refresh preview",
+      icon: RefreshCw,
+      when: (b) => !!b.selectedLink(),
+      run: onLink((b, id) => void b.fetchPreview(id, true)),
    },
    {
       id: "restart-shell",

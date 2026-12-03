@@ -427,6 +427,21 @@ pub enum Command {
         session_id: SessionId,
         path: String,
     },
+    /// The preview of a web page (`LinkPreview`, ADR 0036): its Open Graph tags, else its title,
+    /// description and icon. Reads the first 512 KB of the page, https only (an `http://` URL is
+    /// tried as `https://`), public hosts only (never this machine or a private network). Kept in
+    /// memory for an hour; `fresh` reads the page again. With `image_dir`, the preview image (PNG,
+    /// JPEG, GIF or WebP, up to 5 MB) is also copied into `frontend/<image_dir>/`, named by its
+    /// content (the same image is stored once; `LinkPreview::image_file`); an image that cannot be
+    /// read or stored leaves it null and is no error.
+    FrontendLinkPreview {
+        session_id: SessionId,
+        url: String,
+        #[serde(default)]
+        fresh: bool,
+        #[serde(default)]
+        image_dir: Option<String>,
+    },
     /// Files under `dir` (recursive, relative to `frontend/`).
     FrontendList {
         session_id: SessionId,

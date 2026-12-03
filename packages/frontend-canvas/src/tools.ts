@@ -127,7 +127,7 @@ export const frontendTools: {
          "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
          COLORS.map((c) => `--cv-${c}`).join(", ") +
          "), so it fits light and dark mode. " +
-         "update: set markdown (a note) or html (an html element) to replace the file's text; or change it with your file tools. Notes, html elements and terminals take x, y, w, h in update. " +
+         "update: set markdown (a note) or html (an html element) to replace the file's text; or change it with your file tools. Notes, html elements, terminals and images take x, y, w, h in update (keep an image's naturalW:naturalH ratio unless asked). " +
          'An arrow end is {"element": id or ref} (follows that element) or {"x", "y"}. ' +
          'update: {"op": "update", "id", "set": {fields}} (style merges; to move an arrow use move). move: {"op": "move", "ids", "dx", "dy"} (by an offset). ' +
          'connect: {"op": "connect", "id": arrow, "from"?, "to"?}. delete: {"op": "delete", "ids"}. reorder: {"op": "reorder", "ids", "to": "front"|"back"|index}. ' +

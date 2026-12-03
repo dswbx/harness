@@ -1,7 +1,9 @@
 import { $createCodeNode, $isCodeNode } from "@lexical/code";
+import { $toggleLink } from "@lexical/link";
 import { $isListItemNode } from "@lexical/list";
 import { $isQuoteNode } from "@lexical/rich-text";
 import {
+   $addUpdateTag,
    $getSelection,
    $isParagraphNode,
    $isRangeSelection,
@@ -22,6 +24,7 @@ import {
    type LexicalNode,
    OUTDENT_CONTENT_COMMAND,
    PASTE_COMMAND,
+   PASTE_TAG,
 } from "lexical";
 import { $unchip } from "../../prRefs/promptPrRefs";
 import {
@@ -75,7 +78,7 @@ export function registerPromptKeys(
       return true;
    };
    const offs = [
-      // Backspace/Delete next to a chip (or on a selected one) turns it back into the text the user typed.
+      // Backspace/Delete next to a chip (or on a selected one) turns it back into the text the user typed (a link chip: its URL).
       ...(
          [
             [KEY_BACKSPACE_COMMAND, "backward"],
@@ -191,6 +194,15 @@ export function registerPromptKeys(
             const sel = $getSelection();
             if (!t || !$isRangeSelection(sel)) return false;
             e.preventDefault();
+            // A URL pasted over selected text links that text (the text stays). Over a URL it replaces it.
+            const url = linkTarget(t);
+            const picked = sel.getTextContent();
+            if (url && picked.trim() && !linkTarget(picked) && !$inCodeBlock(sel)) {
+               $toggleLink(url);
+               return true;
+            }
+            // Pasted refs and URLs become chips (`registerAutoChip`, `registerLinkChips`).
+            $addUpdateTag(PASTE_TAG);
             if (single) sel.insertText(t.trim().replace(/\s*[\r\n]+\s*/g, " "));
             else $insertPlainText(t);
             return true;
@@ -211,3 +223,12 @@ export function registerPromptKeys(
    ];
    return () => offs.forEach((off) => off());
 }
+
+/** The URL when pasted text is one link target (http(s) or mailto, no spaces), else null. */
+export function linkTarget(text: string): string | null {
+   const t = text.trim();
+   return /^(https?:\/\/|mailto:)\S+$/i.test(t) ? t : null;
+}
+
+const $inCodeBlock = (sel: { getNodes(): LexicalNode[] }) =>
+   sel.getNodes().some((n) => [n, ...n.getParents()].some($isCodeNode));

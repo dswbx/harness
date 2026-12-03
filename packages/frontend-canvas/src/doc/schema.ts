@@ -117,6 +117,32 @@ const file = s.object({
    size: s.number({ minimum: 0 }),
    mime: s.string(),
 });
+/** How a link element shows: a card with the page's preview, or a one-line chip. */
+export const LINK_DISPLAYS = ["card", "link"] as const;
+/**
+ * What the page said when it was last read (`FrontendLinkPreview`), kept so the card shows offline.
+ * `image`: the preview image's web URL; `imagePath`: its copy in the Session (relative to
+ * `frontend/`), shown first. `error`: why the page could not be read (the card then looks like a
+ * link). `fetchedAt`: ms epoch.
+ */
+const linkPreview = s.object({
+   title: s.string().optional(),
+   description: s.string().optional(),
+   siteName: s.string().optional(),
+   image: s.string().optional(),
+   imagePath: s.string({ minLength: 1 }).optional(),
+   favicon: s.string().optional(),
+   error: s.string().optional(),
+   fetchedAt: num,
+});
+/** A web page (http or https). No `preview` yet: it is being read (or never was). */
+const link = s.object({
+   ...base,
+   type: s.literal("link"),
+   url: s.string({ minLength: 1 }),
+   display: s.string({ enum: LINK_DISPLAYS }),
+   preview: linkPreview.optional(),
+});
 /** A side chat's place on the board. */
 const pin = s.object({
    ...base,
@@ -137,6 +163,7 @@ export const ELEMENT_SCHEMAS = {
    terminal,
    image,
    file,
+   link,
    pin,
 };
 
@@ -164,6 +191,9 @@ export type CanvasElement = {
    [K in ElementType]: Known<Static<(typeof ELEMENT_SCHEMAS)[K]>>;
 }[ElementType];
 export type ArrowElement = Extract<CanvasElement, { type: "arrow" }>;
+export type LinkElement = Extract<CanvasElement, { type: "link" }>;
+export type LinkPreviewData = NonNullable<LinkElement["preview"]>;
+export type LinkDisplay = LinkElement["display"];
 export type CanvasDoc = { version: 1; elements: CanvasElement[] };
 
 /** The top level, checked before the elements (each by its own type, for clear errors). */

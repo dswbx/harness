@@ -6,7 +6,7 @@ const noop = () => {};
 
 /**
  * The prompt box's editor as a plain Markdown document (the Frontend's `MarkdownEditor`): Enter makes a new line,
- * no menus. PR chips need a Session, so outside one refs stay text.
+ * `# ` makes a heading, no menus. PR chips need a Session, so outside one refs stay text.
  */
 export function MarkdownEditor({ initial, onChange, placeholder, label }: MarkdownEditorProps) {
    const editor = useRef<PromptEditorHandle>(null);
@@ -29,6 +29,7 @@ export function MarkdownEditor({ initial, onChange, placeholder, label }: Markdo
          label={label}
          placeholder={placeholder ?? ""}
          newlineOnEnter
+         headings
          menuOpen={false}
          onMenuKey={noop}
          onSubmit={noop}

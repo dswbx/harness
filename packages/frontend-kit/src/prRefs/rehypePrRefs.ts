@@ -11,10 +11,11 @@ type Node = {
 /** Where refs stay text: code, links (their text is the link's), headings. */
 const SKIP = new Set(["pre", "code", "a", "h1", "h2", "h3", "h4", "h5", "h6"]);
 
-const chip = (key: string, raw: string): Node => ({
+/** `url`: the ref is a PR URL (maybe into the PR: a commit, a comment); the chip links there. */
+const chip = (key: string, raw: string, url?: string): Node => ({
    type: "element",
    tagName: "span",
-   properties: { dataPrRef: key, dataRaw: raw },
+   properties: { dataPrRef: key, dataRaw: raw, ...(url ? { dataUrl: url } : {}) },
    children: [{ type: "text", value: raw }],
 });
 
@@ -27,7 +28,7 @@ function split(text: string, ctx: PrRefContext): Node[] | null {
       const key = qualify(m, ctx);
       if (!key) continue;
       if (m.start > at) out.push({ type: "text", value: text.slice(at, m.start) });
-      out.push(chip(prKey(key), m.raw));
+      out.push(chip(prKey(key), m.raw, m.url));
       at = m.end;
    }
    if (!out.length) return null;
@@ -54,7 +55,7 @@ export function rehypePrRefs({ ctx }: { ctx?: PrRefContext | null } = {}) {
                      ? c.children[0]!.value
                      : null;
                const key = text == null ? null : linkPrRef(href, text, ctx);
-               return key ? chip(prKey(key), text!) : c;
+               return key ? chip(prKey(key), text!, href) : c;
             }
             if (!SKIP.has(c.tagName!)) walk(c);
             return c;

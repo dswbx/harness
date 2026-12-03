@@ -1,5 +1,6 @@
 import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
+import { linkLabel } from "../doc/link";
 import { anchorBox, pinBox } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 
@@ -24,6 +25,7 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    terminal: "Terminal",
    image: "Image",
    file: "File",
+   link: "Link",
    pin: "Side chat",
 };
 
@@ -48,6 +50,8 @@ function searchText(el: CanvasElement, noteText?: NoteText): string {
          return el.title;
       case "note":
          return noteText?.(el.path) ?? "";
+      case "link":
+         return [el.url, el.preview?.title, el.preview?.siteName].filter(Boolean).join(" ");
       default:
          return "";
    }
@@ -108,6 +112,9 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
          break;
       case "terminal":
          text = `Terminal ${el.terminalId}`;
+         break;
+      case "link":
+         text = el.preview?.title || linkLabel(el.url);
          break;
       default:
          text = searchText(el);

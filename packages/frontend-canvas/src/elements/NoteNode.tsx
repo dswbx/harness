@@ -1,7 +1,7 @@
 import { baseName } from "@harness/api";
 import { Markdown } from "@harness/frontend-kit/markdown";
 import { MarkdownEditor } from "@harness/frontend-kit/prompt";
-import { cn, ScrollArea } from "@harness/ui";
+import { cn, ScrollArea, Tooltip } from "@harness/ui";
 import type { NodeProps } from "@xyflow/react";
 import { useEffect, useRef } from "react";
 import { useBoard } from "../board/board";
@@ -45,35 +45,33 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
          selected={selected}
          frame={el.frame}
          version={note.version}
-         className="group/note px-3 pt-3 pb-2"
+         className="px-3 pt-3 pb-2"
          bodyRef={body}
          bodyClassName={cn(editing && "cursor-text")}
          minWidth={160}
          minHeight={100}
+         coverTip={
+            <>
+               {baseName(el.path)}
+               <span className="text-muted-foreground"> · double-click to edit</span>
+            </>
+         }
          footer={
-            <div
-               className={cn(
-                  "flex items-center gap-1 pt-1 text-xs text-muted-foreground",
-                  // No background: the file name only while it matters.
-                  bare && !editing && "opacity-0 transition-opacity group-hover/note:opacity-100",
-               )}
-            >
-               <span className="truncate px-1" title={el.path}>
-                  {baseName(el.path)}
-               </span>
-               {note.conflict && editing && (
-                  <span className="truncate text-amber-600 dark:text-amber-400">
-                     · changed elsewhere, reloaded
-                  </span>
-               )}
-               {note.error && note.status === "ready" && (
-                  <span className="truncate text-destructive" title={note.error}>
-                     · not saved
-                  </span>
-               )}
-               <span className="flex-1" />
-               {!editing && <span className="shrink-0 opacity-60">double-click to edit</span>}
-            </div>
+            // Only problems show under the text; the file name is in the cover's tooltip.
+            ((note.conflict && editing) || (note.error && note.status === "ready")) && (
+               <div className="flex items-center gap-1 pt-1 text-xs">
+                  {note.conflict && editing && (
+                     <span className="truncate px-1 text-amber-600 dark:text-amber-400">
+                        Changed elsewhere, reloaded
+                     </span>
+                  )}
+                  {note.error && note.status === "ready" && (
+                     <Tooltip content={note.error}>
+                        <span className="truncate px-1 text-destructive">Not saved</span>
+                     </Tooltip>
+                  )}
+               </div>
+            )
          }
       >
          {ready ? (
@@ -90,9 +88,11 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
                </div>
             </ScrollArea>
          ) : (
-            <div className="h-full overflow-hidden px-1">
+            // Above the cover but without the pointer, except web links (`_blank`: they open outside the app; others
+            // would navigate the app away). The rest of the note still drags and selects through the cover.
+            <div className="pointer-events-none relative z-10 h-full overflow-hidden px-1 [&_a[target=_blank]]:pointer-events-auto [&_a]:[-webkit-user-drag:none]">
                {note.status === "ready" && !empty && (
-                  <Markdown html className="text-sm">
+                  <Markdown html breaks className="text-sm">
                      {note.content}
                   </Markdown>
                )}

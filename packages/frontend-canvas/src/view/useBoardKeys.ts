@@ -4,7 +4,7 @@ import type { Board } from "../board/board";
 import { viewCenter } from "../board/camera";
 import { FIT_MAX_ZOOM, FIT_PADDING } from "../board/chrome";
 import type { FlowEdge, FlowNode } from "../board/flow";
-import { type Insertable, isTyping, shortcutFor } from "../board/keys";
+import { hasTextSelection, type Insertable, isTyping, shortcutFor } from "../board/keys";
 
 /**
  * Keyboard and clipboard for the board `wrap`: shortcuts, Space to pan, and the copy and paste
@@ -65,6 +65,8 @@ export function useBoardKeys(
                prevent();
                return board.redo();
             case "copy": {
+               // Selected text (e.g. in the chat) is the browser's to copy.
+               if (hasTextSelection(window.getSelection())) return;
                // The copy event writes the clipboard; this also covers a webview that sends none.
                const text = board.copy();
                if (text) void navigator.clipboard?.writeText(text).catch(() => {});
@@ -118,7 +120,7 @@ export function useBoardKeys(
          if (ours(e)) e.preventDefault();
       };
       const copy = (e: ClipboardEvent) => {
-         if (!ours(e)) return;
+         if (!ours(e) || hasTextSelection(window.getSelection())) return;
          const text = board.copy();
          if (!text || !e.clipboardData) return;
          e.clipboardData.setData("text/plain", text);

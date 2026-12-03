@@ -1,4 +1,11 @@
-import { displayRef, formatAge, formatDateTime, openExternalUrl, prKey } from "@harness/api";
+import {
+   displayRef,
+   formatAge,
+   formatDateTime,
+   openExternalUrl,
+   prKey,
+   shortUrl,
+} from "@harness/api";
 import {
    FilePreview,
    type FileReader,
@@ -283,7 +290,7 @@ const contextLine = (r: Reference) =>
         ? r.dir === "."
            ? "Session folder"
            : r.dir
-        : `${r.site}${pathOf(r.url)}`;
+        : shortUrl(r.url);
 
 function ListRow({ r, selected, onOpen }: { r: Reference; selected: boolean; onOpen: () => void }) {
    const now = useNow();

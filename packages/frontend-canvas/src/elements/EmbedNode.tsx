@@ -1,4 +1,4 @@
-import { cn } from "@harness/ui";
+import { cn, Tooltip } from "@harness/ui";
 import { NodeResizer, useViewportStore } from "@xyflow/react";
 import { type ReactNode, type Ref, useRef, useSyncExternalStore } from "react";
 import { useBoard } from "../board/board";
@@ -53,6 +53,7 @@ export function EmbedShell({
    bodyRef,
    bodyClassName,
    footer,
+   coverTip,
    minWidth,
    minHeight,
    children,
@@ -65,6 +66,8 @@ export function EmbedShell({
    bodyRef?: Ref<HTMLDivElement>;
    bodyClassName?: string;
    footer?: ReactNode;
+   /** A tooltip on the cover (outside interact mode), e.g. the file's name. */
+   coverTip?: ReactNode;
    minWidth: number;
    minHeight: number;
    children: ReactNode;
@@ -102,7 +105,14 @@ export function EmbedShell({
          >
             {children}
             {/* Outside interact mode this layer takes the pointer: the board drags, selects and pans. */}
-            {!editing && <div className="absolute inset-0" />}
+            {!editing &&
+               (coverTip ? (
+                  <Tooltip content={coverTip}>
+                     <div className="absolute inset-0" />
+                  </Tooltip>
+               ) : (
+                  <div className="absolute inset-0" />
+               ))}
          </div>
          {footer}
          {changed > 0 && (

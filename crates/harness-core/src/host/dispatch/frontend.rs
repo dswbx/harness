@@ -130,4 +130,27 @@ impl Harness {
         self.session(&session_id)?.frontend_open_file(&path).await?;
         Ok(CommandResult::Ok)
     }
+
+    pub(in crate::host) async fn cmd_frontend_link_preview(
+        &self,
+        session_id: SessionId,
+        url: String,
+        fresh: bool,
+        image_dir: Option<String>,
+    ) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let mut preview = crate::link_preview::preview(&url, fresh).await?;
+        if let (Some(dir), Some(image)) = (image_dir, preview.image.clone()) {
+            // Named by its content: reading the same preview again reuses the stored file.
+            let stored = match crate::link_preview::fetch_image(&image).await {
+                Ok((name, mime, bytes)) => {
+                    tokio::task::spawn_blocking(move || session.frontend_store_image(&dir, name, mime, &bytes)).await.map_err(anyhow::Error::from).flatten()
+                }
+                Err(e) => Err(e),
+            };
+            // An image that cannot be read or stored is no error: the card falls back to `image`.
+            preview.image_file = stored.inspect_err(|e| tracing::debug!("link preview image not stored: {e:#}")).ok();
+        }
+        Ok(CommandResult::LinkPreview { preview })
+    }
 }

@@ -8,6 +8,7 @@ import {
 } from "react";
 import { type Board, newGestureKey, round, swallowNextClick } from "../board/board";
 import type { FlowEdge, FlowNode } from "../board/flow";
+import { isTyping } from "../board/keys";
 import type { Tool } from "../board/uiState";
 import { arrowBounds, arrowGeo, hitTest } from "../doc/geometry";
 import { STROKE } from "../doc/look";
@@ -134,7 +135,11 @@ export function useBoardGestures(
       // A press on the empty board starts no text selection: a marquee dragged over the Master Chat
       // or a side chat selects elements, not their text. Like a click: a selection made before goes,
       // and the focus moves to the board (the default action, prevented here, did both).
-      if ((e.target as Element).classList?.contains("react-flow__pane")) {
+      const target = e.target as Element;
+      // A press on an element: a text selection made before (e.g. in the chat) goes, so ⌘C copies the element.
+      if (target.closest?.(".react-flow__node") && !isTyping(target))
+         window.getSelection()?.removeAllRanges();
+      if (target.classList?.contains("react-flow__pane")) {
          e.preventDefault();
          window.getSelection()?.removeAllRanges();
          wrap.current?.focus({ preventScroll: true });

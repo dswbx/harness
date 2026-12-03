@@ -14,6 +14,7 @@ import {
 } from "../doc/schema";
 import { FileCard } from "../elements/FileCard";
 import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
+import { LinkCard } from "../elements/LinkCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
 
@@ -235,9 +236,10 @@ function PinMark({ box }: { box: Area }) {
 
 /**
  * `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. `images`:
- * data URLs of the images by path (read before; one missing is drawn as a box with its name). `notes`:
- * the text of notes and html elements by path (read before; one missing is drawn as a box with its
- * path). Html elements run in frames with `state` (the Session State); their script errors go to `report`.
+ * data URLs of the images by path, link cards' stored images too (read before; one missing is drawn
+ * as a box with its name, a card without its image). `notes`: the text of notes and html elements by
+ * path (read before; one missing is drawn as a box with its path). Html elements run in frames with
+ * `state` (the Session State); their script errors go to `report`.
  */
 export function StaticBoard({
    doc,
@@ -300,6 +302,12 @@ export function StaticBoard({
                         <HtmlShot el={el} text={notes.get(el.path)} state={state} report={report} />
                      ) : el.type === "terminal" ? (
                         <TerminalShot el={el} />
+                     ) : el.type === "link" ? (
+                        <LinkCard
+                           el={el}
+                           image={el.preview?.imagePath && images.get(el.preview.imagePath)}
+                           favicon={false}
+                        />
                      ) : (
                         <Placeholder el={el} />
                      )}

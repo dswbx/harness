@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import v1 from "./fixtures/v1.json?raw";
 import v1Html from "./fixtures/v1-html.json?raw";
+import v1Links from "./fixtures/v1-links.json?raw";
 import { emptyDoc, parse, serialize } from "./parse";
 import { ELEMENT_SCHEMAS } from "./schema";
 
@@ -42,11 +43,25 @@ describe("parse", () => {
    });
 
    it("the fixtures cover every element type", () => {
-      const types = [v1, v1Html].flatMap((t) => {
+      const types = [v1, v1Html, v1Links].flatMap((t) => {
          const r = parse(t);
          return r.ok ? r.doc.elements.map((e) => e.type) : [];
       });
       expect(new Set(types)).toEqual(new Set(Object.keys(ELEMENT_SCHEMAS)));
+   });
+
+   it("loads link elements: a card with its preview, a chip, a page that could not be read", () => {
+      const r = parse(v1Links);
+      if (!r.ok) throw new Error(r.error);
+      const links = r.doc.elements.filter((e) => e.type === "link");
+      expect(
+         links.map((e) => [e.id, e.display, e.preview?.title ?? e.preview?.error ?? null]),
+      ).toEqual([
+         ["link1", "card", "Growing tomatoes on a balcony"],
+         ["link2", "link", null],
+         ["link3", "card", "could not read the page: HTTP 404"],
+      ]);
+      expect(parse(serialize(r.doc))).toEqual(r);
    });
 
    it("round-trips through serialize", () => {
@@ -78,6 +93,16 @@ describe("parse", () => {
          '/elements/0: unknown element type "blob"',
       ],
       ["a missing field", doc([{ ...rect, label: undefined }]), "/elements/0: rect"],
+      [
+         "a link with an unknown display",
+         doc([{ ...rect, type: "link", url: "https://example.test/", display: "big" }]),
+         "/elements/0: link /display",
+      ],
+      [
+         "a link without a url",
+         doc([{ ...rect, type: "link", url: "", display: "card" }]),
+         "/elements/0: link /url",
+      ],
       ["a wrong field", doc([{ ...rect, w: -1 }]), "/elements/0: rect /w"],
       [
          "a bad frame",

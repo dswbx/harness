@@ -8,8 +8,10 @@ import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { ListPlugin } from "@lexical/react/LexicalListPlugin";
 import { MarkdownShortcutPlugin } from "@lexical/react/LexicalMarkdownShortcutPlugin";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
-import { $getRoot } from "lexical";
+import { HeadingNode } from "@lexical/rich-text";
+import { $createParagraphNode, $getRoot } from "lexical";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { registerLinkChips } from "../links/promptLinks";
 import { $caretToken, type CaretToken, registerAutoChip } from "../prRefs/promptPrRefs";
 import { usePrRefs } from "../prRefs/prRefs";
 import { CommandToken } from "./editor/CommandToken";
@@ -19,6 +21,7 @@ import { type MenuKey, registerPromptKeys } from "./editor/keymap";
 import { registerCodeHighlight } from "./promptCodeHighlight";
 import {
    $exportMarkdown,
+   DOCUMENT_TRANSFORMERS,
    INLINE_TRANSFORMERS,
    PROMPT_TRANSFORMERS,
    type PromptSnapshot,
@@ -76,7 +79,12 @@ type Props = {
    singleLine?: boolean;
    /** A document, not a prompt: Enter makes a new line as Shift+Enter does; only Mod+Enter calls `onSubmit`. */
    newlineOnEnter?: boolean;
+   /** A document: `# ` starts a heading (a prompt keeps it as text). */
+   headings?: boolean;
 };
+
+const transformersOf = (p: Pick<Props, "singleLine" | "headings">) =>
+   p.singleLine ? INLINE_TRANSFORMERS : p.headings ? DOCUMENT_TRANSFORMERS : PROMPT_TRANSFORMERS;
 
 export function PromptEditor(props: Props) {
    const scroller = useRef<HTMLDivElement>(null);
@@ -137,9 +145,7 @@ export function PromptEditor(props: Props) {
          </div>
          <HistoryPlugin />
          <ListPlugin />
-         <MarkdownShortcutPlugin
-            transformers={props.singleLine ? INLINE_TRANSFORMERS : PROMPT_TRANSFORMERS}
-         />
+         <MarkdownShortcutPlugin transformers={transformersOf(props)} />
          <Behavior {...props} onUpdate={measure} />
       </LexicalComposer>
    );
@@ -157,24 +163,34 @@ function Behavior(props: Props & { onUpdate(): void }) {
       refs.current = prRefs;
    });
 
-   useImperativeHandle(props.ref, () => handle(editor), [editor]);
+   // Set once per editor: the Markdown it reads and writes.
+   const transformers = useRef(transformersOf(props)).current;
+   useImperativeHandle(props.ref, () => handle(editor, transformers), [editor, transformers]);
 
    useEffect(() => {
       const offs = [
          editor.registerUpdateListener(({ editorState }) => {
             editorState.read(() => {
-               p.current.onChange($getRoot().getTextContent(), $exportMarkdown());
+               p.current.onChange($getRoot().getTextContent(), $exportMarkdown(transformers));
                p.current.onToken?.($caretToken());
             });
             p.current.onUpdate();
          }),
          // A typed PR ref followed by a space or punctuation becomes a chip once the PR is found.
          registerAutoChip(editor, () => refs.current),
+         // A typed, pasted or Entered bare URL becomes a link chip (PR URLs: PR chips, while those work).
+         registerLinkChips(editor, () => refs.current !== null),
          registerCodeHighlight(editor),
          registerPromptKeys(editor, () => p.current),
+         // Without headings (a prompt), one pasted from a note becomes a paragraph: its `#` could not be sent.
+         transformers === DOCUMENT_TRANSFORMERS
+            ? () => {}
+            : editor.registerNodeTransform(HeadingNode, (h) => {
+                 h.replace($createParagraphNode(), true);
+              }),
       ];
       return () => offs.forEach((off) => off());
-   }, [editor]);
+   }, [editor, transformers]);
 
    return null;
 }

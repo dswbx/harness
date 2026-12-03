@@ -56,6 +56,18 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    FrontendReadImage: { type: "Attachment", mime: "image/png", data: "eA==" },
    FrontendRead: { type: "FrontendFile", content: null, hash: "", path: "/s/frontend/p" },
    FrontendAddFiles: { type: "AddedFiles", files: [] },
+   FrontendLinkPreview: {
+      type: "LinkPreview",
+      preview: {
+         url: "https://example.test/",
+         title: null,
+         description: null,
+         site_name: null,
+         image: null,
+         favicon: null,
+         image_file: null,
+      },
+   },
    FrontendWrite: { type: "FileHash", hash: "h" },
    PanelSourceWrite: { type: "FileHash", hash: "h" },
    StartSideThread: { type: "ThreadStarted", thread_id: "t2", forked: false },
@@ -190,6 +202,8 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    frontendList: (a) => a.frontendList(),
    frontendAddFiles: (a) => a.frontendAddFiles("canvas/files", []),
    frontendOpenFile: (a) => a.frontendOpenFile("canvas/files/a.png"),
+   frontendLinkPreview: (a) =>
+      a.frontendLinkPreview("https://example.test/", { imageDir: "canvas/files" }),
    authenticate: (a) => a.authenticate("m"),
    openAuthTerminal: (a) => a.openAuthTerminal("m"),
    authInTerminal: (a) => a.authInTerminal("m", "t"),

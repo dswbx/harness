@@ -3,6 +3,7 @@ import {
    type AttachmentInput,
    errText,
    isCommandError,
+   type LinkPreview,
    type SessionApi,
 } from "@harness/api";
 import { cachedImage, cachedImageNow } from "@harness/frontend-kit/lib";
@@ -35,6 +36,7 @@ type CanvasApi = Pick<
    | "frontendReadImage"
    | "frontendAddFiles"
    | "frontendOpenFile"
+   | "frontendLinkPreview"
    | "panelSourceRead"
    | "panelSourceWrite"
    | "panelSourceChanged"
@@ -368,6 +370,14 @@ export class CanvasStore {
    }
 
    frameErrorsOf = (id: string): readonly string[] | undefined => this.frameErrors.get(id);
+
+   /**
+    * The preview of a web page for a link element; its image is copied next to the board's files
+    * (see `SessionApi.frontendLinkPreview`). `fresh` reads the page again.
+    */
+   linkPreview(url: string, fresh = false): Promise<LinkPreview> {
+      return this.api.frontendLinkPreview(url, { fresh, imageDir: FILES_DIR });
+   }
 
    /** Opens a file of the board (`path` relative to `frontend/`) in its default app. */
    openFile(path: string): Promise<void> {

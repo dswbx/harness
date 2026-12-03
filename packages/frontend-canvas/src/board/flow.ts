@@ -20,6 +20,7 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    note: "note",
    html: "html",
    terminal: "terminal",
+   link: "link",
 };
 
 const POINT_SEP = "::";
