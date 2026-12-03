@@ -1,6 +1,6 @@
 import type { SessionSummary } from "@harness/api";
 import { describe, expect, it } from "vitest";
-import { startLists } from "./StartScreen";
+import { isFirstRun, startLists } from "./StartScreen";
 
 const s = (id: string, updated: number, extra: Partial<SessionSummary> = {}) =>
    ({
@@ -27,5 +27,13 @@ describe("startLists", () => {
    it("leaves out archived Sessions and unused Quick drafts", () => {
       const r = startLists([s("a", 1, { archived: true }), s("b", 2, { unused: true }), s("c", 3)]);
       expect(r.recent.map((x) => x.id)).toEqual(["c"]);
+   });
+});
+
+describe("isFirstRun", () => {
+   it("is true with no Sessions or only unused Quick drafts, false once one is used (archived too)", () => {
+      expect(isFirstRun([])).toBe(true);
+      expect(isFirstRun([s("a", 1, { unused: true })])).toBe(true);
+      expect(isFirstRun([s("a", 1, { archived: true })])).toBe(false);
    });
 });

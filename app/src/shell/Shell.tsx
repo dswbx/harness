@@ -542,6 +542,7 @@ export function Shell({ transport }: { transport: Transport }) {
                      onNew={() => setComposer(true)}
                      onSearch={() => setOverlayOpen(true)}
                      onSettings={() => setSettingsSection((s) => s ?? sectionStore.get())}
+                     onAgents={() => setSettingsSection("agents")}
                      onOpen={setSelected}
                   />
                </div>
