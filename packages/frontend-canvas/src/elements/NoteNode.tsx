@@ -72,7 +72,9 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
                   </div>
                </ScrollArea>
             ) : (
-               <div className="h-full overflow-hidden px-1">
+               // Above the cover but without the pointer, except links: a click opens a link, the rest of the note
+               // still drags and selects through the cover.
+               <div className="pointer-events-none relative z-10 h-full overflow-hidden px-1 [&_a]:pointer-events-auto [&_a]:[-webkit-user-drag:none]">
                   {note.status === "ready" && !empty && (
                      <Markdown html breaks className="text-sm">
                         {note.content}
