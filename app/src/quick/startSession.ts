@@ -14,8 +14,8 @@ import { newestUsed, quickAgent } from "../composer/composer";
  *
  * | entry point                    | Agent and account                                                     | Frontend                                      |
  * | ------------------------------ | --------------------------------------------------------------------- | --------------------------------------------- |
- * | Quick group's + (`startQuick`) | the quick default (`quick_agent` fixed), else the newest Session's, else the first | "chat", else the first           |
- * | its Agent menu (unused draft)  | the one picked, else as the +                                         | "chat", else the first                        |
+ * | Quick group's + (`startQuick`) | the quick default (`quick_agent` fixed), else the newest Session's, else the first | the one picked in its menu, else "chat", else the first |
+ * | its Agent menu (unused draft)  | the one picked, else as the +                                         | the draft's                                   |
  * | Quick Overlay draft            | the one picked, else the quick default, else the last sent from the overlay (localStorage), else as the + | "chat", else the first |
  * | Composer dialog                | the Agent picked in the dialog, else as the + (its account follows the folder: `useComposerCatalog`) | the one picked in the dialog, else "chat", else the first |
  *
@@ -126,10 +126,16 @@ export type StartedQuick = {
 /**
  * Creates a Quick Session by the policy. `null`: no Agent (or Frontend) is installed, nothing
  * was created. `sessions` are fetched when not given. `pick`: the Agent (and account) picked in a menu.
+ * `frontendId`: the Frontend picked in the +'s menu; not checked against the list.
  */
 export async function startQuickSession(
    client: HarnessClient,
-   o: { sessions?: SessionSummary[]; useSavedAgent?: boolean; pick?: AgentChoice } = {},
+   o: {
+      sessions?: SessionSummary[];
+      useSavedAgent?: boolean;
+      pick?: AgentChoice;
+      frontendId?: string;
+   } = {},
 ): Promise<StartedQuick | null> {
    const [agents, frontends, sessions, accounts, quick] = await Promise.all([
       client.listAgents(),
@@ -145,6 +151,7 @@ export async function startQuickSession(
       sessions,
       accounts,
       preferred: [o.pick, quickDefault(quick), o.useSavedAgent ? savedChoice() : null],
+      preferredFrontendId: o.frontendId,
       fallback: "newest",
    });
    if (!agent || !frontendId) return null;

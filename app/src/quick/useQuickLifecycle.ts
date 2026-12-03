@@ -2,6 +2,7 @@ import type {
    AgentAccountsInfo,
    AgentInfo,
    AgentSwitch,
+   FrontendManifest,
    HarnessClient,
    SessionSummary,
 } from "@harness/api";
@@ -18,7 +19,7 @@ import { startQuickSession } from "./startSession";
 
 /**
  * The Quick Session lifecycle (ADR 0020): `startQuick` starts one without a dialog (or stays on one that
- * is still unused); leaving a Quick Session lets the core remove it if it is still unused. `agentSwitch`:
+ * is still unused), with the Frontend picked in the +'s menu (`frontends`); leaving a Quick Session lets the core remove it if it is still unused. `agentSwitch`:
  * the selected Quick Session is still unused, so its prompt box offers the Agent > model menu, as in the
  * Quick Overlay; picking another Agent replaces it.
  */
@@ -45,10 +46,10 @@ export function useQuickLifecycle({
    const current = sessions.find((s) => s.id === selected);
    const draft = current?.quick && current.unused ? current : undefined;
 
-   /** Creates a Quick Session (with `pick`, else by the policy), selects it and refreshes. */
-   const start = async (pick?: AgentChoice) => {
+   /** Creates a Quick Session (with `pick` and `frontendId`, else by the policy), selects it and refreshes. */
+   const start = async (pick?: AgentChoice, frontendId?: string) => {
       try {
-         const started = await startQuickSession(client, { sessions, pick });
+         const started = await startQuickSession(client, { sessions, pick, frontendId });
          // No Agent yet: the Composer offers to open the Agents settings.
          if (!started) return setComposer(true);
          setSelected(started.id);
@@ -63,11 +64,27 @@ export function useQuickLifecycle({
          report("Could not start a Quick Session", e);
       }
    };
-   /** The Quick group's +: no dialog. Stays on a Quick Session that is still unused. */
-   const startQuick = async () => {
-      if (draft) return;
-      await start();
+   /**
+    * The Quick group's + (or a Frontend in its menu): no dialog. Stays on a Quick Session that is still
+    * unused, unless another Frontend was picked (leaving the draft discards it, below).
+    */
+   const startQuick = async (frontendId?: string) => {
+      if (draft && (!frontendId || frontendId === draft.frontend_id)) return;
+      await start(undefined, frontendId);
    };
+
+   // For the +'s menu: one entry per installed Frontend.
+   const [frontends, setFrontends] = useState<FrontendManifest[]>([]);
+   useEffect(() => {
+      let stop = false;
+      client.listFrontends().then(
+         (f) => !stop && setFrontends(f),
+         () => {},
+      );
+      return () => {
+         stop = true;
+      };
+   }, [client]);
 
    const [agents, setAgents] = useState<AgentInfo[]>([]);
    const [accounts, setAccounts] = useState<AgentAccountsInfo[]>([]);
@@ -97,6 +114,7 @@ export function useQuickLifecycle({
    startRef.current = start;
    const draftAgent = draft?.agent_id;
    const draftAccount = draft?.account_id ?? null;
+   const draftFrontend = draft?.frontend_id;
    const agentSwitch = useMemo<AgentSwitch | undefined>(() => {
       if (!draftAgent || agents.length === 0) return undefined;
       const current = currentKey(accounts, draftAgent, draftAccount);
@@ -105,10 +123,11 @@ export function useQuickLifecycle({
          current,
          // Leaving the old draft discards it (below).
          onPick: (key) => {
-            if (key !== current) void startRef.current(parseChoice(key));
+            // Keeps the draft's Frontend.
+            if (key !== current) void startRef.current(parseChoice(key), draftFrontend);
          },
       };
-   }, [draftAgent, draftAccount, agents, accounts]);
+   }, [draftAgent, draftAccount, draftFrontend, agents, accounts]);
 
    // Leaving a Quick Session: the core removes it if it is still unused.
    const leaving = useRef(selected);
@@ -121,5 +140,5 @@ export function useQuickLifecycle({
          .then(refresh)
          .catch((e) => report("Could not remove the empty Quick Session", e));
    }, [selected]);
-   return { startQuick, agentSwitch };
+   return { startQuick, agentSwitch, frontends };
 }

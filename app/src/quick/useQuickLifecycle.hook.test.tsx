@@ -63,6 +63,29 @@ describe("useQuickLifecycle", () => {
       expect(props.setSelected).not.toHaveBeenCalled();
    });
 
+   it("startQuick with a Frontend creates the Quick Session with it", async () => {
+      const { hook, create } = setup([session("s1")]);
+      await act(() => hook.result.current.startQuick("canvas"));
+      expect(create).toHaveBeenCalledWith({ agentId: "a1", frontendId: "canvas", accountId: null });
+   });
+
+   it("startQuick with another Frontend replaces an unused draft", async () => {
+      const { hook, create } = setup(
+         [session("q0", { quick: true, unused: true, frontend_id: "chat" })],
+         undefined,
+         "q0",
+      );
+      await act(() => hook.result.current.startQuick("chat"));
+      expect(create).not.toHaveBeenCalled();
+      await act(() => hook.result.current.startQuick("canvas"));
+      expect(create).toHaveBeenCalledWith({ agentId: "a1", frontendId: "canvas", accountId: null });
+   });
+
+   it("lists the installed Frontends for the +'s menu", async () => {
+      const { hook } = setup([]);
+      await waitFor(() => expect(hook.result.current.frontends.map((f) => f.id)).toEqual(["chat"]));
+   });
+
    it("without an Agent, startQuick opens the Composer instead", async () => {
       const { props, hook, create } = setup([], []);
       await act(() => hook.result.current.startQuick());

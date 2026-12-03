@@ -1,9 +1,19 @@
-import { cn } from "@harness/ui";
+import type { FrontendManifest } from "@harness/api";
+import {
+   cn,
+   DropdownMenu,
+   DropdownMenuContent,
+   DropdownMenuItem,
+   DropdownMenuLabel,
+   DropdownMenuTrigger,
+} from "@harness/ui";
 import { ChevronRight, Folder, Plus, Zap } from "lucide-react";
+import { frontendIcon } from "../composer/FrontendField";
 import type { Group } from "./sessionGroups";
 
 /**
- * A group's header: its folded caret and count, with the + that starts a Session in it. A folder
+ * A group's header: its folded caret and count, with the + that starts a Session in it. The Quick
+ * group's + opens a menu of Frontends when more than one is installed. A folder
  * group's header is also its drag handle (`onDragStart`, see `useFolderDrag`).
  */
 export function GroupHeader({
@@ -12,6 +22,7 @@ export function GroupHeader({
    onToggle,
    onNewInFolder,
    onNewQuick,
+   frontends = [],
    onDragStart,
 }: {
    g: Group;
@@ -21,9 +32,17 @@ export function GroupHeader({
    onDragStart?: (e: React.PointerEvent) => void;
    /** Opens the Composer with this folder picked (the + on a folder group). */
    onNewInFolder?: (folder: string) => void;
-   /** Starts a Quick Session right away (the + on the Quick group). */
-   onNewQuick?: () => void;
+   /** Starts a Quick Session right away (the + on the Quick group), with the Frontend picked in its menu. */
+   onNewQuick?: (frontendId?: string) => void;
+   /** The Frontends the Quick group's + offers; with one or none, the + starts the default at once. */
+   frontends?: FrontendManifest[];
 }) {
+   const newQuick = (frontendId?: string) => {
+      if (!open) onToggle();
+      onNewQuick?.(frontendId);
+   };
+   const plusClass =
+      "absolute right-1 grid size-5 place-items-center rounded text-muted-foreground transition hover:bg-accent hover:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground";
    return (
       <div
          className="group/hdr relative flex items-center"
@@ -59,18 +78,37 @@ export function GroupHeader({
                <Plus className="size-3.5" />
             </button>
          )}
-         {g.quick && onNewQuick && (
-            <button
-               aria-label="New Quick Session"
-               onClick={() => {
-                  if (!open) onToggle();
-                  onNewQuick();
-               }}
-               className="absolute right-1 grid size-5 place-items-center rounded text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
-            >
-               <Plus className="size-3.5" />
-            </button>
-         )}
+         {g.quick &&
+            onNewQuick &&
+            (frontends.length > 1 ? (
+               <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                     <button aria-label="New Quick Session" className={plusClass}>
+                        <Plus className="size-3.5" />
+                     </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-44">
+                     <DropdownMenuLabel>New Quick Session</DropdownMenuLabel>
+                     {frontends.map((f) => {
+                        const Icon = frontendIcon(f.id);
+                        return (
+                           <DropdownMenuItem key={f.id} onSelect={() => newQuick(f.id)}>
+                              <Icon />
+                              {f.name}
+                           </DropdownMenuItem>
+                        );
+                     })}
+                  </DropdownMenuContent>
+               </DropdownMenu>
+            ) : (
+               <button
+                  aria-label="New Quick Session"
+                  onClick={() => newQuick()}
+                  className={plusClass}
+               >
+                  <Plus className="size-3.5" />
+               </button>
+            ))}
       </div>
    );
 }
