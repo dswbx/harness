@@ -187,7 +187,7 @@ describe("canvas_edit", () => {
       ).toBe(false);
    });
 
-   it("resizes and moves images and files, but not their content", () => {
+   it("resizes images (not their content); files only move", () => {
       const base = { y: 0, w: 192, h: 192, style: {}, createdAt: 1, createdBy: "user" as const };
       const d: CanvasDoc = {
          version: 1,
@@ -217,12 +217,15 @@ describe("canvas_edit", () => {
       const out = run(
          [
             { op: "update", id: "i", set: { x: 10, y: 283, w: 120, h: 120 } },
-            { op: "update", id: "f", set: { w: 80, h: 60 } },
+            { op: "move", ids: ["f"], dx: 5, dy: 0 },
          ],
          d,
       );
       expect(find(out, "i")).toMatchObject({ x: 10, y: 283, w: 120, h: 120, path: "a.png" });
-      expect(find(out, "f")).toMatchObject({ w: 80, h: 60, name: "a.pdf" });
+      expect(find(out, "f")).toMatchObject({ x: 305, w: 192, h: 192 });
+      expect(() => plan([{ op: "update", id: "f", set: { w: 80 } }], d)).toThrow(
+         /a file cannot be changed/,
+      );
       expect(() => plan([{ op: "update", id: "i", set: { label: "x" } }], d)).toThrow(
          /label cannot be set on a image/,
       );
