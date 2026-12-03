@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-03)
 
-Design: [ADR 0036](../adr/0036-search-index-and-command-overlay.md). This plan builds v1 in full and outlines v2 and v3.
+Design: [ADR 0037](../adr/0037-search-index-and-command-overlay.md). This plan builds v1 in full and outlines v2 and v3.
 
 Directories: `crates/harness-core/src/search/` (new), `crates/harness-core/src/{log.rs,host/,session/,api/}`, `packages/api/src/{client,mock,contract}/`, `packages/frontend-chat/src/shell/`, `app/src/command-overlay/` (new), `app/src/shell/`.
 

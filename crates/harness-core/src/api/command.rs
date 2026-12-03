@@ -890,7 +890,7 @@ pub enum Command {
         path: String,
     },
     /// Full-text search over Sessions, messages, panels, Shared Artifacts and Tasks (the Search
-    /// Index, ADR 0036), plus open Terminals and running Apps. `query` is plain text: words must all
+    /// Index, ADR 0037), plus open Terminals and running Apps. `query` is plain text: words must all
     /// match, the last one as a prefix, `"quoted phrases"` as phrases. Answers `SearchResults`.
     Search {
         query: String,

@@ -1,4 +1,4 @@
-//! The Search Index (ADR 0036): a cache of the Session Logs and the files beside them in
+//! The Search Index (ADR 0037): a cache of the Session Logs and the files beside them in
 //! `<data dir>/search/index.sqlite` (SQLite FTS5), never a second source of truth. Deleting the
 //! folder or `RebuildSearchIndex` gives the same hits once it has caught up again.
 //!

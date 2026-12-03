@@ -55,7 +55,7 @@ function Hint({ keys, label }: { keys: ReactNode; label: string }) {
 }
 
 /**
- * The ⌘K Command Overlay (ADR 0036): one input over Sessions, this Session's panels, Commands and (once the
+ * The ⌘K Command Overlay (ADR 0037): one input over Sessions, this Session's panels, Commands and (once the
  * Search Index answers) search hits. The list is left, the preview of the row the keys are on right.
  * Enter opens, ⌘Enter opens in a window, ⌥Enter opens the panel the hit is in.
  */

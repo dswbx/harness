@@ -65,7 +65,7 @@ What the user was looking at when the Quick Overlay opened: the frontmost app an
 _Avoid_: screen context, app context
 
 **Command Overlay**:
-The ⌘K dialog in the main window: one input that searches the Search Index and jumps to Sessions, Panels and Commands, with a preview of the selected row. Prefixes pick a scope: `>` Commands, `@` Sessions, `#` Panels, `/` messages (ADR 0036).
+The ⌘K dialog in the main window: one input that searches the Search Index and jumps to Sessions, Panels and Commands, with a preview of the selected row. Prefixes pick a scope: `>` Commands, `@` Sessions, `#` Panels, `/` messages (ADR 0037).
 _Avoid_: command palette, spotlight, Quick Overlay (that is the separate floating window)
 
 **Archived Session**:
@@ -229,7 +229,7 @@ The Harness's own append-only record of everything that happened in a Session; t
 _Avoid_: transcript, history, chat log
 
 **Search Index**:
-A cache the core builds from the Session Logs, panel files, Shared Artifacts and Tasks, used only to answer search (`<data dir>/search/`). Never a source of truth: deleting it or "Rebuild search index" gives the same results. Terminal and App output is not indexed, only scanned live while in memory (ADR 0036).
+A cache the core builds from the Session Logs, panel files, Shared Artifacts and Tasks, used only to answer search (`<data dir>/search/`). Never a source of truth: deleting it or "Rebuild search index" gives the same results. Terminal and App output is not indexed, only scanned live while in memory (ADR 0037).
 _Avoid_: search database, catalog
 
 ### Workspaces

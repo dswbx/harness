@@ -13,7 +13,7 @@ export type SearchQuery = {
 /** The core's answer to `Search`: hits best first, counts per kind, and whether the index is caught up. */
 export type SearchResults = Omit<Extract<CommandResult, { type: "SearchResults" }>, "type">;
 
-/** Full-text search across Sessions (ADR 0036). The core escapes the text: it is never FTS syntax. */
+/** Full-text search across Sessions (ADR 0037). The core escapes the text: it is never FTS syntax. */
 export const search = async (transport: Transport, q: SearchQuery): Promise<SearchResults> => {
    const r = await expectResult(
       transport,

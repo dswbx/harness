@@ -1,4 +1,4 @@
-//! Commands: search (ADR 0036). The index reads Sessions, Shared Artifacts and Tasks through
+//! Commands: search (ADR 0037). The index reads Sessions, Shared Artifacts and Tasks through
 //! `HostSources`; queries run on the blocking pool with the live Terminal and App scan beside them.
 
 use std::collections::HashMap;

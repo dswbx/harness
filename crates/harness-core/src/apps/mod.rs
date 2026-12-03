@@ -185,7 +185,7 @@ impl Apps {
         }
     }
 
-    /// Live search (ADR 0036): log lines of Apps that start or run now that hold every needle, at
+    /// Live search (ADR 0037): log lines of Apps that start or run now that hold every needle, at
     /// most `cap` per App. `(session id, app id, match)`.
     pub fn search(&self, needles: &[String], cap: usize) -> Vec<(SessionId, String, crate::search::live::LiveMatch)> {
         let apps: Vec<Arc<App>> = self.inner.apps.lock().values().cloned().collect();

@@ -1,4 +1,4 @@
-//! Search Index timing (ADR 0036, plan section 8): 50 000 made-up message documents (about 75 MB
+//! Search Index timing (ADR 0037, plan section 8): 50 000 made-up message documents (about 75 MB
 //! of text) in 500 Session Logs. Reports indexing speed, index size and query p50/p95/p99.
 //! Run: `cargo test --release -p harness-core --test search_perf -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, reason = "tests fail loudly")]

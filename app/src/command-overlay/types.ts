@@ -16,7 +16,7 @@ export type OverlayCommand = {
    run: () => void;
 };
 
-/** The kind of a search hit (ADR 0036). */
+/** The kind of a search hit (ADR 0037). */
 export type HitKind =
    | "session"
    | "user_message"

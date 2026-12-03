@@ -577,7 +577,7 @@ export class HarnessClient {
    readTask(id: string): Promise<Task> {
       return readTask(this.transport, id);
    }
-   /** Full-text search across Sessions, panels, Shared Artifacts, Tasks and live Terminal/App output (ADR 0036). */
+   /** Full-text search across Sessions, panels, Shared Artifacts, Tasks and live Terminal/App output (ADR 0037). */
    search(q: SearchQuery): Promise<SearchResults> {
       return search(this.transport, q);
    }

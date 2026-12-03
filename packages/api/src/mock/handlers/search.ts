@@ -11,7 +11,7 @@ import type {
 import type { MockTransport } from "../mock";
 import type { Handlers } from "./types";
 
-// The core's Search Index (ADR 0036), as a naive scan: every word must appear (any case), hits
+// The core's Search Index (ADR 0037), as a naive scan: every word must appear (any case), hits
 // collapse to one per Session and kind, ranges are UTF-16 offsets (JS string indices).
 
 type Doc = {

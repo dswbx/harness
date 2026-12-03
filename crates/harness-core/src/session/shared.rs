@@ -43,7 +43,7 @@ pub struct Shared {
     pub closing: std::sync::atomic::AtomicBool,
     /// What parents still need to hear from their Sub Sessions.
     pub notices: crate::sub_sessions::Notices,
-    /// The Search Index (ADR 0036), in `<data dir>/search/`: a cache, rebuilt from the logs and files.
+    /// The Search Index (ADR 0037), in `<data dir>/search/`: a cache, rebuilt from the logs and files.
     pub search: crate::search::SearchIndex,
 }
 

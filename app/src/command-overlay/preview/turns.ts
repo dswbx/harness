@@ -5,7 +5,7 @@ export type PreviewMessage = { seq: number; role: "user" | "agent"; text: string
 export type PreviewTurn = { seq: number; messages: PreviewMessage[] };
 
 /**
- * The Turns of `threadId` around the one that holds `seq`: `n` before and `n` after (ADR 0036 message
+ * The Turns of `threadId` around the one that holds `seq`: `n` before and `n` after (ADR 0037 message
  * preview). Agent text is a Thread's own `AgentMessageChunk` run (subagent text is left out); a tool call,
  * thought or other Event ends the run, like the core's index does. The message keyed by `seq` is the hit.
  */

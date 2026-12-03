@@ -150,7 +150,7 @@ fn apps_fold_from_the_log() {
     assert!(SessionLog::open("golden".into(), &old).unwrap().apps().unwrap().is_empty());
 }
 
-/// What the Search Index makes of each golden log (ADR 0036): the `(kind, seq)` of every message
+/// What the Search Index makes of each golden log (ADR 0037): the `(kind, seq)` of every message
 /// document, pinned in `tests/golden/search-index.json`, so an old log keeps the same hits.
 /// `UPDATE_SEARCH_GOLDEN=1` rewrites the file.
 #[test]

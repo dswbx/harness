@@ -1,4 +1,4 @@
-//! The Search Index (ADR 0036) against the scripted `fake-agent`: what a Turn indexes, archive and
+//! The Search Index (ADR 0037) against the scripted `fake-agent`: what a Turn indexes, archive and
 //! delete, and that the index is a pure cache (delete it or rebuild it: the same hits).
 #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
 

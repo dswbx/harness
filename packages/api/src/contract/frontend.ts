@@ -140,7 +140,7 @@ export type MarkdownEditorProps = {
 };
 
 /**
- * Where the host asks a View to go (the ⌘K Command Overlay, ADR 0036). The View acts each time `nonce`
+ * Where the host asks a View to go (the ⌘K Command Overlay, ADR 0037). The View acts each time `nonce`
  * changes. `seq`: scroll to the row that holds this Event of `threadId` (null or absent: the Main Thread)
  * and outline it; a Side Thread opens first. `panel`: open that panel id. `path`: a panel file under
  * `panels/` (its panel, else the Files panel at it), or any other file in the Files panel.

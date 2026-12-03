@@ -304,7 +304,7 @@ function ChatBody({
          startSideThread(text, attachments, { item }),
       [startSideThread],
    );
-   // The host's Command Overlay: a message by `seq`, a panel or a file (ADR 0036).
+   // The host's Command Overlay: a message by `seq`, a panel or a file (ADR 0037).
    const mainRowIds = useMemo(() => rows.map((r) => r.id), [rows]);
    useReveal(hostReveal, {
       ready: state.loaded && !inert,

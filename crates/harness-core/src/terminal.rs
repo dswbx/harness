@@ -255,7 +255,7 @@ impl Terminals {
         }
     }
 
-    /// Live search (ADR 0036): lines of running shells' replay buffers that hold every needle,
+    /// Live search (ADR 0037): lines of running shells' replay buffers that hold every needle,
     /// at most `cap` per Terminal. `(session id, terminal id, match)`.
     pub fn search(&self, needles: &[String], cap: usize) -> Vec<(SessionId, u32, crate::search::live::LiveMatch)> {
         let terms: Vec<(SessionId, u32, Arc<Terminal>)> = {

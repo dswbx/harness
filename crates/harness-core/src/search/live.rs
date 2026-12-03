@@ -1,6 +1,6 @@
 //! Live hits: a plain, case-insensitive (ASCII) substring scan over in-memory buffers (open
 //! Terminals, running Apps). Nothing of it is indexed: the output is gone when the shell or App
-//! ends (ADR 0036).
+//! ends (ADR 0037).
 
 /// Lines of context before and after a hit line.
 const CONTEXT: usize = 2;

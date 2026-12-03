@@ -1,4 +1,4 @@
-//! Search types (ADR 0036): the `Search` Command's scopes, filters and hits.
+//! Search types (ADR 0037): the `Search` Command's scopes, filters and hits.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;

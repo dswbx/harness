@@ -6,7 +6,7 @@ import { SessionPreview } from "./SessionPreview";
 import { TerminalPreview } from "./TerminalPreview";
 import { TextPreview } from "./TextPreview";
 
-/** A search hit's preview, by kind (ADR 0036): each reads the real source, so it shows the current text. */
+/** A search hit's preview, by kind (ADR 0037): each reads the real source, so it shows the current text. */
 function HitPreview({ hit, ctx }: { hit: OverlayHit; ctx: RowContext }) {
    const s = hit.sessionId ? ctx.sessions.get(hit.sessionId) : undefined;
    switch (hit.kind) {

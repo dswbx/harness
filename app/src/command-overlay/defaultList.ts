@@ -68,7 +68,7 @@ function recentCommands(src: ListSource): OverlayCommand[] {
 const groups = (gs: OverlayGroup[]) => gs.filter((g) => g.items.length > 0);
 
 /**
- * The list with no query (ADR 0036): Sessions that wait for the user first, then running ones, then the most
+ * The list with no query (ADR 0037): Sessions that wait for the user first, then running ones, then the most
  * recent; then the current Session's panels and the recent Commands. A prefix alone lists its whole scope.
  */
 export function defaultList(src: ListSource, scope: Scope = "all"): OverlayGroup[] {

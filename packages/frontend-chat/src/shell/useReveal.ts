@@ -66,7 +66,7 @@ function flashWhenShown(rowId: string) {
 }
 
 /**
- * Acts on the host's `reveal` each time its `nonce` changes (ADR 0036): a panel, a file, or a message by `seq`
+ * Acts on the host's `reveal` each time its `nonce` changes (ADR 0037): a panel, a file, or a message by `seq`
  * (Main Thread: scrolled to and outlined; Side Thread: Side Chats opens it first). A `seq` waits until the log
  * is folded whole, so a message older or newer than what is shown is in the rows when it jumps.
  */

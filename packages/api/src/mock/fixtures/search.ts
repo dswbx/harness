@@ -1,7 +1,7 @@
 import type { WorkspaceInfo } from "../../generated";
 import type { MockTransport } from "../mock";
 
-// Made-up Sessions about ports for the search overlay preview (ADR 0036): typing `port` finds a
+// Made-up Sessions about ports for the search overlay preview (ADR 0037): typing `port` finds a
 // title, messages, a panel and a live Terminal line.
 
 const h = 3600e3;

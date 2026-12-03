@@ -83,7 +83,7 @@ export function mergeExpanded(
 }
 
 /**
- * The Search Index's hits for `query` in `scope` (ADR 0036): asks 80 ms after the last change, keeps only the
+ * The Search Index's hits for `query` in `scope` (ADR 0037): asks 80 ms after the last change, keeps only the
  * reply to the latest request (an older one that comes back late is dropped), and asks again every second
  * while the index builds. No query, or a scope the index does not answer: no hits.
  */

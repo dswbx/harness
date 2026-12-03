@@ -18,7 +18,7 @@ export type CommandDeps = {
    toggleSidebar: () => void;
    back: () => void;
    forward: () => void;
-   /** Drops the Search Index and builds it again in the background (ADR 0036). */
+   /** Drops the Search Index and builds it again in the background (ADR 0037). */
    rebuildSearchIndex?: () => void;
 };
 

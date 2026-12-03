@@ -338,7 +338,7 @@ export function Shell({ transport }: { transport: Transport }) {
       </div>
    );
 
-   // The ⌘K Command Overlay (ADR 0036); `reveal` is where it asked the selected Session's View to go.
+   // The ⌘K Command Overlay (ADR 0037); `reveal` is where it asked the selected Session's View to go.
    const [overlayOpen, setOverlayOpen] = useState(false);
    useOverlayShortcut(useCallback(() => setOverlayOpen((o) => !o), []));
    const [reveal, setReveal] = useState<{ sessionId: string; reveal: Reveal } | null>(null);

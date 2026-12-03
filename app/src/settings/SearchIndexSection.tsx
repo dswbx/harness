@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 const POLL_MS = 1000;
 
 /**
- * The Search Index's state and a "Rebuild search index" button (ADR 0036). The index is a cache of the Session
+ * The Search Index's state and a "Rebuild search index" button (ADR 0037). The index is a cache of the Session
  * Logs: a rebuild drops it and builds it again in the background, and search keeps working meanwhile.
  */
 export function SearchIndexSection({ client }: { client: HarnessClient }) {

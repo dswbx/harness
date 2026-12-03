@@ -35,7 +35,7 @@ agent-client-protocol = { workspace = true, features = ["process", "unstable_ses
 base64.workspace = true
 portable-pty = "0.9"
 notify = "8"
-# The Search Index (ADR 0036): SQLite with FTS5, built into the binary.
+# The Search Index (ADR 0037): SQLite with FTS5, built into the binary.
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [target.'cfg(unix)'.dependencies]

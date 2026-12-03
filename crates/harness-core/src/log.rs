@@ -1182,7 +1182,7 @@ impl SessionLog {
         inner.write(event)
     }
 
-    /// Tells the Search Index after each write (ADR 0036). The signal is dropped when its queue is
+    /// Tells the Search Index after each write (ADR 0037). The signal is dropped when its queue is
     /// full; the index catches up from its own offset on the next one.
     pub fn set_notifier(&self, notifier: crate::search::Notifier) {
         *self.inner.lock().notifier.lock() = Some(notifier);

@@ -46,7 +46,7 @@ function panelOf(hit: OverlayHit): RevealTarget | undefined {
 }
 
 /**
- * What a row does when opened with `mod` (ADR 0036). Enter shows it in the main pane (a message scrolled to
+ * What a row does when opened with `mod` (ADR 0037). Enter shows it in the main pane (a message scrolled to
  * and outlined), ⌘Enter opens its Session in a View window, ⌥Enter opens the panel it is in. A Command runs
  * with any key; a Shared Artifact or a task opens in its own view.
  */
