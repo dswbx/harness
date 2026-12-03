@@ -51,6 +51,7 @@ export function Toolbar({
    const tool = useUi(board.ui, (s) => s.tool);
    return (
       <div
+         data-cv-toolbar
          className={cn(
             PANEL,
             "absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 p-1",

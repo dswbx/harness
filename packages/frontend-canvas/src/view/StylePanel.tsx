@@ -1,7 +1,7 @@
 import { localPref } from "@harness/frontend-kit";
 import { cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useCallback } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { type Board, type StylePatch, useDoc } from "../board/board";
 import { PANEL } from "../board/chrome";
 import { useUi } from "../board/uiState";
@@ -133,6 +133,28 @@ function keepFinderClear(el: HTMLDivElement | null, minimap: boolean) {
    };
 }
 
+/**
+ * Tells whether the panel would touch the toolbar (`data-cv-toolbar`, top center) in the same
+ * row: then the panel goes below the toolbar's row. Calls `setLow` on a change.
+ */
+function avoidToolbar(el: HTMLDivElement | null, setLow: (low: boolean) => void) {
+   const layer = el?.parentElement;
+   if (!el || !layer) return;
+   const set = () => {
+      const bar = layer.querySelector("[data-cv-toolbar]");
+      if (!bar) return setLow(false);
+      // Left and top moves do not change the width: the panel's left edge is the same in both rows.
+      setLow(el.getBoundingClientRect().left < bar.getBoundingClientRect().right + GAP);
+   };
+   set();
+   const ro = new ResizeObserver(set);
+   ro.observe(el);
+   ro.observe(layer);
+   const bar = layer.querySelector("[data-cv-toolbar]");
+   if (bar) ro.observe(bar);
+   return () => ro.disconnect();
+}
+
 /** The panel shows only its title row (for all canvases, across windows). */
 const collapsedPref = localPref("harness.canvas.styleCollapsed", false);
 
@@ -140,8 +162,16 @@ const collapsedPref = localPref("harness.canvas.styleCollapsed", false);
 export function StylePanel({ board }: { board: Board }) {
    const collapsed = collapsedPref.use();
    const minimap = useUi(board.ui, (s) => s.minimap);
+   const [low, setLow] = useState(false);
    const clearRef = useCallback(
-      (el: HTMLDivElement | null) => keepFinderClear(el, minimap),
+      (el: HTMLDivElement | null) => {
+         const a = keepFinderClear(el, minimap);
+         const b = avoidToolbar(el, setLow);
+         return () => {
+            a?.();
+            b?.();
+         };
+      },
       [minimap],
    );
    const selection = useUi(board.ui, (s) => s.selection);
@@ -162,7 +192,9 @@ export function StylePanel({ board }: { board: Board }) {
          ref={clearRef}
          className={cn(
             PANEL,
-            "absolute top-3 right-[calc(0.75rem+var(--cv-chat-right,0px))] flex flex-col gap-3",
+            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] flex flex-col gap-3",
+            // Below the toolbar's row when beside it would touch; scrolls when the board is short.
+            low ? "top-[3.75rem] max-h-[calc(100%-7.5rem)]" : "top-3 max-h-[calc(100%-4.5rem)]",
             collapsed ? "w-auto p-1" : "w-52 p-3 pt-1",
          )}
       >
@@ -191,7 +223,7 @@ export function StylePanel({ board }: { board: Board }) {
             />
          </button>
          {!collapsed && (
-            <>
+            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
                <Row label="Color">
                   <ToggleGroup
                      type="single"
@@ -309,7 +341,7 @@ export function StylePanel({ board }: { board: Board }) {
                      </Row>
                   </>
                )}
-            </>
+            </div>
          )}
       </div>
    );
