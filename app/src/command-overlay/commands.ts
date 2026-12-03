@@ -62,7 +62,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "Back",
          icon: ArrowLeft,
          keywords: ["previous"],
-         shortcut: "⌘[",
+         shortcut: "⌥⌘←",
          run: d.back,
       },
       {
@@ -70,7 +70,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "Forward",
          icon: ArrowRight,
          keywords: ["next"],
-         shortcut: "⌘]",
+         shortcut: "⌥⌘→",
          run: d.forward,
       },
       d.rebuildSearchIndex
