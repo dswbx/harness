@@ -401,7 +401,12 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
             if (!ui.space) board.ui.set({ space: true });
             return;
          }
-         const sc = shortcutFor(e, !!ui.editing);
+         const editing = ui.editing
+            ? board.find(ui.editing.id)?.type === "terminal"
+               ? "terminal"
+               : true
+            : false;
+         const sc = shortcutFor(e, editing);
          if (!sc) return;
          const prevent = () => e.preventDefault();
          switch (sc.kind) {

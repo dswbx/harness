@@ -59,10 +59,12 @@ type KeyLike = Pick<
 
 /**
  * The board shortcut for a key, or null. `editing`: an element is in edit mode (only Escape and
- * Cmd+Enter leave it). Copy and paste also come as clipboard events (the app menu sends those).
+ * Cmd+Enter leave it); "terminal": a terminal is in interact mode (only Cmd+Escape or Ctrl+Escape
+ * leaves it, a plain Escape goes to the shell). Copy and paste also come as clipboard events (the app menu sends those).
  */
-export function shortcutFor(e: KeyLike, editing: boolean): Shortcut | null {
+export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut | null {
    const mod = e.metaKey || e.ctrlKey;
+   if (editing === "terminal") return mod && e.key === "Escape" ? { kind: "escape" } : null;
    if (editing) return e.key === "Escape" || (mod && e.key === "Enter") ? { kind: "escape" } : null;
    if (isTyping(e.target)) return null;
    if (e.key === "Escape") return { kind: "escape" };

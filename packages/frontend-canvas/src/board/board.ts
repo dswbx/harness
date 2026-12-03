@@ -84,7 +84,7 @@ export class Board {
 
    /**
     * Edit mode for a label or text, or interact mode for a note or terminal (its content takes the
-    * pointer, wheel and keys; Escape or a click outside leaves). `key` and `created` when the edit
+    * pointer, wheel and keys; Escape (a terminal: ⌘Escape) or a click outside leaves). `key` and `created` when the edit
     * started with a new element.
     */
    startEditing(id: string, opts: { key?: string; created?: boolean } = {}) {

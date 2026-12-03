@@ -87,6 +87,14 @@ describe("shortcutFor", () => {
       expect(shortcutFor(key("Delete", { target }), true)).toBeNull();
    });
 
+   it("in a terminal, only Cmd+Escape or Ctrl+Escape leave it", () => {
+      expect(shortcutFor(key("Escape"), "terminal")).toBeNull();
+      expect(shortcutFor(key("Escape", { metaKey: true }), "terminal")).toEqual({ kind: "escape" });
+      expect(shortcutFor(key("Escape", { ctrlKey: true }), "terminal")).toEqual({ kind: "escape" });
+      expect(shortcutFor(key("Enter", { metaKey: true }), "terminal")).toBeNull();
+      expect(shortcutFor(key("r"), "terminal")).toBeNull();
+   });
+
    it("leaves the host app's keys alone", () => {
       // Settings, back/forward, the Terminal, quit.
       for (const k of [",", "[", "]", "j", "q"])

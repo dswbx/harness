@@ -52,10 +52,15 @@ function useTerminals(): TerminalInfo[] | null {
    return tabs;
 }
 
+/** Leaves interact mode (a plain Escape goes to the shell). */
+const LEAVE_KEY = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "")
+   ? "⌘Esc"
+   : "Ctrl+Esc";
+
 /**
  * A `terminal` element: one of the Session's Terminal tabs (ADR 0017), drawn by the kit's terminal
  * body. Double-click (or Enter) enters interact mode: the shell gets the keys and the mouse (select
- * text, scroll). Outside it a cover takes the pointer, so the board drags and selects it. Tabs live
+ * text, scroll); ⌘Escape leaves it. Outside it a cover takes the pointer, so the board drags and selects it. Tabs live
  * while the app runs: after a restart (or on a copy, `NO_TERMINAL`) the element offers a new shell.
  */
 export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
@@ -97,7 +102,11 @@ export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
                <span className="size-1.5 shrink-0 rounded-full bg-green-500" aria-label="Running" />
             )}
             <span className="flex-1" />
-            {!editing && tab && <span className="shrink-0 opacity-60">double-click to type</span>}
+            {tab && (
+               <span className="shrink-0 opacity-60">
+                  {editing ? `${LEAVE_KEY} to leave` : "double-click to type"}
+               </span>
+            )}
          </div>
          <div className={cn("relative min-h-0 flex-1", editing && "nodrag nowheel nopan")}>
             {tabs && !tab ? (
