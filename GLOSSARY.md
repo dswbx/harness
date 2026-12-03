@@ -68,6 +68,14 @@ _Avoid_: screen context, app context
 The ⌘K dialog in the main window: one input that searches the Search Index and jumps to Sessions, Panels and Commands, with a preview of the selected row. Prefixes pick a scope: `>` Commands, `@` Sessions, `#` Panels, `/` messages (ADR 0037).
 _Avoid_: command palette, spotlight, Quick Overlay (that is the separate floating window)
 
+**Smart mode**:
+The Command Overlay mode that adds semantic search to full text: it also finds messages and files by meaning, and marks hits found only that way with a "Meaning" badge. It needs semantic search turned on in Settings. Tab and Shift+Tab switch modes (ADR 0037).
+_Avoid_: AI search, smart match
+
+**Embed Helper**:
+`harness-embed`: a separate program that turns text into vectors for semantic search. The core runs it as a child process, and the user downloads it with the model when they turn on semantic search (ADR 0037).
+_Avoid_: embedding service, model server
+
 **Archived Session**:
 A Session set aside by the user: its work is preserved and it can be restored, but its Worktrees no longer occupy disk.
 _Avoid_: closed session, inactive session

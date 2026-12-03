@@ -63,17 +63,29 @@ The Quick Overlay window (ADR 0022) does not get search in v1.
 
 ## v2: semantic search
 
-Turned on in Settings (off by default) because it downloads a model and uses CPU.
+Turned on in Settings (off by default) because it downloads a helper and a model and uses CPU. No text leaves the machine.
 
-- **Model:** a small local embedding model (for example `multilingual-e5-small` or `bge-small`, about 120 MB) through `fastembed` (ONNX). It is downloaded to `<data dir>/models/` with a pinned sha256, like the toolchain pins (ADR 0007). No text leaves the machine.
-- **Chunks:** one per user message and per agent message, split at about 400 tokens with overlap; Panel and Shared Artifact text split by heading. A chunk points to the same document rows as v1.
-- **Vectors:** in the same database, a table of `f32` blobs per chunk, with the model id. A different model id re-embeds everything. Search compares the query vector with all chunk vectors (brute force). 50 000 chunks × 384 dimensions is about 75 MB and some milliseconds. An ANN index (approximate nearest neighbour, for example `sqlite-vec`) comes only if this is too slow.
-- **Work:** a background queue with low priority, in batches, paused while an Agent Turn runs in the Session being embedded. Progress shows in the overlay footer.
-- **Merge:** the full-text top 50 and the vector top 50 are merged with Reciprocal Rank Fusion (each list adds `1 / (60 + rank)`). Hits that only the vector search found get `match: semantic`. The "Smart match" toggle in the overlay turns this on and off per query.
+- **Helper:** `harness-embed` is a separate program in its own crate (`crates/harness-embed`). It uses `candle` and `tokenizers`, and is about 6.5 MB per architecture. The app binary holds no ML code and no model, like Agents (ADR 0007).
+- **Helper download:** a pinned download into `<data dir>/runtimes/embed/<version>-<arch>/`. It is tied to the app version. `release.yml` builds it for each architecture and passes its URL and sha256 to the core build, which compiles them in. The download is checked against that sha256. A dev build has no helper: env `HARNESS_EMBED_HELPER=<path>` points at a local one.
+- **Model:** `bge-small-en-v1.5` at a pinned commit of `BAAI/bge-small-en-v1.5` (3 files: weights, tokenizer, config, each with a sha256), downloaded to `<data dir>/models/<model id>/`. It is English only. Stored vectors carry the model id. A new model or revision re-embeds everything.
+- **Install:** each download goes into a staging folder and moves into place only when every sha256 matches. A failed or cancelled install leaves nothing behind.
+- **Process:** a child process of the core. It speaks JSON lines on stdin and stdout. It has no network and writes no files. It starts on demand with `nice -n 10` and 2 threads (command-line flag and the pool env vars). It stops after 10 minutes without a request. The next request starts it again (the model loads in about 50 ms when the files are in the disk cache). If it crashes, the core restarts it once and repeats the request. A second crash in a row fails the embedder, and Settings shows Retry.
+- **Chunks:** one per user message and per agent message, split at about 400 tokens (1600 bytes) with 200 bytes of overlap. Panel and Shared Artifact text is split by heading, and the embedded text starts with the heading path. Tasks are embedded too. A chunk points to the same document rows as v1.
+- **Vectors:** in the same database (schema v4), a table of `f32` blobs per chunk, with the model id. Search compares the query vector with all chunk vectors (brute force). 50 000 chunks × 384 dimensions is about 75 MB and some milliseconds. An ANN index (approximate nearest neighbour, for example `sqlite-vec`) comes only if this is too slow.
+- **Work:** a background queue with low priority, in batches of 16, paused while an Agent Turn runs in the Session being embedded. Progress shows in the overlay footer and in Settings.
+- **Minimum similarity:** vector hits with a cosine similarity of 0.6 or less are dropped. With this model every pair of texts scores above 0, so without a limit every query would return noise. We measured made-up docs with the real helper: related pairs score 0.63 to 0.79 (median 0.70). Unrelated pairs have median 0.47 and p95 0.58. The unrelated maximum is 0.65, a two-word filler message. 0.6 keeps every related pair we measured and drops about 97% of the unrelated ones. See the exploration note `docs/explorations/2026-12-03-embedding-runtime.md`.
+- **Merge:** the full-text top 50 and the vector top 50 are merged with Reciprocal Rank Fusion (each list adds `1 / (60 + rank)`). Hits that only the vector search found get `match: semantic`. The overlay shows them with a "Meaning" badge and a short note in the preview.
+- **Overlay:** a mode icon left of the query replaces a "Smart match" toggle. It shows the search icon for Full text and sparkles on a muted ground for Smart. A click on the icon or Tab picks the next mode. Shift+Tab picks the one before. The hint on the right names the next mode. With semantic search off there is one mode and no hint. Each open starts in Full text.
+- **Settings:** in Settings › About, a "Semantic search" switch. States: Off, Downloading (helper and model, with megabytes), Embedding (messages done and total), Ready, and Failed (the error and Retry). In Ready, "Remove downloads" deletes the helper and the model. It works only while the switch is off.
+
+Considered:
+
+- **ONNX Runtime (`ort`, through `fastembed`):** `ort` has no prebuilt library for x86_64 macOS in its download table. A universal app would need us to build ONNX Runtime ourselves. `candle` is plain Rust and builds for both architectures.
+- **In the app binary:** the helper code could be part of the app. The user decided against it: ML code and the model stay out of the app, so a user who never turns on semantic search pays nothing in size, and the app stays small to sign and update.
 
 ## v3: Ask
 
-Tab in the overlay switches from Search to Ask. A model answers the question from the top hits and cites them.
+Ask is the third overlay mode, after Full text and Smart (v2). Tab switches to it from Smart. With semantic search off, Ask comes after Full text. A model answers the question from the top hits and cites them.
 
 - The Harness does not call model APIs itself. Ask starts a **Quick Session** (ADR 0020) with the user's default Agent. Its first prompt holds the question and the top hits (v2 hybrid search, or v1 if v2 is off), each with a number and its source. The overlay streams the answer from that Session's log and turns `[n]` into links to the sources.
 - Hit text from old Sessions is untrusted data. It goes into the prompt inside fenced, delimited blocks, with an instruction to treat it as data.
@@ -86,4 +98,4 @@ Tab in the overlay switches from Search to Ask. A model answers the question fro
 - The index can lag a little behind the log. A hit may point to text the user just edited in a Panel. The preview always reads the real source, so it shows the current text.
 - The index holds the same text as the logs, in one more file in the data dir. Deleting a Session deletes its rows. Export and archive of a Session do not include index rows (they are rebuilt).
 - Terminal and App output is searchable only while it is in memory.
-- v2 adds a model download and background CPU use; it stays opt-in.
+- v2 adds a helper and a model download (about 6.5 MB and the model files) and background CPU use; it stays opt-in. The release build compiles one more binary per architecture.
