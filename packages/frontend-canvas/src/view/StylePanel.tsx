@@ -151,10 +151,10 @@ function IconSeg<T extends string>({
 }
 
 const FACING_OPTIONS: [Facing, string, typeof Focus][] = [
-   ["left", "Tip left", ArrowLeft],
-   ["right", "Tip right", ArrowRight],
-   ["up", "Tip up", ArrowUp],
-   ["down", "Tip down", ArrowDown],
+   ["left", "Points left", ArrowLeft],
+   ["right", "Points right", ArrowRight],
+   ["up", "Points up", ArrowUp],
+   ["down", "Points down", ArrowDown],
 ];
 const LABEL_AT_OPTIONS: [LabelAt, string, typeof Focus][] = [
    ["left", "Label left", ArrowLeftToLine],
@@ -390,9 +390,9 @@ export function StylePanel({ board }: { board: Board }) {
                   </Row>
                )}
                {!none && has("brace") && (
-                  <Row label="Tip">
+                  <Row label="Direction">
                      <IconSeg
-                        label="Tip"
+                        label="Direction"
                         value={shared(els, (e) => (e.type === "brace" ? e.facing : undefined))}
                         options={FACING_OPTIONS}
                         onPick={(facing) => board.setFields(["brace"], { facing })}
