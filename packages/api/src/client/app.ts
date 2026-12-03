@@ -46,7 +46,13 @@ import {
    unarchiveSession,
 } from "./commands";
 import { expectResult } from "./expect";
-import { rebuildSearchIndex, type SearchQuery, type SearchResults, search } from "./search";
+import {
+   rebuildSearchIndex,
+   removeSemanticDownloads,
+   type SearchQuery,
+   type SearchResults,
+   search,
+} from "./search";
 import { createSessionApi, type SessionApi } from "./session";
 import {
    attachSharedArtifact,
@@ -583,6 +589,10 @@ export class HarnessClient {
    }
    rebuildSearchIndex(): Promise<void> {
       return rebuildSearchIndex(this.transport);
+   }
+   /** Deletes the semantic search downloads (helper and model); only while semantic search is off. */
+   removeSemanticDownloads(): Promise<void> {
+      return removeSemanticDownloads(this.transport);
    }
    /** `sessionId`: the Session it is created in (its origin); none for the Tasks view. */
    createTask(t: NewTask): Promise<Task> {

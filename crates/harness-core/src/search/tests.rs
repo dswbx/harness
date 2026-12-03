@@ -543,6 +543,18 @@ fn semantic_only_hits_have_the_chunk_as_snippet_and_literal_highlights() {
 }
 
 #[test]
+fn vector_hits_at_or_under_the_embedders_min_similarity_are_dropped() {
+    let (_dir, _, ix) = messages(&[("s", &["The orchard has apple trees and some pear trees near the river."])]);
+    let strict = Arc::new(FakeEmbedder { min_similarity: 0.99, ..FakeEmbedder::new("fake") });
+    ix.set_embedder(Some(strict));
+    wait_ready(&ix);
+    // The same query as above scores far below 0.99: no semantic hit.
+    assert!(ix.query("pear orchard banana", &[], &SearchFilters::default(), None, true).unwrap().0.is_empty());
+    // Full-text hits are not filtered.
+    assert_eq!(ix.query("orchard", &[], &SearchFilters::default(), None, true).unwrap().0.len(), 1);
+}
+
+#[test]
 fn a_document_in_both_lists_ranks_above_one_in_one_list() {
     let (_dir, _, ix) = messages(&[("a", &["apple pie recipe with cinnamon"]), ("b", &["apple zebra stripes in the recipe"])]);
     ix.set_embedder(Some(fake_embedder("fake")));

@@ -391,6 +391,13 @@ describe("search", () => {
       });
    });
 
+   it("sends `semantic` when given and returns the semantic state", async () => {
+      const { transport, sent } = recorder(() => ({ ...results, semantic: { type: "Ready" } }));
+      const r = await new HarnessClient(transport).search({ query: "port", semantic: true });
+      expect(sent[0]).toMatchObject({ type: "Search", semantic: true });
+      expect(r.semantic).toEqual({ type: "Ready" });
+   });
+
    it("rebuilds the index", async () => {
       const { transport, sent } = recorder();
       await new HarnessClient(transport).rebuildSearchIndex();

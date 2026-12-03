@@ -10,6 +10,9 @@ impl Harness {
 
     pub(in crate::host) fn cmd_set_app_setting(&self, key: AppSettingKey, value: Option<Json>) -> anyhow::Result<CommandResult> {
         crate::app_settings::save(&self.data_dir, key, value.as_ref())?;
+        if key == AppSettingKey::Search {
+            self.semantic.apply(crate::host::semantic::is_on(value.as_ref()));
+        }
         Ok(CommandResult::Ok)
     }
 

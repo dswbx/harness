@@ -1,11 +1,16 @@
-import type { HarnessClient, SearchHit, SearchScope } from "@harness/api";
+import type { HarnessClient, SearchHit, SearchScope, SemanticState } from "@harness/api";
 import { useEffect, useRef, useState } from "react";
+import { semanticBusy } from "./semantic";
 import type { HitKind, OverlayHit, Scope } from "./types";
 
-/** Search hits for the overlay's query, and the Search Index's progress while it builds (null: ready). */
+/**
+ * Search hits for the overlay's query, the Search Index's progress while it builds (null: ready), and semantic
+ * search's state from the last reply (null: no reply yet).
+ */
 export type SearchResult = {
    hits: readonly OverlayHit[];
    indexing: { done: number; total: number } | null;
+   semantic: SemanticState | null;
 };
 
 export type SearchOptions = {
@@ -13,14 +18,16 @@ export type SearchOptions = {
    currentFolder?: string | null;
    /** Only this Session's hits, not collapsed (a row's "+N more" expanded). */
    sessionId?: string | null;
+   /** Also find by meaning (Smart mode). */
+   semantic?: boolean;
 };
 
 /** Wait after the last keystroke before asking the core. */
 export const DEBOUNCE_MS = 80;
-/** While the index builds, ask again this often. */
+/** While the index builds, or semantic search downloads or embeds, ask again this often. */
 export const INDEXING_POLL_MS = 1000;
 
-const NONE: SearchResult = { hits: [], indexing: null };
+const NONE: SearchResult = { hits: [], indexing: null, semantic: null };
 
 /** The core scopes a prefix searches; null: no search (Commands are matched in the Frontend). */
 export function scopesOf(scope: Scope): SearchScope[] | null {
@@ -85,7 +92,8 @@ export function mergeExpanded(
 /**
  * The Search Index's hits for `query` in `scope` (ADR 0037): asks 80 ms after the last change, keeps only the
  * reply to the latest request (an older one that comes back late is dropped), and asks again every second
- * while the index builds. No query, or a scope the index does not answer: no hits.
+ * while the index builds or semantic search downloads, loads or embeds. No query, or a scope the index does not
+ * answer: no hits.
  */
 export function useSearch(
    client: Pick<HarnessClient, "search">,
@@ -95,7 +103,7 @@ export function useSearch(
 ): SearchResult {
    const [result, setResult] = useState<SearchResult>(NONE);
    const latest = useRef(0);
-   const { currentFolder = null, sessionId = null } = opts;
+   const { currentFolder = null, sessionId = null, semantic = false } = opts;
    useEffect(() => {
       const id = ++latest.current;
       const scopes = scopesOf(scope);
@@ -110,6 +118,7 @@ export function useSearch(
                query,
                scopes,
                filters: { current_folder: currentFolder, session_id: sessionId },
+               semantic,
             })
             .then(
                (r) => {
@@ -118,8 +127,9 @@ export function useSearch(
                      r.index.type === "Indexing"
                         ? { done: r.index.done, total: r.index.total }
                         : null;
-                  setResult({ hits: r.hits.map(toOverlayHit), indexing });
-                  if (indexing) timer = setTimeout(ask, INDEXING_POLL_MS);
+                  const sem = r.semantic ?? null;
+                  setResult({ hits: r.hits.map(toOverlayHit), indexing, semantic: sem });
+                  if (indexing || semanticBusy(sem)) timer = setTimeout(ask, INDEXING_POLL_MS);
                },
                () => {},
             );
@@ -130,6 +140,6 @@ export function useSearch(
          // A reply still on its way belongs to this request: drop it.
          if (latest.current === id) latest.current++;
       };
-   }, [client, query, scope, currentFolder, sessionId]);
+   }, [client, query, scope, currentFolder, sessionId, semantic]);
    return result;
 }

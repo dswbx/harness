@@ -1,6 +1,7 @@
 import { CommandError } from "../../errors";
 import type { McpServerDef, PermissionRule } from "../../generated";
 import { MOCK_THEME } from "../fixtures/theme";
+import { semanticOn } from "./search";
 import type { Handlers } from "./types";
 
 export const settingsHandlers = {
@@ -46,6 +47,11 @@ export const settingsHandlers = {
    },
    SetAppSetting: (mock, cmd) => {
       mock.appSettings[cmd.key] = cmd.value;
+      // Semantic search turned on (or Retry): walk its states again from now.
+      if (cmd.key === "search") {
+         mock.semanticForced = null;
+         mock.semanticSince = semanticOn(mock) ? Date.now() : null;
+      }
       return { type: "Ok" };
    },
    FetchJson: (_mock, cmd) => {

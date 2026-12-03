@@ -30,6 +30,9 @@ async function createTransport(): Promise<Transport> {
    // `?agents=demo|updating|failed`: installed Agents (and update states) for the Settings › Agents preview.
    const agents = new URLSearchParams(location.search).get("agents");
    if (agents === "demo" || agents === "updating" || agents === "failed") mock.seedAgents(agents);
+   // `?semantic=downloading|loading|embedding|ready|failed`: semantic search on, held in that state.
+   const semantic = new URLSearchParams(location.search).get("semantic");
+   if (semantic) mock.seedSemantic(semantic);
    // `?replay=<session id>`: a real Session Log streamed into a mock Session (dev server only).
    if (new URLSearchParams(location.search).has("replay"))
       await (await import("../mock/replay")).startReplay(

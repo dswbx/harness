@@ -14,8 +14,10 @@
 pub mod chunk;
 pub mod embed;
 pub mod extract;
+pub mod helper;
 pub(crate) mod index;
 mod indexer;
+pub mod install;
 pub mod live;
 pub mod query;
 mod semantic;
@@ -231,7 +233,7 @@ impl SearchIndex {
         // The query's vector before the reader is locked: the embedder may take a while.
         let embedder = if semantic && !text.trim().is_empty() { self.inner.semantic.embedder() } else { None };
         let vector = embedder.and_then(|e| match self.inner.semantic.query_vector(e.as_ref(), text.trim()) {
-            Ok(v) => Some((e.model_id().to_owned(), v)),
+            Ok(v) => Some((e.model_id().to_owned(), v, e.min_similarity())),
             Err(err) => {
                 tracing::warn!("search: query vector: {err:#}");
                 None
@@ -246,7 +248,7 @@ impl SearchIndex {
             *reader = Some((generation, index::open_reader(&self.dir)?));
         }
         let Some((_, conn)) = reader.as_ref() else { return Ok((Vec::new(), Vec::new())) };
-        let vector = vector.as_ref().map(|(m, v)| (m.as_str(), &v[..]));
+        let vector = vector.as_ref().map(|(m, v, min)| (m.as_str(), &v[..], *min));
         let result = query::run(conn, text, fts.as_deref(), vector, &kinds, filters, limit.unwrap_or(query::DEFAULT_LIMIT), crate::log::now_ms());
         if result.is_err() {
             // A reader that went bad (file replaced under it) is opened again next time.

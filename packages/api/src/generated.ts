@@ -962,7 +962,12 @@ semantic?: boolean } |
  *  Drops the Search Index and builds it again from the Session Logs and files, in the
  *  background. Search keeps working on the partial index meanwhile.
  */
-{ type: "RebuildSearchIndex" };
+{ type: "RebuildSearchIndex" } | 
+/**
+ *  Deletes the downloaded embed helper and model of semantic search (v2). Fails while
+ *  semantic search is on (`SearchSettings.semantic`). Turning it on again downloads them again.
+ */
+{ type: "RemoveSemanticDownloads" };
 
 export type CommandResult = { type: "Ok" } | 
 /**  `AddComment`. */

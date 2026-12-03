@@ -5,8 +5,9 @@ import { BusyTip } from "../updates/UpdateFooter";
 import { releaseUrl, useAppVersion, useUpdate, useUpdateCheck } from "../updates/updates";
 import { SearchIndexSection } from "./SearchIndexSection";
 import { SectionHeader } from "./SectionHeader";
+import { SemanticSearchSection } from "./SemanticSearchSection";
 
-/** Version, the same opt-in update flow as the sidebar footer, and the Search Index. */
+/** Version, the same opt-in update flow as the sidebar footer, the Search Index and semantic search. */
 export function AboutPanel({ busy, client }: { busy: boolean; client: HarnessClient }) {
    const version = useAppVersion();
    const { state, restarting, install, restart } = useUpdate();
@@ -93,6 +94,7 @@ export function AboutPanel({ busy, client }: { busy: boolean; client: HarnessCli
             </div>
          </div>
          <SearchIndexSection client={client} />
+         <SemanticSearchSection client={client} />
       </div>
    );
 }

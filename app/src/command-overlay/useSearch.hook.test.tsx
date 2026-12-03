@@ -94,6 +94,7 @@ describe("useSearch", () => {
          query: "port",
          scopes: ["messages"],
          filters: { current_folder: "/work/a", session_id: null },
+         semantic: false,
       });
       f.calls[0]!.reply({ hits: [], counts: [], index: { type: "Indexing", done: 1, total: 4 } });
       await settle();
@@ -115,7 +116,39 @@ describe("useSearch", () => {
       rerender({ q: "port", s: "commands" });
       await tick(DEBOUNCE_MS * 2);
       expect(f.client.search).not.toHaveBeenCalled();
-      expect(result.current).toEqual({ hits: [], indexing: null });
+      expect(result.current).toEqual({ hits: [], indexing: null, semantic: null });
+   });
+
+   it("passes Smart mode through as `semantic`, and asks again when the mode changes", async () => {
+      const f = fakeClient();
+      const { rerender } = renderHook(
+         ({ smart }) => useSearch(f.client, "port", "all", { semantic: smart }),
+         { initialProps: { smart: true } },
+      );
+      await tick(DEBOUNCE_MS);
+      expect(f.calls[0]!.q.semantic).toBe(true);
+      rerender({ smart: false });
+      await tick(DEBOUNCE_MS);
+      expect(f.calls.map((c) => c.q.semantic)).toEqual([true, false]);
+   });
+
+   it("asks again every second while semantic search embeds, and stops when ready", async () => {
+      const f = fakeClient();
+      const { result } = renderHook(() => useSearch(f.client, "port", "all", { semantic: true }));
+      await tick(DEBOUNCE_MS);
+      f.calls[0]!.reply({
+         ...ready("a"),
+         semantic: { type: "Embedding", done: 10, total: 80 },
+      });
+      await settle();
+      expect(result.current.semantic).toEqual({ type: "Embedding", done: 10, total: 80 });
+      await tick(INDEXING_POLL_MS);
+      expect(f.calls).toHaveLength(2);
+      f.calls[1]!.reply({ ...ready("a"), semantic: { type: "Ready" } });
+      await settle();
+      expect(result.current.semantic).toEqual({ type: "Ready" });
+      await tick(INDEXING_POLL_MS * 3);
+      expect(f.calls).toHaveLength(2);
    });
 
    it("a reply after unmount is dropped", async () => {

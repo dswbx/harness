@@ -1,4 +1,5 @@
 import { baseName } from "../../derive/paths";
+import { CommandError } from "../../errors";
 import type {
    Event,
    IndexState,
@@ -7,6 +8,8 @@ import type {
    SearchHit,
    SearchKind,
    SearchScope,
+   SearchSettings,
+   SemanticState,
 } from "../../generated";
 import type { MockTransport } from "../mock";
 import type { Handlers } from "./types";
@@ -219,11 +222,50 @@ function liveHits(mock: MockTransport, words: string[]): SearchHit[] {
    return hits;
 }
 
+/** The mock's walk after semantic search is turned on: download, load, embed (ms each). */
+export const SEMANTIC_WALK = { download: 4000, load: 1000, embed: 6000 } as const;
+const MODEL_BYTES = 140_000_000;
+
+/** Whether the `search` app setting turns semantic search on. */
+export function semanticOn(mock: MockTransport): boolean {
+   return (mock.appSettings.search as SearchSettings | null | undefined)?.semantic === true;
+}
+
+/**
+ * Semantic search's state: Off unless the setting is on; a state `?semantic=` forces; else the walk
+ * from when it was turned on (Downloading, Loading, Embedding, then Ready).
+ */
+export function semanticState(mock: MockTransport, now = Date.now()): SemanticState {
+   if (!semanticOn(mock)) return { type: "Off" };
+   if (mock.semanticForced) return mock.semanticForced;
+   if (mock.semanticSince === null) return { type: "Ready" };
+   const { download, load, embed } = SEMANTIC_WALK;
+   const t = now - mock.semanticSince;
+   if (t < download)
+      return {
+         type: "Downloading",
+         done: Math.round((MODEL_BYTES * t) / download),
+         total: MODEL_BYTES,
+      };
+   if (t < download + load) return { type: "Loading" };
+   const total = docs(mock).length;
+   if (t < download + load + embed)
+      return {
+         type: "Embedding",
+         done: Math.round((total * (t - download - load)) / embed),
+         total,
+      };
+   return { type: "Ready" };
+}
+
 function indexState(mock: MockTransport): IndexState {
    if (mock.searchIndexing <= 0) return { type: "Ready" };
    mock.searchIndexing--;
    return { type: "Indexing", done: 3, total: 8 };
 }
+
+/** Semantic hits at most (the core's vector top 50 merges with full text; the mock keeps it short). */
+const SEMANTIC_MAX = 10;
 
 /** What the mock's `Search` answers (exported for tests). */
 export function mockSearch(
@@ -232,10 +274,12 @@ export function mockSearch(
    scopes: SearchScope[] = [],
    filters: SearchFilters = {},
    limit: number | null = null,
-): { hits: SearchHit[]; counts: SearchCount[]; index: IndexState } {
+   semantic = false,
+): { hits: SearchHit[]; counts: SearchCount[]; index: IndexState; semantic: SemanticState } {
    const index = indexState(mock);
+   const sem = semanticState(mock);
    const words = searchWords(query);
-   if (words.length === 0) return { hits: [], counts: [], index };
+   if (words.length === 0) return { hits: [], counts: [], index, semantic: sem };
    const kinds = new Set<SearchKind>(
       (scopes.length ? scopes : (Object.keys(SCOPE_KINDS) as SearchScope[])).flatMap(
          (s) => SCOPE_KINDS[s],
@@ -250,11 +294,9 @@ export function mockSearch(
       if (filters.folder != null && filters.folder !== s.folder) return false;
       return !s.archived || filters.include_archived === true;
    };
-   const matched = docs(mock).filter((d) => {
-      if (!kinds.has(d.kind) || !keep(d.session_id)) return false;
-      const text = `${d.title}\n${d.body}`.toLowerCase();
-      return words.every((w) => text.includes(w));
-   });
+   const candidates = docs(mock).filter((d) => kinds.has(d.kind) && keep(d.session_id));
+   const textOf = (d: Doc) => `${d.title}\n${d.body}`.toLowerCase();
+   const matched = candidates.filter((d) => words.every((w) => textOf(d).includes(w)));
    const inTitle = (d: Doc) => {
       const t = d.title.toLowerCase();
       return words.some((w) => t.includes(w));
@@ -266,52 +308,82 @@ export function mockSearch(
 
    const collapse = filters.session_id == null;
    const groups = new Map<string, SearchHit>();
-   const hits: SearchHit[] = [];
-   for (const d of matched) {
-      const key = collapse && d.session_id !== null ? `${d.session_id}\n${d.kind}` : null;
-      const seen = key !== null ? groups.get(key) : undefined;
-      if (seen) {
-         seen.more_in_session++;
-         continue;
+   const toHits = (list: Doc[], byMeaning: boolean): SearchHit[] => {
+      const out: SearchHit[] = [];
+      for (const d of list) {
+         const key = collapse && d.session_id !== null ? `${d.session_id}\n${d.kind}` : null;
+         const seen = key !== null ? groups.get(key) : undefined;
+         if (seen) {
+            seen.more_in_session++;
+            continue;
+         }
+         const message = d.kind === "user_message" || d.kind === "agent_message";
+         const title = message ? (sessions.get(d.session_id ?? "")?.title ?? "") : d.title;
+         // Found by meaning: no word is marked.
+         const titleRanges = message || byMeaning ? [] : ranges(title, words);
+         const s = snippet(d.body, words);
+         const hit: SearchHit = {
+            kind: d.kind,
+            session_id: d.session_id,
+            thread_id: d.thread_id,
+            seq: d.seq,
+            path: d.path,
+            live: null,
+            title,
+            snippet: s.text,
+            title_ranges: titleRanges,
+            snippet_ranges: byMeaning ? [] : s.ranges,
+            ts_ms: d.ts_ms,
+            match: byMeaning ? "semantic" : titleRanges.length ? "title" : "body",
+            more_in_session: 0,
+         };
+         if (key !== null) groups.set(key, hit);
+         out.push(hit);
       }
-      const message = d.kind === "user_message" || d.kind === "agent_message";
-      const title = message ? (sessions.get(d.session_id ?? "")?.title ?? "") : d.title;
-      const titleRanges = message ? [] : ranges(title, words);
-      const s = snippet(d.body, words);
-      const hit: SearchHit = {
-         kind: d.kind,
-         session_id: d.session_id,
-         thread_id: d.thread_id,
-         seq: d.seq,
-         path: d.path,
-         live: null,
-         title,
-         snippet: s.text,
-         title_ranges: titleRanges,
-         snippet_ranges: s.ranges,
-         ts_ms: d.ts_ms,
-         match: titleRanges.length ? "title" : "body",
-         more_in_session: 0,
-      };
-      if (key !== null) groups.set(key, hit);
-      hits.push(hit);
+      return out;
+   };
+   const cut = toHits(matched, false).slice(0, Math.min(Math.max(limit ?? 40, 1), 200));
+   // Smart mode: "by meaning" stands in as any word but not all, after the full-text hits.
+   if (semantic && (sem.type === "Ready" || sem.type === "Embedding")) {
+      const near = candidates
+         .filter((d) => {
+            const t = textOf(d);
+            return words.some((w) => t.includes(w)) && !words.every((w) => t.includes(w));
+         })
+         .sort((a, b) => b.ts_ms - a.ts_ms);
+      cut.push(...toHits(near, true).slice(0, SEMANTIC_MAX));
    }
-   const cut = hits.slice(0, Math.min(Math.max(limit ?? 40, 1), 200));
    if (kinds.has("terminal")) cut.push(...liveHits(mock, words).filter((h) => keep(h.session_id)));
    return {
       hits: cut,
       counts: [...counts].map(([kind, count]) => ({ kind, count })),
       index,
+      semantic: sem,
    };
 }
 
 export const searchHandlers = {
    Search: (mock, cmd) => ({
       type: "SearchResults",
-      ...mockSearch(mock, cmd.query, cmd.scopes ?? [], cmd.filters ?? {}, cmd.limit ?? null),
+      ...mockSearch(
+         mock,
+         cmd.query,
+         cmd.scopes ?? [],
+         cmd.filters ?? {},
+         cmd.limit ?? null,
+         cmd.semantic ?? false,
+      ),
    }),
    RebuildSearchIndex: (mock) => {
       mock.searchIndexing = 2;
+      return { type: "Ok" };
+   },
+   RemoveSemanticDownloads: (mock) => {
+      if (semanticOn(mock))
+         throw new CommandError(
+            "conflict",
+            "Turn semantic search off before removing its downloads.",
+         );
       return { type: "Ok" };
    },
 } satisfies Partial<Handlers>;

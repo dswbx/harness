@@ -13,6 +13,11 @@ pub trait Embedder: Send + Sync {
     fn dim(&self) -> usize;
     fn passages(&self, texts: &[&str]) -> anyhow::Result<Vec<Vec<f32>>>;
     fn query(&self, text: &str) -> anyhow::Result<Vec<f32>>;
+    /// Vector hits scoring this or less are dropped. Depends on the model: with some, every pair
+    /// of texts scores well above 0.
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
 }
 
 /// `v` as a blob: 4 little-endian bytes per value.
@@ -59,11 +64,21 @@ pub struct FakeEmbedder {
     pub calls: AtomicUsize,
     pub texts: AtomicUsize,
     pub fail: AtomicBool,
+    /// What `min_similarity` returns (0 by default).
+    pub min_similarity: f32,
 }
 
 impl FakeEmbedder {
     pub fn new(model: &str) -> Self {
-        Self { model: model.into(), dim: 64, delay: Duration::ZERO, calls: AtomicUsize::new(0), texts: AtomicUsize::new(0), fail: AtomicBool::new(false) }
+        Self {
+            model: model.into(),
+            dim: 64,
+            delay: Duration::ZERO,
+            calls: AtomicUsize::new(0),
+            texts: AtomicUsize::new(0),
+            fail: AtomicBool::new(false),
+            min_similarity: 0.0,
+        }
     }
 
     pub fn with_delay(model: &str, delay: Duration) -> Self {
@@ -107,6 +122,10 @@ impl Embedder for FakeEmbedder {
     fn query(&self, text: &str) -> anyhow::Result<Vec<f32>> {
         anyhow::ensure!(!self.fail.load(Ordering::SeqCst), "made-up embedder failure");
         Ok(self.vector(text))
+    }
+
+    fn min_similarity(&self) -> f32 {
+        self.min_similarity
     }
 }
 

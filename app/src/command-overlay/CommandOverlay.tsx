@@ -1,4 +1,9 @@
-import { type HarnessClient, type SessionSummary, useStoredValue } from "@harness/api";
+import {
+   type HarnessClient,
+   type SemanticState,
+   type SessionSummary,
+   useStoredValue,
+} from "@harness/api";
 import {
    Command,
    CommandDialog,
@@ -6,6 +11,7 @@ import {
    CommandGroup,
    CommandInput,
    CommandList,
+   cn,
    ScrollArea,
 } from "@harness/ui";
 import { Command as CommandKey, CornerDownLeft, Option } from "lucide-react";
@@ -14,8 +20,18 @@ import { queryList } from "./defaultList";
 import { HitRow, type RowContext } from "./HitRow";
 import { type Modifier, modifierOf, type OverlayAction, openHit } from "./openHit";
 import { parseInput } from "./parseInput";
-import { Preview } from "./preview/Preview";
+import { MeaningNote, Preview } from "./preview/Preview";
 import { pushRecent, recentCommands } from "./recent";
+import {
+   defaultMode,
+   groupDigits,
+   MODES,
+   modesFor,
+   percentOf,
+   type SearchMode,
+   stepMode,
+   useSemanticState,
+} from "./semantic";
 import type { OverlayCommand, OverlayItem } from "./types";
 import { mergeExpanded, useSearch } from "./useSearch";
 
@@ -55,6 +71,59 @@ function Hint({ keys, label }: { keys: ReactNode; label: string }) {
 }
 
 /**
+ * The mode icon left of the query: the search icon for full text, sparkles on a muted ground for Smart. With
+ * more than one mode it is a button: a click picks the next mode (as Tab does), and focus stays in the input.
+ */
+export function ModeButton({
+   mode,
+   modes,
+   onPick,
+}: {
+   mode: SearchMode;
+   modes: readonly SearchMode[];
+   onPick: (mode: SearchMode) => void;
+}) {
+   const { icon: Icon, label, className } = MODES[mode];
+   const box = "grid size-6 shrink-0 place-items-center rounded-md";
+   if (modes.length < 2)
+      return (
+         <span className={cn(box, "-ml-1 text-muted-foreground")}>
+            <Icon className="size-3.5" />
+         </span>
+      );
+   return (
+      <button
+         type="button"
+         tabIndex={-1}
+         aria-label={`Search mode: ${label}. Click or press Tab for the next mode.`}
+         title={`${label} · Tab for the next mode`}
+         className={cn(box, "-ml-1 hover:bg-accent hover:text-foreground", className)}
+         onMouseDown={(e) => e.preventDefault()}
+         onClick={() => onPick(stepMode(modes, mode, 1))}
+      >
+         <Icon className="size-3.5" />
+      </button>
+   );
+}
+
+/** Embed progress for the footer while semantic search downloads, loads or embeds; else nothing. */
+export function SemanticProgress({ state }: { state: SemanticState | null }) {
+   if (state?.type === "Loading") return <span className="tabular-nums">Loading model…</span>;
+   if (state?.type !== "Downloading" && state?.type !== "Embedding") return null;
+   const pct = percentOf(state.done, state.total);
+   return (
+      <span className="flex items-center gap-2 tabular-nums">
+         <span className="h-1 w-20 overflow-hidden rounded-full bg-muted">
+            <span className="block h-full bg-foreground/60" style={{ width: `${pct}%` }} />
+         </span>
+         {state.type === "Downloading"
+            ? `Downloading model ${Math.floor(pct)}%`
+            : `Embedding ${groupDigits(state.done)} / ${groupDigits(state.total)}`}
+      </span>
+   );
+}
+
+/**
  * The ⌘K Command Overlay (ADR 0037): one input over Sessions, this Session's panels, Commands and (once the
  * Search Index answers) search hits. The list is left, the preview of the row the keys are on right.
  * Enter opens, ⌘Enter opens in a window, ⌥Enter opens the panel the hit is in.
@@ -84,12 +153,23 @@ export function CommandOverlay({
    const [value, setValue] = useState("");
    const { scope, query } = parseInput(input);
    const currentFolder = current?.folder ?? null;
-   const search = useSearch(client, query, scope, { currentFolder });
+   // Search modes (v2): Smart when semantic search is on; each open starts in the default.
+   const [picked, setPicked] = useState<SearchMode | null>(null);
+   // Semantic search's state: from the search's replies while there is a query, else read on its own.
+   const idle = useSemanticState(client, open, !query.trim());
+   const [replied, setReplied] = useState<SemanticState | null>(null);
+   const semanticState = replied ?? idle;
+   const modes = modesFor(semanticState);
+   const mode = picked && modes.includes(picked) ? picked : defaultMode(modes);
+   const smart = mode === "smart";
+   const search = useSearch(client, query, scope, { currentFolder, semantic: smart });
+   useEffect(() => setReplied(search.semantic), [search.semantic]);
    // A hit's "+N more" opened: that Session's own search, in place of its collapsed hits.
    const [expanded, setExpanded] = useState<string | null>(null);
    const more = useSearch(client, expanded ? query : "", scope, {
       currentFolder,
       sessionId: expanded,
+      semantic: smart,
    });
    const hits = useMemo(
       () => mergeExpanded(search.hits, more.hits, expanded),
@@ -118,6 +198,7 @@ export function CommandOverlay({
       if (!open) return;
       setInput("");
       setValue("");
+      setPicked(null);
    }, [open]);
 
    const ctx = useMemo<RowContext>(
@@ -147,8 +228,12 @@ export function CommandOverlay({
    const pointerMod = useRef<Modifier>("none");
 
    const onKeyDown = (e: KeyboardEvent) => {
-      // Tab is kept for Ask (v3).
-      if (e.key === "Tab") e.preventDefault();
+      // Tab: the next search mode, Shift+Tab the one before; focus stays in the input.
+      if (e.key === "Tab") {
+         e.preventDefault();
+         if (modes.length > 1) setPicked(stepMode(modes, mode, e.shiftKey ? -1 : 1));
+         return;
+      }
       // → shows all hits of the selected hit's Session, ← folds them back.
       if (e.key === "ArrowRight" && selected?.kind === "hit" && selected.hit.moreInSession > 0) {
          e.preventDefault();
@@ -183,6 +268,7 @@ export function CommandOverlay({
          >
             <div className="flex items-center border-b pr-3 [&>div]:h-12 [&>div]:flex-1 [&>div]:border-b-0 [&>div]:px-4 [&_input]:text-[15px]">
                <CommandInput
+                  icon={<ModeButton mode={mode} modes={modes} onPick={setPicked} />}
                   value={input}
                   onValueChange={setInput}
                   placeholder="Search Sessions, panels, Commands…   > Commands  @ Sessions  # Panels  / Messages"
@@ -193,10 +279,21 @@ export function CommandOverlay({
                      {SCOPE_LABEL[scope]}
                   </span>
                )}
+               {modes.length > 1 && (
+                  <span
+                     aria-hidden
+                     className="ml-3 flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+                  >
+                     <kbd className="rounded border bg-background px-1 font-sans text-[11px]">
+                        Tab
+                     </kbd>
+                     {MODES[stepMode(modes, mode, 1)].label}
+                  </span>
+               )}
             </div>
             <div className="flex min-h-0 flex-1">
                <div
-                  className="min-h-0 basis-[56%] border-r"
+                  className="min-h-0 min-w-0 basis-[56%] border-r"
                   onPointerDownCapture={(e) => {
                      pointerMod.current = modifierOf(e);
                   }}
@@ -235,11 +332,14 @@ export function CommandOverlay({
                      ))}
                   </CommandList>
                </div>
-               <ScrollArea className="min-h-0 flex-1 bg-muted/30" viewportClassName="h-full">
-                  <div className="p-5">
-                     <Preview item={selected} ctx={ctx} />
-                  </div>
-               </ScrollArea>
+               <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/30">
+                  {selected?.kind === "hit" && selected.hit.match === "semantic" && <MeaningNote />}
+                  <ScrollArea className="min-h-0 flex-1" viewportClassName="h-full">
+                     <div className="p-5">
+                        <Preview item={selected} ctx={ctx} />
+                     </div>
+                  </ScrollArea>
+               </div>
             </div>
             <div className="flex h-10 shrink-0 items-center gap-4 border-t px-4 text-xs text-muted-foreground">
                <Hint keys={<CornerDownLeft />} label="Open" />
@@ -261,7 +361,9 @@ export function CommandOverlay({
                   }
                   label="Open panel"
                />
+               {modes.length > 1 && <Hint keys="Tab" label="Next mode" />}
                <span className="flex-1" />
+               <SemanticProgress state={semanticState} />
                {search.indexing && (
                   <span className="tabular-nums">
                      Indexing {search.indexing.done}/{search.indexing.total}…

@@ -1,6 +1,6 @@
 //! The one way the core runs an external program to completion (git, gh, tar, lsof, npm, ...).
 //! Every call has a timeout, stops the child and its process group on timeout (SIGTERM, then SIGKILL
-//! after a short grace) or drop (SIGKILL), reads no stdin unless given some, and caps what it captures. Agent processes, the Terminal PTY, Apps and the
+//! after a short grace) or drop (SIGKILL), reads no stdin unless given some, and caps what it captures. Agent processes, the Terminal PTY, Apps, the embed helper and the
 //! MCP shim are not run through here.
 
 use std::ffi::{OsStr, OsString};
@@ -455,7 +455,8 @@ mod tests {
     fn no_command_new_outside_the_allowlist() {
         // env.rs: login-shell probe on a std thread with its own timeout. terminal.rs: the PTY and its pid helpers.
         // apps/run.rs: an App's long-running process; apps/supervisor.rs: the supervisor process (`app-run`) that runs it.
-        const ALLOWED: [&str; 5] = ["proc.rs", "env.rs", "terminal.rs", "apps/run.rs", "apps/supervisor.rs"];
+        // search/helper.rs: the long-running embed helper (its requests have their own timeouts).
+        const ALLOWED: [&str; 6] = ["proc.rs", "env.rs", "terminal.rs", "apps/run.rs", "apps/supervisor.rs", "search/helper.rs"];
         fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
                 let p = e.path();

@@ -75,14 +75,27 @@ impl Sources for HostSources {
         let task = shared.tasks.get(id).ok()?;
         Some(FileDoc { title: task.title, body: task.body, ts_ms: task.updated_ms })
     }
+
+    /// A Turn in flight (working, or waiting on the user mid-Turn): embed its text after it ends.
+    fn busy(&self, session_id: &str) -> bool {
+        self.host().and_then(|h| h.sessions.read().get(session_id).cloned()).is_some_and(|s| s.agent_slot().status() != SessionStatus::Idle)
+    }
 }
 
 /// Starts the indexer and feeds it the AppEvents that change what it indexes.
 pub(in crate::host) fn start_search(shared: &Arc<Shared>) {
     shared.search.start(Arc::new(HostSources(Arc::downgrade(shared))));
     let notifier = shared.search.notifier();
+    let weak = Arc::downgrade(shared);
     shared.app_events.subscribe(Box::new(move |e| {
         let signal = match e {
+            // Its Session is not busy anymore: the embed worker may take its text now.
+            AppEvent::TurnFinished { .. } => {
+                if let Some(shared) = weak.upgrade() {
+                    shared.search.wake_embed();
+                }
+                return true;
+            }
             AppEvent::SessionsChanged => Signal::Meta(None),
             AppEvent::SessionStatus { session_id, .. } => Signal::Meta(Some(session_id.clone())),
             AppEvent::PanelSourceChanged { session_id, .. } => Signal::Panels(session_id.clone()),
@@ -138,6 +151,17 @@ impl Harness {
     pub(in crate::host) fn cmd_rebuild_search_index(&self) -> anyhow::Result<CommandResult> {
         self.shared.search.rebuild();
         Ok(CommandResult::Ok)
+    }
+
+    pub(in crate::host) async fn cmd_remove_semantic_downloads(&self) -> anyhow::Result<CommandResult> {
+        self.semantic.remove_downloads().await?;
+        Ok(CommandResult::Ok)
+    }
+
+    /// Semantic search state now (Off, Downloading, Embedding, ...). For tests.
+    #[doc(hidden)]
+    pub fn semantic_state(&self) -> SemanticState {
+        self.shared.search.semantic_progress()
     }
 
     /// Writes every Session Log to disk, then waits until the Search Index has read everything.

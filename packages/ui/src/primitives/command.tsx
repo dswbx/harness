@@ -58,11 +58,15 @@ function CommandDialog({
 
 function CommandInput({
    className,
+   icon,
    ...props
-}: React.ComponentProps<typeof CommandPrimitive.Input>) {
+}: React.ComponentProps<typeof CommandPrimitive.Input> & {
+   /** In place of the search icon left of the input. */
+   icon?: React.ReactNode;
+}) {
    return (
       <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3 text-muted-foreground">
-         <Search className="size-3.5 shrink-0" />
+         {icon ?? <Search className="size-3.5 shrink-0" />}
          <CommandPrimitive.Input
             className={cn(
                "min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",

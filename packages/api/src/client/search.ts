@@ -8,6 +8,8 @@ export type SearchQuery = {
    scopes?: SearchScope[];
    filters?: SearchFilters;
    limit?: number | null;
+   /** Also find by meaning (Smart mode, v2). Left out: full text only. */
+   semantic?: boolean;
 };
 
 /** The core's answer to `Search`: hits best first, counts per kind, and whether the index is caught up. */
@@ -23,12 +25,22 @@ export const search = async (transport: Transport, q: SearchQuery): Promise<Sear
          scopes: q.scopes ?? [],
          filters: q.filters ?? {},
          limit: q.limit ?? null,
+         ...(q.semantic !== undefined && { semantic: q.semantic }),
       },
       "SearchResults",
    );
-   return { hits: r.hits, counts: r.counts, index: r.index };
+   return {
+      hits: r.hits,
+      counts: r.counts,
+      index: r.index,
+      ...(r.semantic && { semantic: r.semantic }),
+   };
 };
 
 /** Drops the Search Index and builds it again in the background; search keeps working meanwhile. */
 export const rebuildSearchIndex = (transport: Transport): Promise<void> =>
    run(transport, { type: "RebuildSearchIndex" });
+
+/** Deletes the downloaded embed helper and model (semantic search). Fails while semantic search is on. */
+export const removeSemanticDownloads = (transport: Transport): Promise<void> =>
+   run(transport, { type: "RemoveSemanticDownloads" });

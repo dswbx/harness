@@ -238,8 +238,17 @@ struct VectorHit {
 }
 
 /// The `n` documents whose best chunk is closest to `q` (dot product), best first, with the same
-/// filters as the full-text search. Brute force over every chunk of `model`.
-fn vector_candidates(conn: &Connection, model: &str, q: &[f32], kinds: &[Kind], filters: &SearchFilters, n: usize) -> rusqlite::Result<Vec<VectorHit>> {
+/// filters as the full-text search. Brute force over every chunk of `model`; chunks scoring
+/// `min_score` or less are left out (`Embedder::min_similarity`).
+fn vector_candidates(
+    conn: &Connection,
+    model: &str,
+    q: &[f32],
+    min_score: f32,
+    kinds: &[Kind],
+    filters: &SearchFilters,
+    n: usize,
+) -> rusqlite::Result<Vec<VectorHit>> {
     let kinds: Vec<Kind> = kinds.iter().copied().filter(|k| super::chunk::embeddable(*k)).collect();
     if kinds.is_empty() {
         return Ok(Vec::new());
@@ -255,7 +264,7 @@ fn vector_candidates(conn: &Connection, model: &str, q: &[f32], kinds: &[Kind], 
     while let Some(r) = rows.next()? {
         let blob = r.get_ref(3)?.as_blob().unwrap_or_default();
         let Some(score) = super::embed::dot_blob(blob, q) else { continue };
-        if score <= MIN_SIMILARITY {
+        if score <= min_score {
             continue;
         }
         let doc: i64 = r.get(0)?;
@@ -278,9 +287,6 @@ fn vector_candidates(conn: &Connection, model: &str, q: &[f32], kinds: &[Kind], 
     }
     Ok(out)
 }
-
-/// Vector hits scoring this or less are dropped (unrelated: no shared meaning at all).
-const MIN_SIMILARITY: f32 = 0.0;
 
 /// Reciprocal Rank Fusion of ranked id lists: each list adds `1 / (RRF_K + rank)` (rank from 1) to
 /// an id's score. Best first; equal scores keep the order ids were first seen in.
@@ -372,14 +378,15 @@ fn chunk_snippet(conn: &Connection, id: i64, start: usize, end: usize) -> rusqli
 type Ranked = (Candidate, Option<(usize, usize)>);
 
 /// Runs the query on the index: full text (`fts`), and in semantic mode (`vector`: the model id
-/// and the query's vector) the vector search too, merged by RRF. Without `vector` the hits are
+/// and the query's vector) the vector search too, merged by RRF.
+/// `vector`: model id, query vector, and the score a chunk must beat (`Embedder::min_similarity`). Without `vector` the hits are
 /// those of full text alone. `now_ms` drives the recency boost. Counts are full text only.
 #[allow(clippy::too_many_arguments, reason = "one query's inputs")]
 pub fn run(
     conn: &Connection,
     text: &str,
     fts: Option<&str>,
-    vector: Option<(&str, &[f32])>,
+    vector: Option<(&str, &[f32], f32)>,
     kinds: &[Kind],
     filters: &SearchFilters,
     limit: u32,
@@ -394,8 +401,8 @@ pub fn run(
     };
     let ranked: Vec<Ranked> = match vector {
         None => fts_cands.into_iter().map(|c| (c, None)).collect(),
-        Some((model, q)) => {
-            let vec_hits = vector_candidates(conn, model, q, kinds, filters, FUSED)?;
+        Some((model, q, min_score)) => {
+            let vec_hits = vector_candidates(conn, model, q, min_score, kinds, filters, FUSED)?;
             let fts_ids: Vec<i64> = fts_cands.iter().take(FUSED).map(|c| c.id).collect();
             let vec_ids: Vec<i64> = vec_hits.iter().map(|h| h.cand.id).collect();
             let fused = rrf(&[&fts_ids, &vec_ids]);

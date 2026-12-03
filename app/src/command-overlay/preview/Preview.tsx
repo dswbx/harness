@@ -1,10 +1,22 @@
-import type { RowContext } from "../HitRow";
+import { MeaningBadge, type RowContext } from "../HitRow";
 import type { OverlayHit, OverlayItem } from "../types";
 import { MessagePreview } from "./MessagePreview";
 import { PanelPreview } from "./PanelPreview";
 import { SessionPreview } from "./SessionPreview";
 import { TerminalPreview } from "./TerminalPreview";
 import { TextPreview } from "./TextPreview";
+
+/** Above the preview of a hit found by meaning: the badge and what it means. Stays put while the preview scrolls. */
+export function MeaningNote() {
+   return (
+      <div className="flex shrink-0 items-center gap-2 border-b px-5 py-2.5">
+         <MeaningBadge />
+         <p className="text-xs text-muted-foreground">
+            Matched by meaning, not by the exact words of the query.
+         </p>
+      </div>
+   );
+}
 
 /** A search hit's preview, by kind (ADR 0037): each reads the real source, so it shows the current text. */
 function HitPreview({ hit, ctx }: { hit: OverlayHit; ctx: RowContext }) {
