@@ -35,6 +35,8 @@ const TYPE_FIELDS: Record<string, string[]> = {
    // A note's text is its file (edited with file tools); a terminal is the user's shell.
    note: [],
    terminal: [],
+   // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
+   image: [],
 };
 const BOX = ["x", "y", "w", "h", "style"];
 const SET_FIELDS = Object.keys(EDIT_OPS.update.properties.set.properties);

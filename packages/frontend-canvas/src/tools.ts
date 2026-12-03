@@ -117,7 +117,7 @@ export const frontendTools: {
          "Change the board: a list of ops, applied in order as one change (all or none). The user can undo it. " +
          'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note", "ref"?: a name for later ops in this call, ...fields}. ' +
          "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, bend (px off the straight line), heads (default end). " +
-         "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path; later, edit that file). Notes and terminals take x, y, w, h in update. " +
+         "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path; later, edit that file). Notes, terminals and images take x, y, w, h in update (keep an image's naturalW:naturalH ratio unless asked). " +
          'An arrow end is {"element": id or ref} (follows that element) or {"x", "y"}. ' +
          'update: {"op": "update", "id", "set": {fields}} (style merges; to move an arrow use move). move: {"op": "move", "ids", "dx", "dy"} (by an offset). ' +
          'connect: {"op": "connect", "id": arrow, "from"?, "to"?}. delete: {"op": "delete", "ids"}. reorder: {"op": "reorder", "ids", "to": "front"|"back"|index}. ' +
