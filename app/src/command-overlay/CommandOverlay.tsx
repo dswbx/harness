@@ -27,7 +27,7 @@ const SCOPE_LABEL = {
 } as const;
 
 /** Agent names by id, read once per open. Unknown ids show as they are. */
-function useAgentNames(client: HarnessClient, open: boolean) {
+export function useAgentNames(client: HarnessClient, open: boolean) {
    const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
    useEffect(() => {
       if (!open) return;

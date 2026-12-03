@@ -30,6 +30,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "New Session",
          icon: Plus,
          keywords: ["create", "start"],
+         shortcut: "⌘N",
          run: d.newSession,
       },
       {

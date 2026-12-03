@@ -57,8 +57,16 @@ const HIT_ICON: Record<HitKind, LucideIcon> = {
 export const sessionIcon = (s: Pick<SessionSummary, "frontend_id">): LucideIcon =>
    frontendIcon(s.frontend_id);
 
-/** The type icon in a rounded box, with the Session's status dot on its corner. */
-function TypeIcon({ icon: Icon, tone }: { icon: LucideIcon; tone?: Tone }) {
+/** The type icon in a rounded box, with the Session's status dot on its corner. `ring`: the dot's ring, the ground's colour. */
+export function TypeIcon({
+   icon: Icon,
+   tone,
+   ring = "ring-popover",
+}: {
+   icon: LucideIcon;
+   tone?: Tone;
+   ring?: string;
+}) {
    return (
       <span className="relative grid size-8 shrink-0 place-items-center rounded-md border bg-background text-muted-foreground">
          <Icon className="size-4" />
@@ -67,7 +75,8 @@ function TypeIcon({ icon: Icon, tone }: { icon: LucideIcon; tone?: Tone }) {
                role="img"
                aria-label={TONE_LABEL[tone]}
                className={cn(
-                  "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-popover",
+                  "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2",
+                  ring,
                   DOT[tone],
                   tone === "running" && "animate-pulse",
                )}
