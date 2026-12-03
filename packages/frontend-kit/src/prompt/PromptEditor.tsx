@@ -19,6 +19,7 @@ import { type MenuKey, registerPromptKeys } from "./editor/keymap";
 import { registerCodeHighlight } from "./promptCodeHighlight";
 import {
    $exportMarkdown,
+   DOCUMENT_TRANSFORMERS,
    INLINE_TRANSFORMERS,
    PROMPT_TRANSFORMERS,
    type PromptSnapshot,
@@ -76,7 +77,12 @@ type Props = {
    singleLine?: boolean;
    /** A document, not a prompt: Enter makes a new line as Shift+Enter does; only Mod+Enter calls `onSubmit`. */
    newlineOnEnter?: boolean;
+   /** A document: `# ` starts a heading (a prompt keeps it as text). */
+   headings?: boolean;
 };
+
+const transformersOf = (p: Pick<Props, "singleLine" | "headings">) =>
+   p.singleLine ? INLINE_TRANSFORMERS : p.headings ? DOCUMENT_TRANSFORMERS : PROMPT_TRANSFORMERS;
 
 export function PromptEditor(props: Props) {
    const scroller = useRef<HTMLDivElement>(null);
@@ -137,9 +143,7 @@ export function PromptEditor(props: Props) {
          </div>
          <HistoryPlugin />
          <ListPlugin />
-         <MarkdownShortcutPlugin
-            transformers={props.singleLine ? INLINE_TRANSFORMERS : PROMPT_TRANSFORMERS}
-         />
+         <MarkdownShortcutPlugin transformers={transformersOf(props)} />
          <Behavior {...props} onUpdate={measure} />
       </LexicalComposer>
    );
@@ -157,13 +161,15 @@ function Behavior(props: Props & { onUpdate(): void }) {
       refs.current = prRefs;
    });
 
-   useImperativeHandle(props.ref, () => handle(editor), [editor]);
+   // Set once per editor: the Markdown it reads and writes.
+   const transformers = useRef(transformersOf(props)).current;
+   useImperativeHandle(props.ref, () => handle(editor, transformers), [editor, transformers]);
 
    useEffect(() => {
       const offs = [
          editor.registerUpdateListener(({ editorState }) => {
             editorState.read(() => {
-               p.current.onChange($getRoot().getTextContent(), $exportMarkdown());
+               p.current.onChange($getRoot().getTextContent(), $exportMarkdown(transformers));
                p.current.onToken?.($caretToken());
             });
             p.current.onUpdate();

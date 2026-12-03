@@ -9,6 +9,7 @@ import {
    BOLD_STAR,
    BOLD_UNDERSCORE,
    CODE,
+   HEADING,
    INLINE_CODE,
    ITALIC_STAR,
    ITALIC_UNDERSCORE,
@@ -19,7 +20,7 @@ import {
    type Transformer,
    UNORDERED_LIST,
 } from "@lexical/markdown";
-import { $isQuoteNode, QuoteNode } from "@lexical/rich-text";
+import { $isQuoteNode, HeadingNode, QuoteNode } from "@lexical/rich-text";
 import {
    $createParagraphNode,
    $getRoot,
@@ -45,6 +46,7 @@ export const PROMPT_NODES = [
    CodeHighlightNode,
    LinkNode,
    QuoteNode,
+   HeadingNode,
    PrRefNode,
 ];
 
@@ -65,15 +67,18 @@ export const PROMPT_TRANSFORMERS: Transformer[] = [
    PR_REF,
 ];
 
+/** A document's (`MarkdownEditor`): the prompt's, plus headings. A prompt keeps `# ` as text. */
+export const DOCUMENT_TRANSFORMERS: Transformer[] = [HEADING, ...PROMPT_TRANSFORMERS];
+
 /** The inline ones (bold, code, links, PR refs): what a one-line editor (`singleLine`) turns typed Markdown into. */
 export const INLINE_TRANSFORMERS: Transformer[] = PROMPT_TRANSFORMERS.filter(
    (t) => t.type === "text-format" || t.type === "text-match",
 );
 
 /** Markdown of one top-level block. `$convertToMarkdownString(…, node)` exports `node.getChildren()` as top-level blocks, so hand it a one-child stand-in. */
-const $blockMarkdown = (n: LexicalNode) =>
+const $blockMarkdown = (n: LexicalNode, transformers: Transformer[]) =>
    $convertToMarkdownString(
-      PROMPT_TRANSFORMERS,
+      transformers,
       { getChildren: () => [n] } as unknown as ElementNode,
       false,
    );
@@ -83,11 +88,11 @@ const $blockMarkdown = (n: LexicalNode) =>
  * its own paragraph: paragraphs join with "\n", an empty paragraph is a blank line. Lists and code blocks get a blank
  * line around them, so a paragraph after a list is not read as part of the last item.
  */
-export function $exportMarkdown(): string {
+export function $exportMarkdown(transformers = PROMPT_TRANSFORMERS): string {
    const lines: string[] = [];
    let prev: "text" | "block" | "empty" | null = null;
    for (const n of $getRoot().getChildren()) {
-      const md = $blockMarkdown(n);
+      const md = $blockMarkdown(n, transformers);
       const kind = !$isParagraphNode(n) ? "block" : md.trim() ? "text" : "empty";
       if (kind === "empty") {
          if (prev) lines.push("");
@@ -110,8 +115,8 @@ const $isEmptyParagraph = (n: LexicalNode | null) =>
  * quote and a line of text is not kept as an empty paragraph: export writes it back. Moves the selection to the start
  * when there is one.
  */
-export function $importMarkdown(md: string) {
-   $convertFromMarkdownString(md.replace(/\r\n?/g, "\n"), PROMPT_TRANSFORMERS, undefined, true);
+export function $importMarkdown(md: string, transformers = PROMPT_TRANSFORMERS) {
+   $convertFromMarkdownString(md.replace(/\r\n?/g, "\n"), transformers, undefined, true);
    for (const n of $getRoot().getChildren()) {
       const [prev, next] = [n.getPreviousSibling(), n.getNextSibling()];
       if (!$isEmptyParagraph(n) || !prev || !next) continue;
