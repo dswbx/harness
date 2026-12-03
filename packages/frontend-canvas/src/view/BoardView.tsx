@@ -18,6 +18,7 @@ import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
 import { useUi } from "../board/uiState";
 import { ArrowEdge } from "../elements/ArrowEdge";
+import { LinkNode } from "../elements/LinkNode";
 import { NoteNode } from "../elements/NoteNode";
 import {
    FileNode,
@@ -52,6 +53,7 @@ const nodeTypes: NodeTypes = {
    file: FileNode,
    note: NoteNode,
    terminal: TerminalNode,
+   link: LinkNode,
    point: PointNode,
    placeholder: PlaceholderNode,
 };
@@ -158,6 +160,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   onNodeDoubleClick={(e, n) => {
                      if (e.metaKey || e.ctrlKey) return;
                      if (n.data.el.type === "file") board.openFile(n.id);
+                     else if (n.data.el.type === "link") board.openLink(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeDoubleClick={(e, edge) => {

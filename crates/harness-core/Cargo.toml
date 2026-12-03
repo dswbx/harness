@@ -36,7 +36,7 @@ base64.workspace = true
 portable-pty = "0.9"
 notify = "8"
 # The Search Index (ADR 0037): SQLite with FTS5, built into the binary.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31", default-features = false, features = ["signal", "user", "process"] }

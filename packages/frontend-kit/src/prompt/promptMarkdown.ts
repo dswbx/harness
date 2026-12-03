@@ -35,8 +35,10 @@ import {
    type PointType,
    type SerializedEditorState,
 } from "lexical";
+import { LinkChipNode } from "../links/LinkChipNode";
+import { LINK_CHIP } from "../links/promptLinks";
 import { PrRefNode } from "../prRefs/PrRefNode";
-import { PR_REF } from "../prRefs/promptPrRefs";
+import { PR_REF, PR_URL_REF } from "../prRefs/promptPrRefs";
 
 export const PROMPT_NODES = [
    ListNode,
@@ -46,6 +48,7 @@ export const PROMPT_NODES = [
    LinkNode,
    QuoteNode,
    PrRefNode,
+   LinkChipNode,
 ];
 
 export const PROMPT_TRANSFORMERS: Transformer[] = [
@@ -63,9 +66,12 @@ export const PROMPT_TRANSFORMERS: Transformer[] = [
    STRIKETHROUGH,
    LINK,
    PR_REF,
+   // Before `LINK_CHIP`: a PR URL is a PR chip.
+   PR_URL_REF,
+   LINK_CHIP,
 ];
 
-/** The inline ones (bold, code, links, PR refs): what a one-line editor (`singleLine`) turns typed Markdown into. */
+/** The inline ones (bold, code, links, PR refs, link chips): what a one-line editor (`singleLine`) turns typed Markdown into. */
 export const INLINE_TRANSFORMERS: Transformer[] = PROMPT_TRANSFORMERS.filter(
    (t) => t.type === "text-format" || t.type === "text-match",
 );

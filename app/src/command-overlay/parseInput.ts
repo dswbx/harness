@@ -18,6 +18,6 @@ export function parseInput(raw: string): { scope: Scope; query: string } {
    return scope ? { scope, query: text.slice(1).trimStart() } : { scope: "all", query: text };
 }
 
-/** The input's prefix for a scope ("" for all). */
+/** The input's prefix for a scope ("" for all). @internal (its test) */
 export const prefixOf = (scope: Scope) =>
    Object.entries(PREFIXES).find(([, s]) => s === scope)?.[0] ?? "";

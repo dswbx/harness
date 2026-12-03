@@ -132,6 +132,10 @@ pub enum CommandResult {
     AddedFiles {
         files: Vec<AddedFile>,
     },
+    /// `FrontendLinkPreview`.
+    LinkPreview {
+        preview: LinkPreview,
+    },
     /// `ClaimFrontendRequest`: true when this window answers the request.
     Claimed {
         claimed: bool,

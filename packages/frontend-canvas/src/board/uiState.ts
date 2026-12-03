@@ -44,6 +44,8 @@ export type UiState = {
    unread: Readonly<Record<string, number>>;
    /** Pins whose side chat is resolved (from `SideChats`). */
    resolved: readonly string[];
+   /** Link elements whose page is being read (`Board.fetchPreview`). */
+   fetching: readonly string[];
 };
 
 export class UiStore {
@@ -65,6 +67,7 @@ export class UiStore {
       minimap: false,
       unread: {},
       resolved: [],
+      fetching: [],
    };
    private readonly listeners = new Set<() => void>();
 

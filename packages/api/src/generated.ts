@@ -698,6 +698,16 @@ account_id?: string | null } | { type: "ListMcpServers" } |
  *  file in a folder of `frontend/` (never a top-level file, never in `tools/` or `files/`).
  */
 { type: "FrontendOpenFile"; session_id: string; path: string } | 
+/**
+ *  The preview of a web page (`LinkPreview`, ADR 0036): its Open Graph tags, else its title,
+ *  description and icon. Reads the first 512 KB of the page, https only (an `http://` URL is
+ *  tried as `https://`), public hosts only (never this machine or a private network). Kept in
+ *  memory for an hour; `fresh` reads the page again. With `image_dir`, the preview image (PNG,
+ *  JPEG, GIF or WebP, up to 5 MB) is also copied into `frontend/<image_dir>/`, named by its
+ *  content (the same image is stored once; `LinkPreview::image_file`); an image that cannot be
+ *  read or stored leaves it null and is no error.
+ */
+{ type: "FrontendLinkPreview"; session_id: string; url: string; fresh?: boolean; image_dir?: string | null } | 
 /**  Files under `dir` (recursive, relative to `frontend/`). */
 { type: "FrontendList"; session_id: string; dir?: string } | 
 /**  Branches of the repository containing `folder`. */
@@ -969,6 +979,8 @@ export type CommandResult = { type: "Ok" } |
 { type: "FrontendFile"; content: string | null; hash: string; path: string } | 
 /**  `FrontendAddFiles`: one per file, in the order given. */
 { type: "AddedFiles"; files: AddedFile[] } | 
+/**  `FrontendLinkPreview`. */
+{ type: "LinkPreview"; preview: LinkPreview } | 
 /**  `ClaimFrontendRequest`: true when this window answers the request. */
 { type: "Claimed"; claimed: boolean } | 
 /**  The hash of a file just written (`FrontendWrite`, `PanelSourceWrite`), as `FrontendFile::hash`. */
@@ -1511,6 +1523,24 @@ export type LineComment = {
 	code: string,
 	text: string,
 	by: StateWriter,
+};
+
+/**
+ *  What a web page says about itself (`FrontendLinkPreview`): its Open Graph tags, else its
+ *  `<title>`, meta description and icon. Text is plain (entities decoded, whitespace joined).
+ */
+export type LinkPreview = {
+	/**  The page's URL after redirects. */
+	url: string,
+	title: string | null,
+	description: string | null,
+	site_name: string | null,
+	/**  The preview image's absolute URL (`og:image`). */
+	image: string | null,
+	/**  The page's icon, absolute (`<link rel="icon">`, else `/favicon.ico` of its origin). */
+	favicon: string | null,
+	/**  The preview image copied into the Session (`FrontendLinkPreview::image_dir`). */
+	image_file: AddedFile | null,
 };
 
 /**  One Sub Session of a `session_list` result. */

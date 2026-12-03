@@ -16,6 +16,7 @@ import { fileName, markdownTableRows, tableFormats } from "../artifacts/exportFo
 import { markdownTitle } from "../artifacts/markdownArtifacts";
 import { FileRefLink, useFileRefs } from "../files/FileRef";
 import { rehypeFileRefs } from "../files/fileRefs";
+import { LinkChip } from "../links/LinkChip";
 import { PrChip, usePrRefs } from "../prRefs/prRefs";
 import { rehypePrRefs } from "../prRefs/rehypePrRefs";
 import { AnsiText } from "./AnsiText";
@@ -35,11 +36,19 @@ type Hast = {
       className?: unknown;
       dataPrRef?: unknown;
       dataRaw?: unknown;
+      dataUrl?: unknown;
       dataFileRef?: unknown;
    };
    children?: Hast[];
 };
 const textOf = (n: Hast): string => n.value ?? (n.children ?? []).map(textOf).join("");
+/** A web link whose only content is its own URL as text (`https://x.dev`, `<https://x.dev>`). */
+const isBareUrl = (n: Hast | undefined, href: string | undefined) =>
+   !!href &&
+   /^https?:\/\//i.test(href) &&
+   n?.children?.length === 1 &&
+   n.children[0]!.type === "text" &&
+   n.children[0]!.value === href;
 
 /** ```mermaid fences become diagrams and ```ansi fences terminal output; other code gets a frame (`CodeBlock`). */
 type Components = import("react-markdown").Components;
@@ -146,7 +155,13 @@ const components: Components = {
    span({ node, ...props }) {
       const p = (node as Hast | undefined)?.properties;
       if (typeof p?.dataPrRef === "string")
-         return <PrChip refKey={p.dataPrRef} raw={String(p.dataRaw ?? "")} />;
+         return (
+            <PrChip
+               refKey={p.dataPrRef}
+               raw={String(p.dataRaw ?? "")}
+               url={typeof p.dataUrl === "string" ? p.dataUrl : undefined}
+            />
+         );
       return <span {...props} />;
    },
    // File refs marked by `rehypeFileRefs` (a popover of the file's lines inside a Session's `FileRefProvider`).
@@ -168,6 +183,8 @@ const components: Components = {
                <span className="font-medium">{props.children}</span>
             </FileRefLink>
          );
+      // A bare URL (autolink: its text is its href) is a link chip; PR URLs became PR chips before (`rehypePrRefs`).
+      if (isBareUrl(node as Hast | undefined, props.href)) return <LinkChip url={props.href!} />;
       // Web links open outside the app (a new tab; in Tauri the opener sends `_blank` to the browser).
       if (/^(https?:|mailto:)/i.test(props.href ?? ""))
          return <a {...props} target="_blank" rel="noreferrer" />;

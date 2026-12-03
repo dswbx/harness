@@ -5,13 +5,15 @@ import {
    findPrRefs,
    fuzzyRank,
    isExplicit,
+   isPrUrl,
    linkPrRef,
    type PrRefContext,
    parsePrRef,
+   prUrlSuffix,
    qualify,
    resolveRepo,
 } from "./prRefs";
-import { CASE_CTX, REF_CASES } from "./prRefs.cases";
+import { CASE_CTX, REF_CASES, SUFFIX_CASES } from "./prRefs.cases";
 
 const repo = (full: string): RepoId => {
    const [owner, name] = full.split("/") as [string, string];
@@ -242,5 +244,21 @@ describe("shared case table", () => {
             .filter(isExplicit)
             .map((m) => m.raw),
       ).toEqual(c.plain);
+   });
+});
+
+describe("PR URLs into a PR", () => {
+   it.each(Object.entries(SUFFIX_CASES))("suffix of %s", (url, suffix) => {
+      expect(isPrUrl(url)).toBe(true);
+      expect(prUrlSuffix(url)).toBe(suffix);
+   });
+   it("a URL ref keeps its exact URL; other refs have none", () => {
+      const u = "https://github.com/o/r/pull/3/commits/abcdef12345";
+      expect(findPrRefs(`see ${u}, and o/r#4`, ctx).map((m) => m.url)).toEqual([u, undefined]);
+      expect(qualify(u, ctx)).toEqual({ repo: repo("o/r"), number: 3 });
+   });
+   it("issue URLs and other hosts are no PR URLs", () => {
+      expect(isPrUrl("https://github.com/o/r/issues/3#issuecomment-1")).toBe(false);
+      expect(isPrUrl("https://ghe.corp.com/o/r/pull/3")).toBe(false);
    });
 });

@@ -34,15 +34,29 @@ impl Session {
     /// Copies `files` into `frontend/<dir>/` (see `add`). `dir` is a folder of plain names, not a
     /// folder the core writes (`tools`, `files`).
     pub fn frontend_add_files(&self, dir: &str, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<AddedFile>> {
+        let (root, dir) = self.added_dir(dir)?;
+        let _guard = self.frontend_write_lock.lock();
+        add(&root, dir, files)
+    }
+
+    /// Stores an image the core fetched (a Link Preview's) in `frontend/<dir>/`, named by its
+    /// content (see `store_image`): the same image again is the same file, not a new copy.
+    pub fn frontend_store_image(&self, dir: &str, name: String, mime: &str, bytes: &[u8]) -> anyhow::Result<AddedFile> {
+        let (root, dir) = self.added_dir(dir)?;
+        let _guard = self.frontend_write_lock.lock();
+        store_image(&root, dir, name, mime, bytes)
+    }
+
+    /// The `frontend/` root and `dir` without outer slashes, when `dir` is a folder a Frontend adds
+    /// files to (see `in_added_area`).
+    fn added_dir<'a>(&self, dir: &'a str) -> anyhow::Result<(PathBuf, &'a str)> {
         let dir = dir.trim_matches('/');
         if !in_added_area(dir) {
             return Err(crate::error::invalid(format!("{dir:?} is not a folder a Frontend can add files to")));
         }
         // Checks links on the way: the folder must stay inside `frontend/`.
         self.frontend_path(dir)?;
-        let root = self.frontend_root()?;
-        let _guard = self.frontend_write_lock.lock();
-        add(&root, dir, files)
+        Ok((self.frontend_root()?, dir))
     }
 
     /// Opens a file a Frontend added (`rel` relative to `frontend/`) in its default app: a regular
@@ -171,6 +185,30 @@ pub(crate) fn add(root: &Path, dir: &str, files: Vec<AttachmentInput>) -> anyhow
         out.push(AddedFile { path: format!("{rel}/{stored}"), name, size, mime, natural_w: dims.map(|d| d.0), natural_h: dims.map(|d| d.1) });
     }
     Ok(out)
+}
+
+/// Stores image `bytes` (PNG, JPEG, GIF or WebP, `mime`) in `<root>/<rel>/` as
+/// `<first 16 hex digits of its sha256>.<ext>`. A file of that name with the same bytes is kept as
+/// it is (nothing is written); any other is replaced. `name` is the name the image had. The caller
+/// checks `rel` and serializes writes to `frontend/`.
+pub(crate) fn store_image(root: &Path, rel: &str, name: String, mime: &str, bytes: &[u8]) -> anyhow::Result<AddedFile> {
+    use sha2::{Digest, Sha256};
+    let ext = image_ext(mime).ok_or_else(|| crate::error::invalid(format!("{name}: {mime} is not an image type the board shows")))?;
+    let size = bytes.len() as u64;
+    if size > MAX_IMAGE {
+        return Err(crate::error::invalid(format!("{name} is too large: images can be at most {} MB", MAX_IMAGE / 1024 / 1024)));
+    }
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    let stored = format!("{}.{ext}", &hash[..16]);
+    let dir = root.join(rel);
+    std::fs::create_dir_all(&dir)?;
+    let dest = dir.join(&stored);
+    let same = std::fs::symlink_metadata(&dest).is_ok_and(|m| m.is_file() && m.len() == size) && std::fs::read(&dest).is_ok_and(|b| b == bytes);
+    if !same {
+        crate::fsutil::write_atomic(&dest, bytes)?;
+    }
+    let dims = image_size(bytes);
+    Ok(AddedFile { path: format!("{rel}/{stored}"), name, size, mime: mime.to_owned(), natural_w: dims.map(|d| d.0), natural_h: dims.map(|d| d.1) })
 }
 
 fn be16(b: &[u8], i: usize) -> Option<u32> {
@@ -335,6 +373,29 @@ mod tests {
         assert_eq!(listing(root.path()), ["a-2.png", "a-3.png", "a.png", "notes", "notes-2"]);
         assert_eq!(std::fs::read(root.path().join("canvas/files/a.png")).unwrap(), png(1, 1), "the first file is unchanged");
         assert_eq!(std::fs::read(root.path().join("canvas/files/notes")).unwrap(), b"x");
+    }
+
+    #[test]
+    fn a_stored_image_is_named_by_its_content_and_stored_once() {
+        let root = tempfile::tempdir().unwrap();
+        let store = |name: &str, bytes: &[u8]| store_image(root.path(), DIR, name.into(), "image/png", bytes);
+        let a = store("cover.png", &png(4, 3)).unwrap();
+        assert!(a.path.starts_with("canvas/files/") && a.path.ends_with(".png"), "{}", a.path);
+        assert_eq!(a.path.len(), "canvas/files/".len() + 16 + ".png".len());
+        assert_eq!((a.name.as_str(), a.mime.as_str(), a.size, a.natural_w, a.natural_h), ("cover.png", "image/png", png(1, 1).len() as u64, Some(4), Some(3)));
+        let written = std::fs::metadata(root.path().join(&a.path)).unwrap().modified().unwrap();
+        // The same bytes under another name: the same file, not rewritten.
+        let again = store("other.png", &png(4, 3)).unwrap();
+        assert_eq!(again.path, a.path);
+        assert_eq!(std::fs::metadata(root.path().join(&a.path)).unwrap().modified().unwrap(), written);
+        let b = store("cover.png", &png(5, 5)).unwrap();
+        assert_ne!(b.path, a.path);
+        assert_eq!(listing(root.path()).len(), 2);
+        // A damaged file of that name is replaced.
+        std::fs::write(root.path().join(&b.path), b"cut").unwrap();
+        assert_eq!(store("cover.png", &png(5, 5)).unwrap().path, b.path);
+        assert_eq!(std::fs::read(root.path().join(&b.path)).unwrap(), png(5, 5));
+        assert_eq!(code(store_image(root.path(), DIR, "x.svg".into(), "image/svg+xml", b"<svg/>").unwrap_err()), ErrorCode::Invalid);
     }
 
     #[test]
