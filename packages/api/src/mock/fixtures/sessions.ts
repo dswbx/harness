@@ -11,6 +11,7 @@ export function seedSessions(mock: MockTransport): void {
          if (a.meta.attached?.includes("mock-1"))
             mock.emit("mock-1", { type: "ArtifactAttached", id: a.meta.id, by: "user" }, null);
    if (mock.fixture.length > 0) seedComments(mock);
+   if (mock.fixture.length > 0) seedApps(mock);
    // Sample Sessions covering the sidebar's cases (worktree, PR, plain branch, no git, ages).
    const h = 3600e3;
    const ws = (folder: string, o: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
@@ -260,6 +261,25 @@ export function seedSessions(mock: MockTransport): void {
       s.created_ms = Date.now() - age * h;
       s.updated_ms = s.created_ms;
    });
+}
+
+/** Apps (ADR 0035) the Agent defined earlier: one with a command, one that crashes, one port-only. */
+function seedApps(mock: MockTransport): void {
+   const define = (id: string, name: string, command: string | null, port: number | null) =>
+      mock.emit(
+         "mock-1",
+         {
+            type: "AppDefined",
+            app: { id, name, command, folder: { type: "session", path: id }, port, env: {} },
+            created: true,
+         },
+         null,
+      );
+   define("todo-app", "Todo app", "npm run dev -- --port $PORT", null);
+   define("api", "API", "node server.js || exit 1", null);
+   define("docs", "Docs", null, 4321);
+   // Logged before the View opened: no panel opens by itself.
+   for (const e of mock.logs.get("mock-1")!) if (e.kind.type === "AppDefined") e.ts_ms -= 60e3;
 }
 
 /** Review Comments (ADR 0027) on the fixture diff: sent, Agent, resolved and pending. */

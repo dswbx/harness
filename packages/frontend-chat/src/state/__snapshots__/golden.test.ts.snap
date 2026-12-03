@@ -1,7 +1,90 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`golden Session Logs > apps.jsonl reduces to the committed chat state 1`] = `
+{
+  "apps": [
+    {
+      "created": 1790000020411,
+      "def": {
+        "command": "npm run dev -- --port $PORT --strictPort",
+        "env": {
+          "VITE_TITLE": "Todos",
+        },
+        "folder": {
+          "path": "",
+          "type": "session",
+        },
+        "id": "todo-app",
+        "name": "Todo app",
+        "port": null,
+      },
+    },
+  ],
+  "archived": false,
+  "backgroundJobs": [],
+  "commands": [],
+  "configOptions": [],
+  "forkedFrom": null,
+  "items": [
+    {
+      "attachments": [],
+      "context": null,
+      "from": null,
+      "id": "e2",
+      "text": "Build a small todo app and show it",
+      "ts": 1790000020274,
+      "turnId": "turn-1",
+      "type": "user",
+    },
+  ],
+  "lastMode": null,
+  "lastTurnErrored": false,
+  "lineComments": [],
+  "loaded": true,
+  "mainThreadId": "golden-thread-main",
+  "panelEdits": {
+    "deleted": {},
+    "overrides": {},
+  },
+  "plans": [],
+  "process": null,
+  "promptCaps": null,
+  "readOnly": false,
+  "recovery": null,
+  "restoring": null,
+  "sharedAttached": [],
+  "side": false,
+  "sideMode": null,
+  "startBoundary": null,
+  "taskList": [],
+  "taskListAt": 0,
+  "taskListTurn": null,
+  "threadList": [
+    {
+      "agentTitle": null,
+      "anchor": null,
+      "forkedFrom": null,
+      "id": "golden-thread-main",
+      "lastAt": 1790000020274,
+      "main": true,
+      "resolved": false,
+      "title": "Build a small todo app and show it",
+      "turns": 1,
+    },
+  ],
+  "threads": {},
+  "title": null,
+  "turnEndedAt": 1790000020959,
+  "turnId": null,
+  "turnStartedAt": null,
+  "uiState": {},
+  "usage": null,
+}
+`;
+
 exports[`golden Session Logs > codex-basic.jsonl reduces to the committed chat state 1`] = `
 {
+  "apps": [],
   "archived": false,
   "backgroundJobs": [],
   "commands": [
@@ -856,6 +939,7 @@ exports[`golden Session Logs > codex-basic.jsonl reduces to the committed chat s
 
 exports[`golden Session Logs > inline-threads.jsonl reduces to the committed chat state 1`] = `
 {
+  "apps": [],
   "archived": false,
   "backgroundJobs": [],
   "commands": [],
@@ -960,6 +1044,7 @@ exports[`golden Session Logs > inline-threads.jsonl reduces to the committed cha
   ],
   "threads": {
     "golden-thread-inline-a": {
+      "apps": [],
       "archived": false,
       "backgroundJobs": [],
       "commands": [],
@@ -1029,6 +1114,7 @@ Is there a cap on the wait?",
       "usage": null,
     },
     "golden-thread-inline-b": {
+      "apps": [],
       "archived": false,
       "backgroundJobs": [],
       "commands": [],
@@ -1082,6 +1168,7 @@ Is there a cap on the wait?",
 
 exports[`golden Session Logs > many-kinds.jsonl reduces to the committed chat state 1`] = `
 {
+  "apps": [],
   "archived": true,
   "backgroundJobs": [],
   "commands": [
@@ -1425,6 +1512,7 @@ exports[`golden Session Logs > many-kinds.jsonl reduces to the committed chat st
   ],
   "threads": {
     "golden-thread-side": {
+      "apps": [],
       "archived": false,
       "backgroundJobs": [],
       "commands": [],
@@ -1510,6 +1598,7 @@ exports[`golden Session Logs > many-kinds.jsonl reduces to the committed chat st
 
 exports[`golden Session Logs > recent-fields.jsonl reduces to the committed chat state 1`] = `
 {
+  "apps": [],
   "archived": false,
   "backgroundJobs": [],
   "commands": [],
@@ -1936,6 +2025,7 @@ exports[`golden Session Logs > recent-fields.jsonl reduces to the committed chat
 
 exports[`golden Session Logs > shared-artifacts.jsonl reduces to the committed chat state 1`] = `
 {
+  "apps": [],
   "archived": false,
   "backgroundJobs": [],
   "commands": [],

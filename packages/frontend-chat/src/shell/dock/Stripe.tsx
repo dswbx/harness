@@ -8,8 +8,17 @@ import {
 } from "@harness/ui";
 import { AppWindow } from "lucide-react";
 import { Fragment, type PointerEvent, type ReactNode } from "react";
+import type { PanelDot } from "../../panels/contract";
 import { ZONE_LABEL, type Zone } from "./model";
 import type { DragState } from "./panelDrag";
+
+/** The color of a stripe icon's dot: a change (the accent), or a state tone (green, amber, red). */
+const DOT_TONE: Record<string, string> = {
+   true: "bg-primary",
+   ok: "bg-emerald-500",
+   busy: "bg-amber-500",
+   error: "bg-red-500",
+};
 
 export type StripeItem = {
    id: string;
@@ -23,8 +32,8 @@ export type StripeItem = {
    shortcut?: string[];
    icon: ReactNode;
    on: boolean;
-   /** Changed while it was closed. */
-   dot: boolean;
+   /** Changed while it was closed (`true`), or a state tone. */
+   dot: PanelDot;
    /** Open in a window of its own: a window badge; a click focuses that window. */
    popped?: boolean;
 };
@@ -88,7 +97,15 @@ export function Stripe({
             onClick={() => onToggle(it.id)}
          >
             {it.icon}
-            {it.dot && <span className="absolute right-1 top-1 size-2 rounded-full bg-primary" />}
+            {it.dot && (
+               <span
+                  data-dot={it.dot === true ? "change" : it.dot}
+                  className={cn(
+                     "absolute right-1 top-1 size-2 rounded-full",
+                     DOT_TONE[`${it.dot}`],
+                  )}
+               />
+            )}
             {it.popped && (
                <span
                   data-testid="window-badge"

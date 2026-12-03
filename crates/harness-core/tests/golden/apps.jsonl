@@ -1,0 +1,8 @@
+{"v":1,"seq":0,"session_id":"golden-session-0006","thread_id":null,"ts_ms":1790000020000,"kind":{"type":"SessionCreated","title":"Apps","frontend_id":"chat","agent_id":"claude-acp","folder":"/work/apps"}}
+{"v":1,"seq":1,"session_id":"golden-session-0006","thread_id":"golden-thread-main","ts_ms":1790000020137,"kind":{"type":"ThreadStarted","agent_id":"claude-acp","main":true}}
+{"v":1,"seq":2,"session_id":"golden-session-0006","thread_id":"golden-thread-main","ts_ms":1790000020274,"kind":{"type":"TurnStarted","turn_id":"turn-1","text":"Build a small todo app and show it"}}
+{"v":1,"seq":3,"session_id":"golden-session-0006","thread_id":null,"ts_ms":1790000020411,"kind":{"type":"AppDefined","app":{"id":"todo-app","name":"Todo app","command":"npm run dev -- --port $PORT","folder":{"type":"session","path":""},"port":null,"env":{}},"created":true}}
+{"v":1,"seq":4,"session_id":"golden-session-0006","thread_id":null,"ts_ms":1790000020548,"kind":{"type":"AppDefined","app":{"id":"docs","name":"Docs","command":null,"folder":{"type":"workspace","path":"docs"},"port":4321,"env":{}},"created":true}}
+{"v":1,"seq":5,"session_id":"golden-session-0006","thread_id":null,"ts_ms":1790000020685,"kind":{"type":"AppDefined","app":{"id":"todo-app","name":"Todo app","command":"npm run dev -- --port $PORT --strictPort","folder":{"type":"session","path":""},"port":null,"env":{"VITE_TITLE":"Todos"}},"created":false}}
+{"v":1,"seq":6,"session_id":"golden-session-0006","thread_id":null,"ts_ms":1790000020822,"kind":{"type":"AppRemoved","id":"docs"}}
+{"v":1,"seq":7,"session_id":"golden-session-0006","thread_id":"golden-thread-main","ts_ms":1790000020959,"kind":{"type":"TurnEnded","turn_id":"turn-1","stop_reason":"end_turn"}}

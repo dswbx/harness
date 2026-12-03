@@ -99,6 +99,8 @@ const ROUTES: Record<EventKind["type"], readonly Slice[]> = {
    CommentDeleted: NONE,
    CommentsSent: NONE,
    CommentResolved: NONE,
+   AppDefined: NONE,
+   AppRemoved: NONE,
    SideThreadResolved: NONE,
    AgentUpdate: NONE,
    FrontendError: NONE,
@@ -121,7 +123,9 @@ function apply(c: Ctx, e: Event) {
       type === "CommentEdited" ||
       type === "CommentDeleted" ||
       type === "CommentsSent" ||
-      type === "CommentResolved"
+      type === "CommentResolved" ||
+      type === "AppDefined" ||
+      type === "AppRemoved"
    ) {
       sessionLevel(c, e);
       return;

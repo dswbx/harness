@@ -94,6 +94,8 @@ fn variant_name(kind: &EventKind) -> &'static str {
         EventKind::GitCommitted { .. } => "GitCommitted",
         EventKind::GitPushed { .. } => "GitPushed",
         EventKind::SessionArchived { .. } => "SessionArchived",
+        EventKind::AppDefined { .. } => "AppDefined",
+        EventKind::AppRemoved { .. } => "AppRemoved",
         EventKind::AgentNotice { .. } => "AgentNotice",
         EventKind::AgentUpdate { .. } => "AgentUpdate",
         EventKind::Error { .. } => "Error",
@@ -131,4 +133,19 @@ fn every_event_kind_appears_in_a_golden_log() {
     assert!(declared.len() > 30 && declared.iter().any(|v| v == "Unknown"), "reading the enum from api/event.rs failed: {declared:?}");
     let missing: Vec<_> = declared.iter().filter(|v| *v != "Unknown" && !seen.contains(*v)).collect();
     assert!(missing.is_empty(), "no golden log holds these Event kinds (add lines to one, ADR 0021): {missing:?}");
+}
+
+/// Apps fold from `AppDefined` (the newest per id wins) and `AppRemoved`; a log from before Apps has none.
+#[test]
+fn apps_fold_from_the_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("log.jsonl");
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/apps.jsonl"), &copy).unwrap();
+    let apps = SessionLog::open("golden".into(), &copy).unwrap().apps().unwrap();
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0].id, "todo-app");
+    assert!(apps[0].command.as_deref().is_some_and(|c| c.ends_with("--strictPort")));
+    let old = dir.path().join("old.jsonl");
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/codex-basic.jsonl"), &old).unwrap();
+    assert!(SessionLog::open("golden".into(), &old).unwrap().apps().unwrap().is_empty());
 }

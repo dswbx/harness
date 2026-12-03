@@ -1,4 +1,4 @@
-import type { PanelStatus } from "../panels/contract";
+import type { PanelDot, PanelStatus } from "../panels/contract";
 import type { Zone } from "./dock/model";
 import type { StripeGroup } from "./dock/Stripe";
 
@@ -41,8 +41,8 @@ export function stripeGroup<I>(
       zones: Record<Zone, string[]>;
       openIn: string | null;
       available: ReadonlySet<string>;
-      /** Changed while closed. */
-      dot: (id: string) => boolean | undefined;
+      /** Changed while closed, or a state tone. */
+      dot: (id: string) => PanelDot | undefined;
       label: (id: string) => string;
       tip: (id: string) => string;
       count: (id: string) => number | undefined;
@@ -65,7 +65,7 @@ export function stripeGroup<I>(
                shortcut: o.shortcut(id),
                icon: o.icon(id),
                on,
-               dot: !!o.dot(id),
+               dot: o.dot(id) || false,
             },
          ];
       }),

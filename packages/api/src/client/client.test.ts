@@ -72,6 +72,8 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    ClaimFrontendRequest: { type: "Claimed", claimed: true },
    PanelSourceRead: { type: "PanelSource", content: "c", hash: "h", path: "p", mtime_ms: 1 },
    GetEditor: { type: "Editor", editor: null },
+   ListApps: { type: "Apps", apps: [] },
+   AppLogRead: { type: "AppLog", lines: [], next: 3 },
    ExportPlan: { type: "PlanFile", path: "/p.md" },
    ListSessionFiles: { type: "SessionFiles", files: [], prefix: "" },
    ReadSessionFile: {
@@ -131,6 +133,8 @@ type Plain = Exclude<
    | "frontendFileChanged"
    | "terminalsChanged"
    | "terminalAttach"
+   | "appsChanged"
+   | "appLogChanged"
    | "sharedChanged"
    | "sharedListChanged"
    | "tasksChanged"
@@ -195,6 +199,12 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    terminalResize: (a) => a.terminalResize(2, 80, 24),
    terminalAck: (a) => a.terminalAck(2, 10),
    terminalKill: (a) => a.terminalKill(2),
+   listApps: (a) => a.listApps(),
+   appStart: (a) => a.appStart("todo"),
+   appStop: (a) => a.appStop("todo"),
+   appRestart: (a) => a.appRestart("todo"),
+   appRemove: (a) => a.appRemove("todo"),
+   appLogRead: (a) => a.appLogRead("todo", 3),
    shareArtifact: (a) => a.shareArtifact("i"),
    shareMarkdown: (a) => a.shareMarkdown("# m"),
    attachShared: (a) => a.attachShared("a"),

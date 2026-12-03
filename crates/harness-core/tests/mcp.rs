@@ -160,7 +160,7 @@ async fn primitives_over_http() {
     let tools = ask(&h, &sid, "mcp-list", None).await;
     assert_eq!(
         tools,
-        "tools: git_status,git_diff,list_branches,git_commit,git_push,pr_create,state_get,state_patch,harness_info,set_title,ui_get,artifact_search,artifact_share,artifact_attach,artifact_detach,task_add,task_update,task_list,task_get,comment_list,comment_add,comment_resolve,threads_list,transcript_outline,transcript_read,transcript_search,session_start,session_send,session_wait,session_list,json_render"
+        "tools: git_status,git_diff,list_branches,git_commit,git_push,pr_create,state_get,state_patch,harness_info,set_title,ui_get,artifact_search,artifact_share,artifact_attach,artifact_detach,task_add,task_update,task_list,task_get,comment_list,comment_add,comment_resolve,app_create,app_start,app_restart,app_stop,app_remove,app_list,app_logs,threads_list,transcript_outline,transcript_read,transcript_search,session_start,session_send,session_wait,session_list,json_render"
     );
 
     std::fs::write(repo.join("b.txt"), "b\n").unwrap();
@@ -2310,6 +2310,49 @@ async fn a_reply_is_found_when_another_turn_of_the_thread_still_streams() {
     h.execute(Command::Prompt { session_id: sid.clone(), thread_id: None, text: "slow".into(), attachments: vec![], comment_ids: vec![] }).await.unwrap();
     let info = mcp_json(&h, &sid, "harness_info {}").await;
     assert!(info.is_object(), "{info}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_create_returns_the_build_guide_and_a_data_dir_file_overrides_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let h = harness(&data, &[]);
+    let sid = create(&h, dir.path(), vec![]).await;
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Guide","command":"bun run dev"}"#, Some("allow")).await;
+    assert!(r.contains("## How to build an App") && r.contains("--strictPort"), "{r}");
+    let r = ask(&h, &sid, r#"mcp app_list {}"#, Some("allow")).await;
+    assert!(!r.contains("How to build an App"), "{r}");
+
+    std::fs::create_dir_all(data.join("prompts")).unwrap();
+    std::fs::write(data.join("prompts/apps.md"), "Custom app guide.").unwrap();
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Guide2","command":"bun run dev"}"#, Some("allow")).await;
+    assert!(r.contains("## How to build an App\n\nCustom app guide.") && !r.contains("--strictPort"), "{r}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_always_allowed_app_command_does_not_cover_other_env_and_the_title_shows_env_and_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), &[]);
+    let sid = create(&h, dir.path(), vec![]).await;
+    // The fake Agent starts in its auto mode; the asking mode shows what the Policy decides.
+    set_mode(&h, &sid, "default").await;
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Web","command":"bun run dev"}"#, Some("always")).await;
+    assert!(r.contains("\"created\": true"), "{r}");
+    // The rule covers the same command: no answer needed.
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Web","command":"bun run dev"}"#, None).await;
+    assert!(r.contains("\"created\": false"), "{r}");
+    // The same command with extra env is asked again.
+    let r = ask(&h, &sid, r#"mcp app_create {"name":"Web","command":"bun run dev","env":{"NODE_OPTIONS":"--require ./x.js"}}"#, Some("reject")).await;
+    assert!(r.contains("denied"), "{r}");
+    let title = events(&h, &sid)
+        .into_iter()
+        .rev()
+        .find_map(|e| match e.kind {
+            EventKind::PermissionRequested { tool_call, .. } => tool_call["title"].as_str().map(str::to_owned),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(title, "Create app Web in apps/web: NODE_OPTIONS='--require ./x.js' bun run dev");
 }
 
 #[tokio::test(flavor = "multi_thread")]

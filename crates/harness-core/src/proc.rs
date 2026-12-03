@@ -1,6 +1,6 @@
 //! The one way the core runs an external program to completion (git, gh, tar, lsof, npm, ...).
 //! Every call has a timeout, stops the child and its process group on timeout (SIGTERM, then SIGKILL
-//! after a short grace) or drop (SIGKILL), reads no stdin unless given some, and caps what it captures. Agent processes, the Terminal PTY and the
+//! after a short grace) or drop (SIGKILL), reads no stdin unless given some, and caps what it captures. Agent processes, the Terminal PTY, Apps and the
 //! MCP shim are not run through here.
 
 use std::ffi::{OsStr, OsString};
@@ -454,7 +454,8 @@ mod tests {
     #[test]
     fn no_command_new_outside_the_allowlist() {
         // env.rs: login-shell probe on a std thread with its own timeout. terminal.rs: the PTY and its pid helpers.
-        const ALLOWED: [&str; 3] = ["proc.rs", "env.rs", "terminal.rs"];
+        // apps/run.rs: an App's long-running process; apps/supervisor.rs: the supervisor process (`app-run`) that runs it.
+        const ALLOWED: [&str; 5] = ["proc.rs", "env.rs", "terminal.rs", "apps/run.rs", "apps/supervisor.rs"];
         fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
                 let p = e.path();
@@ -469,7 +470,7 @@ mod tests {
         walk(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
         let mut bad = vec![];
         for f in files {
-            if ALLOWED.contains(&f.file_name().unwrap().to_str().unwrap()) {
+            if ALLOWED.iter().any(|a| f.ends_with(a)) {
                 continue;
             }
             let text = std::fs::read_to_string(&f).unwrap();

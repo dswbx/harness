@@ -140,6 +140,14 @@ _Avoid_: popout, detached panel, floating panel
 Panels the Agent creates at runtime (the `render_ui` items placed left or right), defined once as a family instead of one by one: each instance is a Panel with the id `<prefix>:<key>` (ADR 0025).
 _Avoid_: dynamic panel, panel group
 
+**Web panel**:
+A Panel that shows a web page in a frame (`WebSurface`). An App panel is a Web panel bound to an App; a browser tab (later) will be one bound to any URL (ADR 0035).
+_Avoid_: browser panel, iframe panel
+
+**App panel**:
+The Panel of one App (`app:<id>`, a Panel family): it shows the App's page through the Harness proxy while it runs, a Start button while it is stopped, and its logs in a drawer (ADR 0035).
+_Avoid_: preview panel, app tab
+
 **File-backed panel**:
 A `render_ui` item whose content is a Markdown (`.md`) or HTML (`.html`, shown like an Html node) file the Agent writes in the Session's `panels/` folder (in the Session Directory), named by `source` instead of a `root` tree; the Panel follows the file as the Agent edits it (ADR 0023).
 _Avoid_: file panel, live file, source panel
@@ -233,6 +241,10 @@ _Avoid_: checkout, clone, sandbox
 **Terminal**:
 A user's shell of one Session (a Session can have several, shown as tabs), running in its primary Workspace Folder; a live byte stream outside the Session Log, kept while the Harness runs and ended when the Session is archived or deleted, or the tab is closed.
 _Avoid_: console, shell panel
+
+**App**:
+A process of one Session that the Harness starts, watches and stops, bound to a localhost port (e.g. a dev server the Agent built). Its definition is in the Session Log, its run state is live only, and it stops when the Session is archived or deleted or the Harness quits. A port-only App has no command: the Harness only checks a port the user runs (ADR 0035).
+_Avoid_: server, preview, dev server (as names for the type)
 
 **Workspace Template** (planned, not built yet):
 A saved Workspace setup from which new Sessions can be composed; a convenience, never a prerequisite for creating a Session.

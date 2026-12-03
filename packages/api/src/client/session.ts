@@ -1,5 +1,7 @@
 import type {
    AddedFile,
+   AppInfo,
+   AppLogLine,
    AttachmentInput,
    CommentSide,
    Commit,
@@ -28,6 +30,7 @@ import type {
    WorkspaceInfo,
 } from "../generated";
 import type { TerminalOutput, Transport, Unsubscribe } from "../transport/transport";
+import { appsApi } from "./session/apps";
 import { commentsApi } from "./session/comments";
 import { coreApi } from "./session/core";
 import { filesApi } from "./session/files";
@@ -275,6 +278,21 @@ export interface SessionApi {
    terminalAck(terminalId: number, bytes: number): Promise<void>;
    /** Ends the shell; the tab stays and the next attach starts a new one. */
    terminalKill(terminalId: number): Promise<void>;
+   /** The Session's Apps (ADR 0035) with their state; definitions come from `AppDefined` Events. */
+   listApps(): Promise<AppInfo[]>;
+   /** Starts an App (a port-only App checks its port). Returns at once; the state follows on `appsChanged`. */
+   appStart(appId: string): Promise<void>;
+   /** Stops the App's process group. */
+   appStop(appId: string): Promise<void>;
+   appRestart(appId: string): Promise<void>;
+   /** Stops the App and logs `AppRemoved`. Its files stay. */
+   appRemove(appId: string): Promise<void>;
+   /** The App's log lines with `seq >= from`; `next` is the `from` of the next read. */
+   appLogRead(appId: string, from: number): Promise<{ lines: AppLogLine[]; next: number }>;
+   /** Calls back when the Session's Apps start, stop, change state, or are defined or removed. */
+   appsChanged(onChange: () => void): Promise<Unsubscribe>;
+   /** Calls back with the id of an App that has new log lines (at most every 200 ms). */
+   appLogChanged(onChange: (appId: string) => void): Promise<Unsubscribe>;
    /** Makes a `render_ui` item (by its `id`) a Shared Artifact (ADR 0024); the Session is attached. */
    shareArtifact(itemId: string): Promise<SharedArtifactMeta>;
    /**
@@ -345,6 +363,7 @@ export function createSessionApi(transport: Transport, sessionId: string): Sessi
       ...prsApi(transport, sessionId),
       ...frontendFilesApi(transport, sessionId),
       ...terminalApi(transport, sessionId),
+      ...appsApi(transport, sessionId),
       ...sharedApi(transport, sessionId),
       ...tasksApi(transport, sessionId),
       ...noteApi(transport, sessionId),

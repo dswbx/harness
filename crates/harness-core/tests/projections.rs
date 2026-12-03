@@ -19,6 +19,8 @@ fn is_mode(o: &Value) -> bool {
 #[derive(Debug, PartialEq)]
 struct Scanned {
     attached: Vec<String>,
+    /// App ids with their newest command, in order first defined.
+    apps: Vec<(String, Option<String>)>,
     items: String,
     keyed: Vec<((String, String), String)>,
     errors: String,
@@ -40,6 +42,17 @@ fn scan(events: &[Event]) -> Scanned {
         match &e.kind {
             EventKind::ArtifactAttached { id, .. } if !attached.contains(id) => attached.push(id.clone()),
             EventKind::ArtifactDetached { id, .. } => attached.retain(|x| x != id),
+            _ => {}
+        }
+    }
+    let mut apps: Vec<(String, Option<String>)> = Vec::new();
+    for e in events {
+        match &e.kind {
+            EventKind::AppDefined { app, .. } => match apps.iter_mut().find(|a| a.0 == app.id) {
+                Some(a) => a.1 = app.command.clone(),
+                None => apps.push((app.id.clone(), app.command.clone())),
+            },
+            EventKind::AppRemoved { id } => apps.retain(|a| a.0 != *id),
             _ => {}
         }
     }
@@ -165,6 +178,7 @@ fn scan(events: &[Event]) -> Scanned {
 
     Scanned {
         attached,
+        apps,
         items: format!("{items:?}"),
         keyed,
         errors: format!("{errors:?}"),
@@ -203,6 +217,7 @@ fn projected(log: &SessionLog) -> Scanned {
     let t = |t: &str| t.to_string();
     Scanned {
         attached: log.attached_shared().unwrap(),
+        apps: log.apps().unwrap().into_iter().map(|a| (a.id, a.command)).collect(),
         items: format!("{:?}", log.frontend_items().unwrap()),
         keyed,
         errors: format!("{errors:?}"),
@@ -309,6 +324,18 @@ fn random_event(r: &mut Rng) -> (Option<String>, EventKind) {
             icon: [Some("star".to_owned()), None][r.next(2) as usize].clone(),
         },
         15 => EventKind::PanelDeleted { tool, id: item },
+        16 => EventKind::AppDefined {
+            app: harness_core::api::AppDef {
+                id: format!("app{}", r.next(3)),
+                name: "App".into(),
+                command: Some(format!("run {}", r.next(9))),
+                folder: harness_core::api::AppFolder::Session { path: String::new() },
+                port: None,
+                env: Default::default(),
+            },
+            created: true,
+        },
+        17 => EventKind::AppRemoved { id: format!("app{}", r.next(3)) },
         _ => EventKind::Error { message: "noise".into() },
     };
     (thread, kind)

@@ -587,6 +587,37 @@ pub enum Command {
         session_id: SessionId,
         terminal_id: u32,
     },
+    /// The Session's Apps with their state (ADR 0035); definitions come from `AppDefined` Events.
+    ListApps {
+        session_id: SessionId,
+    },
+    /// Starts an App (the user's click: never asks). Returns at once; its state moves on with
+    /// `AppsChanged`. A port-only App checks its port.
+    AppStart {
+        session_id: SessionId,
+        app_id: String,
+    },
+    /// Stops an App's process group (SIGTERM, then SIGKILL after 3 s).
+    AppStop {
+        session_id: SessionId,
+        app_id: String,
+    },
+    AppRestart {
+        session_id: SessionId,
+        app_id: String,
+    },
+    /// Stops the App and logs `AppRemoved`. Its files stay.
+    AppRemove {
+        session_id: SessionId,
+        app_id: String,
+    },
+    /// The App's log lines with `seq >= from` (kept while the Harness runs, 256 KB per App).
+    AppLogRead {
+        session_id: SessionId,
+        app_id: String,
+        #[specta(type = specta_typescript::Number)]
+        from: u64,
+    },
     /// Start a Turn in a Thread (Main Thread when `thread_id` is absent). Returns immediately;
     /// progress arrives as Events.
     Prompt {

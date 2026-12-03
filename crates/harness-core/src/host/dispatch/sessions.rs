@@ -193,9 +193,11 @@ impl Harness {
         let session = self.session(&session_id)?;
         for child in self.children(&session_id).into_iter().filter(|c| !c.meta().archived) {
             self.terminals.kill_all(&child.id());
+            self.apps.stop_session(&child.id()).await;
             child.archive().await?;
         }
         self.terminals.kill_all(&session_id);
+        self.apps.stop_session(&session_id).await;
         session.archive().await?;
         Ok(CommandResult::Ok)
     }

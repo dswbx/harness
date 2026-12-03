@@ -27,6 +27,7 @@ import { seedSessions } from "./fixtures/sessions";
 import { mockShared } from "./fixtures/shared";
 import { mockNotes, mockTasks } from "./fixtures/tasks";
 import { handlers } from "./handlers";
+import type { MockApp } from "./handlers/apps";
 import { mockInstructions } from "./handlers/instructions";
 import type { MockNote } from "./handlers/note";
 import { withSideMode } from "./sideMode";
@@ -159,6 +160,8 @@ export class MockTransport implements Transport {
    terminals = new Map<string, Set<(o: TerminalOutput) => void>>();
    private terminalLine = new Map<string, string>();
    private terminalTabs = new Map<string, { next: number; ids: number[] }>();
+   /** Apps' runtime state by `session:id` (ADR 0035); their definitions are in the log. @internal */
+   apps = new Map<string, MockApp>();
 
    constructor(
       /** @internal */

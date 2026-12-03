@@ -8,6 +8,7 @@ pub mod agents;
 pub mod api;
 mod app_events;
 mod app_settings;
+pub mod apps;
 mod attachments;
 mod conformance;
 mod editor;

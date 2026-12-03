@@ -1,6 +1,7 @@
 //! A Session: its Session Directory, Session Log, and the Agent connection backing its Threads.
 
 mod added_files;
+mod apps;
 mod artifacts;
 mod comments;
 mod frontend;
@@ -16,6 +17,7 @@ pub(crate) mod projection_tests;
 #[cfg(test)]
 mod scaling_tests;
 
+pub use apps::{NewApp, slug as app_slug};
 pub use frontend::{FrontendErrorEntry, FrontendItem, MAX_FRONTEND_ERROR_LEN, MAX_FRONTEND_ERRORS, RENDER_UI};
 pub(crate) use meta::title_from_text;
 pub use meta::{BranchPrMeta, PrStatusMeta, QUICK_TITLE, SessionMeta, SideOrigin, WorkspaceMeta};

@@ -264,6 +264,7 @@ describe("registry", () => {
          "session harness.panelWindow.{session}#{name}",
          "session harness.panelWindowFrame.{session}#{name}",
          "session harness.panelOpen.{session}#{name}",
+         "session harness.apps.logs.{session}#{name}",
          "session harness.canvas.view.{session}",
          "session harness.canvas.chat.{session}",
          "session harness.canvas.finder.{session}",

@@ -203,6 +203,42 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "AnswerFrontendRequest",
     },
   ],
+  "appLogRead": [
+    {
+      "app_id": "todo",
+      "from": 3,
+      "session_id": "s1",
+      "type": "AppLogRead",
+    },
+  ],
+  "appRemove": [
+    {
+      "app_id": "todo",
+      "session_id": "s1",
+      "type": "AppRemove",
+    },
+  ],
+  "appRestart": [
+    {
+      "app_id": "todo",
+      "session_id": "s1",
+      "type": "AppRestart",
+    },
+  ],
+  "appStart": [
+    {
+      "app_id": "todo",
+      "session_id": "s1",
+      "type": "AppStart",
+    },
+  ],
+  "appStop": [
+    {
+      "app_id": "todo",
+      "session_id": "s1",
+      "type": "AppStop",
+    },
+  ],
   "approveSessionFile": [
     {
       "path": "~/.x/a.md",
@@ -436,6 +472,12 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
     {
       "session_id": "s1",
       "type": "GitStatus",
+    },
+  ],
+  "listApps": [
+    {
+      "session_id": "s1",
+      "type": "ListApps",
     },
   ],
   "listSessionFiles": [

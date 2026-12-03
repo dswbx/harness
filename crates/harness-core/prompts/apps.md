@@ -1,0 +1,13 @@
+- The App runs as a process the Harness owns. Its page shows in an iframe in the user's App panel, served through a Harness proxy on another port. Never open it in a browser or post its URL.
+- Listen on `$PORT` and host `127.0.0.1`. Use the port strictly: do not fall back to another port.
+  - Vite: `vite --host 127.0.0.1 --port $PORT --strictPort`
+  - Next.js: `next dev -H 127.0.0.1 -p $PORT`
+  - Plain Node or Bun: read `process.env.PORT`
+- Keep the command in `package.json` scripts (for example `"dev"`) and use `bun run dev` as the App command. Install dependencies with your shell before `app_start`.
+- Prefer a small stack: Vite with vanilla TS or React. No global installs.
+- Dev servers with hot reload (HMR) update the panel by themselves after you edit files. Call `app_restart` only after changes the server does not reload (config, dependencies, server code).
+- The page runs inside an iframe: no `window.open` popups, no `alert`-based flows, no top-level navigation to other sites. Its `localStorage` and cookies belong to the App's own origin.
+- Form controls do not inherit fonts: set `font: inherit` on `input`, `button`, `select` and `textarea`.
+- Follow the user's color scheme: support dark mode with `prefers-color-scheme`.
+- After `app_start`, check `app_logs` for errors (it includes the browser console). Fix errors before you tell the user the App is ready.
+- Build in the App's folder from `app_create` (in `apps_dir`), not in the user's repository, unless the user asks for their project.

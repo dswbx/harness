@@ -3,6 +3,7 @@
 //! naming its Session and Thread; requests with an `Origin` header are refused. Agents without
 //! HTTP MCP reach it through `run_shim` (stdio).
 
+mod app_tools;
 mod frontend_tools;
 mod info;
 pub(crate) mod results;

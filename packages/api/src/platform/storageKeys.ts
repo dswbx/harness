@@ -91,6 +91,7 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    session("harness.panelWindow.{session}#{name}", "api/platform/panelWindows"),
    session("harness.panelWindowFrame.{session}#{name}", "api/platform/panelWindows"),
    session("harness.panelOpen.{session}#{name}", "api/platform/panelWindows"),
+   session("harness.apps.logs.{session}#{name}", "frontend-chat/apps"),
    session("harness.canvas.view.{session}", "frontend-canvas/view"),
    session("harness.canvas.chat.{session}", "frontend-canvas/chat"),
    session("harness.canvas.finder.{session}", "frontend-canvas/finder"),

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+   <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <title>Todos</title>
+      <style>
+         :root {
+            color-scheme: light dark;
+            font-family: system-ui, sans-serif;
+         }
+         body {
+            margin: 0;
+            padding: 24px;
+            background: #f7f7f8;
+            color: #1c1c1f;
+         }
+         h1 {
+            font-size: 20px;
+            margin: 0 0 16px;
+         }
+         form {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+         }
+         input {
+            flex: 1;
+            padding: 8px 10px;
+            border: 1px solid #d4d4d8;
+            border-radius: 6px;
+            font: inherit;
+            color: inherit;
+         }
+         button {
+            padding: 8px 12px;
+            border: 0;
+            border-radius: 6px;
+            background: #2f6fec;
+            color: white;
+            font: inherit;
+            cursor: pointer;
+         }
+         ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: grid;
+            gap: 6px;
+         }
+         li {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 10px;
+            border: 1px solid #e4e4e7;
+            border-radius: 6px;
+            background: white;
+         }
+         li.done span {
+            text-decoration: line-through;
+            opacity: 0.6;
+         }
+         nav {
+            margin-top: 16px;
+            font-size: 13px;
+         }
+         nav a {
+            color: inherit;
+            margin-right: 12px;
+         }
+         @media (prefers-color-scheme: dark) {
+            body {
+               background: #17171a;
+               color: #ececf1;
+            }
+            li,
+            input {
+               background: #222226;
+               border-color: #34343a;
+            }
+         }
+      </style>
+   </head>
+   <body>
+      <!-- A made-up page for the browser mock's App panel (ADR 0035). -->
+      <h1>Todos</h1>
+      <form id="add">
+         <input id="text" placeholder="What needs doing?" autocomplete="off" />
+         <button type="submit">Add</button>
+      </form>
+      <ul id="list"></ul>
+      <nav>
+         <a href="#/all">All</a>
+         <a href="#/open">Open</a>
+         <a href="#/done">Done</a>
+      </nav>
+      <script>
+         const todos = [
+            { text: "Water the plants", done: true },
+            { text: "Buy oat milk", done: false },
+            { text: "Call the bike shop", done: false },
+         ];
+         const list = document.getElementById("list");
+         const draw = () => {
+            const filter = location.hash.slice(2) || "all";
+            list.replaceChildren(
+               ...todos
+                  .filter((t) => filter === "all" || (filter === "done") === t.done)
+                  .map((t) => {
+                     const li = document.createElement("li");
+                     li.className = t.done ? "done" : "";
+                     const box = document.createElement("input");
+                     box.type = "checkbox";
+                     box.checked = t.done;
+                     box.style.flex = "0";
+                     box.onchange = () => {
+                        t.done = box.checked;
+                        draw();
+                     };
+                     const span = document.createElement("span");
+                     span.textContent = t.text;
+                     li.append(box, span);
+                     return li;
+                  }),
+            );
+         };
+         document.getElementById("add").onsubmit = (e) => {
+            e.preventDefault();
+            const input = document.getElementById("text");
+            if (input.value.trim()) todos.push({ text: input.value.trim(), done: false });
+            input.value = "";
+            draw();
+         };
+         // What the Harness bridge script sends: the page that shows, for the panel header.
+         const where = () =>
+            parent !== window &&
+            parent.postMessage(
+               { harness: "app", type: "location", href: location.href, title: document.title },
+               "*",
+            );
+         addEventListener("hashchange", () => {
+            draw();
+            where();
+         });
+         draw();
+         where();
+      </script>
+   </body>
+</html>
