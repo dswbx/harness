@@ -361,6 +361,10 @@ async fn a_port_only_app_checks_its_port() {
     let up = wait_state(&h, &sid, "mine", |s| *s == AppState::Running).await;
     assert_eq!(up.app_port, Some(port));
     drop(server);
+    // The first check's connection sits unaccepted in the listener's queue, so the kernel ends the
+    // listener in the background: until then a connect still completes, and the restart would see
+    // the port answer.
+    common::wait_until("the port refuses", WAIT, || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()).await;
     h.execute(Command::AppRestart { session_id: sid.clone(), app_id: "mine".into() }).await.unwrap();
     let down = wait_state(&h, &sid, "mine", |s| matches!(s, AppState::Failed { .. })).await;
     assert_eq!(down.state, AppState::Failed { reason: format!("nothing listens on port {port}") });
