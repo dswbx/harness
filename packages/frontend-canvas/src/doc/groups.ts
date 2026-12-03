@@ -16,9 +16,6 @@ export const groupsOf = (e: { id: string }): readonly string[] =>
 export const membersOf = (doc: CanvasDoc, id: string): CanvasElement[] =>
    doc.elements.filter((e) => groupsOf(e).includes(id));
 
-/** The outermost Group of an element, or null. */
-export const outermostGroup = (e: { id: string }): string | null => groupsOf(e).at(-1) ?? null;
-
 /**
  * The Group a click on `e` selects: the outermost one, or, drilled into Group `drill` (when `e` is in
  * it), the next inner one. Null: the element itself.

@@ -6,7 +6,6 @@ import {
    groupOps,
    groupsOf,
    membersOf,
-   outermostGroup,
    resizeBox,
    scaleOps,
    selectedGroups,
@@ -54,7 +53,6 @@ describe("groupOps / ungroupOps", () => {
       const d2 = applyOps(d1, groupOps(d1, ["a", "b", "c"], "out").ops).doc;
       expect(groups(d2, "a")).toEqual(["in", "out"]);
       expect(groups(d2, "c")).toEqual(["out"]);
-      expect(outermostGroup(d2.elements[0]!)).toBe("out");
    });
 
    it("does not reorder members that are already contiguous", () => {
