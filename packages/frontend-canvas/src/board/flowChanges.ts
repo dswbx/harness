@@ -61,7 +61,10 @@ export function applyNodeChanges(board: Board, changes: NodeChangeset<FlowNode>)
       ops.push({ op: "update", id, patch });
    }
    // Moves: one op per shared delta; a moved loose arrow end moves its arrow.
-   const moves = new Map<string, { dx: number; dy: number; ids: Set<string> }>();
+   const delta = new Map<string, { dx: number; dy: number }>();
+   const dragged = new Set(
+      [...changes].flatMap((c) => (c.type === "position" && c.dragging ? [c.id] : [])),
+   );
    for (const [nodeId, p] of positions) {
       if (resized.has(nodeId)) continue;
       const end = pointEnd(nodeId);
@@ -76,9 +79,20 @@ export function applyNodeChanges(board: Board, changes: NodeChangeset<FlowNode>)
       const dx = round(p.x) - from.x;
       const dy = round(p.y) - from.y;
       if (!dx && !dy) continue;
+      delta.set(owner.id, { dx, dy });
+   }
+   // React Flow drags only the pressed node when it was not selected yet (it fixes the drag items
+   // before the selection grows to its Group): its Group, as a click would select it, moves too,
+   // by the same delta, unless React Flow moves that member itself.
+   for (const [id, d] of [...delta]) {
+      if (!dragged.has(id) || pointEnd(id)) continue;
+      for (const member of board.expand([id])) if (!delta.has(member)) delta.set(member, d);
+   }
+   const moves = new Map<string, { dx: number; dy: number; ids: Set<string> }>();
+   for (const [id, { dx, dy }] of delta) {
       const k = `${dx},${dy}`;
       const m = moves.get(k) ?? { dx, dy, ids: new Set<string>() };
-      m.ids.add(owner.id);
+      m.ids.add(id);
       moves.set(k, m);
    }
    for (const m of moves.values()) ops.push({ op: "move", ids: [...m.ids], dx: m.dx, dy: m.dy });

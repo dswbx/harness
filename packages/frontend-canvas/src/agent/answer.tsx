@@ -93,6 +93,8 @@ export async function answerCanvas(
             throw new EditError(
                "invalid input for canvas_edit: ops must be a list of at least one op",
             );
+         // Checked before any file is copied: invalid input copies nothing.
+         checked(editSchema, request.input, request.tool);
          // Icon names are checked against Lucide's list, loaded only when an op names an icon.
          const names = ops.some(namesIcon) ? await iconNameSet() : undefined;
          // Files named by path are copied first (the core checks they are in the Workspace or the
@@ -109,8 +111,17 @@ export async function answerCanvas(
             }
             added = new Map(sources.map((s, k) => [s.index, copies[k]!]));
          }
-         const plan = planEdit(doc, { ops }, request.thread_id, undefined, names, added);
-         checked(editSchema, request.input, request.tool);
+         // The board may have changed during the awaits above (the user's edits): plan on the
+         // current one. Files copied before a failure here stay in the Session's files folder (the
+         // API has no delete; they are small, named uniquely, and never shown).
+         const plan = planEdit(
+            store.getSnapshot().doc,
+            { ops },
+            request.thread_id,
+            undefined,
+            names,
+            added,
+         );
          // New files first: when one cannot be made, the board does not change.
          for (const f of plan.files) await store.notes.create(f.content, f.path);
          for (const f of plan.writes) await store.notes.replace(f.path, f.content);

@@ -64,3 +64,43 @@ describe("drag with Shift", () => {
       expect(els()[0]).toMatchObject({ to: { y: 0 } });
    });
 });
+
+describe("drag in a Group", () => {
+   it("moves the whole Group when an unselected member is dragged, in one undo step", () => {
+      const a = makeShape("rect", { x: 0, y: 0, w: 50, h: 50 }, DEFAULT_STYLE);
+      const b = makeShape("rect", { x: 100, y: 0, w: 50, h: 50 }, DEFAULT_STYLE);
+      const c = makeShape("rect", { x: 300, y: 0, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([a, b, c].map((element) => ({ op: "create" as const, element })));
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([c.id]);
+      const at = () => els().map((e) => [e.x, e.y]);
+      board.ui.set({ gesture: "g-group" });
+      // React Flow moved only the pressed member, the Group was not selected yet.
+      drag(a.id, 10, 5);
+      drag(a.id, 20, 10);
+      expect(at()).toEqual([
+         [20, 10],
+         [120, 10],
+         [300, 0],
+      ]);
+      // Members React Flow moves itself are not moved twice.
+      drag(a.id, 30, 10);
+      applyNodeChanges(board, [
+         { type: "position", id: a.id, position: { x: 40, y: 10 }, dragging: true },
+         { type: "position", id: b.id, position: { x: 140, y: 10 }, dragging: true },
+      ] as unknown as NodeChangeset<FlowNode>);
+      expect(at()).toEqual([
+         [40, 10],
+         [140, 10],
+         [300, 0],
+      ]);
+      board.ui.set({ gesture: null });
+      board.undo();
+      expect(at()).toEqual([
+         [0, 0],
+         [100, 0],
+         [300, 0],
+      ]);
+   });
+});

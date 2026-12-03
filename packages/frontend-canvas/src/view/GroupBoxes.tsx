@@ -62,14 +62,19 @@ export function GroupBoxes({ board }: { board: Board }) {
             (ev.clientY - y0) / z,
             ev.shiftKey || board.ui.get().shift,
          );
-         board.apply(scaleOps(members, b0, to), { undoKey: key });
+         try {
+            board.apply(scaleOps(members, b0, to), { undoKey: key });
+         } catch {
+            // A member went away mid-gesture (an Agent edit): end the gesture, keep what was done.
+            up();
+         }
       };
-      const up = () => {
+      function up() {
          window.removeEventListener("pointermove", move);
          window.removeEventListener("pointerup", up);
          window.removeEventListener("pointercancel", up);
          board.ui.set({ gesture: null });
-      };
+      }
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
       window.addEventListener("pointercancel", up);

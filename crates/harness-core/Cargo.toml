@@ -40,6 +40,8 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31", default-features = false, features = ["signal", "user", "process"] }
+# Safe `fcntl(F_GETPATH)` for the real path of an open file (`session/added_files.rs`).
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 
 [dev-dependencies]
 tempfile.workspace = true
