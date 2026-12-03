@@ -1,4 +1,4 @@
-import { type SessionSummary, usePanelWindows } from "@harness/api";
+import { type FrontendManifest, type SessionSummary, usePanelWindows } from "@harness/api";
 import { cn, noAutocorrect, ScrollArea } from "@harness/ui";
 import { ChevronRight, Folder, Search, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
@@ -45,6 +45,7 @@ export function SessionList({
    onOpenWindow,
    onNewInFolder,
    onNewQuick,
+   frontends,
    children,
 }: {
    sessions: SessionSummary[];
@@ -58,8 +59,10 @@ export function SessionList({
    onOpenWindow?: (s: SessionSummary) => void;
    /** Opens the Composer with this folder picked (the + on a folder group). */
    onNewInFolder?: (folder: string) => void;
-   /** Starts a Quick Session right away (the + on the Quick group). */
-   onNewQuick?: () => void;
+   /** Starts a Quick Session right away (the + on the Quick group), with the Frontend picked in its menu. */
+   onNewQuick?: (frontendId?: string) => void;
+   /** The Frontends the Quick group's + offers. */
+   frontends?: FrontendManifest[];
    children?: ReactNode;
 }) {
    const panelWindows = usePanelWindows();
@@ -276,6 +279,7 @@ export function SessionList({
                               onToggle={() => toggle(g.id)}
                               onNewInFolder={onNewInFolder}
                               onNewQuick={onNewQuick}
+                              frontends={frontends}
                               onDragStart={g.folder ? (e) => startDrag(g.id, e) : undefined}
                            />
                         )}

@@ -282,7 +282,7 @@ export function Shell({ transport }: { transport: Transport }) {
          .then(refresh)
          .catch((e) => setMenuError(errText(e)));
    };
-   const { startQuick, agentSwitch } = useQuickLifecycle({
+   const { startQuick, agentSwitch, frontends } = useQuickLifecycle({
       client,
       sessions,
       selected,
@@ -415,7 +415,8 @@ export function Shell({ transport }: { transport: Transport }) {
                            report("Could not open window", e),
                         )
                      }
-                     onNewQuick={() => void startQuick()}
+                     frontends={frontends}
+                     onNewQuick={(frontendId) => void startQuick(frontendId)}
                      onNewInFolder={(folder) => {
                         setComposerFolder(folder);
                         setComposer(true);
