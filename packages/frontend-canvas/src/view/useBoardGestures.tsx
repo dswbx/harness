@@ -10,6 +10,7 @@ import { type Board, newGestureKey, round, swallowNextClick } from "../board/boa
 import type { FlowEdge, FlowNode } from "../board/flow";
 import { isTyping } from "../board/keys";
 import type { Tool } from "../board/uiState";
+import { facingOfDrag } from "../doc/brace";
 import {
    arrowBounds,
    arrowGeo,
@@ -132,7 +133,7 @@ export function useBoardGestures(
             w: flatX ? BRACE_THIN : Math.max(box.w, 8),
             h: flatY ? BRACE_THIN : Math.max(box.h, 8),
          };
-         return create(makeBrace(spot, style), key);
+         return create(makeBrace(spot, style, { facing: facingOfDrag(a, b) }), key);
       }
       const type = g.tool as ShapeType;
       if (type === "text") {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRACE_DEPTH, braceDepth, bracePath, facingOfBox, labelAtOf } from "./brace";
+import { BRACE_DEPTH, braceDepth, bracePath, facingOfBox, facingOfDrag, labelAtOf } from "./brace";
 import type { CanvasElement } from "./schema";
 
 const nums = (d: string) => d.match(/-?\d+(\.\d+)?/g)!.map(Number);
@@ -62,5 +62,16 @@ describe("brace", () => {
       expect(labelAtOf(b as never)).toBe("top");
       expect(labelAtOf({ ...b, labelAt: "center" } as never)).toBe("center");
       expect(labelAtOf(i as never)).toBe("bottom");
+   });
+});
+
+describe("facingOfDrag", () => {
+   it("points a tall brace the way the drag went across, a wide one the way it went up or down", () => {
+      const o = { x: 100, y: 100 };
+      expect(facingOfDrag(o, { x: 120, y: 300 })).toBe("right");
+      expect(facingOfDrag(o, { x: 80, y: 300 })).toBe("left");
+      expect(facingOfDrag(o, { x: 80, y: -100 })).toBe("left");
+      expect(facingOfDrag(o, { x: 300, y: 120 })).toBe("down");
+      expect(facingOfDrag(o, { x: 300, y: 80 })).toBe("up");
    });
 });

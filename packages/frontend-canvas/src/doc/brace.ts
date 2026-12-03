@@ -22,6 +22,17 @@ export const FACING_SIDE: Record<Facing, Exclude<LabelAt, "center">> = {
 /** The facing a drag of `w`×`h` gets: taller than wide: right, else down. */
 export const facingOfBox = (w: number, h: number): Facing => (h > w ? "right" : "down");
 
+/**
+ * The facing of a brace drawn by a drag from `a` to `b`: a tall one points its tip the way the drag
+ * went across (right to left gives `{`), a wide one the way it went up or down.
+ */
+export function facingOfDrag(a: { x: number; y: number }, b: { x: number; y: number }): Facing {
+   const w = Math.abs(b.x - a.x);
+   const h = Math.abs(b.y - a.y);
+   if (h > w) return b.x < a.x ? "left" : "right";
+   return b.y < a.y ? "up" : "down";
+}
+
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
