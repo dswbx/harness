@@ -50,6 +50,11 @@ export function ElementMenu({ board }: { board: Board }) {
 /** The board's `contextmenu` handler: right-click on an element selects it (unless it is in the selection). */
 export function onBoardContextMenu(board: Board, e: ReactMouseEvent) {
    const t = e.target as Element;
+   // After a marquee, React Flow covers the selection with its own rect: the menu is for the selection.
+   if (t.closest?.(".react-flow__nodesselection")) {
+      if (board.ui.get().selection.length === 0 || board.ui.get().editing) e.preventDefault();
+      return;
+   }
    const hit = t.closest?.(".react-flow__node, .react-flow__edge, [data-element]");
    const raw = hit?.getAttribute("data-id") ?? hit?.getAttribute("data-element");
    const id = raw ? ownerOf(raw) : null;
