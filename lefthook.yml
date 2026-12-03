@@ -9,6 +9,23 @@ pre-commit:
          glob: "*.rs"
          run: rustfmt --edition 2024 {staged_files}
          stage_fixed: true
+# pre-push runs the fast CI checks (about 25 s, in parallel), so they do not fail only in CI. Tests, clippy and
+# generated files stay in CI. Skip once with `git push --no-verify` or `LEFTHOOK=0 git push`.
+pre-push:
+   parallel: true
+   commands:
+      lint:
+         glob: "*.{ts,tsx,js,mjs,json,jsonc,css,yml,yaml}"
+         run: bun run lint
+      typecheck:
+         glob: "*.{ts,tsx,json}"
+         run: bun run typecheck
+      dead-code:
+         glob: "*.{ts,tsx,json}"
+         run: bun run dead-code
+      rustfmt:
+         glob: "*.rs"
+         run: cargo fmt --check
 # New worktree: clone the freshest sibling target/ (copy-on-write) so cargo skips rebuilding deps.
 post-checkout:
    commands:
