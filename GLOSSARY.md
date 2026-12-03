@@ -168,6 +168,10 @@ _Avoid_: board file, canvas state, scene
 One item on a canvas board: a shape, text, arrow, note, html, terminal, image, file, link or Pin (ADR 0033).
 _Avoid_: shape (for all kinds), node, object, item
 
+**Group**:
+A set of canvas Elements the user selects, moves, resizes, copies and deletes as one: an id in each member's `groups` (innermost first), so Groups nest. No container Element and no change to z-order (the Canvas Document stays version 1). The user makes one with ⌘G and the Agent with `canvas_edit` `group`. Double-click drills in one level.
+_Avoid_: frame, container, layer
+
 **Link Preview**:
 What a web page says about itself (title, description, site name, image, icon), read by the core from the page's Open Graph tags (else its `<title>`, meta description and icon) with `FrontendLinkPreview`. A canvas `link` element keeps a copy, so its card shows offline (ADR 0036).
 _Avoid_: unfurl, embed, OG data

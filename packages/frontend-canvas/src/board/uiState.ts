@@ -17,6 +17,8 @@ export type SideOpen = { kind: "draft"; anchor: PinAnchor } | { kind: "pin"; id:
 export type UiState = {
    tool: Tool;
    selection: readonly string[];
+   /** The Group the user drilled into (double-click): its members select one level down. */
+   drill: string | null;
    editing: Editing | null;
    /** The element shown as a drop target while an arrow end is dragged. */
    hoverTarget: string | null;
@@ -56,6 +58,7 @@ export class UiStore {
    private state: UiState = {
       tool: "select",
       selection: [],
+      drill: null,
       editing: null,
       hoverTarget: null,
       style: DEFAULT_STYLE,

@@ -1,5 +1,6 @@
 import { countChanges, receiptLabel } from "../doc/changes";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
+import { groupOps, ungroupOps } from "../doc/groups";
 import { FONT, LEADING, STROKE, styleOf } from "../doc/look";
 import { DEFAULT_SIZE, HTML_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
@@ -20,6 +21,8 @@ export type EditPlan = {
    ops: Op[];
    /** New elements in order: their ref (when given) and id. */
    created: { ref?: string; id: string; type: string }[];
+   /** New Groups in order: their ref (when given) and id. */
+   groups: { ref?: string; id: string }[];
    /** What changed, e.g. "+2 elements, moved 1". */
    summary: string;
    /** Files of new notes and html elements to make (in `panels/`) before the ops apply. */
@@ -77,6 +80,7 @@ export function planEdit(
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
+   const groups: EditPlan["groups"] = [];
    const files: EditPlan["files"] = [];
    const writes: EditPlan["writes"] = [];
    const ops: Op[] = [];
@@ -266,6 +270,32 @@ export function planEdit(
          case "delete":
             step.push({ op: "delete", ids: op.ids.map(id) });
             break;
+         case "group": {
+            if (
+               op.ref !== undefined &&
+               (refs.has(op.ref) || cur.elements.some((e) => e.id === op.ref))
+            )
+               fail(`ref ${op.ref} is already used`);
+            let made: ReturnType<typeof groupOps>;
+            try {
+               made = groupOps(cur, op.ids.map(id));
+            } catch (e) {
+               if (e instanceof OpError) return fail(e.message);
+               throw e;
+            }
+            if (op.ref !== undefined) refs.set(op.ref, made.id);
+            groups.push({ ...(op.ref !== undefined ? { ref: op.ref } : {}), id: made.id });
+            step.push(...made.ops);
+            break;
+         }
+         case "ungroup":
+            try {
+               step.push(...ungroupOps(cur, id(op.group)));
+            } catch (e) {
+               if (e instanceof OpError) return fail(e.message);
+               throw e;
+            }
+            break;
          case "reorder":
             step.push({
                op: "reorder",
@@ -287,7 +317,7 @@ export function planEdit(
    const changes = receiptLabel(countChanges(ops))?.replace(/^Canvas: /, "");
    const wrote = writes.length ? `wrote ${writes.length} file${writes.length > 1 ? "s" : ""}` : "";
    const summary = [changes, wrote].filter(Boolean).join(", ") || "no change";
-   return { ops, created, summary, files, writes };
+   return { ops, created, groups, summary, files, writes };
 }
 
 /**
@@ -298,7 +328,9 @@ export function editAnswer(
    plan: EditPlan,
    absNote: (path: string) => string | null = () => null,
 ): string {
-   const refs = Object.fromEntries(plan.created.filter((c) => c.ref).map((c) => [c.ref, c.id]));
+   const refs = Object.fromEntries(
+      [...plan.created, ...plan.groups].filter((c) => c.ref).map((c) => [c.ref, c.id]),
+   );
    const fileIds = plan.ops.flatMap((o) =>
       o.op === "create" && (o.element.type === "note" || o.element.type === "html")
          ? [[o.element.id, o.element.path]]
@@ -311,6 +343,7 @@ export function editAnswer(
       summary: plan.summary,
       ...(Object.keys(refs).length ? { refs } : {}),
       created: plan.created.map((c) => c.id),
+      ...(plan.groups.length ? { groups: plan.groups.map((g) => g.id) } : {}),
       ...(fileIds.length ? { files } : {}),
    });
 }

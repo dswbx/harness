@@ -83,10 +83,7 @@ export function applyNodeChanges(board: Board, changes: NodeChangeset<FlowNode>)
    }
    for (const m of moves.values()) ops.push({ op: "move", ids: [...m.ids], dx: m.dx, dy: m.dy });
    if (ops.length) board.apply(ops, { undoKey: board.ui.get().gesture ?? newGestureKey("move") });
-   if (on.size || off.size) {
-      const cur = board.ui.get().selection;
-      board.select([...new Set([...cur.filter((id) => !off.has(id) || on.has(id)), ...on])]);
-   }
+   if (on.size || off.size) changeSelection(board, on, off);
    if (measuredChanged) board.ui.set({ measureTick: board.ui.get().measureTick + 1 });
 }
 
@@ -96,8 +93,18 @@ export function applyEdgeChanges(board: Board, changes: EdgeChangeset<FlowEdge>)
    const off = new Set<string>();
    for (const ch of changes) if (ch.type === "select") (ch.selected ? on : off).add(ch.id);
    if (!on.size && !off.size) return;
+   changeSelection(board, on, off);
+}
+
+/**
+ * React Flow's selection changes applied: whole Groups go on or off together (a member being
+ * deselected, e.g. by Shift-click, deselects its Group), and an element that goes on wins.
+ */
+function changeSelection(board: Board, on: Set<string>, off: Set<string>) {
+   const onAll = new Set(board.expand([...on]));
+   const offAll = new Set(board.expand([...off]));
    const cur = board.ui.get().selection;
-   board.select([...new Set([...cur.filter((id) => !off.has(id) || on.has(id)), ...on])]);
+   board.select([...new Set([...cur.filter((id) => !offAll.has(id) || onAll.has(id)), ...onAll])]);
 }
 
 /** Records drag starts and, with Shift held, rewrites `positions` in place. */

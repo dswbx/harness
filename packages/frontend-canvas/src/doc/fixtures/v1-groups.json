@@ -1,0 +1,56 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "g_a",
+         "type": "rect",
+         "x": 0,
+         "y": 0,
+         "w": 100,
+         "h": 60,
+         "style": {},
+         "createdAt": 1764000000000,
+         "createdBy": "user",
+         "label": "Seeds",
+         "groups": ["inner", "outer"]
+      },
+      {
+         "id": "g_b",
+         "type": "ellipse",
+         "x": 140,
+         "y": 0,
+         "w": 100,
+         "h": 60,
+         "style": {},
+         "createdAt": 1764000001000,
+         "createdBy": "user",
+         "label": "Soil",
+         "groups": ["inner", "outer"]
+      },
+      {
+         "id": "g_c",
+         "type": "text",
+         "x": 0,
+         "y": 100,
+         "w": 0,
+         "h": 30,
+         "style": {},
+         "createdAt": 1764000002000,
+         "createdBy": "user",
+         "text": "Water daily",
+         "fontSize": 22,
+         "weight": "normal",
+         "align": "start",
+         "groups": ["outer"]
+      },
+      {
+         "id": "g_x",
+         "type": "future-thing",
+         "x": 300,
+         "y": 0,
+         "w": 40,
+         "h": 40,
+         "groups": ["outer"]
+      }
+   ]
+}

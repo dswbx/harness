@@ -70,3 +70,34 @@ describe("clipboard", () => {
       expect(fromClipboard('{"harness-canvas": 1, "elements": [{"type": "rect"}]}', 0)).toBeNull();
    });
 });
+
+describe("clipboard groups", () => {
+   it("copies are their own Groups: group ids are remapped, shared ones stay shared", () => {
+      const rect = (id: string, groups: string[]) => ({
+         id,
+         type: "rect" as const,
+         x: 0,
+         y: 0,
+         w: 10,
+         h: 10,
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         label: "",
+         groups,
+      });
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [rect("a", ["in", "out"]), rect("b", ["in", "out"]), rect("c", ["out"])],
+      };
+      const els = fromClipboard(toClipboard(doc, ["a", "b", "c"])!, 10)!;
+      const gs = els.map((e) => (e as { groups?: string[] }).groups!);
+      expect(gs[0]).toEqual(gs[1]);
+      expect(gs[2]).toEqual([gs[0]![1]]);
+      expect(gs[0]![0]).not.toBe("in");
+      expect(gs[0]![1]).not.toBe("out");
+      // A second paste gets other ids again.
+      const again = fromClipboard(toClipboard(doc, ["a", "b", "c"])!, 10)!;
+      expect((again[0] as { groups?: string[] }).groups![1]).not.toBe(gs[0]![1]);
+   });
+});

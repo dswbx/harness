@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import v1 from "./fixtures/v1.json?raw";
+import v1Groups from "./fixtures/v1-groups.json?raw";
 import v1Html from "./fixtures/v1-html.json?raw";
 import v1Links from "./fixtures/v1-links.json?raw";
 import { emptyDoc, parse, serialize } from "./parse";
@@ -62,6 +63,23 @@ describe("parse", () => {
          ["link3", "card", "could not read the page: HTTP 404"],
       ]);
       expect(parse(serialize(r.doc))).toEqual(r);
+   });
+
+   it("loads documents without groups (written before Groups) and with them, unknown types too", () => {
+      const old = parse(v1);
+      if (!old.ok) throw new Error(old.error);
+      expect(old.doc.elements.every((e) => !("groups" in e))).toBe(true);
+      const r = parse(v1Groups);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.doc.version).toBe(1);
+      expect(r.doc.elements.map((e) => (e as { groups?: string[] }).groups)).toEqual([
+         ["inner", "outer"],
+         ["inner", "outer"],
+         ["outer"],
+         ["outer"],
+      ]);
+      expect(parse(serialize(r.doc))).toEqual(r);
+      expect(parse(doc([{ ...rect, groups: [1] }])).ok).toBe(false);
    });
 
    it("round-trips through serialize", () => {

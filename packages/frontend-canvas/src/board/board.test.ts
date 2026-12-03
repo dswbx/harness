@@ -205,3 +205,82 @@ describe("measuredOps", () => {
       ]);
    });
 });
+
+describe("Board groups", () => {
+   const shape = (x: number) => makeShape("rect", { x, y: 0, w: 100, h: 80 }, DEFAULT_STYLE);
+   const groupsOf = (id: string) =>
+      (store.getSnapshot().doc.elements.find((e) => e.id === id) as { groups?: string[] }).groups;
+   let a: CanvasElement;
+   let b: CanvasElement;
+   let c: CanvasElement;
+   beforeEach(() => {
+      [a, b, c] = [shape(0), shape(200), shape(400)] as [
+         CanvasElement,
+         CanvasElement,
+         CanvasElement,
+      ];
+      for (const e of [a, b, c]) add(e);
+   });
+
+   it("⌘G groups the selection in one undo step; a click then selects the whole Group", () => {
+      board.select([a.id, b.id]);
+      expect(board.canGroup()).toBe(true);
+      board.groupSelection();
+      expect(groupsOf(a.id)).toHaveLength(1);
+      expect(groupsOf(a.id)).toEqual(groupsOf(b.id));
+      expect(groupsOf(c.id)).toBeUndefined();
+      board.select([c.id]);
+      board.select([a.id]);
+      expect(board.ui.get().selection).toEqual([a.id, b.id]);
+      board.undo();
+      expect(groupsOf(a.id)).toBeUndefined();
+      expect(groupsOf(b.id)).toBeUndefined();
+   });
+
+   it("double-click drills in one level, then reaches the element; elsewhere resets", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, b.id, c.id]);
+      board.groupSelection();
+      board.select([a.id]);
+      expect(board.ui.get().selection).toHaveLength(3);
+      // Outer drilled: the inner Group.
+      expect(board.drillIn(a.id)).toBe(true);
+      expect(board.ui.get().selection).toEqual([a.id, b.id]);
+      // Inner drilled: the element itself.
+      expect(board.drillIn(a.id)).toBe(true);
+      expect(board.ui.get().selection).toEqual([a.id]);
+      // Now it is alone: the next double-click edits as before.
+      expect(board.drillIn(a.id)).toBe(false);
+      // A click on a member keeps the drill, one outside resets it.
+      board.select([b.id]);
+      expect(board.ui.get().selection).toEqual([b.id]);
+      expect(board.ui.get().drill).not.toBeNull();
+      board.select([]);
+      expect(board.ui.get().drill).toBeNull();
+      board.select([b.id]);
+      expect(board.ui.get().selection).toHaveLength(3);
+   });
+
+   it("⌘⇧G dissolves the shared outermost Group only; delete removes the whole Group", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, b.id, c.id]);
+      board.groupSelection();
+      board.select([a.id]);
+      board.ungroupSelection();
+      expect(groupsOf(a.id)).toHaveLength(1);
+      expect(groupsOf(c.id)).toBeUndefined();
+      board.select([b.id]);
+      board.deleteSelection();
+      expect(els().map((e) => e.id)).toEqual([c.id]);
+   });
+
+   it("a shift-click on a member deselects its whole Group", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, c.id]);
+      expect(board.ui.get().selection).toEqual([a.id, b.id, c.id]);
+      expect(board.expand([b.id])).toEqual([b.id, a.id]);
+   });
+});

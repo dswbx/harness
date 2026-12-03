@@ -84,6 +84,12 @@ export function useBoardKeys(
             case "duplicate":
                prevent();
                return board.duplicate();
+            case "group":
+               prevent();
+               return board.groupSelection();
+            case "ungroup":
+               prevent();
+               return board.ungroupSelection();
             case "selectAll":
                prevent();
                return board.selectAll();

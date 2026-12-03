@@ -33,6 +33,8 @@ export type Shortcut =
            | "paste"
            | "duplicate"
            | "selectAll"
+           | "group"
+           | "ungroup"
            | "front"
            | "back"
            | "edit"
@@ -79,6 +81,7 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
    if (mod) {
       if (e.altKey) return null;
       if (k === "z") return { kind: e.shiftKey ? "redo" : "undo" };
+      if (k === "g") return { kind: e.shiftKey ? "ungroup" : "group" };
       if (e.shiftKey) return null;
       if (k === "y") return { kind: "redo" };
       if (k === "c") return { kind: "copy" };

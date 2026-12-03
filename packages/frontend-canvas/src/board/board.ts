@@ -4,6 +4,14 @@ import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
 import { arrowBounds, arrowGeo, bindable, type Sizes } from "../doc/geometry";
 import {
+   expandSelection,
+   groupOps,
+   groupsOf,
+   selectedGroups,
+   topGroup,
+   ungroupOps,
+} from "../doc/groups";
+import {
    failedPreview,
    LINK_CARD,
    LINK_CARD_PLAIN,
@@ -14,7 +22,7 @@ import {
 } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
 import { makeNote, makeTerminal } from "../doc/make";
-import { type Applied, type Op, OpError } from "../doc/ops";
+import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
 import {
    type CanvasDoc,
    type CanvasElement,
@@ -109,11 +117,96 @@ export class Board {
 
    // Selection, tools, edit mode
 
-   select = (ids: readonly string[]) => this.ui.select(ids);
+   /** `ids` plus the members of the Groups they select, as the drill level says (see `expandSelection`). */
+   expand = (ids: readonly string[]): string[] =>
+      expandSelection(this.doc(), ids, this.ui.get().drill);
+
+   /**
+    * Selects `ids` and, for each element in a Group, the whole Group. Drilling stays only while the
+    * selection is inside the drilled Group: anything else (or nothing) resets it.
+    */
+   select = (ids: readonly string[]) => {
+      let drill = this.ui.get().drill;
+      let sel = expandSelection(this.doc(), ids, drill);
+      if (drill) {
+         const inside = sel.length > 0 && sel.every((id) => this.groupsIncludes(id, drill!));
+         if (!inside) {
+            drill = null;
+            sel = expandSelection(this.doc(), sel, null);
+            this.ui.set({ drill });
+         }
+      }
+      this.ui.select(sel);
+   };
+
+   private groupsIncludes(id: string, group: string): boolean {
+      const el = this.find(id);
+      return !!el && groupsOf(el).includes(group);
+   }
+
+   /**
+    * Double-click on element `id` that is selected as part of a Group: drills in one level (selects the
+    * next inner Group or the element itself). False when it is not in a Group at this level: the
+    * double-click then does what it does on a loose element (edit, open).
+    */
+   drillIn = (id: string): boolean => {
+      const el = this.find(id);
+      if (!el) return false;
+      const group = topGroup(el, this.ui.get().drill);
+      if (!group) return false;
+      this.stopEditing();
+      this.ui.set({ drill: group });
+      this.ui.select(expandSelection(this.doc(), [id], group));
+      return true;
+   };
+
+   // Groups
+
+   private groupable = () => this.selected().filter((id) => this.find(id)?.type !== "pin");
+
+   /** Whether the selection can be grouped (2 or more elements). */
+   canGroup = () => this.groupable().length >= 2;
+
+   /** Whether the selection has a Group to dissolve. */
+   canUngroup = () => selectedGroups(this.doc(), this.selected(), this.ui.get().drill).length > 0;
+
+   /** Groups the selection into a new Group (one undo step). */
+   groupSelection = () => {
+      const ids = this.groupable();
+      if (ids.length < 2) return;
+      try {
+         const { ops } = groupOps(this.doc(), ids);
+         this.stopEditing();
+         if (this.apply(ops)) this.ui.set({ drill: null });
+         this.select(ids);
+      } catch (e) {
+         if (!(e instanceof OpError)) throw e;
+         this.notify(e.message);
+      }
+   };
+
+   /**
+    * Dissolves the Groups the selection selects (one level: a nested Group stays), as one undo step.
+    * Usually that is the one outermost Group the selection shares; with several Groups selected, each.
+    */
+   ungroupSelection = () => {
+      const ids = this.selected();
+      let cur = this.doc();
+      const ops: Op[] = [];
+      for (const g of selectedGroups(cur, ids, this.ui.get().drill)) {
+         const step = ungroupOps(cur, g);
+         cur = applyOps(cur, step).doc;
+         ops.push(...step);
+      }
+      if (!ops.length) return;
+      this.stopEditing();
+      this.apply(ops);
+      this.select(ids);
+   };
 
    setTool = (tool: Tool) => {
       this.stopEditing();
-      this.ui.set({ tool, ...(tool === "select" ? {} : { selection: [] }) });
+      this.ui.set({ tool, ...(tool === "select" ? {} : { selection: [], drill: null }) });
    };
 
    /**

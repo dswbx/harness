@@ -5,6 +5,7 @@ import {
    Copy,
    ExternalLink,
    FolderSearch,
+   Group,
    Link2,
    MessageCirclePlus,
    PanelTop,
@@ -12,6 +13,7 @@ import {
    RotateCcw,
    Square,
    Trash,
+   Ungroup,
 } from "lucide-react";
 import type { Board } from "../board/board";
 
@@ -157,6 +159,24 @@ export const ELEMENT_MENU: MenuEntry[] = [
          const el = b.selectedTerminal();
          if (el) void b.restartTerminal(el.id);
       },
+   },
+   {
+      id: "group",
+      group: "order",
+      label: "Group",
+      icon: Group,
+      shortcut: "⌘G",
+      when: (b) => b.canGroup(),
+      run: (b) => b.groupSelection(),
+   },
+   {
+      id: "ungroup",
+      group: "order",
+      label: "Ungroup",
+      icon: Ungroup,
+      shortcut: "⌘⇧G",
+      when: (b) => b.canUngroup(),
+      run: (b) => b.ungroupSelection(),
    },
    {
       id: "front",

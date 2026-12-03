@@ -1,3 +1,4 @@
+import { groupsOf } from "../doc/groups";
 import { newId } from "../doc/make";
 import { parseValue } from "../doc/parse";
 import {
@@ -53,6 +54,18 @@ export function fromClipboard(text: string, offset: number): CanvasElement[] | n
    if (!parsed.ok) return null;
    const els = parsed.doc.elements;
    const idMap = new Map(els.map((e) => [e.id, newId(e.type)]));
+   // Copies are their own Groups: each Group id gets a new one.
+   const groupMap = new Map<string, string>();
+   const regroup = (e: CanvasElement) => {
+      const gs = groupsOf(e);
+      if (!gs.length) return {};
+      return {
+         groups: gs.map((g) => {
+            if (!groupMap.has(g)) groupMap.set(g, newId("group"));
+            return groupMap.get(g)!;
+         }),
+      };
+   };
    const now = Date.now();
    const shift = (end: ArrowEnd): ArrowEnd => {
       if (!isBound(end)) return { x: end.x + offset, y: end.y + offset };
@@ -69,6 +82,7 @@ export function fromClipboard(text: string, offset: number): CanvasElement[] | n
          y: e.y + offset,
          createdAt: now,
          createdBy: "user",
+         ...regroup(e),
       };
       // A terminal copy gets no shell: the original keeps its own ("Start a new shell" on the copy).
       out.push(

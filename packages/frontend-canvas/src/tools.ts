@@ -77,6 +77,8 @@ export const EDIT_OPS = {
       ids: ids(),
       to: s.anyOf([s.string({ enum: ["front", "back"] }), s.integer({ minimum: 0 })]),
    }),
+   group: s.strictObject({ op: s.literal("group"), ids: ids(), ref: id().optional() }),
+   ungroup: s.strictObject({ op: s.literal("ungroup"), group: id() }),
 };
 
 export const getSchema = s.strictObject({
@@ -131,6 +133,7 @@ export const frontendTools: {
          'An arrow end is {"element": id or ref} (follows that element) or {"x", "y"}. ' +
          'update: {"op": "update", "id", "set": {fields}} (style merges; to move an arrow use move). move: {"op": "move", "ids", "dx", "dy"} (by an offset). ' +
          'connect: {"op": "connect", "id": arrow, "from"?, "to"?}. delete: {"op": "delete", "ids"}. reorder: {"op": "reorder", "ids", "to": "front"|"back"|index}. ' +
+         'group: {"op": "group", "ids" (2 or more), "ref"?}: makes them one Group (the user selects, moves, resizes and copies it as one; nests inside other Groups); the answer gives its id in `groups`. ungroup: {"op": "ungroup", "group": id or ref} dissolves it (nested Groups stay). Elements have `groups` (ids, innermost first). ' +
          'style: {"color": ' +
          COLORS.join("|") +
          ', "fill": none|semi|solid, "strokeWidth": s|m|l|xl, "size": s|m|l|xl (label size)}. Ids and refs go wherever an id goes. ' +

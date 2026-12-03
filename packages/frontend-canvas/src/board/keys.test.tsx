@@ -46,6 +46,10 @@ describe("shortcutFor", () => {
       expect(shortcutFor(key("z", { metaKey: true, shiftKey: true }), false)).toEqual({
          kind: "redo",
       });
+      expect(shortcutFor(key("g", { metaKey: true }), false)).toEqual({ kind: "group" });
+      expect(shortcutFor(key("G", { metaKey: true, shiftKey: true }), false)).toEqual({
+         kind: "ungroup",
+      });
       expect(shortcutFor(key("d", { metaKey: true }), false)).toEqual({ kind: "duplicate" });
       expect(shortcutFor(key("]"), false)).toEqual({ kind: "front" });
       expect(shortcutFor(key("["), false)).toEqual({ kind: "back" });

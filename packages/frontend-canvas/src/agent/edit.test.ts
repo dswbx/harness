@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { groupOps } from "../doc/groups";
 import { applyOps } from "../doc/ops";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import { editSchema } from "../tools";
@@ -308,5 +309,41 @@ describe("canvas_edit", () => {
       expect(
          editSchema.validate({ ops: [{ op: "update", id: "a", set: { color: "red" } }] }).valid,
       ).toBe(false);
+   });
+});
+
+describe("canvas_edit groups", () => {
+   const three: CanvasDoc = { version: 1, elements: [rect("a"), rect("b", 300), rect("c", 600)] };
+
+   it("group gives the same document as the user's action, and returns the Group id", () => {
+      const p = plan([{ op: "group", ids: ["a", "c"], ref: "g" }], three);
+      const gid = p.groups[0]!.id;
+      expect(p.groups[0]!.ref).toBe("g");
+      expect(JSON.parse(editAnswer(p))).toMatchObject({ groups: [gid], refs: { g: gid } });
+      const viaAgent = applyOps(three, p.ops).doc;
+      const viaUser = applyOps(three, groupOps(three, ["a", "c"], gid).ops).doc;
+      expect(viaAgent).toEqual(viaUser);
+      expect(viaAgent.elements.map((e) => e.id)).toEqual(["b", "a", "c"]);
+   });
+
+   it("ungroup by id or ref, in one call with group", () => {
+      const d = run(
+         [
+            { op: "group", ids: ["a", "b"], ref: "g" },
+            { op: "ungroup", group: "g" },
+         ],
+         three,
+      );
+      expect(d.elements.every((e) => !("groups" in e))).toBe(true);
+      const grouped = run([{ op: "group", ids: ["a", "b"] }], three);
+      const gid = (grouped.elements.find((e) => e.id === "a") as { groups: string[] }).groups[0]!;
+      const out = run([{ op: "ungroup", group: gid }], grouped);
+      expect(out.elements.every((e) => !("groups" in e))).toBe(true);
+   });
+
+   it("fails clearly: one id, unknown element, unknown group", () => {
+      expect(() => plan([{ op: "group", ids: ["a"] }], three)).toThrow(EditError);
+      expect(() => plan([{ op: "group", ids: ["a", "zz"] }], three)).toThrow(/no element zz/);
+      expect(() => plan([{ op: "ungroup", group: "nope" }], three)).toThrow(/no group nope/);
    });
 });

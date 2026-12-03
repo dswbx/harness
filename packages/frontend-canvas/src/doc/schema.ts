@@ -43,6 +43,11 @@ const base = {
    createdBy: s.string({ minLength: 1 }),
    /** The size the View last measured (e.g. a text's real height), so the Agent sees it. */
    measured: s.object({ w: num, h: num }).optional(),
+   /**
+    * The Groups the element is in, innermost first (the last is the outermost). Flat: no container
+    * element, z-order stays the array order. Absent: in no Group (older documents).
+    */
+   groups: s.array(s.string({ minLength: 1 })).optional(),
 } as const;
 
 /** Where an arrow end or a pin is: bound to an element (follows it) or at a point. */

@@ -36,6 +36,7 @@ import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { GroupBoxes } from "./GroupBoxes";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
 import { StylePanel } from "./StylePanel";
@@ -162,12 +163,15 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   onSelectionDragStop={() => board.ui.set({ gesture: null })}
                   onNodeDoubleClick={(e, n) => {
                      if (e.metaKey || e.ctrlKey) return;
+                     // In a Group: the first double-click drills in, the next acts on the element.
+                     if (board.drillIn(ownerOf(n.id))) return;
                      if (n.data.el.type === "file") board.openFile(n.id);
                      else if (n.data.el.type === "link") board.openLink(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeDoubleClick={(e, edge) => {
-                     if (!e.metaKey && !e.ctrlKey) board.startEditing(edge.id);
+                     if (e.metaKey || e.ctrlKey || board.drillIn(edge.id)) return;
+                     board.startEditing(edge.id);
                   }}
                   onInit={onInit}
                   onMoveEnd={onMoveEnd}
@@ -200,7 +204,9 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   nodesFocusable={false}
                   edgesFocusable={false}
                   disableKeyboardA11y
-               />
+               >
+                  <GroupBoxes board={board} />
+               </ReactFlow>
                {preview && rect && (
                   <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
                )}
