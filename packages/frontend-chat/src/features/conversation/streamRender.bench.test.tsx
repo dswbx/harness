@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Event, SessionApi } from "@harness/api";
-import { type ChatState, initialState, Row } from "@harness/frontend-kit";
+import { initialState, Row, type ThreadState } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ const chunk = (seq: number): Event => ({
 });
 
 /** The visible rows of a Thread, wired like `MessageList` wires them. */
-function Rows({ state }: { state: ChatState }) {
+function Rows({ state }: { state: ThreadState }) {
    const { ui, rows, subagents } = useRows(state.items, state.sharedAttached);
    const shown = rows.slice(-VISIBLE);
    return (

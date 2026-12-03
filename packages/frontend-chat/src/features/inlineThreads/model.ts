@@ -1,6 +1,6 @@
 import type { AttachmentInput, SessionApi, TextAnchor } from "@harness/api";
 import { useStoredValue } from "@harness/api";
-import type { ChatState, PendingMessage, TextQuote } from "@harness/frontend-kit";
+import type { PendingMessage, TextQuote, ThreadState } from "@harness/frontend-kit";
 import {
    clearDraft,
    composerKey,
@@ -24,7 +24,7 @@ export type InlineThread = {
    itemId: string;
    resolved: boolean;
    /** Its Thread's state; null until its replay is here. */
-   state: ChatState | null;
+   state: ThreadState | null;
 };
 
 export type InlineStatus = "running" | "unread" | null;
@@ -75,7 +75,7 @@ export const seqOfItem = (itemId: string): number | null => {
 };
 
 /** The text of a Thread's last agent message. */
-export function lastReply(t: ChatState | null): string {
+export function lastReply(t: ThreadState | null): string {
    for (let i = (t?.items.length ?? 0) - 1; i >= 0; i--) {
       const it = t!.items[i]!;
       if (it.type === "agent" && it.parent === null) return it.text;
@@ -92,7 +92,7 @@ export function useInlineThreads({
    persist = true,
 }: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    /** False: nothing is written to storage (the Quick Overlay). */
    persist?: boolean;
 }): InlineModel {

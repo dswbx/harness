@@ -2,15 +2,15 @@ import type { Subagent } from "@harness/api";
 import type { Item } from "../state/reducer";
 
 export type Tool = Extract<Item, { type: "tool" }>;
-/** A subagent as the chat keeps it: its steps are chat items (tool calls, thoughts, text). */
-export type ChatSubagent = Subagent<Tool, Item>;
+/** A subagent as a Thread's state keeps it: its steps are the Thread's items (tool calls, thoughts, text). */
+export type ThreadSubagent = Subagent<Tool, Item>;
 export type Thought = Extract<Item, { type: "thought" }>;
 /** One line of a run: a tool call, or a thought between them. */
 export type Step = Tool | Thought;
 
 /**
- * A pending request to run a tool call, answered in the chat (not a plan, not the policy's answer).
- * With `step` (set by `chatRows`) it stands in for that step until answered.
+ * A pending request to run a tool call, answered in the Thread (not a plan, not the policy's answer).
+ * With `step` (set by `threadRows`) it stands in for that step until answered.
  */
 export type Approval = Extract<Item, { type: "permission" }>;
 
@@ -43,7 +43,7 @@ export function groupTools(items: Item[]): (Item | ToolGroup)[] {
    return out;
 }
 
-/** Where a step shows in the chat: its row's key, and the steps to open from the row's down to it (its own last). */
+/** Where a step shows in a Transcript: its row's key, and the steps to open from the row's down to it (its own last). */
 export type StepPlace = { row: string; path: string[] };
 
 /**
@@ -52,7 +52,7 @@ export type StepPlace = { row: string; path: string[] };
  */
 export function placeSteps(
    rows: (Item | ToolGroup)[],
-   subagents: Map<string, ChatSubagent>,
+   subagents: Map<string, ThreadSubagent>,
 ): Map<string, StepPlace> {
    const out = new Map<string, StepPlace>();
    const visit = (row: string, steps: Item[], path: string[]) => {
@@ -72,9 +72,9 @@ export function placeSteps(
 /** The subagents a row shows (its tool calls' own, and those nested inside them), in step order. */
 export function subagentsOf(
    row: Item | ToolGroup,
-   subagents: Map<string, ChatSubagent>,
-): ChatSubagent[] {
-   const out: ChatSubagent[] = [];
+   subagents: Map<string, ThreadSubagent>,
+): ThreadSubagent[] {
+   const out: ThreadSubagent[] = [];
    const visit = (steps: readonly Item[]) => {
       for (const s of steps) {
          const sub = s.type === "tool" ? subagents.get(s.id) : undefined;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ChatState } from "../../state/reducer";
+import type { ThreadState } from "../../state/reducer";
 import { pendingStage } from "./pendingStage";
 
-const state = (over: Partial<ChatState>) => over as ChatState;
+const state = (over: Partial<ThreadState>) => over as ThreadState;
 
 describe("pendingStage", () => {
    it("names the reopen attempt first", () => {

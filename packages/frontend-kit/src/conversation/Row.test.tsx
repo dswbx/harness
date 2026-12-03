@@ -1,7 +1,7 @@
 import type { SessionApi } from "@harness/api";
 import { describe, expect, it } from "vitest";
 import type { Item } from "../state/reducer";
-import { type ChatSubagent, groupTools, type Tool } from "../toolDisplay/group";
+import { groupTools, type ThreadSubagent, type Tool } from "../toolDisplay/group";
 import { sameRow } from "./Row";
 
 const tool = (id: string, over: Partial<Tool> = {}): Tool => ({
@@ -25,7 +25,7 @@ const tool = (id: string, over: Partial<Tool> = {}): Tool => ({
    commitMessage: null,
    ...over,
 });
-const sub = (steps: Item[]): ChatSubagent => ({ calls: [], steps, report: null, endedAt: null });
+const sub = (steps: Item[]): ThreadSubagent => ({ calls: [], steps, report: null, endedAt: null });
 
 type Props = Parameters<typeof sameRow>[0];
 const base = (over: Partial<Props> = {}): Props => ({

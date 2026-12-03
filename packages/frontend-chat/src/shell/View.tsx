@@ -25,8 +25,8 @@ import {
    PrRefProvider,
    ScrollUnder,
    ShareBlock,
-   useChatLog,
    usePendingMessages,
+   useSessionLog,
 } from "@harness/frontend-kit";
 import { MenuButton, Portal, type VirtualListHandle } from "@harness/ui";
 import { RotateCcw } from "lucide-react";
@@ -151,8 +151,8 @@ function ChatBody({
 }: ChatProps) {
    const overlay = variant === "overlay";
    const mode = overlay ? "overlay" : popout ? "window" : "main";
-   // `inert`: a cached fold not confirmed whole yet can be behind the log (useChatLog).
-   const { state, inert } = useChatLog(api, chatReducer);
+   // `inert`: a cached fold not confirmed whole yet can be behind the log (useSessionLog).
+   const { state, inert } = useSessionLog(api, chatReducer);
    // A Session with nothing in it yet is waiting for a message. Known once its log is here.
    const prompt = useRef<PromptBoxHandle>(null);
    const hasItems = useRef(false);

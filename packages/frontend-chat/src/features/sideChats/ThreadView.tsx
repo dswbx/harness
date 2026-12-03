@@ -1,12 +1,12 @@
 import type { AttachmentInput, SessionApi, SlashCommand } from "@harness/api";
 import type { PendingMessage } from "@harness/frontend-kit";
 import {
-   type ChatState,
    groupConfigOptions,
    initialState,
    PromptBox,
    type PromptBoxHandle,
    ScrollUnder,
+   type ThreadState,
 } from "@harness/frontend-kit";
 import { ScrollArea, ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { MessagesSquare } from "lucide-react";
@@ -26,7 +26,7 @@ export function ThreadView({
    focusKey,
 }: {
    api: SessionApi;
-   thread: ChatState;
+   thread: ThreadState;
    threadId: string;
    /** The Main Thread's slash commands: the Agent announces them there, not per Side Thread. */
    mainCommands: SlashCommand[];
@@ -124,7 +124,7 @@ export function SideDraft({
 }: {
    api: SessionApi;
    /** The Main Thread: its mode option and the Agent's asking mode (the default here). */
-   main: ChatState;
+   main: ThreadState;
    draftId: string;
    onSend: (
       text: string,
@@ -142,7 +142,7 @@ export function SideDraft({
       [main.configOptions],
    );
    const mode = mainMode ? (picked ?? main.sideMode ?? mainMode.currentValue) : undefined;
-   const draft = useMemo<ChatState>(
+   const draft = useMemo<ThreadState>(
       () => ({
          ...initialState(),
          commands: main.commands,

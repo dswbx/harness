@@ -11,7 +11,7 @@ export type DiffComment = {
    text: string;
 };
 
-/** A comment on text selected in a chat message, waiting in the prompt box until the next send. */
+/** A comment on text selected in a message, waiting in the prompt box until the next send. */
 export type QuoteComment = {
    id: string;
    kind: "quote";
@@ -20,7 +20,7 @@ export type QuoteComment = {
    text: string;
    /**
     * "side_thread": text taken from a Side Thread ("Send to main"). "plan": a quote from the Plan panel.
-    * "artifact": a quote from an artifact. No source: a quote from a chat message.
+    * "artifact": a quote from an artifact. No source: a quote from a message.
     */
    source?: "side_thread" | "plan" | "artifact";
    /** Which plan or artifact the quote is from ("Plan v2", "Upgrade guide"). */

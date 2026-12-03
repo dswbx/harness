@@ -4,7 +4,7 @@ import { FileCheck } from "lucide-react";
 import { useContext, useMemo } from "react";
 import { Markdown } from "../../markdown/Markdown";
 import { STEP_TEXT } from "../blocks";
-import type { ChatSubagent, Step as StepItem, Tool } from "../group";
+import type { Step as StepItem, ThreadSubagent, Tool } from "../group";
 import { SubagentMeta } from "../SubagentMeta";
 import { TraceDisplay } from "../TraceDisplay";
 import { WaitingForUser } from "../waiting";
@@ -17,8 +17,8 @@ export function SubagentBody({
    active,
 }: {
    task: Tool;
-   subagent: ChatSubagent;
-   subagents: Map<string, ChatSubagent>;
+   subagent: ThreadSubagent;
+   subagents: Map<string, ThreadSubagent>;
    active: boolean;
 }) {
    const prompt = task.subagentPrompt;

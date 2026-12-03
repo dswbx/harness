@@ -1,5 +1,5 @@
 import type { ThreadInfo } from "@harness/api";
-import { type ChatState, waitsForUser } from "@harness/frontend-kit";
+import { type ThreadState, waitsForUser } from "@harness/frontend-kit";
 
 // What a pin shows of its side chat: state, title and unread replies.
 
@@ -9,7 +9,7 @@ export const DOT_ZOOM = 0.3;
 export type PinStatus = "working" | "waiting" | "resolved" | "idle";
 
 /** The side chat's state for its pin. `thread`: the Thread's state, null before its first Event. */
-export function pinStatus(thread: ChatState | null, info: ThreadInfo | undefined): PinStatus {
+export function pinStatus(thread: ThreadState | null, info: ThreadInfo | undefined): PinStatus {
    if (info?.resolved) return "resolved";
    if (!thread) return "idle";
    if (waitsForUser(thread)) return "waiting";
@@ -17,11 +17,11 @@ export function pinStatus(thread: ChatState | null, info: ThreadInfo | undefined
 }
 
 /** The Thread's own replies (not its subagents'): what the unread count counts. */
-export const replyCount = (thread: ChatState | null) =>
+export const replyCount = (thread: ThreadState | null) =>
    thread ? thread.items.filter((i) => i.type === "agent" && i.parent === null).length : 0;
 
 /** The Thread's last own reply, for "Send summary to Main"; null before the first one. */
-export function lastReply(thread: ChatState | null): string | null {
+export function lastReply(thread: ThreadState | null): string | null {
    const items = thread?.items ?? [];
    for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i]!;

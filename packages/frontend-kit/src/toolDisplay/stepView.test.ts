@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatSubagent, Tool } from "./group";
+import type { ThreadSubagent, Tool } from "./group";
 import { diffStat, type StepBody, stepView } from "./stepView";
 
 let n = 0;
@@ -27,10 +27,10 @@ const mk = (over: Partial<Tool> = {}): Tool => ({
 const text = (t: string) => [{ type: "content", content: { type: "text", text: t } }];
 const view = (
    tool: Tool,
-   o: { active?: boolean; waiting?: boolean; subagent?: ChatSubagent } = {},
+   o: { active?: boolean; waiting?: boolean; subagent?: ThreadSubagent } = {},
 ) =>
    stepView({ tool, subagent: o.subagent, active: o.active ?? false, waiting: o.waiting ?? false });
-const agent = (calls: Tool[] = [], report: string | null = null): ChatSubagent => ({
+const agent = (calls: Tool[] = [], report: string | null = null): ThreadSubagent => ({
    calls,
    steps: calls,
    report,

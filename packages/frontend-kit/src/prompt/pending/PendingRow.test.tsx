@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { ChatState } from "../../state/reducer";
+import type { ThreadState } from "../../state/reducer";
 import { type PendingMessage, removePendingActions, setPendingActions } from "../pendingMessages";
 import { PendingRow } from "./PendingRow";
 
@@ -19,7 +19,7 @@ describe("PendingRow", () => {
    it("calls actions registered after it rendered, at click time", () => {
       const composer = "row-test-1";
       render(
-         <PendingRow item={item} state={{ recovery: null } as ChatState} composer={composer} />,
+         <PendingRow item={item} state={{ recovery: null } as ThreadState} composer={composer} />,
       );
       const retry = vi.fn();
       const edit = vi.fn();

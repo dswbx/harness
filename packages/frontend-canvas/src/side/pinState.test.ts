@@ -1,5 +1,5 @@
 import type { ThreadInfo } from "@harness/api";
-import { type ChatState, initialState } from "@harness/frontend-kit";
+import { initialState, type ThreadState } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { lastReply, pinSize, pinStatus, replyCount } from "./pinState";
 
@@ -16,7 +16,7 @@ const info = (resolved: boolean): ThreadInfo => ({
 });
 const agent = (id: string, text: string, parent: string | null = null) =>
    ({ type: "agent", id, text, ts: 1, parent }) as const;
-const thread = (patch: Partial<ChatState>): ChatState => ({ ...initialState(), ...patch });
+const thread = (patch: Partial<ThreadState>): ThreadState => ({ ...initialState(), ...patch });
 
 describe("pin state", () => {
    it("resolved wins; else working while a Turn runs; idle before the Thread exists", () => {

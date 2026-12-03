@@ -56,7 +56,7 @@ export function usePendingSend({
 /**
  * Shows `item` in composer `key` as sending until `run` settles, then as sent (it leaves once its row has
  * arrived) or failed. True when it was sent. Also for a message sent before its prompt box exists (the first
- * message of a side chat, sent while its Thread starts).
+ * message of a Side Thread, sent while its Thread starts).
  */
 export async function deliverPending(
    key: string,

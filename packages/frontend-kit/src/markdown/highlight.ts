@@ -20,7 +20,7 @@ function mermaid() {
 }
 
 /**
- * The one highlight.js instance of the chat (Markdown code blocks and inline code, file view, diff, code frames,
+ * The one highlight.js instance of the kit (Markdown code blocks and inline code, file view, diff, code frames,
  * the prompt box). A lowlight instance compiles each grammar on first use, so a new one per render would compile
  * them again every time.
  */

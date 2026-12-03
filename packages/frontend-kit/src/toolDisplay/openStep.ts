@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect } from "react";
 
 /**
- * A step to open in the chat (e.g. a click in the Subagents panel): the steps from its row's down to it
+ * A step to open in a Transcript (e.g. a click in the Subagents panel): the steps from its row's down to it
  * (`placeSteps`). `nonce` changes on every request, so the same step opens again after the user closed it.
  */
 export type OpenStepRequest = { path: string[]; nonce: number };

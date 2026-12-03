@@ -8,15 +8,15 @@ import { Markdown } from "../markdown/Markdown";
 import { PlanNote } from "../plan/PlanNote";
 import { quotableAttrs } from "../review/quotable";
 import type { Item } from "../state/reducer";
-import type { ChatSubagent, ToolGroup, ToolGroupProps } from "../toolDisplay";
+import type { ThreadSubagent, ToolGroup, ToolGroupProps } from "../toolDisplay";
 import { subagentsOf } from "../toolDisplay/group";
 import { TraceGroup } from "../toolDisplay/TraceGroup";
-import type { InlineView } from "./chatRows";
 import { ChangesRow } from "./items/ChangesRow";
 import { AgentNotice, Notice } from "./items/Notices";
 import { UserMessage } from "./items/UserMessage";
 import { MessageFooter } from "./MessageFooter";
 import { SideReplyFooter } from "./SideReplyFooter";
+import type { InlineView } from "./threadRows";
 
 type FrontendToolItem = Extract<Item, { type: "frontend_tool" }>;
 
@@ -72,7 +72,7 @@ function RowView({
    threadId: string;
    side: boolean;
    onOpenDiff: (s: DiffScope) => void;
-   subagents: Map<string, ChatSubagent>;
+   subagents: Map<string, ThreadSubagent>;
    /** A Turn is running. */
    active: boolean;
    /** The last row while a Turn runs: an agent message is still coming in. */

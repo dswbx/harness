@@ -50,7 +50,7 @@ export function approvedMeta(
 }
 
 /**
- * A plan in the chat: one row that opens it in the Plan panel. Pending: "Needs approval". Approved: green, with
+ * A plan in a Transcript: one row that opens it in the Plan panel. Pending: "Needs approval". Approved: green, with
  * the mode it continued in. A version replaced by a later one: one Trace line.
  */
 export function PlanNote({ item, api }: { item: Perm; api: SessionApi }) {

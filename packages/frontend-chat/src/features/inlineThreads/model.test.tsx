@@ -1,12 +1,12 @@
 import type { SessionApi, TextAnchor, ThreadInfo } from "@harness/api";
 import type { PendingMessage } from "@harness/frontend-kit";
 import {
-   type ChatState,
    composerKey,
    getDraft,
    initialState,
    setDraft,
    setQuotes,
+   type ThreadState,
    updateDraftAttachments,
    withReviewComments,
 } from "@harness/frontend-kit";
@@ -38,7 +38,7 @@ const info = (id: string, a: TextAnchor | null, resolved = false): ThreadInfo =>
    turns: 1,
    lastAt: 0,
 });
-const mainState = (over: Partial<ChatState> = {}): ChatState => ({
+const mainState = (over: Partial<ThreadState> = {}): ThreadState => ({
    ...initialState(),
    mainThreadId: "main",
    ...over,
@@ -57,7 +57,7 @@ const item = (prompt: string): PendingMessage => ({
 const draftsKey = `harness.chat.inlineDrafts.${SID}`;
 const stored = () => JSON.parse(JSON.parse(localStorage.getItem(draftsKey)!).d);
 
-function setup(state: ChatState = mainState()) {
+function setup(state: ThreadState = mainState()) {
    const out = { current: null as unknown as InlineModel };
    const view = renderHook(
       ({ s }) => {
@@ -67,7 +67,7 @@ function setup(state: ChatState = mainState()) {
       },
       { initialProps: { s: state } },
    );
-   return { out, rerender: (s: ChatState) => view.rerender({ s }), unmount: view.unmount };
+   return { out, rerender: (s: ThreadState) => view.rerender({ s }), unmount: view.unmount };
 }
 
 const mem = new Map<string, string>();

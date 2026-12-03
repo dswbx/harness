@@ -1,5 +1,5 @@
 import type { SessionApi } from "@harness/api";
-import { FileRefProvider, PrRefProvider, useChatLog } from "@harness/frontend-kit";
+import { FileRefProvider, PrRefProvider, useSessionLog } from "@harness/frontend-kit";
 import { MasterChat } from "../chat/MasterChat";
 import { canvasReducer } from "../chat/reducer";
 import { SideChats } from "../side/SideChats";
@@ -19,8 +19,8 @@ export function Chats(props: { api: SessionApi; onRightInset: (px: number) => vo
 }
 
 function ChatsBody({ api, onRightInset }: { api: SessionApi; onRightInset: (px: number) => void }) {
-   // `inert`: a cached fold not confirmed whole yet can be behind the log (`useChatLog`).
-   const { state, inert } = useChatLog(api, canvasReducer);
+   // `inert`: a cached fold not confirmed whole yet can be behind the log (`useSessionLog`).
+   const { state, inert } = useSessionLog(api, canvasReducer);
    return (
       <>
          <SideChats api={api} state={state} inert={inert} />

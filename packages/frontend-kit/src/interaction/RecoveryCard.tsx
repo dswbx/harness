@@ -1,5 +1,5 @@
 import { Button } from "@harness/ui";
-import type { ChatState } from "../state/reducer";
+import type { ThreadState } from "../state/reducer";
 
 /** The way out when the Agent Session could not be restored. */
 export function RecoveryCard({
@@ -8,7 +8,7 @@ export function RecoveryCard({
    onRetry,
    onContinue,
 }: {
-   recovery: NonNullable<ChatState["recovery"]>;
+   recovery: NonNullable<ThreadState["recovery"]>;
    /** There is an unsent message to try again with; else sending a message tries again. */
    canRetry: boolean;
    onRetry: () => void;

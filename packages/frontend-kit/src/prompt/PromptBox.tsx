@@ -85,9 +85,9 @@ export function PromptBox({
       attachments: AttachmentInput[],
       item: PendingMessage,
    ) => Promise<void>;
-   /** Sends instead of `api.prompt` (a side chat not started yet), like `onSideThread`. */
+   /** Sends instead of `api.prompt` (a Side Thread not started yet), like `onSideThread`. */
    onSend?: (text: string, attachments: AttachmentInput[], item: PendingMessage) => Promise<void>;
-   /** A config change stays local instead of `api.setConfigOption` (a side chat not started yet). */
+   /** A config change stays local instead of `api.setConfigOption` (a Side Thread not started yet). */
    onConfigChange?: (id: string, value: string) => void;
    /** Quick overlay: an Agent > model menu in the footer (other Agents disabled once `locked`). */
    agentSwitch?: AgentSwitch;

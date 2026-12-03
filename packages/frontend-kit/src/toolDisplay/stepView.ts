@@ -11,7 +11,7 @@ import { diffLines } from "../changes/diff";
 import { formatDuration } from "../lib/time";
 import { PRIORITY_LABEL } from "../tasks/PriorityMenu";
 import { STATUS_LABEL } from "../tasks/StatusMenu";
-import type { ChatSubagent, Tool } from "./group";
+import type { ThreadSubagent, Tool } from "./group";
 import {
    gitSummary,
    type StepState,
@@ -82,7 +82,7 @@ export type StepMeta = string | { add: number; del: number };
 /** What a step opens to; `none` when it has nothing to show (the line has no toggle). */
 export type StepBody =
    | { kind: "none" }
-   | { kind: "subagent"; subagent: ChatSubagent }
+   | { kind: "subagent"; subagent: ThreadSubagent }
    | { kind: "subSession"; summary: SubSessionToolSummary }
    | { kind: "tasks"; summary: TaskToolSummary }
    | { kind: "toolSearch"; tools: ToolRefFacts[] }
@@ -106,7 +106,7 @@ export type StepView = {
 export type StepViewInput = {
    tool: Tool;
    /** What this call started, when it started a subagent. */
-   subagent?: ChatSubagent;
+   subagent?: ThreadSubagent;
    /** A Turn is running. */
    active: boolean;
    /** The Turn waits for the user (a permission or plan is pending). */
@@ -130,7 +130,7 @@ export function diffStat(tool: Tool): { add: number; del: number } | null {
 function iconOf(
    tool: Tool,
    state: StepState,
-   subagent: ChatSubagent | undefined,
+   subagent: ThreadSubagent | undefined,
    sub: SubSessionToolSummary | null,
    task: TaskToolSummary | null,
    loaded: ToolRefFacts[] | null,
@@ -148,7 +148,7 @@ function iconOf(
 function metasOf(
    tool: Tool,
    state: StepState,
-   subagent: ChatSubagent | undefined,
+   subagent: ThreadSubagent | undefined,
    denied: boolean,
    git: GitToolSummary | null,
    sub: SubSessionToolSummary | null,

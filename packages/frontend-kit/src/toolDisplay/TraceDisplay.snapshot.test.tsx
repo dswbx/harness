@@ -5,7 +5,7 @@ import { TooltipProvider } from "@harness/ui";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createReducer, initialState } from "../state/reducer";
-import type { ChatSubagent, Step, Tool } from "./group";
+import type { Step, ThreadSubagent, Tool } from "./group";
 import { OpenStep } from "./openStep";
 import { TraceDisplay } from "./TraceDisplay";
 import { WaitingForUser } from "./waiting";
@@ -232,7 +232,7 @@ const grouped = groupSubagents(
    (i) => (i.type === "tool" ? i : null),
    (i) => (i.type === "thought" || i.type === "agent" ? i.parent : null),
 );
-const subagents = grouped.subagents as Map<string, ChatSubagent>;
+const subagents = grouped.subagents as Map<string, ThreadSubagent>;
 const rootSteps: Step[] = [
    ...variants,
    ...grouped.rows.filter((i): i is Tool => i.type === "tool"),

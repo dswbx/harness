@@ -7,19 +7,19 @@ import { reviveDeletedPanel, sessionLevel, sessionSlice, trackThreadList } from 
 import { timelineSlice } from "./slices/timeline";
 import { turnSlice } from "./slices/turn";
 import { adoptMainThread, threadCtx } from "./threads";
-import type { ChatState, ContentBlock, ToolCallRef, ToolDecoder } from "./types";
+import type { ContentBlock, ThreadState, ToolCallRef, ToolDecoder } from "./types";
 
-/** Chat state is a pure fold over the Session Log: replay and live share this one path. */
+/** Thread state is a pure fold over the Session Log: replay and live share this one path. */
 
 export type {
    BackgroundJobInfo,
-   ChatState,
    ConfigOption,
    ContentBlock,
    Item,
    PanelEdits,
    PlanEntry,
    SubagentMeta,
+   ThreadState,
    ToolCallRef,
    ToolDecoder,
 } from "./types";
@@ -27,21 +27,21 @@ export { initialState };
 
 /**
  * The reducer, with the Frontend's decoder for Frontend Tool inputs (`render_ui`) injected, so this
- * file does not import `features/`. The app's instance is `features/renderUi/chatReducer.ts`.
+ * file does not import `features/`. Chat's instance is its `features/renderUi/chatReducer.ts`.
  */
 export function createReducer({ decodeTool }: { decodeTool: ToolDecoder }) {
    /**
     * Folds many Events at once (replay, per-frame batches). Same result as folding one by one,
     * but copies `items` at most once and looks tool calls up through an index.
     */
-   function reduceBatch(state: ChatState, events: readonly Event[]): ChatState {
+   function reduceBatch(state: ThreadState, events: readonly Event[]): ThreadState {
       if (events.length === 0) return state;
       const c = newCtx({ ...state, loaded: true }, decodeTool);
       for (const e of events) apply(c, e);
       return c.d;
    }
    /** Folds one Event. Pure from the caller's view: never mutates `state`. */
-   const reduce = (state: ChatState, e: Event): ChatState => reduceBatch(state, [e]);
+   const reduce = (state: ThreadState, e: Event): ThreadState => reduceBatch(state, [e]);
    return { init: initialState, reduce, reduceBatch };
 }
 

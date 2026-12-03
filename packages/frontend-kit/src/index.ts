@@ -1,4 +1,4 @@
-// The code chat and canvas share (ADR 0033). Kit files import each other by relative path, never through this entry.
+// The code Frontends share (ADR 0033). Kit files import each other by relative path, never through this entry.
 export { type Shoot, useCapture } from "./artifacts/Capture";
 export { ExportSubmenu, useExport } from "./artifacts/ExportMenu";
 export {
@@ -16,17 +16,17 @@ export { dataUrl, svgToPng } from "./artifacts/toPng";
 export { CommentCount, DiffViewer, type FileContents } from "./changes/DiffViewer";
 export { diffLines, type FilePatch, splitPatch } from "./changes/diff";
 export { ArchivedNotice } from "./conversation/ArchivedNotice";
-export {
-   chatRows,
-   chatRowsOf,
-   type InlineView,
-   type InlineViews,
-   stabilizeRows,
-} from "./conversation/chatRows";
 export { Row, type TranscriptSlots } from "./conversation/Row";
 export { ScrollUnder } from "./conversation/ScrollUnder";
 export { sendReplyToMain } from "./conversation/sendReplyToMain";
 export { Transcript, TranscriptList, useThreadRows } from "./conversation/Transcript";
+export {
+   type InlineView,
+   type InlineViews,
+   stabilizeRows,
+   threadRows,
+   threadRowsOf,
+} from "./conversation/threadRows";
 export { Working } from "./conversation/Working";
 export {
    FilePreview,
@@ -112,19 +112,19 @@ export {
 } from "./review/reviewComments";
 export { groupConfigOptions } from "./state/configGroups";
 export {
-   type ChatState,
    createReducer,
    type Item,
    initialState,
    type PanelEdits,
    type PlanEntry,
    permissionTitle,
+   type ThreadState,
    type ToolDecoder,
 } from "./state/reducer";
 export { parseReviewComments, withReviewComments } from "./state/reviewCommentText";
 export { threadState } from "./state/threads";
 export type { DecodedRenderUi, PromptThreadState } from "./state/types";
-export { type ChatReducer, useChatLog } from "./state/useChatLog";
+export { type ThreadReducer, useSessionLog } from "./state/useSessionLog";
 export { waitsForUser } from "./state/waiting";
 export { FIELD_CHIP, META_CHIP } from "./tasks/chips";
 export { OpenTask } from "./tasks/openTask";
@@ -139,7 +139,7 @@ export {
 export { TerminalView } from "./terminal/TerminalBody";
 export { setOptionIsMeta, useOptionIsMeta } from "./terminal/terminalOptions";
 export type { TerminalApi, TerminalHandle, TerminalViewProps } from "./terminal/types";
-export type { ChatSubagent } from "./toolDisplay";
+export type { ThreadSubagent } from "./toolDisplay";
 export { Diff } from "./toolDisplay/blocks";
 export { CodeFrame } from "./toolDisplay/CodeFrame";
 export { placeSteps } from "./toolDisplay/group";

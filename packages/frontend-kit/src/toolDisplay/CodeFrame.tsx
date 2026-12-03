@@ -9,7 +9,7 @@ export { Frame };
 /** Lines shown before "Show all". */
 const FOLD = 14;
 
-/** Code in a step body, framed like the chat's code blocks: a header (label, meta, wrap, copy) over highlighted code. */
+/** Code in a step body, framed like Markdown code blocks: a header (label, meta, wrap, copy) over highlighted code. */
 export function CodeFrame({
    label,
    meta,
@@ -74,7 +74,7 @@ export function CodeFrame({
 }
 
 /**
- * The code, highlighted, as the chat's code blocks show it. It does not go through Markdown (as a fence),
+ * The code, highlighted, as Markdown code blocks show it. It does not go through Markdown (as a fence),
  * so a line of backticks in the code cannot end it early. `ansi` is terminal output with color codes.
  */
 function CodeText({ code, lang, className }: { code: string; lang?: string; className?: string }) {
@@ -96,7 +96,7 @@ function CodeText({ code, lang, className }: { code: string; lang?: string; clas
    );
 }
 
-/** Borderless code inside the frame, the size of the chat's code blocks. */
+/** Borderless code inside the frame, the size of Markdown code blocks. */
 const CODE = "[&_pre]:m-0 [&_pre]:rounded-none [&_pre]:border-0";
 /** `WRAP`, on the `pre` inside. */
 const WRAP_PRE = "[&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere]";

@@ -1,4 +1,4 @@
-/** Elements whose selected text can be commented on (chat messages). */
+/** Elements whose selected text can be commented on (agent messages). */
 export const QUOTABLE = "data-quotable";
 
 /**

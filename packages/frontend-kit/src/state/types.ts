@@ -142,7 +142,7 @@ export type Item =
         frontendTool: string | null;
         /** The tool call this approves (a Harness tool's step in the Trace), when there is one. */
         stepId: string | null;
-        /** Set on the chat row (`chatRows`) of a pending approval: the step it stands in for, for its preview. */
+        /** Set on the row (`threadRows`) of a pending approval: the step it stands in for, for its preview. */
         step?: Extract<Item, { type: "tool" }>;
         options: PermissionOption[];
         resolved: boolean;
@@ -234,7 +234,7 @@ export type PlanEntry = {
    status: "pending" | "approved" | "revised" | "dismissed";
    /** The option the request was answered with. */
    optionId: string | null;
-   /** The mode to go back to after the plan: the core's `mode_before` on the request (old logs: the last non-plan mode seen, `ChatState.lastMode`). */
+   /** The mode to go back to after the plan: the core's `mode_before` on the request (old logs: the last non-plan mode seen, `ThreadState.lastMode`). */
    modeBefore: string | null;
    /** The chosen option also cleared the context. */
    clearsContext: boolean;
@@ -264,7 +264,7 @@ export type PanelEdits = {
    deleted: Readonly<Record<string, true>>;
 };
 
-export type ChatState = {
+export type ThreadState = {
    /**
     * Whether any Event was folded in. Every Session Log starts with `SessionCreated`, so false means
     * the log is not here yet, not that the Session is empty.
@@ -336,11 +336,11 @@ export type ChatState = {
    /** Review Comments on diff and file lines (ADR 0027), in the order added, from the `Comment*` Events. */
    lineComments: readonly LineCommentState[];
    /**
-    * Side Threads by id (ADR 0018). Each is a full ChatState of its own Thread (`threads` empty), so
+    * Side Threads by id (ADR 0018). Each is a full ThreadState of its own Thread (`threads` empty), so
     * the message list and prompt box render it like the Main Thread. The Main Thread's state is this
     * object itself.
     */
-   threads: Record<string, ChatState>;
+   threads: Record<string, ThreadState>;
    /** Main + Side Threads for menus and tab titles (`threadsOf`, folded). Main state only. */
    threadList: readonly ThreadInfo[];
    /** Side Threads: where in the Main Thread this one forked (null: fresh, or the Main Thread). */
@@ -353,9 +353,9 @@ export type ChatState = {
    backgroundJobs: readonly BackgroundJobInfo[];
 };
 
-/** What a prompt box reads of its Thread's state: a Thread's `ChatState` (see `threadState`) has it all. */
+/** What a prompt box reads of its Thread's state: a Thread's `ThreadState` (see `threadState`) has it all. */
 export type PromptThreadState = Pick<
-   ChatState,
+   ThreadState,
    | "backgroundJobs"
    | "commands"
    | "configOptions"

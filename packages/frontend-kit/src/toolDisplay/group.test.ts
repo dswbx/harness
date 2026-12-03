@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "../state/reducer";
-import { type ChatSubagent, groupTools, placeSteps, subagentsOf, type Tool } from "./group";
+import { groupTools, placeSteps, subagentsOf, type ThreadSubagent, type Tool } from "./group";
 
 const tool = (id: string): Tool => ({
    type: "tool",
@@ -44,7 +44,7 @@ describe("groupTools", () => {
 });
 
 describe("placeSteps", () => {
-   const sub = (steps: Item[]): ChatSubagent => ({
+   const sub = (steps: Item[]): ThreadSubagent => ({
       calls: steps.filter((s): s is Tool => s.type === "tool"),
       steps,
       report: null,
@@ -69,7 +69,12 @@ describe("placeSteps", () => {
 });
 
 describe("subagentsOf", () => {
-   const sub = (steps: Item[]): ChatSubagent => ({ calls: [], steps, report: null, endedAt: null });
+   const sub = (steps: Item[]): ThreadSubagent => ({
+      calls: [],
+      steps,
+      report: null,
+      endedAt: null,
+   });
    it("lists the subagents a row shows, nested ones too, and none for other rows", () => {
       const a = sub([tool("inner")]);
       const inner = sub([]);

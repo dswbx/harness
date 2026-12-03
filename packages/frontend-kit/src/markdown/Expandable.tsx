@@ -17,13 +17,13 @@ import { type ExportFormat, fileName } from "../artifacts/exportFormats";
 export const InExpanded = createContext(false);
 
 /**
- * "Make shared" for diagrams and tables in the chat (ADR 0024): shares `markdown` as a new Shared
- * Artifact named `title`. Null (the default) outside a Session's chat: no button.
+ * "Make shared" for diagrams and tables in a Transcript (ADR 0024): shares `markdown` as a new Shared
+ * Artifact named `title`. Null (the default) outside a Session's Transcript: no button.
  */
 export const ShareBlock = createContext<((markdown: string, title?: string) => void) | null>(null);
 
 /**
- * Content with an Expand button (on hover, in its top right corner, or in the chat column's right gutter
+ * Content with an Expand button (on hover, in its top right corner, or in the column's right gutter
  * where `--expand-out: 1`) that opens it in a near full-screen view. `expanded`: what that view shows; else
  * `children` again, scrolling. That view has a Download menu: `formats` (given a way to take a PNG of a node) lists
  * the files, by default a PNG of `children`.

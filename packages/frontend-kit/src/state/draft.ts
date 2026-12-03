@@ -1,6 +1,6 @@
-import type { ChatState, Item, ToolDecoder } from "./types";
+import type { Item, ThreadState, ToolDecoder } from "./types";
 
-export const initialState = (): ChatState => ({
+export const initialState = (): ThreadState => ({
    loaded: false,
    items: [],
    turnId: null,
@@ -42,7 +42,7 @@ export const initialState = (): ChatState => ({
  * a batch costs O(items + events) instead of O(items * events).
  */
 export type Ctx = {
-   d: ChatState;
+   d: ThreadState;
    owned: boolean;
    tools: Map<string, number> | null;
    perms: Map<string, number> | null;
@@ -52,7 +52,7 @@ export type Ctx = {
    decodeTool: ToolDecoder;
 };
 
-export const newCtx = (d: ChatState, decodeTool: ToolDecoder): Ctx => ({
+export const newCtx = (d: ThreadState, decodeTool: ToolDecoder): Ctx => ({
    d,
    owned: false,
    tools: null,
@@ -116,5 +116,5 @@ export function sideCtx(c: Ctx, threadId: string): Ctx {
  * Turn on the same Thread; the first one may end after that (ACP answers both prompts). Its end
  * must not stop the newer Turn.
  */
-export const endsRunningTurn = (d: ChatState, turnId: string) =>
+export const endsRunningTurn = (d: ThreadState, turnId: string) =>
    d.turnId === null || d.turnId === turnId;

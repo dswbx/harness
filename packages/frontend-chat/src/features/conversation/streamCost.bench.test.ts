@@ -1,6 +1,6 @@
 import type { Event } from "@harness/api";
 import { listSubagents } from "@harness/api";
-import { type ChatState, chatRowsOf, initialState, stabilizeRows } from "@harness/frontend-kit";
+import { initialState, stabilizeRows, type ThreadState, threadRowsOf } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { syntheticLog } from "../../state/syntheticLog";
 import { collectArtifacts } from "../artifacts/artifacts";
@@ -71,7 +71,7 @@ function longTurns(from: number, n: number): Event[] {
 }
 
 /** What the host derives from `items` per frame batch, outside React: the rows and the panel models. */
-let last: ReturnType<typeof chatRowsOf> | null = null;
+let last: ReturnType<typeof threadRowsOf> | null = null;
 const stages: Record<string, number[]> = {};
 const timed = <T>(name: string, f: () => T): T => {
    const t0 = performance.now();
@@ -79,11 +79,11 @@ const timed = <T>(name: string, f: () => T): T => {
    (stages[name] ??= []).push(performance.now() - t0);
    return r;
 };
-function derive(state: ChatState) {
+function derive(state: ThreadState) {
    const ui = timed("renderUi", () => renderUiOf(state.items, state.sharedAttached));
    const { rows, subagents } = timed(
       "rows",
-      () => (last = stabilizeRows(last, chatRowsOf(state.items, ui.inline))),
+      () => (last = stabilizeRows(last, threadRowsOf(state.items, ui.inline))),
    );
    const artifacts = timed("artifacts", () => collectArtifacts(state.items));
    // The References panel, once opened.

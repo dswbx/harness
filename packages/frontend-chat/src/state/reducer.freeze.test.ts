@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Event } from "@harness/api";
-import { type ChatState, initialState } from "@harness/frontend-kit";
+import { initialState, type ThreadState } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
 
@@ -37,13 +37,13 @@ describe("the chat reducer never mutates its input", () => {
 
    for (const { name, events } of logs) {
       it(`${name}: one event at a time, every state frozen`, () => {
-         let s: ChatState = deepFreeze(initialState());
+         let s: ThreadState = deepFreeze(initialState());
          for (const e of events) s = deepFreeze(reduce(s, e));
          expect(s.items.length).toBeGreaterThan(0);
       });
 
       it(`${name}: batched in slices of 7, every state frozen, same result`, () => {
-         let s: ChatState = deepFreeze(initialState());
+         let s: ThreadState = deepFreeze(initialState());
          for (let i = 0; i < events.length; i += 7)
             s = deepFreeze(reduceBatch(s, deepFreeze(events.slice(i, i + 7))));
          expect(s).toEqual(events.reduce(reduce, initialState()));

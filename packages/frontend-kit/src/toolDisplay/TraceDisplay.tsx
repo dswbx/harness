@@ -14,7 +14,7 @@ import { memo, useContext, useMemo, useState } from "react";
 import type { ToolGroupProps } from "./";
 import { PlusMinus } from "./blocks";
 import { StepBodyView } from "./bodies";
-import type { ChatSubagent, Tool } from "./group";
+import type { ThreadSubagent, Tool } from "./group";
 import { useOpenStep } from "./openStep";
 import { STEP_ICONS } from "./stepIcons";
 import { stepView } from "./stepView";
@@ -53,9 +53,9 @@ const Step = memo(function Step({
    active,
 }: {
    tool: Tool;
-   subagent?: ChatSubagent;
+   subagent?: ThreadSubagent;
    /** All subagents, for those a subagent started. */
-   subagents: Map<string, ChatSubagent>;
+   subagents: Map<string, ThreadSubagent>;
    active: boolean;
 }) {
    const [open, setOpen] = useState(false);

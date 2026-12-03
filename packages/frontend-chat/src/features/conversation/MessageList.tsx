@@ -1,5 +1,5 @@
 import type { DiffScope, SessionApi } from "@harness/api";
-import type { ChatState, ChatSubagent, Item, TranscriptSlots } from "@harness/frontend-kit";
+import type { Item, ThreadState, ThreadSubagent, TranscriptSlots } from "@harness/frontend-kit";
 import { TranscriptList, useThreadRows } from "@harness/frontend-kit";
 import type { VirtualListHandle } from "@harness/ui";
 import { type Ref, useMemo } from "react";
@@ -12,8 +12,8 @@ import type { RawNode } from "../renderUi/tools";
 /** A Thread's items split into rows: render_ui calls moved to slots, resolved permissions and subagent calls folded away. */
 export function useRows(
    items: Item[],
-   sharedAttached?: ChatState["sharedAttached"],
-   panelEdits?: ChatState["panelEdits"],
+   sharedAttached?: ThreadState["sharedAttached"],
+   panelEdits?: ThreadState["panelEdits"],
 ) {
    const ui = useMemo(
       () => renderUiOf(items, sharedAttached, panelEdits),
@@ -52,13 +52,13 @@ export function MessageList({
    ...props
 }: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    threadId: string;
    side: boolean;
    env: UiEnv;
    ui: ReturnType<typeof useRows>["ui"];
    rows: ReturnType<typeof useRows>["rows"];
-   subagents: Map<string, ChatSubagent>;
+   subagents: Map<string, ThreadSubagent>;
    onOpenDiff: (s: DiffScope) => void;
    /** Opens the Plan panel at a plan version. Without it, plans show inline (no panel). */
    onOpenPlan?: (requestId: string) => void;

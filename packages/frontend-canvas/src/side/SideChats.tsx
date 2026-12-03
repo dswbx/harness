@@ -1,5 +1,5 @@
 import type { SessionApi } from "@harness/api";
-import { type ChatState, threadState } from "@harness/frontend-kit";
+import { type ThreadState, threadState } from "@harness/frontend-kit";
 import { Button, cn } from "@harness/ui";
 import { useViewportStore } from "@xyflow/react";
 import { useEffect, useMemo, useRef } from "react";
@@ -44,7 +44,7 @@ export function SideChats({
    inert,
 }: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    inert: boolean;
 }) {
    const board = useBoard();

@@ -8,7 +8,7 @@ import {
 } from "@harness/api";
 import { groupConfigOptions, valueName } from "../configGroups";
 import { type Ctx, endsRunningTurn, notice, own, permIndex, push, toolIndex } from "../draft";
-import type { ChatState, ContentBlock, Item, SubagentMeta, Tool, ToolCallRef } from "../types";
+import type { ContentBlock, Item, SubagentMeta, ThreadState, Tool, ToolCallRef } from "../types";
 import { addPlan, resolvePlan } from "./plans";
 
 /** The subagent (its starting tool call) an item belongs to, when that call is known. */
@@ -64,7 +64,11 @@ function appendText(
 }
 
 /** A subagent's type, model and effort, from its call, else from the Thread's current options. */
-function subagentMeta(d: ChatState, agentType: string | null, model: string | null): SubagentMeta {
+function subagentMeta(
+   d: ThreadState,
+   agentType: string | null,
+   model: string | null,
+): SubagentMeta {
    const g = groupConfigOptions(d.configOptions);
    const effort = g.effort ?? d.configOptions.find((o) => o.category === "thought_level");
    const threadModel = g.model ? valueName(g.model) : null;

@@ -1,5 +1,5 @@
 import { errText, inTauri, revealPath, type SessionApi } from "@harness/api";
-import type { ChatState, PlanEntry } from "@harness/frontend-kit";
+import type { PlanEntry, ThreadState } from "@harness/frontend-kit";
 import {
    approvedMeta,
    diffLines,
@@ -79,7 +79,7 @@ export function PlanPanel({
    onSelect,
 }: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    /** The version shown (its `requestId`); null: the latest. */
    selected: string | null;
    onSelect: (requestId: string) => void;

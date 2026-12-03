@@ -1,7 +1,7 @@
 import { groupSubagents } from "@harness/api";
 import { isStepApproval } from "../interaction/Permission";
 import type { Item } from "../state/reducer";
-import { type ChatSubagent, groupTools } from "../toolDisplay/group";
+import { groupTools, type ThreadSubagent } from "../toolDisplay/group";
 
 /**
  * What a Frontend shows for a Frontend Tool call in its row, by item id (chat: the `render_ui` view).
@@ -11,12 +11,12 @@ export type InlineView = { root: unknown; files: Record<string, string> };
 export type InlineViews = ReadonlyMap<string, InlineView | null>;
 
 /**
- * A Thread's items split into chat rows. Hidden: resolved permission cards (a plan stays: its row
+ * A Thread's items split into rows. Hidden: resolved permission cards (a plan stays: its row
  * records how it was answered), the policy's auto answers on a step, a pending step approval's
  * tool (the approval stands in for it), and rows `inline` hides (render_ui calls that moved to a
  * slot or were replaced). Subagent calls go inside their Task call's card.
  */
-export function chatRows(items: Item[], inline?: InlineViews) {
+export function threadRows(items: Item[], inline?: InlineViews) {
    // Pending step approvals by their step's id: the step is hidden, the approval row shows it.
    const pending = new Set(
       items.flatMap((i) =>
@@ -48,19 +48,19 @@ export function chatRows(items: Item[], inline?: InlineViews) {
 
 const rowsCache = new WeakMap<
    readonly Item[],
-   { inline: InlineViews | undefined; result: ReturnType<typeof chatRows> }
+   { inline: InlineViews | undefined; result: ReturnType<typeof threadRows> }
 >();
 
-/** `chatRows`, shared: the last result per `items` array, recomputed when `inline` is another object. */
-export function chatRowsOf(items: Item[], inline?: InlineViews): ReturnType<typeof chatRows> {
+/** `threadRows`, shared: the last result per `items` array, recomputed when `inline` is another object. */
+export function threadRowsOf(items: Item[], inline?: InlineViews): ReturnType<typeof threadRows> {
    const hit = rowsCache.get(items);
    if (hit && hit.inline === inline) return hit.result;
-   const result = chatRows(items, inline);
+   const result = threadRows(items, inline);
    rowsCache.set(items, { inline, result });
    return result;
 }
 
-type Rows = ReturnType<typeof chatRows>;
+type Rows = ReturnType<typeof threadRows>;
 
 const sameItems = (a: readonly unknown[], b: readonly unknown[]) =>
    a.length === b.length && a.every((x, i) => x === b[i]);
@@ -94,7 +94,7 @@ export function stabilizeRows(prev: Rows | null, next: Rows): Rows {
    });
    if (sameItems(rows, prev.rows)) rows = prev.rows;
    let kept = prev.subagents.size === next.subagents.size;
-   const subagents = new Map<string, ChatSubagent>();
+   const subagents = new Map<string, ThreadSubagent>();
    for (const [id, s] of next.subagents) {
       const p = prev.subagents.get(id);
       const same =

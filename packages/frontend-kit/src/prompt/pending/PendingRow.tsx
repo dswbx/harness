@@ -1,6 +1,6 @@
 import { cn } from "@harness/ui";
 import { UserText } from "../../conversation/items/UserMessage";
-import type { ChatState } from "../../state/reducer";
+import type { ThreadState } from "../../state/reducer";
 import { type PendingMessage, pendingActions, useSlow } from "../pendingMessages";
 import { pendingStage } from "./pendingStage";
 
@@ -11,7 +11,7 @@ export function PendingRow({
    composer,
 }: {
    item: PendingMessage;
-   state: ChatState;
+   state: ThreadState;
    composer: string;
 }) {
    const slow = useSlow(true);

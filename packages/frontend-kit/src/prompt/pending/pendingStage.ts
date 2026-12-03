@@ -1,7 +1,7 @@
-import type { ChatState } from "../../state/reducer";
+import type { ThreadState } from "../../state/reducer";
 
 /** What a message that is not sent yet is waiting for. */
-export function pendingStage(state: ChatState): string {
+export function pendingStage(state: ThreadState): string {
    if (state.restoring)
       return `Reopening session, attempt ${state.restoring.attempt} of ${state.restoring.of}...`;
    // A Side Thread's Agent Session (a fork, or a fresh one) is not up yet.

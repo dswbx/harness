@@ -1,5 +1,5 @@
 import { CodeFrame } from "../CodeFrame";
-import type { ChatSubagent, Tool } from "../group";
+import type { ThreadSubagent, Tool } from "../group";
 import type { StepBody } from "../stepView";
 import { CallBody } from "./CallBody";
 import { SubagentBody } from "./SubagentBody";
@@ -17,7 +17,7 @@ export function StepBodyView({
    body: StepBody;
    tool: Tool;
    /** All subagents, for those a subagent started. */
-   subagents: Map<string, ChatSubagent>;
+   subagents: Map<string, ThreadSubagent>;
    active: boolean;
 }) {
    switch (body.kind) {

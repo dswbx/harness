@@ -2,7 +2,7 @@ import { type DiffFileHighlighter, processAST } from "@git-diff-view/react";
 import { highlight, isLanguage } from "../markdown/highlight";
 
 /**
- * Hands git-diff-view the chat's highlighter (`highlight.ts`), so the diff does not compile a second set of
+ * Hands git-diff-view the kit's highlighter (`highlight.ts`), so the diff does not compile a second set of
  * grammars at runtime. The library's own highlighter module is still bundled (it is its fallback).
  */
 let maxLines = 2000;

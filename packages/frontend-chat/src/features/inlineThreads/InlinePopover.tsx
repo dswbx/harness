@@ -1,10 +1,10 @@
 import type { SessionApi } from "@harness/api";
 import {
-   type ChatState,
    groupConfigOptions,
    initialState,
    PromptBox,
    type PromptBoxHandle,
+   type ThreadState,
 } from "@harness/frontend-kit";
 import {
    Button,
@@ -77,7 +77,7 @@ export function InlinePopover({
 }: {
    api: SessionApi;
    /** The Main Thread's state. */
-   state: ChatState;
+   state: ThreadState;
    inline: InlineModel;
    registry: AnchorRegistry;
    env: UiEnv;
@@ -132,7 +132,7 @@ export function InlinePopover({
       [state.configOptions],
    );
    const mode = mainMode ? (picked ?? state.sideMode ?? mainMode.currentValue) : undefined;
-   const draftState = useMemo<ChatState>(
+   const draftState = useMemo<ThreadState>(
       () => ({
          ...initialState(),
          commands: state.commands,

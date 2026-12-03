@@ -1,10 +1,10 @@
 import type { SessionApi, TextAnchor, ThreadInfo, ViewVariant } from "@harness/api";
 import {
-   type ChatState,
    composerKey,
    getPendingMessages,
    initialState,
    setDraft,
+   type ThreadState,
 } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -33,16 +33,16 @@ const api = {
 // Threads the Session Log has replayed (an open tab shows once its Thread did).
 let known: string[] = [];
 // Fields of a known Thread's state.
-let threadOf: Record<string, Partial<ChatState>> = {};
+let threadOf: Record<string, Partial<ThreadState>> = {};
 // The Session's Threads (Inline ones have an Anchor).
 let listed: ThreadInfo[] = [];
-const stateWith = (): ChatState => ({
+const stateWith = (): ThreadState => ({
    ...initialState(),
    mainThreadId: "main",
    threadList: listed,
    threads: Object.fromEntries(
       known.map((id) => [id, { ...initialState(), ...threadOf[id] }]),
-   ) as ChatState["threads"],
+   ) as ThreadState["threads"],
 });
 
 function setup(variant: ViewVariant = "full") {
@@ -271,7 +271,7 @@ describe("Side chat tab status", () => {
       threadOf = {
          t1: {
             turnId: "x",
-            items: [{ type: "permission", resolved: false } as ChatState["items"][number]],
+            items: [{ type: "permission", resolved: false } as ThreadState["items"][number]],
          },
       };
       again(3);

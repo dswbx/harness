@@ -6,7 +6,6 @@ import {
    threadTitle,
 } from "@harness/api";
 import {
-   type ChatState,
    clearDraft,
    composerKey,
    initialState,
@@ -14,6 +13,7 @@ import {
    PromptBox,
    type PromptBoxHandle,
    startSideThreadWith,
+   type ThreadState,
 } from "@harness/frontend-kit";
 import { ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -41,7 +41,7 @@ export function PinComposer({
 }: {
    api: SessionApi;
    /** The Main Thread's state: its slash commands and what the Agent accepts. */
-   main: ChatState;
+   main: ThreadState;
    anchor: PinAnchor;
    onClose: () => void;
 }) {

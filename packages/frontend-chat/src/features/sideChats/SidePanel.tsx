@@ -1,7 +1,7 @@
 import type { AttachmentInput, SessionApi, ThreadInfo } from "@harness/api";
 import { formatAge } from "@harness/api";
 import type { PendingMessage } from "@harness/frontend-kit";
-import { type ChatState, initialState } from "@harness/frontend-kit";
+import { initialState, type ThreadState } from "@harness/frontend-kit";
 import {
    Button,
    cn,
@@ -29,7 +29,7 @@ import { INLINE_TAB, isDraftThread } from "./threadTabs";
 export type SideChatStatus = "working" | "needs_attention" | "unread" | null;
 
 /** A Side Thread just started here, before its replay arrives. */
-const STARTING: ChatState = { ...initialState(), side: true };
+const STARTING: ThreadState = { ...initialState(), side: true };
 
 /**
  * The side chats: pill tabs in the panel header, one Side Thread per tab. Every open chat stays mounted
@@ -56,7 +56,7 @@ export function SidePanel({
    onOpenDiff,
 }: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    threads: string[];
    active: string | null;
    /** The fixed Inline tab's model; null: the tab is hidden. */

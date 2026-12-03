@@ -18,7 +18,7 @@ export const modeOption = (options: ConfigOption[]) => findModeOption(options) ?
 
 /**
  * The name of a mode value ("acceptEdits" -> "Accept Edits"): the mode option's, else the name the
- * core reported for it (`ChatState.modeNames`, for Agents with legacy modes), else the value itself.
+ * core reported for it (`ThreadState.modeNames`, for Agents with legacy modes), else the value itself.
  */
 export function modeName(
    options: ConfigOption[],

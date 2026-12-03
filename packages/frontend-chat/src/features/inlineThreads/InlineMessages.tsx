@@ -1,5 +1,5 @@
 import type { SessionApi } from "@harness/api";
-import type { ChatState } from "@harness/frontend-kit";
+import type { ThreadState } from "@harness/frontend-kit";
 import {
    composerKey,
    hasArrived,
@@ -36,7 +36,7 @@ export function InlineMessages({
    onOpenDiff,
 }: {
    api: SessionApi;
-   thread: ChatState;
+   thread: ThreadState;
    threadId: string;
    quote: string;
    env: UiEnv;

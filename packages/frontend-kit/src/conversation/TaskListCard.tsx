@@ -1,9 +1,9 @@
 import { cn, Spinner } from "@harness/ui";
 import { CheckCircle2, ChevronDown, ChevronUp, CircleDashed } from "lucide-react";
 import { useState } from "react";
-import type { ChatState } from "../state/reducer";
+import type { ThreadState } from "../state/reducer";
 
-type Entry = ChatState["taskList"][number];
+type Entry = ThreadState["taskList"][number];
 
 function StatusIcon({ status }: { status: Entry["status"] }) {
    if (status === "completed")
@@ -13,7 +13,7 @@ function StatusIcon({ status }: { status: Entry["status"] }) {
 }
 
 /**
- * The Agent's task list, inline at the end of the chat. Folds to one line when every task is done;
+ * The Agent's task list, inline at the end of the Thread. Folds to one line when every task is done;
  * the user can fold or open it, a choice kept until the list's length or done state changes.
  */
 export function TaskListCard({ entries, className }: { entries: Entry[]; className?: string }) {

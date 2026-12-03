@@ -1,11 +1,11 @@
 import type { SessionApi, ThreadInfo } from "@harness/api";
 import {
-   type ChatState,
    initialState,
    PromptBox,
    type PromptBoxHandle,
    ScrollUnder,
    sendReplyToMain,
+   type ThreadState,
    TranscriptList,
    threadState,
    useThreadRows,
@@ -54,7 +54,7 @@ export function PinChat({
    onClose,
 }: {
    api: SessionApi;
-   main: ChatState;
+   main: ThreadState;
    inert: boolean;
    pin: PinElement;
    info: ThreadInfo | undefined;

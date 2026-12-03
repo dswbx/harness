@@ -1,4 +1,4 @@
-import type { ChatState } from "@harness/frontend-kit";
+import type { ThreadState } from "@harness/frontend-kit";
 import { type usePendingMessages, useSlow } from "@harness/frontend-kit";
 import { Badge, cn, Tooltip } from "@harness/ui";
 
@@ -32,7 +32,7 @@ const PROCESS_INFO: Record<string, { title: string; text: string; dot: string }>
  * badge. Archived and deleted Sessions say so elsewhere.
  */
 export function useProcessStatus(
-   proc: ChatState["process"],
+   proc: ThreadState["process"],
    pending: ReturnType<typeof usePendingMessages>,
 ) {
    // Restoring the Agent Session takes longer than starting its process, and the process is

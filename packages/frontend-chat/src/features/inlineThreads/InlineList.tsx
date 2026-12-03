@@ -1,4 +1,4 @@
-import type { ChatState } from "@harness/frontend-kit";
+import type { ThreadState } from "@harness/frontend-kit";
 import { composerKey, getDraft, Markdown, plural } from "@harness/frontend-kit";
 import {
    Button,
@@ -30,7 +30,7 @@ const SNIPPET =
    "[--typeset-size:calc(var(--chat-font-size,14px)*0.93)] [&_:is(p,ul,ol,pre,blockquote,h1,h2,h3,h4)]:my-0";
 
 /** The Thread's own messages (user and agent), for "N messages". */
-const messageCount = (t: ChatState | null) =>
+const messageCount = (t: ThreadState | null) =>
    t?.items.filter((i) => i.type === "user" || (i.type === "agent" && i.parent === null)).length ??
    0;
 
@@ -104,7 +104,7 @@ function OpenInSideChats({ onClick }: { onClick: () => void }) {
    );
 }
 
-function ThreadState({ inline, t }: { inline: InlineModel; t: InlineThread }) {
+function ThreadStatus({ inline, t }: { inline: InlineModel; t: InlineThread }) {
    const status = inline.statusOf(t.id);
    const n = plural(messageCount(t.state), "message");
    if (status === "running")
@@ -178,7 +178,7 @@ export function InlineList({
                            </>
                         ) : (
                            <>
-                              <ThreadState inline={inline} t={t} />
+                              <ThreadStatus inline={inline} t={t} />
                               <RowAction onClick={() => inline.showInChat(t.id)}>
                                  Show in chat
                               </RowAction>

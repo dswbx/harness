@@ -1,10 +1,10 @@
 import { type PromptContext, type SessionApi, useStoredValue } from "@harness/api";
 import {
    ArchivedNotice,
-   type ChatState,
    PromptBox,
    type PromptBoxHandle,
    ScrollUnder,
+   type ThreadState,
    TranscriptList,
    useThreadRows,
    waitsForUser,
@@ -86,7 +86,7 @@ const MOVE_MIN = 4;
  * resized from its free edges, minimized to a pill (⌘J). Its place, size and state are kept per Session.
  * The board's selection goes with each message as a chip; a Turn that changed the board gets a receipt.
  * Must render inside `BoardView` (it uses the board and React Flow). `state`, `inert`: the Session's
- * chat log (`useChatLog`). `onRightInset`: the width it takes at the right side (0 elsewhere), so the
+ * chat log (`useSessionLog`). `onRightInset`: the width it takes at the right side (0 elsewhere), so the
  * board's own panels move aside.
  */
 export function MasterChat({
@@ -96,7 +96,7 @@ export function MasterChat({
    onRightInset,
 }: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    inert: boolean;
    onRightInset: (px: number) => void;
 }) {

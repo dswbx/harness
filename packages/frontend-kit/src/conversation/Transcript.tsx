@@ -5,13 +5,13 @@ import { PlanContext, type PlanCtx } from "../plan/PlanNote";
 import { PendingRow } from "../prompt/pending/PendingRow";
 import { hasArrived, usePendingMessages } from "../prompt/pendingMessages";
 import { composerKey } from "../review/reviewComments";
-import type { ChatState, Item } from "../state/reducer";
+import type { Item, ThreadState } from "../state/reducer";
 import { waitsForUser } from "../state/waiting";
-import type { ChatSubagent } from "../toolDisplay";
+import type { ThreadSubagent } from "../toolDisplay";
 import { WaitingForUser } from "../toolDisplay/waiting";
-import { chatRowsOf, type InlineViews, stabilizeRows } from "./chatRows";
 import { Row, type TranscriptSlots } from "./Row";
 import { TaskListCard } from "./TaskListCard";
+import { type InlineViews, stabilizeRows, threadRowsOf } from "./threadRows";
 import { Working } from "./Working";
 
 /**
@@ -21,21 +21,21 @@ import { Working } from "./Working";
  */
 export function useThreadRows(items: Item[], inline?: InlineViews) {
    // Kept apart from the shared result: what did not change keeps its identity, so rows can bail out.
-   const last = useRef<ReturnType<typeof chatRowsOf> | null>(null);
+   const last = useRef<ReturnType<typeof threadRowsOf> | null>(null);
    return useMemo(
-      () => (last.current = stabilizeRows(last.current, chatRowsOf(items, inline))),
+      () => (last.current = stabilizeRows(last.current, threadRowsOf(items, inline))),
       [items, inline],
    );
 }
 
 type ListProps = {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    threadId: string;
    side: boolean;
    /** What the Frontend adds to rows (Frontend Tool calls, anchors). */
    slots?: TranscriptSlots;
-   /** The views and hidden rows of Frontend Tool calls, by item id (see `chatRows`). */
+   /** The views and hidden rows of Frontend Tool calls, by item id (see `threadRows`). */
    inline?: InlineViews;
    onOpenDiff: (s: DiffScope) => void;
    /** Opens the Plan panel at a plan version. Without it, plans show inline (no panel). */
@@ -76,7 +76,7 @@ export function TranscriptList({
    columnClassName = "mx-auto max-w-3xl px-10",
 }: ListProps & {
    rows: ReturnType<typeof useThreadRows>["rows"];
-   subagents: Map<string, ChatSubagent>;
+   subagents: Map<string, ThreadSubagent>;
 }) {
    const running = state.turnId !== null;
    const { turnId, items } = state;

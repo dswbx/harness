@@ -96,5 +96,5 @@ export function Block({ b, tool }: { b: ContentBlock; tool?: Tool }) {
    );
 }
 
-/** Prose in a step body (prompts, reports): the step size, not the chat's. */
+/** Prose in a step body (prompts, reports): the step size, not the message text size. */
 export const STEP_TEXT = "[--typeset-size:calc(var(--chat-font-size,14px)*0.93)]";

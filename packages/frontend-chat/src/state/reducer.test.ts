@@ -1,20 +1,20 @@
 import { readFileSync } from "node:fs";
 import type { Event, EventKind } from "@harness/api";
 import {
-   type ChatState,
    defaultApproveOption,
    diffLines,
    initialState,
    permissionTitle,
+   type ThreadState,
 } from "@harness/frontend-kit";
 import { describe, expect, it } from "vitest";
 import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
 
 /** The state of a Thread: the Main Thread is `state` itself. Null for an unknown id. */
-const threadState = (state: ChatState, threadId: string | null): ChatState | null =>
+const threadState = (state: ThreadState, threadId: string | null): ThreadState | null =>
    threadId === null || threadId === state.mainThreadId ? state : (state.threads[threadId] ?? null);
 
-const fold = (events: Event[]): ChatState => events.reduce(reduce, initialState());
+const fold = (events: Event[]): ThreadState => events.reduce(reduce, initialState());
 const load = (name: string): Event[] =>
    readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8")
       .trim()
@@ -1012,7 +1012,7 @@ describe("plans", () => {
       const legacy = (mode_id: string) => ev({ type: "ModeChanged", mode_id });
       const typed = (id: string, plan = false) =>
          ev({ type: "ModeChanged", mode_id: id, mode: { id, plan } });
-      const approveOption = (s: ChatState) =>
+      const approveOption = (s: ThreadState) =>
          defaultApproveOption(claudeOptions, s.plans[0]!.modeBefore)?.option_id;
 
       it("new logs: reads the core's mode_before, no memory of past modes", () => {
@@ -1210,8 +1210,8 @@ describe("Harness tool approval on the step", () => {
       by: "view" | "policy" | "cancelled",
       rule_id: string | null = null,
    ) => ev({ type: "PermissionResolved", request_id: "r1", option_id, by, rule_id });
-   const tool = (s: ChatState) => s.items.find((i) => i.type === "tool") as { approval?: string };
-   const perm = (s: ChatState) =>
+   const tool = (s: ThreadState) => s.items.find((i) => i.type === "tool") as { approval?: string };
+   const perm = (s: ThreadState) =>
       s.items.find((i) => i.type === "permission") as { stepId: string | null };
 
    it("links the request to the latest unfinished call of the same Harness tool", () => {

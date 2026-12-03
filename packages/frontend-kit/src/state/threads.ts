@@ -1,6 +1,6 @@
 import type { Event } from "@harness/api";
 import { type Ctx, sideCtx } from "./draft";
-import type { ChatState } from "./types";
+import type { ThreadState } from "./types";
 
 /*
  * The Thread layout of the state: the first main `ThreadStarted` names the Main Thread. Its Items,
@@ -28,7 +28,7 @@ export function threadCtx(c: Ctx, e: Event): Ctx {
  * Thread), and for every Thread while the Main Thread is not known yet; else the Side Thread's
  * own state, null before its first Event.
  */
-export function threadState(state: ChatState, threadId: string | null): ChatState | null {
+export function threadState(state: ThreadState, threadId: string | null): ThreadState | null {
    if (threadId === null || !state.mainThreadId || threadId === state.mainThreadId) return state;
    return state.threads[threadId] ?? null;
 }

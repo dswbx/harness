@@ -1,11 +1,11 @@
 import type { SessionApi, ThreadInfo } from "@harness/api";
 import type { PendingMessage } from "@harness/frontend-kit";
 import {
-   type ChatState,
    composerKey,
    getDraft,
    initialState,
    setDraft,
+   type ThreadState,
 } from "@harness/frontend-kit";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
@@ -24,7 +24,7 @@ const api = {
    setConfigOption: vi.fn(async () => {}),
    cancel: vi.fn(async () => {}),
 } as unknown as SessionApi;
-const state: ChatState = {
+const state: ThreadState = {
    ...initialState(),
    mainThreadId: "main",
    loaded: true,
@@ -66,7 +66,7 @@ const typed = (text: string) =>
       },
    }) as never;
 
-function setup(s: ChatState = state) {
+function setup(s: ThreadState = state) {
    const row = document.createElement("p");
    row.textContent = "The loop waits twice as long each time.";
    document.body.append(row);

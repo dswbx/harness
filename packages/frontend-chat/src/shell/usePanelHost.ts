@@ -1,5 +1,5 @@
 import { type SessionApi, sendPanelOpen, showPanelWindow, type ViewVariant } from "@harness/api";
-import type { ChatState } from "@harness/frontend-kit";
+import type { ThreadState } from "@harness/frontend-kit";
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
    PanelCtx,
@@ -49,7 +49,7 @@ export type HostedPanel = {
  */
 export function usePanelHost(o: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    variant: ViewVariant;
    lay: Layout;
    update: (f: (l: Layout) => Layout) => void;

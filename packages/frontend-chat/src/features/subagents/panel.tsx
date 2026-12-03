@@ -1,5 +1,5 @@
 import { listSubagents, type SubagentRow } from "@harness/api";
-import { chatRowsOf } from "@harness/frontend-kit";
+import { threadRowsOf } from "@harness/frontend-kit";
 import { Bot } from "lucide-react";
 import { useMemo } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
@@ -24,7 +24,7 @@ export const subagentsPanel = definePanel<Model>({
          [turnRunning, state.items],
       );
       return useMemo(() => {
-         const { subagents } = chatRowsOf(
+         const { subagents } = threadRowsOf(
             state.items,
             renderUiOf(state.items, state.sharedAttached, state.panelEdits).inline,
          );
