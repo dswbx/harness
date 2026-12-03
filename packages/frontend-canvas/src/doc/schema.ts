@@ -163,29 +163,20 @@ export type PinAnchor = Known<Static<typeof pin>["anchor"]>;
 export type CanvasElement = {
    [K in ElementType]: Known<Static<(typeof ELEMENT_SCHEMAS)[K]>>;
 }[ElementType];
-/**
- * An element of a type this build does not know (a newer build wrote it). Parse keeps it with all
- * its fields; only `id`, `type`, `x`, `y`, `w`, `h` are checked. The View draws a placeholder, and
- * it can be moved, resized and deleted, nothing else. `CanvasDoc.elements` is typed as
- * `CanvasElement[]` and may hold one at runtime: code that reads a type-specific field narrows by
- * `type` (an unknown type never matches), and code that must treat it apart asks `isUnknownElement`.
- * It may lack `style`, `createdAt` and `createdBy`.
- */
-export type UnknownElement = {
-   id: string;
-   type: string;
-   x: number;
-   y: number;
-   w: number;
-   h: number;
-};
 export type ArrowElement = Extract<CanvasElement, { type: "arrow" }>;
 export type CanvasDoc = { version: 1; elements: CanvasElement[] };
 
 /** The top level, checked before the elements (each by its own type, for clear errors). */
 export const docSchema = s.object({ version: s.literal(1), elements: s.array(s.object({})) });
 
-/** Whether `e` is of a type this build does not know (see `UnknownElement`). */
+/**
+ * An element of a type this build does not know (a newer build wrote it). Parse keeps it with all
+ * its fields; only `id`, `type`, `x`, `y`, `w`, `h` are checked. The View draws a placeholder, and
+ * it can be moved, resized and deleted, nothing else. `CanvasDoc.elements` is typed as
+ * `CanvasElement[]` and may hold one at runtime: code that reads a type-specific field narrows by
+ * `type` (an unknown type never matches), and code that must treat it apart uses this check.
+ * It may lack `style`, `createdAt` and `createdBy`.
+ */
 export const isUnknownElement = (e: { type: string }) => !Object.hasOwn(ELEMENT_SCHEMAS, e.type);
 export const isArrow = (e: CanvasElement): e is ArrowElement => e.type === "arrow";
 export const isBound = (end: ArrowEnd | PinAnchor): end is { element: string } => "element" in end;
