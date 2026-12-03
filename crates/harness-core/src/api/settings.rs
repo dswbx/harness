@@ -11,6 +11,22 @@ pub enum AppSettingKey {
     Themes,
     /// `OverlaySettings`: the Quick overlay's global shortcut and where it opens.
     Overlay,
+    /// `QuickAgent`: the Agent and account new Quick Sessions start with.
+    QuickAgent,
+}
+
+/// The Agent new Quick Sessions start with (`AppSettingKey::QuickAgent`, `quick-agent.json`).
+/// Missing: the last used one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum QuickAgent {
+    #[default]
+    Last,
+    Fixed {
+        agent_id: String,
+        #[serde(default)]
+        account_id: Option<String>,
+    },
 }
 
 /// The Quick overlay's settings (`AppSettingKey::Overlay`, `overlay.json`). Missing fields take

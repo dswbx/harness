@@ -61,10 +61,12 @@ async fn run(spec: &AgentInfo, path: &str, root: &Path, timeout: Duration) -> Ou
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v.display().to_string()))
     .collect();
-    let args = crate::acp::launch_args(spec, path, &overrides);
+    // A clean install check: none of the user's settings or env.
+    let layers = crate::agent_prefs::Layers { overrides, ..Default::default() };
+    let launch = crate::acp::launch(spec, path, &layers);
 
     let tail: Arc<Mutex<VecDeque<String>>> = Default::default();
-    let agent = AcpAgent::new(agent_client_protocol::AcpAgentConfig::new("/usr/bin/env").args(args)).with_debug({
+    let agent = AcpAgent::new(launch.acp_config()).with_debug({
         let tail = tail.clone();
         move |line, dir| {
             if matches!(dir, LineDirection::Stderr) {

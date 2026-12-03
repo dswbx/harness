@@ -37,6 +37,7 @@ beforeEach(() => {
    vi.stubGlobal("localStorage", {
       getItem: (k: string) => mem.get(k) ?? null,
       setItem: (k: string, v: string) => void mem.set(k, v),
+      removeItem: (k: string) => void mem.delete(k),
    });
 });
 
@@ -62,10 +63,11 @@ describe("useQuickDraft", () => {
             id: "d1",
             frontendId: "chat",
             agentId: "a1",
+            accountId: null,
          }),
       );
       expect(create).toHaveBeenCalledTimes(1);
-      expect(create).toHaveBeenCalledWith({ agentId: "a1", frontendId: "chat" });
+      expect(create).toHaveBeenCalledWith({ agentId: "a1", frontendId: "chat", accountId: null });
       expect(hook.result.current.title).toBe(QUICK_TITLE);
       expect(hook.result.current.agentSwitch).toMatchObject({ current: "a1", locked: false });
    });
@@ -81,7 +83,11 @@ describe("useQuickDraft", () => {
       expect(create).not.toHaveBeenCalled();
       hook.rerender({ ...props, visible: true });
       await waitFor(() =>
-         expect(create).toHaveBeenCalledWith({ agentId: "a2", frontendId: "chat" }),
+         expect(create).toHaveBeenCalledWith({
+            agentId: "a2",
+            frontendId: "chat",
+            accountId: null,
+         }),
       );
    });
 
@@ -199,6 +205,51 @@ describe("useQuickDraft", () => {
       await waitFor(() =>
          expect(hook.result.current.draft).toMatchObject({ id: "d2", agentId: "a2" }),
       );
+   });
+
+   it("keyed account picks: the pick wins over the quick default and is remembered with its account", async () => {
+      const transport = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      transport.seedAgents("demo");
+      const client = new HarnessClient(transport);
+      vi.spyOn(client, "getAppSetting").mockResolvedValue({
+         mode: "fixed",
+         agent_id: "codex-acp",
+      });
+      const create = vi.spyOn(client, "createQuickSession").mockResolvedValue("d1");
+      vi.spyOn(client, "discardEmptySession").mockResolvedValue(undefined as never);
+      const props = {
+         client,
+         report: vi.fn(),
+         visible: true,
+         mode: "prompt" as OverlayMode,
+         dispatch: vi.fn(),
+         onReset: vi.fn(),
+      };
+      const hook = renderHook((p: typeof props) => useQuickDraft(p), { initialProps: props });
+      await waitFor(() => expect(hook.result.current.draft?.agentId).toBe("codex-acp"));
+      expect(hook.result.current.agentSwitch?.current).toBe("codex-acp");
+      expect(hook.result.current.agentSwitch?.agents.map((a) => a.id)).toEqual([
+         "claude-acp\u0000work",
+         "claude-acp\u0000personal",
+         "codex-acp",
+      ]);
+      create.mockResolvedValue("d2");
+      act(() => hook.result.current.agentSwitch!.onPick("claude-acp\u0000work"));
+      expect(localStorage.getItem("harness.overlay.agent")).toBe("claude-acp");
+      expect(localStorage.getItem("harness.overlay.account")).toBe("work");
+      await waitFor(() =>
+         expect(hook.result.current.draft).toMatchObject({
+            id: "d2",
+            agentId: "claude-acp",
+            accountId: "work",
+         }),
+      );
+      expect(create).toHaveBeenLastCalledWith({
+         agentId: "claude-acp",
+         frontendId: "chat",
+         accountId: "work",
+      });
+      expect(hook.result.current.agentSwitch?.current).toBe("claude-acp\u0000work");
    });
 
    it("the Agent is locked outside the prompt", async () => {

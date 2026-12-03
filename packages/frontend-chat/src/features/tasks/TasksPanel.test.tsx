@@ -1,12 +1,12 @@
 import { HarnessClient, type SessionApi } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
+import { initialState } from "@harness/frontend-kit/state";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from "lexical";
 import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PanelBodyProps, PanelCtx, PanelSelf } from "../../panels/contract";
-import { initialState } from "../../state/reducer";
 import type { SessionInfo } from "./ListView";
 import { type TasksModel, tasksPanel } from "./panel";
 

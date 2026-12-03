@@ -1,14 +1,13 @@
 import type { AttachmentInput, SessionApi, SlashCommand } from "@harness/api";
+import { ScrollUnder } from "@harness/frontend-kit/conversation";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
+import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
+import { groupConfigOptions, initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { ScrollArea, ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { MessagesSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { groupConfigOptions } from "../../state/configGroups";
-import { type ChatState, initialState } from "../../state/reducer";
 import type { DiffScope } from "../changes/DiffPanel";
 import { MessageList, useRows } from "../conversation/MessageList";
-import { ScrollUnder } from "../conversation/ScrollUnder";
-import { PromptBox, type PromptBoxHandle } from "../prompt/PromptBox";
-import type { PendingMessage } from "../prompt/pendingMessages";
 import type { UiEnv } from "../renderUi/RenderUi";
 
 /** A Side Thread in the right panel: its messages (opening with how it started) and its own prompt box. */
@@ -22,7 +21,7 @@ export function ThreadView({
    focusKey,
 }: {
    api: SessionApi;
-   thread: ChatState;
+   thread: ThreadState;
    threadId: string;
    /** The Main Thread's slash commands: the Agent announces them there, not per Side Thread. */
    mainCommands: SlashCommand[];
@@ -120,7 +119,7 @@ export function SideDraft({
 }: {
    api: SessionApi;
    /** The Main Thread: its mode option and the Agent's asking mode (the default here). */
-   main: ChatState;
+   main: ThreadState;
    draftId: string;
    onSend: (
       text: string,
@@ -138,7 +137,7 @@ export function SideDraft({
       [main.configOptions],
    );
    const mode = mainMode ? (picked ?? main.sideMode ?? mainMode.currentValue) : undefined;
-   const draft = useMemo<ChatState>(
+   const draft = useMemo<ThreadState>(
       () => ({
          ...initialState(),
          commands: main.commands,

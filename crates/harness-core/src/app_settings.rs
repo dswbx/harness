@@ -11,6 +11,7 @@ fn file(key: AppSettingKey) -> &'static str {
         AppSettingKey::Appearance => "appearance.json",
         AppSettingKey::Themes => "themes.json",
         AppSettingKey::Overlay => "overlay.json",
+        AppSettingKey::QuickAgent => "quick-agent.json",
     }
 }
 

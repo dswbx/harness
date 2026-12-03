@@ -60,6 +60,7 @@ async fn setup_with(flags: &[&str], idle: Duration) -> (Arc<Harness>, String, te
             pr: None,
             mcp_servers: vec![],
             task: None,
+            account_id: None,
         })
         .await
         .unwrap()
@@ -414,6 +415,7 @@ async fn global_always_allow_applies_to_other_sessions() {
             pr: None,
             mcp_servers: vec![],
             task: None,
+            account_id: None,
         })
         .await
         .unwrap()
@@ -983,6 +985,7 @@ async fn new_sessions_start_with_the_config_last_picked_for_the_agent() {
             pr: None,
             mcp_servers: vec![],
             task: None,
+            account_id: None,
         })
         .await
         .unwrap()
@@ -1009,6 +1012,7 @@ async fn new_sessions_start_with_the_config_last_picked_for_the_agent() {
             pr: None,
             mcp_servers: vec![],
             task: None,
+            account_id: None,
         })
         .await
         .unwrap()
@@ -1036,6 +1040,7 @@ async fn agent_that_fails_to_start_reports_its_stderr() {
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     };
     let CommandResult::SessionCreated { session_id } = h.execute(cmd).await.unwrap() else { panic!() };
     let err = h
@@ -1068,6 +1073,7 @@ async fn app_events_announce_list_changes_and_attention() {
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     };
     let CommandResult::SessionCreated { session_id } = h.execute(cmd).await.unwrap() else { panic!() };
     let (_all, mut rx) = collect(&h, &session_id);
@@ -1238,8 +1244,10 @@ async fn pasted_markdown_is_stored_and_embedded() {
 }
 
 async fn quick_session(h: &Harness) -> String {
-    let CommandResult::SessionCreated { session_id } =
-        h.execute(Command::CreateQuickSession { agent_id: "fake".into(), frontend_id: "inspector".into(), title: None, mcp_servers: vec![] }).await.unwrap()
+    let CommandResult::SessionCreated { session_id } = h
+        .execute(Command::CreateQuickSession { agent_id: "fake".into(), frontend_id: "inspector".into(), title: None, mcp_servers: vec![], account_id: None })
+        .await
+        .unwrap()
     else {
         panic!()
     };
@@ -1318,7 +1326,13 @@ async fn quick_session_is_unused_until_the_first_prompt_whatever_its_title() {
     let h = harness(&data, &[], Duration::from_secs(900));
     let plain = quick_session(&h).await;
     let CommandResult::SessionCreated { session_id: named } = h
-        .execute(Command::CreateQuickSession { agent_id: "fake".into(), frontend_id: "inspector".into(), title: Some("Mine".into()), mcp_servers: vec![] })
+        .execute(Command::CreateQuickSession {
+            agent_id: "fake".into(),
+            frontend_id: "inspector".into(),
+            title: Some("Mine".into()),
+            mcp_servers: vec![],
+            account_id: None,
+        })
         .await
         .unwrap()
     else {
@@ -1373,7 +1387,13 @@ async fn quick_session_with_a_given_title_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
     let h = harness(&dir.path().join("data"), &[], Duration::from_secs(900));
     let CommandResult::SessionCreated { session_id: sid } = h
-        .execute(Command::CreateQuickSession { agent_id: "fake".into(), frontend_id: "inspector".into(), title: Some("Mine".into()), mcp_servers: vec![] })
+        .execute(Command::CreateQuickSession {
+            agent_id: "fake".into(),
+            frontend_id: "inspector".into(),
+            title: Some("Mine".into()),
+            mcp_servers: vec![],
+            account_id: None,
+        })
         .await
         .unwrap()
     else {
@@ -1815,6 +1835,7 @@ async fn start_from(h: &Harness, folder: &str, task: harness_core::api::TaskStar
         pr: None,
         mcp_servers: vec![],
         task: Some(task),
+        account_id: None,
     };
     let CommandResult::SessionCreated { session_id } = h.execute(cmd).await.unwrap() else { panic!() };
     session_id
@@ -1899,6 +1920,7 @@ async fn session_from_an_unknown_task_is_not_created() {
         pr: None,
         mcp_servers: vec![],
         task: Some(TaskStart { id: "t99".into(), include: TaskContextParts::default(), set_status: None }),
+        account_id: None,
     };
     assert!(h.execute(cmd).await.is_err());
     assert_eq!(serde_json::to_value(h.execute(Command::ListSessions).await.unwrap()).unwrap(), serde_json::to_value(before).unwrap());

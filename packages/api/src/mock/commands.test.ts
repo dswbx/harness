@@ -14,6 +14,57 @@ const table: Record<Command["type"], () => Command> = {
    InstallAgent: () => ({ type: "InstallAgent", registry_id: "claude-acp" }),
    RollbackAgent: () => ({ type: "RollbackAgent", agent_id: "claude-acp" }),
    HoldAgentVersion: () => ({ type: "HoldAgentVersion", agent_id: "claude-acp", hold: true }),
+   GetAgentUpdates: () => ({ type: "GetAgentUpdates" }),
+   CheckAgentUpdates: () => ({ type: "CheckAgentUpdates" }),
+   UpdateAgents: () => ({ type: "UpdateAgents", agent_ids: ["claude-acp"], now: true }),
+   DismissAgentUpdates: () => ({ type: "DismissAgentUpdates", agent_ids: ["claude-acp"] }),
+   SkipAgentVersion: () => ({
+      type: "SkipAgentVersion",
+      agent_id: "claude-acp",
+      version: "1.2.0",
+      skip: true,
+   }),
+   SetAgentUpdatePrefs: () => ({ type: "SetAgentUpdatePrefs", prefs: { check_every: "daily" } }),
+   GetAgentSettings: () => ({ type: "GetAgentSettings", agent_id: "claude-acp" }),
+   SetAgentOptions: () => ({
+      type: "SetAgentOptions",
+      agent_id: "claude-acp",
+      values: { agent_teams: "1" },
+   }),
+   SetAgentEnv: () => ({
+      type: "SetAgentEnv",
+      agent_id: "claude-acp",
+      env: [{ name: "TOKEN", value: "", secret: true, account: null }],
+      secrets: { "*/TOKEN": "s" },
+   }),
+   ListAgentProcesses: () => ({ type: "ListAgentProcesses", agent_id: null }),
+   RestartAgentProcesses: () => ({ type: "RestartAgentProcesses", session_ids: [S] }),
+   ListAgentAccounts: () => ({ type: "ListAgentAccounts" }),
+   SaveAgentAccount: () => ({
+      type: "SaveAgentAccount",
+      agent_id: "claude-acp",
+      account: { id: "", name: "Work", home: { type: "managed" } },
+   }),
+   RemoveAgentAccount: () => ({
+      type: "RemoveAgentAccount",
+      agent_id: "claude-acp",
+      account_id: "work",
+   }),
+   SetDefaultAgentAccount: () => ({
+      type: "SetDefaultAgentAccount",
+      agent_id: "claude-acp",
+      account_id: "default",
+   }),
+   SetAccountRules: () => ({
+      type: "SetAccountRules",
+      agent_id: "claude-acp",
+      rules: [{ glob: "~/work/**", account_id: "default" }],
+   }),
+   ResolveAgentAccount: () => ({
+      type: "ResolveAgentAccount",
+      agent_id: "claude-acp",
+      folder: "/Users/me/work/x",
+   }),
    AddCustomAgent: () => ({ type: "AddCustomAgent", name: "Mine", command: "x" }),
    RemoveAgent: () => ({ type: "RemoveAgent", agent_id: "claude-acp" }),
    Authenticate: () => ({ type: "Authenticate", session_id: S, method_id: "m" }),
@@ -42,8 +93,15 @@ const table: Record<Command["type"], () => Command> = {
    RemoveMcpServer: () => ({ type: "RemoveMcpServer", server_id: "s" }),
    FrontendRead: () => ({ type: "FrontendRead", session_id: S, path: "a.txt" }),
    PanelSourceRead: () => ({ type: "PanelSourceRead", session_id: S, name: "n" }),
+   PanelSourceWrite: () => ({
+      type: "PanelSourceWrite",
+      session_id: S,
+      name: "n.md",
+      content: "x",
+   }),
    GetAppSetting: () => ({ type: "GetAppSetting", key: "appearance" }),
    SetAppSetting: () => ({ type: "SetAppSetting", key: "appearance", value: {} }),
+   ClaimFrontendRequest: () => ({ type: "ClaimFrontendRequest", session_id: S, request_id: "r" }),
    AnswerFrontendRequest: () => ({
       type: "AnswerFrontendRequest",
       session_id: S,
@@ -89,6 +147,17 @@ const table: Record<Command["type"], () => Command> = {
    DeletePanel: () => ({ type: "DeletePanel", session_id: S, item_id: "i" }),
    FrontendWrite: () => ({ type: "FrontendWrite", session_id: S, path: "a.txt", content: "x" }),
    FrontendList: () => ({ type: "FrontendList", session_id: S }),
+   FrontendAddFiles: () => ({
+      type: "FrontendAddFiles",
+      session_id: S,
+      dir: "canvas/files",
+      files: [{ type: "data", name: "a.png", mime: "image/png", data: "eA==" }],
+   }),
+   FrontendOpenFile: () => ({
+      type: "FrontendOpenFile",
+      session_id: S,
+      path: "canvas/files/a.png",
+   }),
    ListBranches: () => ({ type: "ListBranches", folder: "/tmp/x" }),
    FolderGitDiff: () => ({ type: "FolderGitDiff", folder: "/tmp/x", from: null, to: null }),
    FolderGitLog: () => ({ type: "FolderGitLog", folder: "/tmp/x" }),
@@ -242,4 +311,82 @@ describe("MockTransport handles every Command", () => {
       },
       10_000,
    );
+});
+
+describe("mock added files", () => {
+   const addTo = (
+      mock: MockTransport,
+      dir: string,
+      ...files: { name: string; mime: string; data: string }[]
+   ) =>
+      mock.execute({
+         type: "FrontendAddFiles",
+         session_id: S,
+         dir,
+         files: files.map((f) => ({ type: "data" as const, ...f })),
+      });
+   const add = (mock: MockTransport, ...files: { name: string; mime: string; data: string }[]) =>
+      addTo(mock, "canvas/files", ...files);
+
+   it("copies with a suffix on a clash, reads images back and opens only its files", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      const r = await add(
+         mock,
+         { name: "shot.png", mime: "image/png", data: "eA==" },
+         { name: "shot.png", mime: "image/png", data: "eQ==" },
+         { name: "Notes 1.md", mime: "", data: "eA==" },
+      );
+      expect(
+         r.type === "AddedFiles" && r.files.map((f) => [f.path, f.name, f.mime, f.size]),
+      ).toEqual([
+         ["canvas/files/shot.png", "shot.png", "image/png", 1],
+         ["canvas/files/shot-2.png", "shot.png", "image/png", 1],
+         ["canvas/files/Notes_1.md", "Notes 1.md", "text/markdown", 1],
+      ]);
+      const img = await mock.execute({
+         type: "FrontendReadImage",
+         session_id: S,
+         path: "canvas/files/shot-2.png",
+      });
+      expect(img).toEqual({ type: "Attachment", mime: "image/png", data: "eQ==" });
+      await mock.execute({
+         type: "FrontendOpenFile",
+         session_id: S,
+         path: "canvas/files/Notes_1.md",
+      });
+      expect(mock.openedFiles).toEqual([`${S}/canvas/files/Notes_1.md`]);
+      await expect(
+         mock.execute({ type: "FrontendOpenFile", session_id: S, path: "canvas.json" }),
+      ).rejects.toThrow("not a file the Frontend added");
+      await expect(
+         mock.execute({ type: "FrontendOpenFile", session_id: S, path: "../session.json" }),
+      ).rejects.toMatchObject({ code: "policy_denied" });
+   });
+
+   it("adds to the folder the Frontend names, never to the core's", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      const r = await addTo(mock, "/notes/img/", {
+         name: "a.png",
+         mime: "image/png",
+         data: "eA==",
+      });
+      expect(r.type === "AddedFiles" && r.files[0]?.path).toBe("notes/img/a.png");
+      for (const bad of ["", "tools", "files/x", "../x", "a/./b"])
+         await expect(
+            addTo(mock, bad, { name: "a.png", mime: "image/png", data: "eA==" }),
+         ).rejects.toMatchObject({ code: "invalid" });
+   });
+
+   it("refuses all files when one is too large", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      const big = "A".repeat(Math.ceil((20 * 1024 * 1024 + 3) / 3) * 4);
+      await expect(
+         add(
+            mock,
+            { name: "a.txt", mime: "text/plain", data: "eA==" },
+            { name: "b.png", mime: "image/png", data: big },
+         ),
+      ).rejects.toThrow("b.png is too large: images can be at most 20 MB");
+      expect([...mock.addedFiles.keys()].filter((k) => k.startsWith(`${S}/`))).toEqual([]);
+   });
 });

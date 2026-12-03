@@ -1,15 +1,13 @@
 import type { FrontendRequestProps, SessionApi } from "@harness/api";
 import { errText } from "@harness/api";
+import { mermaidSvg, svgToPng, useCapture } from "@harness/frontend-kit/artifacts";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { useEffect } from "react";
-import { type ChatState, initialState } from "../../state/reducer";
 import { reduceBatch } from "../renderUi/chatReducer";
 import { checkActions, type UiEnv } from "../renderUi/RenderUi";
 import { UiHtml } from "../renderUi/UiHtml";
 import { artifactPng } from "./ArtifactExport";
 import { type Artifact, collectArtifacts } from "./artifacts";
-import { useCapture } from "./Capture";
-import { mermaidSvg } from "./exportFormats";
-import { svgToPng } from "./toPng";
 
 /** Claude scales larger images down anyway, and an image over 5 MB is refused. */
 const MAX_EDGE = 1568;
@@ -18,7 +16,7 @@ const MAX_BYTES = 3_500_000;
 export type Input = { id?: string; kind?: string; mermaid?: string; html?: string; width?: number };
 
 /** The Session Log up to `lastSeq`, read in pages (ADR 0029): this also runs for a Session no window shows. */
-async function replay(api: SessionApi, lastSeq: number): Promise<ChatState> {
+async function replay(api: SessionApi, lastSeq: number): Promise<ThreadState> {
    let state = initialState();
    let from = 0;
    for (;;) {
@@ -45,7 +43,7 @@ function pick(list: Artifact[], input: Input): Artifact {
 
 /** The artifact a `view_artifact` call asks for, as the user sees it: renames applied, deleted panels gone. */
 export function artifactFor(
-   state: Pick<ChatState, "items" | "panelEdits">,
+   state: Pick<ThreadState, "items" | "panelEdits">,
    input: Input,
 ): Artifact {
    return pick(collectArtifacts(state.items, state.panelEdits), input);
@@ -59,7 +57,7 @@ const b64 = async (b: Blob) => {
    return btoa(s);
 };
 
-const noEnv = (api: SessionApi, state: ChatState): UiEnv => ({
+const noEnv = (api: SessionApi, state: ThreadState): UiEnv => ({
    state: state.uiState,
    patch: async () => {},
    send: async () => {},

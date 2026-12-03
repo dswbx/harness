@@ -12,6 +12,20 @@ import {
    usePanelWindows,
    type ViewVariant,
 } from "@harness/api";
+import { ArchivedNotice, ScrollUnder } from "@harness/frontend-kit/conversation";
+import { FileRefProvider, FileViewProvider } from "@harness/frontend-kit/files";
+import { OpenTerminal } from "@harness/frontend-kit/lib";
+import { ShareBlock } from "@harness/frontend-kit/markdown";
+import {
+   type PendingMessage,
+   PromptBox,
+   type PromptBoxHandle,
+   usePendingMessages,
+} from "@harness/frontend-kit/prompt";
+import { PrRefProvider } from "@harness/frontend-kit/prRefs";
+import { useSessionLog } from "@harness/frontend-kit/state";
+import { OpenTask } from "@harness/frontend-kit/tasks";
+import { OpenStep } from "@harness/frontend-kit/toolDisplay";
 import { MenuButton, Portal, type VirtualListHandle } from "@harness/ui";
 import { RotateCcw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -20,19 +34,13 @@ import type { ArtifactsModel } from "../features/artifacts/panel";
 import { useSharedMetas } from "../features/artifacts/useSharedMetas";
 import type { DiffScope } from "../features/changes/DiffPanel";
 import { changesPanel } from "../features/changes/panel";
-import { ArchivedNotice } from "../features/conversation/ArchivedNotice";
 import { MessageList, useRows } from "../features/conversation/MessageList";
-import { ScrollUnder } from "../features/conversation/ScrollUnder";
-import { FileRefProvider, FileViewProvider } from "../features/files/FileRef";
 import type { FileTarget } from "../features/files/FilesPanel";
 import { filesPanel } from "../features/files/panel";
 import { AnchorRegistry, InlineAnchorsProvider } from "../features/inlineThreads/anchors";
 import { InlinePopover } from "../features/inlineThreads/InlinePopover";
-import { ShareBlock } from "../features/markdown/Expandable";
 import { planPanel } from "../features/plan/panel";
-import { PromptBox, type PromptBoxHandle } from "../features/prompt/PromptBox";
-import { type PendingMessage, usePendingMessages } from "../features/prompt/pendingMessages";
-import { PrRefProvider } from "../features/prRefs/prRefs";
+import * as chatReducer from "../features/renderUi/chatReducer";
 import { Env } from "../features/renderUi/runtime";
 import { SlotStrip } from "../features/renderUi/SlotStrip";
 import { slotPanels } from "../features/renderUi/slotPanels";
@@ -40,11 +48,8 @@ import { sharedRef } from "../features/renderUi/tools";
 import { useUiEnv } from "../features/renderUi/useUiEnv";
 import { SelectionComment } from "../features/review/SelectionComment";
 import type { SideChatsModel } from "../features/sideChats/panel";
-import { OpenTask } from "../features/tasks/openTask";
 import { tasksPanel } from "../features/tasks/panel";
-import { OpenTerminal } from "../features/terminal/openTerminal";
 import { terminalPanel } from "../features/terminal/panel";
-import { OpenStep } from "../features/toolDisplay/openStep";
 import {
    createPanelMenus,
    PanelMenusContext,
@@ -76,7 +81,6 @@ import { useInbox } from "./dock/useInbox";
 import { useStripes } from "./dock/useStripes";
 import { OverlayDock } from "./overlay/OverlayDock";
 import { useProcessStatus } from "./ProcessStatus";
-import { useChatLog } from "./useChatLog";
 import { useJump } from "./useJump";
 import { usePanelHost } from "./usePanelHost";
 import { useShortcuts } from "./useShortcuts";
@@ -145,8 +149,8 @@ function ChatBody({
 }: ChatProps) {
    const overlay = variant === "overlay";
    const mode = overlay ? "overlay" : popout ? "window" : "main";
-   // `inert`: a cached fold not confirmed whole yet can be behind the log (useChatLog).
-   const { state, inert } = useChatLog(api);
+   // `inert`: a cached fold not confirmed whole yet can be behind the log (useSessionLog).
+   const { state, inert } = useSessionLog(api, chatReducer);
    // A Session with nothing in it yet is waiting for a message. Known once its log is here.
    const prompt = useRef<PromptBoxHandle>(null);
    const hasItems = useRef(false);
@@ -393,7 +397,7 @@ function ChatBody({
    const chat = (
       <>
          {!toolbar && !overlay && (
-            <div className="flex h-13 shrink-0 items-center gap-2 border-b px-5">
+            <div className="flex h-13 shrink-0 items-center gap-2 border-b px-5 islands:border-b-0">
                <span className="truncate text-sm font-semibold">
                   {state.title ?? "New Session"}
                </span>
@@ -521,6 +525,7 @@ function ChatBody({
                               ghost={ghost}
                            />
                         ) : (
+                           // Islands layout: half a gap here, half from DockLayout's insets: one gap to the edge.
                            <div className="relative flex h-full">
                               {(!leftEmpty || drag) && (
                                  <Stripe

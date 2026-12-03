@@ -37,6 +37,7 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    app("harness.recentFolders", "app/composer"),
    app("harness.composer.worktree", "app/composer"),
    app("harness.overlay.agent", "app/quick"),
+   app("harness.overlay.account", "app/quick"),
    app("harness.sessionList.sort", "app/sessions"),
    app("harness.sessionList.display", "app/sessions"),
    app("harness.sessionList.group", "app/sessions"),
@@ -73,6 +74,7 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    app("harness.settings.section", "app/settings"),
    app("harness:window-frame:{name}", "api/platform/window"),
    app("harness.panelWindows.reopen", "api/platform/panelWindows"),
+   app("harness.canvas.styleCollapsed", "frontend-canvas/view"),
    session("harness.chat.layout.{session}", "frontend-chat/shell/dock"),
    session("harness.chat.dockPanels.{session}", "frontend-chat/shell/dock"),
    session("harness.chat.sideThreads.{session}", "frontend-chat/sideChats"),
@@ -90,6 +92,10 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    session("harness.panelWindowFrame.{session}#{name}", "api/platform/panelWindows"),
    session("harness.panelOpen.{session}#{name}", "api/platform/panelWindows"),
    session("harness.apps.logs.{session}#{name}", "frontend-chat/apps"),
+   session("harness.canvas.view.{session}", "frontend-canvas/view"),
+   session("harness.canvas.chat.{session}", "frontend-canvas/chat"),
+   session("harness.canvas.finder.{session}", "frontend-canvas/finder"),
+   session("harness.canvas.minimap.{session}", "frontend-canvas/view"),
 ];
 
 export type KeyMatch = { def: KeyDef; session: string | null };

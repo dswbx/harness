@@ -16,7 +16,7 @@ use crate::permissions::Policy;
 use crate::session::{Session, Shared};
 
 pub use boot::{builtin_frontends, default_data_dir};
-pub(crate) use create::NewSession;
+pub(crate) use create::{AccountPick, NewSession};
 
 /// Default for `Shared::idle_timeout`.
 pub const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
@@ -41,12 +41,16 @@ pub struct Options {
     pub registry_url: String,
     /// Where MCP Library secrets live; the Keychain by default.
     pub secrets: Box<dyn crate::library::Secrets>,
+    /// Where secret Agent env values live; the Keychain by default.
+    pub agent_secrets: Box<dyn crate::library::Secrets>,
     /// Command and args that run the stdio MCP shim (see `Shared::mcp_shim`).
     pub mcp_shim: Option<(String, Vec<String>)>,
     /// Command and args of the App supervisor (`harness app-run`); `None` runs Apps without one.
     pub app_runner: Option<(String, Vec<String>)>,
     /// How long an App may take to listen on its port before it is `Failed`.
     pub app_ready_timeout: std::time::Duration,
+    /// How often an Agent update that waits for working Sessions looks again.
+    pub agent_update_poll: std::time::Duration,
 }
 
 impl Default for Options {
@@ -57,10 +61,12 @@ impl Default for Options {
             restore_retries: RESTORE_RETRIES.to_vec(),
             cancel_grace: CANCEL_GRACE,
             registry_url: crate::agents::REGISTRY_URL.to_owned(),
-            secrets: Box::new(crate::library::Keychain),
+            secrets: Box::new(crate::library::Keychain::new(crate::library::Keychain::MCP)),
+            agent_secrets: Box::new(crate::library::Keychain::new(crate::library::Keychain::AGENT_ENV)),
             mcp_shim: None,
             app_runner: None,
             app_ready_timeout: APP_READY_TIMEOUT,
+            agent_update_poll: crate::agent_updates::WAIT_POLL,
         }
     }
 }
@@ -138,6 +144,8 @@ impl Harness {
             restore_retries: options.restore_retries,
             cancel_grace: options.cancel_grace,
             agents: crate::agents::Agents::open(&data_dir, options.registry_url, agents)?,
+            agent_prefs: crate::agent_prefs::Prefs::open(&data_dir, options.agent_secrets)?,
+            updates: crate::agent_updates::AgentUpdater::new(options.agent_update_poll),
             frontends: RwLock::new(Vec::new()),
             mcp: Default::default(),
             library: crate::library::Library::open(data_dir.join("mcp.json"), options.secrets)?,
@@ -260,12 +268,23 @@ impl Harness {
     /// later calls wait for the first and return.
     pub async fn shutdown(&self) {
         self.shared.closing.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.shared.updates.wake();
         self.shut_down.get_or_init(|| self.shutdown_once()).await;
     }
 
     /// How many Sessions have a Turn in flight now (working, or waiting on the user mid-Turn).
     pub fn busy_sessions(&self) -> usize {
         self.sessions.read().values().filter(|s| s.agent_slot().status() != SessionStatus::Idle).count()
+    }
+
+    /// How many unarchived Sessions of Agent `agent_id` have a Turn in flight now.
+    pub(crate) fn working_sessions(&self, agent_id: &str) -> u32 {
+        let working = self.sessions.read().values().filter(|s| s.meta().agent.id == agent_id && s.agent_slot().status() != SessionStatus::Idle).count();
+        u32::try_from(working).unwrap_or(u32::MAX)
+    }
+
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.shared
     }
 
     /// The most `shutdown` takes.
@@ -327,7 +346,14 @@ impl Harness {
             | Command::AddCustomAgent { .. }
             | Command::RemoveAgent { .. }
             | Command::RollbackAgent { .. }
-            | Command::HoldAgentVersion { .. } => Some(AppEvent::AgentsChanged),
+            | Command::HoldAgentVersion { .. }
+            | Command::SetAgentOptions { .. }
+            | Command::SetAgentEnv { .. }
+            | Command::RestartAgentProcesses { .. }
+            | Command::SaveAgentAccount { .. }
+            | Command::RemoveAgentAccount { .. }
+            | Command::SetDefaultAgentAccount { .. }
+            | Command::SetAccountRules { .. } => Some(AppEvent::AgentsChanged),
             Command::ShareArtifact { .. }
             | Command::ShareMarkdown { .. }
             | Command::AttachSharedArtifact { .. }
@@ -415,18 +441,35 @@ impl Harness {
             Command::InstallAgent { registry_id, allow_unverified } => self.cmd_install_agent(registry_id, allow_unverified).await,
             Command::RollbackAgent { agent_id } => self.cmd_rollback_agent(agent_id).await,
             Command::HoldAgentVersion { agent_id, hold } => self.cmd_hold_agent_version(agent_id, hold),
+            Command::GetAgentUpdates => self.cmd_get_agent_updates(),
+            Command::CheckAgentUpdates => self.cmd_check_agent_updates().await,
+            Command::UpdateAgents { agent_ids, now } => self.cmd_update_agents(agent_ids, now),
+            Command::DismissAgentUpdates { agent_ids } => self.cmd_dismiss_agent_updates(agent_ids),
+            Command::SkipAgentVersion { agent_id, version, skip } => self.cmd_skip_agent_version(agent_id, version, skip),
+            Command::SetAgentUpdatePrefs { prefs } => self.cmd_set_agent_update_prefs(prefs),
+            Command::GetAgentSettings { agent_id } => self.cmd_get_agent_settings(agent_id).await,
+            Command::SetAgentOptions { agent_id, values } => self.cmd_set_agent_options(agent_id, values).await,
+            Command::SetAgentEnv { agent_id, env, secrets } => self.cmd_set_agent_env(agent_id, env, secrets).await,
+            Command::ListAgentProcesses { agent_id } => self.cmd_list_agent_processes(agent_id).await,
+            Command::RestartAgentProcesses { session_ids } => self.cmd_restart_agent_processes(session_ids).await,
+            Command::ListAgentAccounts => self.cmd_list_agent_accounts().await,
+            Command::SaveAgentAccount { agent_id, account } => self.cmd_save_agent_account(agent_id, account).await,
+            Command::RemoveAgentAccount { agent_id, account_id } => self.cmd_remove_agent_account(agent_id, account_id).await,
+            Command::SetDefaultAgentAccount { agent_id, account_id } => self.cmd_set_default_agent_account(agent_id, account_id).await,
+            Command::SetAccountRules { agent_id, rules } => self.cmd_set_account_rules(agent_id, rules).await,
+            Command::ResolveAgentAccount { agent_id, folder } => self.cmd_resolve_agent_account(agent_id, folder),
             Command::AddCustomAgent { name, command, args, env } => self.cmd_add_custom_agent(name, command, args, env),
             Command::RemoveAgent { agent_id } => self.cmd_remove_agent(agent_id),
             Command::Authenticate { session_id, method_id } => self.cmd_authenticate(session_id, method_id).await,
             Command::OpenAuthTerminal { session_id, method_id } => self.cmd_open_auth_terminal(session_id, method_id).await,
-            Command::AuthInTerminal { session_id, thread_id, method_id } => self.cmd_auth_in_terminal(session_id, thread_id, method_id),
+            Command::AuthInTerminal { session_id, thread_id, method_id } => self.cmd_auth_in_terminal(session_id, thread_id, method_id).await,
             Command::ListFrontends => self.cmd_list_frontends(),
             Command::ListSessions => self.cmd_list_sessions(),
-            Command::CreateSession { folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task } => {
-                self.cmd_create_session(folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task).await
+            Command::CreateSession { folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task, account_id } => {
+                self.cmd_create_session(folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, task, account_id).await
             }
-            Command::CreateQuickSession { agent_id, frontend_id, title, mcp_servers } => {
-                self.cmd_create_quick_session(agent_id, frontend_id, title, mcp_servers).await
+            Command::CreateQuickSession { agent_id, frontend_id, title, mcp_servers, account_id } => {
+                self.cmd_create_quick_session(agent_id, frontend_id, title, mcp_servers, account_id).await
             }
             Command::Prompt { session_id, thread_id, text, attachments, comment_ids } => {
                 self.cmd_prompt(session_id, thread_id, text, attachments, comment_ids).await
@@ -447,8 +490,9 @@ impl Harness {
             Command::ListMcpServers => self.cmd_list_mcp_servers().await,
             Command::SaveMcpServer { server, secrets } => self.cmd_save_mcp_server(server, secrets).await,
             Command::RemoveMcpServer { server_id } => self.cmd_remove_mcp_server(server_id).await,
-            Command::FrontendRead { session_id, path } => self.cmd_frontend_read(session_id, path),
+            Command::FrontendRead { session_id, path } => self.cmd_frontend_read(session_id, path).await,
             Command::PanelSourceRead { session_id, name } => self.cmd_panel_source_read(session_id, name).await,
+            Command::PanelSourceWrite { session_id, name, content, base_hash } => self.cmd_panel_source_write(session_id, name, content, base_hash).await,
             Command::GetAppSetting { key } => self.cmd_get_app_setting(key),
             Command::SetAppSetting { key, value } => self.cmd_set_app_setting(key, value),
             Command::FetchJson { url } => self.cmd_fetch_json(url).await,
@@ -471,12 +515,15 @@ impl Harness {
             Command::GetState { session_id } => self.cmd_get_state(session_id),
             Command::PatchState { session_id, ops } => self.cmd_patch_state(session_id, ops),
             Command::ReportFrontendError { session_id, tool, item, message } => self.cmd_report_frontend_error(session_id, tool, item, message),
+            Command::ClaimFrontendRequest { session_id, request_id } => self.cmd_claim_frontend_request(session_id, request_id),
             Command::AnswerFrontendRequest { session_id, request_id, answer } => self.cmd_answer_frontend_request(session_id, request_id, answer),
             Command::FrontendReadImage { session_id, path } => self.cmd_frontend_read_image(session_id, path),
             Command::EditPanel { session_id, item_id, title, icon } => self.cmd_edit_panel(session_id, item_id, title, icon),
             Command::DeletePanel { session_id, item_id } => self.cmd_delete_panel(session_id, item_id).await,
-            Command::FrontendWrite { session_id, path, content } => self.cmd_frontend_write(session_id, path, content),
+            Command::FrontendWrite { session_id, path, content, base_hash } => self.cmd_frontend_write(session_id, path, content, base_hash).await,
             Command::FrontendList { session_id, dir } => self.cmd_frontend_list(session_id, dir),
+            Command::FrontendAddFiles { session_id, dir, files } => self.cmd_frontend_add_files(session_id, dir, files).await,
+            Command::FrontendOpenFile { session_id, path } => self.cmd_frontend_open_file(session_id, path).await,
             Command::ListBranches { folder } => self.cmd_list_branches(folder).await,
             Command::FolderGitDiff { folder, from, to } => self.cmd_folder_git_diff(folder, from, to).await,
             Command::FolderGitLog { folder } => self.cmd_folder_git_log(folder).await,

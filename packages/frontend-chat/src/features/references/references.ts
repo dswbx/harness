@@ -13,8 +13,14 @@ import {
    repoName,
    sameRepo,
 } from "@harness/api";
-import type { Item } from "../../state/reducer";
-import { type FileRef, fileRefKey, lineLabel, linkFileRef, parseFileRef } from "../files/fileRefs";
+import {
+   type FileRef,
+   fileRefKey,
+   lineLabel,
+   linkFileRef,
+   parseFileRef,
+} from "@harness/frontend-kit/files";
+import type { Item } from "@harness/frontend-kit/state";
 
 /** One place a Reference is named: `hit` in its message, with the text around it. */
 export type Mention = {

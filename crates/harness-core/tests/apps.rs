@@ -50,6 +50,7 @@ async fn session(h: &Harness, folder: &Path) -> String {
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     };
     match h.execute(cmd).await.unwrap() {
         CommandResult::SessionCreated { session_id } => session_id,

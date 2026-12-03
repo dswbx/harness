@@ -44,7 +44,7 @@ function subscribeTo(api: SessionApi, cb: () => void) {
 const none = () => () => {};
 
 /**
- * The Session's Review Comments for views that have no `ChatState` (the diff and Files panels, and their
+ * The Session's Review Comments for views that have no `ThreadState` (the diff and Files panels, and their
  * pop-out windows). No Session (a Folder Diff): none.
  */
 export function useLineComments(api: SessionApi | undefined): readonly LineCommentState[] {

@@ -4,10 +4,12 @@ import { Badge, Button, cn, Spinner, Tooltip } from "@harness/ui";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { AgentIcon } from "./AgentIcon";
 import { heading } from "./heading";
+import { filterRegistry } from "./status";
 
 /** The ACP Registry: what can be installed. */
 export function RegistryList({
    registry,
+   filter = "",
    installing,
    errors,
    refreshing,
@@ -15,12 +17,15 @@ export function RegistryList({
    install,
 }: {
    registry: RegistryAgent[];
+   /** Shows only entries matching every word (name, id or description). */
+   filter?: string;
    installing: Set<string>;
    errors: Record<string, string>;
    refreshing: boolean;
    refresh: () => Promise<void>;
    install: (id: string, allowUnverified?: boolean) => Promise<void>;
 }) {
+   const shown = filterRegistry(registry, filter);
    return (
       <section className="grid gap-2">
          <div className="flex items-center gap-2">
@@ -39,10 +44,12 @@ export function RegistryList({
             </Tooltip>
          </div>
          <ul className="divide-y rounded-md border">
-            {registry.length === 0 && (
-               <li className="p-3 text-xs text-muted-foreground">No Agents in the registry.</li>
+            {shown.length === 0 && (
+               <li className="p-3 text-xs text-muted-foreground">
+                  {registry.length === 0 ? "No Agents in the registry." : "No Agents match."}
+               </li>
             )}
-            {registry.map((r) => {
+            {shown.map((r) => {
                const unavailable = !r.install_method;
                const busy = installing.has(r.id);
                return (

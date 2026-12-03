@@ -12,6 +12,16 @@ export function sideWidths(l: Layout): { left: number; right: number } {
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
+/** `r` shrunk by `by` px on every side (islands layout), never below 0 wide or high. */
+export function insetRect(r: Rect, by: number, w: number, h: number): Rect {
+   // Only sides inside the w×h dock: a side on the dock's edge stays put (no gap to the window edge).
+   const l = r.x > 0.5 ? by : 0;
+   const t = r.y > 0.5 ? by : 0;
+   const ri = r.x + r.w < w - 0.5 ? by : 0;
+   const b = r.y + r.h < h - 0.5 ? by : 0;
+   return { x: r.x + l, y: r.y + t, w: Math.max(0, r.w - l - ri), h: Math.max(0, r.h - t - b) };
+}
+
 export const MIN_CHAT = 360;
 const MIN_LEFT = 180;
 const MIN_RIGHT = 220;

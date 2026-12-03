@@ -1,9 +1,9 @@
 import type { Event, EventKind } from "@harness/api";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { initialState } from "@harness/frontend-kit/state";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { initialState } from "../../state/reducer";
-import { Markdown } from "../markdown/Markdown";
 import { reduce } from "./chatReducer";
 import { checkSourceTree, RenderUi } from "./RenderUi";
 import { Env, type UiEnv } from "./runtime";

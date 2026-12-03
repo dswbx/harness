@@ -1,4 +1,5 @@
 import type {
+   AddedFile,
    AppInfo,
    AppLogLine,
    AttachmentInput,
@@ -147,8 +148,6 @@ export interface SessionApi {
    branchPr(
       refresh?: boolean,
    ): Promise<{ repo: RepoId | null; pr: PrInfo | null; base: string | null }>;
-   /** Reads a file of this Session's Frontend state (`frontend/` in the Session Directory). */
-   frontendRead(path: string): Promise<string>;
    /**
     * A file-backed panel's source (ADR 0023): `name` relative to the Session's `panels/` folder.
     * `hash` (sha256 of `content`) changes only when the content does; `mtime_ms`: when the file was
@@ -157,6 +156,12 @@ export interface SessionApi {
    panelSourceRead(
       name: string,
    ): Promise<{ content: string; hash: string; mtime_ms: number; path: string }>;
+   /**
+    * Writes a panel source file as the user (a canvas note) and returns its new hash. `baseHash`: the
+    * `hash` the caller loaded (`""`: the file must not exist); refused (`conflict`) when the file
+    * changed since. Without it the write always wins.
+    */
+   panelSourceWrite(name: string, content: string, baseHash?: string | null): Promise<string>;
    /** Calls back with the name of each panel source file that changed (once per burst of writes). */
    panelSourceChanged(onChange: (name: string) => void): Promise<Unsubscribe>;
    /** Opens the Session's folder, or `path` in it at `line`, in the user's editor (Settings). */
@@ -204,13 +209,44 @@ export interface SessionApi {
    editPanel(itemId: string, title: string | null, icon: string | null): Promise<void>;
    /** Deletes a `render_ui` panel and its file in `panels/` (`DeletePanel`). Not for a Shared Artifact (use `detachShared`). */
    deletePanel(itemId: string): Promise<void>;
-   /** Answers a `FrontendRequest` AppEvent. The first answer wins; later ones do nothing. */
+   /**
+    * Takes on a `FrontendRequest` AppEvent before running its handler: true for the first window
+    * only, and only that window answers (a `canvas_edit` applies once). False when the request is
+    * unknown (answered or timed out).
+    */
+   claimFrontendRequest(requestId: string): Promise<boolean>;
+   /** Answers a `FrontendRequest` AppEvent the window claimed. The first answer wins; later ones do nothing. */
    answerFrontendRequest(requestId: string, answer: FrontendAnswer): Promise<void>;
    /** An image in `frontend/` as base64, e.g. a Frontend Tool call's copied image. */
    frontendReadImage(path: string): Promise<{ mime: string; data: string }>;
-   frontendWrite(path: string, content: string): Promise<void>;
+   /**
+    * Writes a file of `frontend/` and returns its new hash. `baseHash`: the `hash` the caller loaded
+    * (`""` when the file was missing); refused (`conflict`) when the file changed since. Without it
+    * the write always wins.
+    */
+   frontendWrite(path: string, content: string, baseHash?: string | null): Promise<string>;
+   /**
+    * A file of this Session's Frontend state (`frontend/` in the Session Directory) with its hash
+    * (sha256): `content` null and `hash` `""` when it does not exist; `path`: the file, absolute.
+    * Starts the watch that sends `frontendFileChanged`.
+    */
+   frontendRead(path: string): Promise<{ content: string | null; hash: string; path: string }>;
+   /**
+    * Calls back with the path (relative to `frontend/`) of each file that changed, once per burst of
+    * writes, the app's own writes included: compare hashes to skip those. Needs a `frontendRead` first.
+    * Not while the Session is archived: the unarchive starts the watch again.
+    */
+   frontendFileChanged(onChange: (path: string) => void): Promise<Unsubscribe>;
    /** Files under `dir` (recursive, relative to `frontend/`). */
    frontendList(dir?: string): Promise<string[]>;
+   /**
+    * Copies files into `frontend/<dir>/` (e.g. the canvas's drops: `dir` "canvas/files"; not `tools`
+    * or `files`, the core's). Never overwrites: a clashing name gets a suffix. Images up to 20 MB,
+    * other files up to 100 MB; one refused file refuses all. One `AddedFile` per input, in order.
+    */
+   frontendAddFiles(dir: string, files: AttachmentInput[]): Promise<AddedFile[]>;
+   /** Opens a file `frontendAddFiles` added (`path` relative to `frontend/`) in its default app. */
+   frontendOpenFile(path: string): Promise<void>;
    /** For an AuthRequired method of kind "agent": the Agent runs its own sign-in (often a browser). */
    authenticate(methodId: string): Promise<void>;
    /** For an AuthRequired method of kind "terminal": opens Terminal.app running the Agent's login (the fallback to `authInTerminal`). */

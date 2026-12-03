@@ -26,15 +26,25 @@ pub enum AppEvent {
     TurnFinished { session_id: SessionId, thread_id: ThreadId, title: String, stop_reason: String, main: bool },
     /// Agents were installed, updated or removed.
     AgentsChanged,
+    /// Agent updates changed: a check ran, an update moved on, or a choice was saved. `announce`
+    /// is set once per check that found new updates the user did not hold, skip or put off
+    /// ("Later"): how to tell the user (the preference at that time).
+    AgentUpdatesChanged { updates: AgentUpdates, announce: Option<UpdateNotify> },
     /// A Session's Terminal tabs opened, closed, or a shell started or ended: re-list them.
     /// Titles and `busy` change silently: poll while a Terminal is shown.
     TerminalsChanged { session_id: SessionId },
     /// The Agent called a Frontend Tool that `replies`: a window answers with `AnswerFrontendRequest`.
     /// `last_seq` is the newest Session Log event at request time, so a UI can replay the log up to
-    /// it. Live only and not logged: Views still render only from the Session Log.
+    /// it. `thread_id`: the Thread whose Agent called the tool. `turn_id`: that Thread's running Turn
+    /// (null when none runs), e.g. one undo step and receipt per Turn on the canvas. `frontend_id`:
+    /// the Session's Frontend, whose `Request` answers. Live only and not logged: Views still render
+    /// only from the Session Log.
     FrontendRequest {
         session_id: SessionId,
         request_id: String,
+        thread_id: ThreadId,
+        turn_id: Option<TurnId>,
+        frontend_id: String,
         tool: String,
         #[specta(type = specta_typescript::Unknown)]
         input: Json,
@@ -48,6 +58,11 @@ pub enum AppEvent {
     /// A file in the Session's `panels/` folder changed (ADR 0023): windows showing a panel with
     /// this `source` re-read it. Sent once per burst of writes; live only and not logged.
     PanelSourceChanged { session_id: SessionId, name: String },
+    /// A file in the Session's `frontend/` folder changed (`path` relative to it), by the app or
+    /// from outside: windows that show it re-read it and compare hashes. Sent once per burst of
+    /// writes, after a Frontend read a file with `FrontendRead`. Not while the Session is archived (the
+    /// unarchive starts the watch again). Live only and not logged.
+    FrontendFileChanged { session_id: SessionId, path: String },
     /// A Shared Artifact's content, state or meta changed (ADR 0024): Views showing it re-read it.
     /// Live only, not logged.
     SharedArtifactChanged { id: String },

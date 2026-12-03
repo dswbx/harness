@@ -1,0 +1,62 @@
+import { ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "@harness/ui";
+import { Fragment, type MouseEvent as ReactMouseEvent } from "react";
+import type { Board } from "../board/board";
+import { ownerOf } from "../board/flow";
+import { useUi } from "../board/uiState";
+import { ELEMENT_MENU } from "./menu";
+
+/** The menu for the selected elements (the board selects what was right-clicked first). */
+export function ElementMenu({ board }: { board: Board }) {
+   // Entries depend on the selection.
+   useUi(board.ui, (s) => s.selection);
+   const entries = ELEMENT_MENU.filter((e) => e.when?.(board) ?? true);
+   const groups = [...new Set(entries.map((e) => e.group))];
+   return (
+      <ContextMenuContent
+         className="min-w-48"
+         // "Side chat here" opened a composer that took the focus: the menu must not take it back.
+         onCloseAutoFocus={(e) => {
+            if (board.ui.get().side) e.preventDefault();
+         }}
+      >
+         {groups.map((g, i) => (
+            <Fragment key={g}>
+               {i > 0 && <ContextMenuSeparator />}
+               {entries
+                  .filter((e) => e.group === g)
+                  .map((e) => (
+                     <ContextMenuItem
+                        key={e.id}
+                        onSelect={() => e.run(board)}
+                        className={
+                           e.destructive ? "text-destructive focus:text-destructive" : undefined
+                        }
+                     >
+                        <e.icon />
+                        {e.label}
+                        {e.shortcut && (
+                           <span className="ml-auto pl-4 text-xs text-muted-foreground">
+                              {e.shortcut}
+                           </span>
+                        )}
+                     </ContextMenuItem>
+                  ))}
+            </Fragment>
+         ))}
+      </ContextMenuContent>
+   );
+}
+
+/** The board's `contextmenu` handler: right-click on an element selects it (unless it is in the selection). */
+export function onBoardContextMenu(board: Board, e: ReactMouseEvent) {
+   const t = e.target as Element;
+   const hit = t.closest?.(".react-flow__node, .react-flow__edge, [data-element]");
+   const raw = hit?.getAttribute("data-id") ?? hit?.getAttribute("data-element");
+   const id = raw ? ownerOf(raw) : null;
+   if (!id || !board.find(id) || board.ui.get().editing) {
+      // No menu on empty canvas or while editing.
+      e.preventDefault();
+      return;
+   }
+   if (!board.ui.get().selection.includes(id)) board.select([id]);
+}

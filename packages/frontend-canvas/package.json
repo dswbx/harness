@@ -1,0 +1,28 @@
+{
+   "name": "@harness/frontend-canvas",
+   "version": "0.1.0",
+   "private": true,
+   "type": "module",
+   "exports": {
+      ".": "./src/index.ts"
+   },
+   "scripts": {
+      "typecheck": "tsc -p ."
+   },
+   "dependencies": {
+      "@harness/api": "workspace:*",
+      "@harness/frontend-kit": "workspace:*",
+      "@harness/ui": "workspace:*",
+      "@xyflow/react": "13.0.3",
+      "jsonv-ts": "^0.11.1",
+      "lucide-react": "^1.0.0"
+   },
+   "peerDependencies": {
+      "react": "^19"
+   },
+   "devDependencies": {
+      "@types/react": "^19",
+      "react": "^19",
+      "vite": "^8"
+   }
+}

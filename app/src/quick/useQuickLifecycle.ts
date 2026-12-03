@@ -1,5 +1,18 @@
-import type { AgentInfo, AgentSwitch, HarnessClient, SessionSummary } from "@harness/api";
+import type {
+   AgentAccountsInfo,
+   AgentInfo,
+   AgentSwitch,
+   HarnessClient,
+   SessionSummary,
+} from "@harness/api";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+   type AgentChoice,
+   choiceRows,
+   currentKey,
+   parseChoice,
+   switchEntries,
+} from "../composer/agentChoices";
 import { discardEmpty } from "../sessions/forgetGone";
 import { startQuickSession } from "./startSession";
 
@@ -32,15 +45,15 @@ export function useQuickLifecycle({
    const current = sessions.find((s) => s.id === selected);
    const draft = current?.quick && current.unused ? current : undefined;
 
-   /** Creates a Quick Session (with `agentId`, else by the policy), selects it and refreshes. */
-   const start = async (agentId?: string) => {
+   /** Creates a Quick Session (with `pick`, else by the policy), selects it and refreshes. */
+   const start = async (pick?: AgentChoice) => {
       try {
-         const started = await startQuickSession(client, { sessions, agentId });
+         const started = await startQuickSession(client, { sessions, pick });
          // No Agent yet: the Composer offers to open the Agents settings.
          if (!started) return setComposer(true);
          setSelected(started.id);
          // A picked Agent: start it now, so its models show in the menu.
-         if (agentId)
+         if (pick)
             client
                .sessionApi(started.id)
                .warmUp()
@@ -57,13 +70,21 @@ export function useQuickLifecycle({
    };
 
    const [agents, setAgents] = useState<AgentInfo[]>([]);
+   const [accounts, setAccounts] = useState<AgentAccountsInfo[]>([]);
    const hasDraft = !!draft;
    // biome-ignore lint/correctness/useExhaustiveDependencies: agentsVersion reloads the list
    useEffect(() => {
       if (!hasDraft) return;
       let stop = false;
-      client.listAgents().then(
-         (a) => !stop && setAgents(a),
+      Promise.all([
+         client.listAgents(),
+         client.listAgentAccounts().catch((): AgentAccountsInfo[] => []),
+      ]).then(
+         ([a, acc]) => {
+            if (stop) return;
+            setAgents(a);
+            setAccounts(acc);
+         },
          () => {},
       );
       return () => {
@@ -75,20 +96,19 @@ export function useQuickLifecycle({
    const startRef = useRef(start);
    startRef.current = start;
    const draftAgent = draft?.agent_id;
-   const agentSwitch = useMemo<AgentSwitch | undefined>(
-      () =>
-         draftAgent && agents.length > 0
-            ? {
-                 agents: agents.map((a) => ({ id: a.id, name: a.name })),
-                 current: draftAgent,
-                 // Leaving the old draft discards it (below).
-                 onPick: (id) => {
-                    if (id !== draftAgent) void startRef.current(id);
-                 },
-              }
-            : undefined,
-      [draftAgent, agents],
-   );
+   const draftAccount = draft?.account_id ?? null;
+   const agentSwitch = useMemo<AgentSwitch | undefined>(() => {
+      if (!draftAgent || agents.length === 0) return undefined;
+      const current = currentKey(accounts, draftAgent, draftAccount);
+      return {
+         agents: switchEntries(choiceRows(agents, accounts)),
+         current,
+         // Leaving the old draft discards it (below).
+         onPick: (key) => {
+            if (key !== current) void startRef.current(parseChoice(key));
+         },
+      };
+   }, [draftAgent, draftAccount, agents, accounts]);
 
    // Leaving a Quick Session: the core removes it if it is still unused.
    const leaving = useRef(selected);

@@ -1,4 +1,4 @@
-import type { Frontend, FrontendToggle } from "@harness/api";
+import type { Frontend, FrontendRequest, FrontendToggle } from "@harness/api";
 import { registry } from "./registry";
 
 const all = (): Frontend[] => Object.values(registry);
@@ -21,3 +21,13 @@ export const markdownEditor = () => all().find((fe) => fe.MarkdownEditor)?.Markd
 /** The preference switches the Frontends offer for an Appearance `group`. */
 export const frontendToggles = (group: FrontendToggle["group"]): FrontendToggle[] =>
    all().flatMap((fe) => fe.toggles?.filter((t) => t.group === group) ?? []);
+
+/**
+ * The `Request` that answers a Frontend Tool call: the one of the Session's own Frontend, when it declares the
+ * tool with `replies`. None otherwise (another Frontend never answers for it).
+ */
+export function requestView(request: Pick<FrontendRequest, "frontend_id" | "tool">) {
+   const fe = registry[request.frontend_id];
+   const declared = fe?.manifest.frontend_tools?.some((t) => t.name === request.tool && t.replies);
+   return declared ? fe?.Request : undefined;
+}

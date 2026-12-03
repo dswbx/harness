@@ -33,6 +33,7 @@ exports[`golden Session Logs > apps.jsonl reduces to the committed chat state 1`
       "id": "e2",
       "text": "Build a small todo app and show it",
       "ts": 1790000020274,
+      "turnId": "turn-1",
       "type": "user",
     },
   ],
@@ -783,6 +784,7 @@ exports[`golden Session Logs > codex-basic.jsonl reduces to the committed chat s
       "id": "e7",
       "text": "Create hello.txt containing 'hi' using a shell command, then reply with one short sentence. Use a task list.",
       "ts": 1793013875615,
+      "turnId": "01a177f4-839f-724b-9e91-1970c5dcf391",
       "type": "user",
     },
     {
@@ -951,6 +953,7 @@ exports[`golden Session Logs > inline-threads.jsonl reduces to the committed cha
       "id": "e3",
       "text": "Explain the retry loop in fetch.rs",
       "ts": 1790000020411,
+      "turnId": "turn-1",
       "type": "user",
     },
     {
@@ -1067,6 +1070,7 @@ exports[`golden Session Logs > inline-threads.jsonl reduces to the committed cha
 
 Is there a cap on the wait?",
           "ts": 1790000021233,
+          "turnId": "turn-a1",
           "type": "user",
         },
         {
@@ -1191,6 +1195,7 @@ exports[`golden Session Logs > many-kinds.jsonl reduces to the committed chat st
       "id": "e10",
       "text": "Add a greeting to main.rs",
       "ts": 1790000001507,
+      "turnId": "turn-1",
       "type": "user",
     },
     {
@@ -1346,6 +1351,7 @@ exports[`golden Session Logs > many-kinds.jsonl reduces to the committed chat st
       "id": "e37",
       "text": "Now run the tests",
       "ts": 1790000005206,
+      "turnId": "turn-2",
       "type": "user",
     },
     {
@@ -1530,6 +1536,7 @@ exports[`golden Session Logs > many-kinds.jsonl reduces to the committed chat st
           "id": "e34",
           "text": "btw, what does println do?",
           "ts": 1790000004795,
+          "turnId": "turn-s1",
           "type": "user",
         },
         {
@@ -1621,6 +1628,7 @@ exports[`golden Session Logs > recent-fields.jsonl reduces to the committed chat
       "id": "e4",
       "text": "Review the change, run the tests in the background and commit",
       "ts": 1790000010548,
+      "turnId": "turn-1",
       "type": "user",
     },
     {
@@ -1913,6 +1921,7 @@ exports[`golden Session Logs > recent-fields.jsonl reduces to the committed chat
       "id": "e27",
       "text": "Sub Session "Review" ended: end_turn.",
       "ts": 1790000013699,
+      "turnId": "turn-2",
       "type": "user",
     },
     {
@@ -1935,6 +1944,7 @@ exports[`golden Session Logs > recent-fields.jsonl reduces to the committed chat
       "id": "e30",
       "text": "Spawned from the parent",
       "ts": 1790000014110,
+      "turnId": "turn-3",
       "type": "user",
     },
     {
@@ -2029,6 +2039,7 @@ exports[`golden Session Logs > shared-artifacts.jsonl reduces to the committed c
       "id": "e2",
       "text": "Make the release checklist shared",
       "ts": 1790000000274,
+      "turnId": "turn-1",
       "type": "user",
     },
     {

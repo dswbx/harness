@@ -1,11 +1,18 @@
 import type {
+   AccountRule,
+   AgentAccount,
+   AgentAccountsInfo,
    AgentInfo,
+   AgentProcessInfo,
+   AgentSettingsInfo,
+   AgentUpdates,
    AppEvent,
    AppSettingKey,
    AttachmentInput,
    Branches,
    BranchPrefix,
    Editor,
+   EnvVar,
    FrontendManifest,
    InstructionsEntry,
    InstructionsScope,
@@ -25,6 +32,7 @@ import type {
    TaskStart,
    TaskSummary,
    TranscriptSize,
+   UpdatePrefs,
 } from "../generated";
 import type { Transport, Unsubscribe } from "../transport/transport";
 import {
@@ -116,6 +124,171 @@ export class HarnessClient {
          "AgentInstalled",
       );
       return r.agent;
+   }
+   /** What is known about Agent updates, from the cached ACP Registry. */
+   async getAgentUpdates(): Promise<AgentUpdates> {
+      return (await expectResult(this.transport, { type: "GetAgentUpdates" }, "AgentUpdates"))
+         .updates;
+   }
+   /** Refreshes the ACP Registry and compares it with the installed Agents now (also emits `AgentUpdatesChanged`). */
+   async checkAgentUpdates(): Promise<AgentUpdates> {
+      return (await expectResult(this.transport, { type: "CheckAgentUpdates" }, "AgentUpdates"))
+         .updates;
+   }
+   /**
+    * Queues updates of these Agents, one at a time. Each waits while a Session of that Agent works,
+    * unless `now` (also for one already waiting). Progress comes as `AgentUpdatesChanged`.
+    */
+   async updateAgents(agentIds: string[], now = false): Promise<AgentUpdates> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "UpdateAgents", agent_ids: agentIds, now },
+            "AgentUpdates",
+         )
+      ).updates;
+   }
+   /** "Later": no toast or dot for these Agents' current updates until a newer version. */
+   async dismissAgentUpdates(agentIds: string[]): Promise<AgentUpdates> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "DismissAgentUpdates", agent_ids: agentIds },
+            "AgentUpdates",
+         )
+      ).updates;
+   }
+   /** Skips a version of an Agent (never offered or installed on its own), or unskips it. */
+   async skipAgentVersion(agentId: string, version: string, skip: boolean): Promise<AgentUpdates> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SkipAgentVersion", agent_id: agentId, version, skip },
+            "AgentUpdates",
+         )
+      ).updates;
+   }
+   /** How often to check, how to announce and what installs on its own. */
+   async setAgentUpdatePrefs(prefs: UpdatePrefs): Promise<AgentUpdates> {
+      return (
+         await expectResult(this.transport, { type: "SetAgentUpdatePrefs", prefs }, "AgentUpdates")
+      ).updates;
+   }
+   /** An Agent's option catalog and values, its env rows (secrets without values) and running processes. */
+   async getAgentSettings(agentId: string): Promise<AgentSettingsInfo> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "GetAgentSettings", agent_id: agentId },
+            "AgentSettings",
+         )
+      ).settings;
+   }
+   /** Sets catalog options; `null` goes back to the Agent's default. New Agent processes use them. */
+   async setAgentOptions(
+      agentId: string,
+      values: Record<string, string | null>,
+   ): Promise<AgentSettingsInfo> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SetAgentOptions", agent_id: agentId, values },
+            "AgentSettings",
+         )
+      ).settings;
+   }
+   /**
+    * Replaces an Agent's env rows. `secrets` holds new values of secret rows, keyed
+    * `"<account id or *>/<NAME>"`; they go to the Keychain. A secret row without one keeps its value.
+    */
+   async setAgentEnv(
+      agentId: string,
+      env: EnvVar[],
+      secrets: Record<string, string> = {},
+   ): Promise<AgentSettingsInfo> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SetAgentEnv", agent_id: agentId, env, secrets },
+            "AgentSettings",
+         )
+      ).settings;
+   }
+   /** Running Agent processes, of one Agent or all; `stale` ones run an older version or settings. */
+   async listAgentProcesses(agentId?: string): Promise<AgentProcessInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "ListAgentProcesses", agent_id: agentId ?? null },
+            "AgentProcesses",
+         )
+      ).processes;
+   }
+   /** Restarts the idle Agent processes of these Sessions; working ones are skipped. */
+   async restartAgentProcesses(
+      sessionIds: string[],
+   ): Promise<{ restarted: string[]; skipped: string[] }> {
+      const r = await expectResult(
+         this.transport,
+         { type: "RestartAgentProcesses", session_ids: sessionIds },
+         "AgentsRestarted",
+      );
+      return { restarted: r.restarted, skipped: r.skipped };
+   }
+   /** Every installed Agent's accounts (never empty: the implicit `default`) and Folder Rules. */
+   async listAgentAccounts(): Promise<AgentAccountsInfo[]> {
+      return (await expectResult(this.transport, { type: "ListAgentAccounts" }, "AgentAccounts"))
+         .agents;
+   }
+   /** Adds (empty `id`) or changes an Agent Account. */
+   async saveAgentAccount(agentId: string, account: AgentAccount): Promise<AgentAccountsInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SaveAgentAccount", agent_id: agentId, account },
+            "AgentAccounts",
+         )
+      ).agents;
+   }
+   /** Refused while unarchived Sessions use it. */
+   async removeAgentAccount(agentId: string, accountId: string): Promise<AgentAccountsInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "RemoveAgentAccount", agent_id: agentId, account_id: accountId },
+            "AgentAccounts",
+         )
+      ).agents;
+   }
+   /** The account picked when no Folder Rule matches. */
+   async setDefaultAgentAccount(agentId: string, accountId: string): Promise<AgentAccountsInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SetDefaultAgentAccount", agent_id: agentId, account_id: accountId },
+            "AgentAccounts",
+         )
+      ).agents;
+   }
+   /** Replaces an Agent's Folder Rules; the first match wins. */
+   async setAccountRules(agentId: string, rules: AccountRule[]): Promise<AgentAccountsInfo[]> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "SetAccountRules", agent_id: agentId, rules },
+            "AgentAccounts",
+         )
+      ).agents;
+   }
+   /** The account a new Session of `agentId` in `folder` gets (first matching rule, else the default). */
+   async resolveAgentAccount(agentId: string, folder?: string | null): Promise<string> {
+      return (
+         await expectResult(
+            this.transport,
+            { type: "ResolveAgentAccount", agent_id: agentId, folder: folder ?? null },
+            "Account",
+         )
+      ).account_id;
    }
    async addCustomAgent(args: {
       name: string;
@@ -217,6 +390,8 @@ export class HarnessClient {
       mcpServers?: string[];
       /** Start from this task: the core links the Session to it and seeds the first prompt (ADR 0028). */
       task?: TaskStart | null;
+      /** The Agent Account; null: the first Folder Rule matching `folder`, else the default. */
+      accountId?: string | null;
    }): Promise<string> {
       const r = await expectResult(
          this.transport,
@@ -232,6 +407,7 @@ export class HarnessClient {
             pr: args.pr ?? null,
             mcp_servers: args.mcpServers ?? [],
             task: args.task ?? null,
+            account_id: args.accountId ?? null,
          },
          "SessionCreated",
       );
@@ -243,6 +419,8 @@ export class HarnessClient {
       frontendId: string;
       title?: string | null;
       mcpServers?: string[];
+      /** The Agent Account; null: the quick default's when it names this Agent, else the default. */
+      accountId?: string | null;
    }): Promise<string> {
       const r = await expectResult(
          this.transport,
@@ -252,6 +430,7 @@ export class HarnessClient {
             frontend_id: args.frontendId,
             title: args.title || null,
             mcp_servers: args.mcpServers ?? [],
+            account_id: args.accountId ?? null,
          },
          "SessionCreated",
       );

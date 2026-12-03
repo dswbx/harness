@@ -18,7 +18,7 @@ use crate::api::{AttachmentInput, EventKind, ThreadId};
 use crate::session::Session;
 
 pub use jobs::JobWatchers;
-pub use permission::{OUTSIDE_FILE_KIND, authorize, authorize_at};
+pub use permission::{FRONTEND_TOOL_KIND, OUTSIDE_FILE_KIND, authorize, authorize_at};
 pub use process::{AgentSlot, TerminalAuth};
 pub(crate) use restore::set_initial_config;
 pub use restore::{continue_with_summary, set_config_option, set_mode, warm_up};
@@ -26,7 +26,7 @@ pub use restore::{continue_with_summary, set_config_option, set_mode, warm_up};
 #[cfg(test)]
 pub(crate) use normalize::normalize;
 use process::ensure_conn;
-pub(crate) use process::{launch_args, with_tail};
+pub(crate) use process::{Launch, LaunchStamp, launch, user_launch, with_tail};
 use restore::{ensure_agent_session, follow_main_config};
 
 /// Why a Thread's Agent Session is not available; see `ThreadReadOnly`.
@@ -205,7 +205,9 @@ fn report_auth_required(session: &Arc<Session>, thread: Option<&ThreadId>, messa
         })
         .collect();
     let agent_name = Some(session.meta().agent.name).filter(|n| !n.is_empty());
-    session.log().append_or_report(thread.cloned(), EventKind::AuthRequired { methods, message: message.to_owned(), agent_name });
+    // One card per Thread until answered: every failed start of the Agent lands here.
+    session.log().append_auth_required(thread.cloned(), EventKind::AuthRequired { methods, message: message.to_owned(), agent_name });
+    session.note_auth(crate::api::AccountAuth::NeedsSignIn);
     session.sync_log_detached();
 }
 

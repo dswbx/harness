@@ -54,6 +54,10 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    RemoveNoteImage: { type: "Note", note },
    ReadImageFile: { type: "Attachment", mime: "image/png", data: "eA==" },
    FrontendReadImage: { type: "Attachment", mime: "image/png", data: "eA==" },
+   FrontendRead: { type: "FrontendFile", content: null, hash: "", path: "/s/frontend/p" },
+   FrontendAddFiles: { type: "AddedFiles", files: [] },
+   FrontendWrite: { type: "FileHash", hash: "h" },
+   PanelSourceWrite: { type: "FileHash", hash: "h" },
    StartSideThread: { type: "ThreadStarted", thread_id: "t2", forked: false },
    ListSessions: { type: "Sessions", sessions: [] },
    GitStatus: { type: "GitStatus", status: { files: [] } as never },
@@ -65,7 +69,7 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    LookupPrs: { type: "PrLookup", prs: [] },
    SearchPrs: { type: "PrSearch", prs: [] },
    BranchPr: { type: "BranchPr", repo: null, pr: null, base: null },
-   FrontendRead: { type: "FileContent", content: "x" },
+   ClaimFrontendRequest: { type: "Claimed", claimed: true },
    PanelSourceRead: { type: "PanelSource", content: "c", hash: "h", path: "p", mtime_ms: 1 },
    GetEditor: { type: "Editor", editor: null },
    ListApps: { type: "Apps", apps: [] },
@@ -126,6 +130,7 @@ type Plain = Exclude<
    | "subscribe"
    | "readLogPage"
    | "panelSourceChanged"
+   | "frontendFileChanged"
    | "terminalsChanged"
    | "terminalAttach"
    | "appsChanged"
@@ -166,6 +171,7 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    branchPr: (a) => a.branchPr(),
    frontendRead: (a) => a.frontendRead("p"),
    panelSourceRead: (a) => a.panelSourceRead("n"),
+   panelSourceWrite: (a) => a.panelSourceWrite("n.md", "c", ""),
    openInEditor: (a) => a.openInEditor(),
    getEditor: (a) => a.getEditor(),
    exportPlan: (a) => a.exportPlan("n", "# m", true),
@@ -176,10 +182,13 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    getState: (a) => a.getState(),
    patchState: (a) => a.patchState([{ op: "remove", path: "/x" }]),
    reportFrontendError: (a) => a.reportFrontendError("t", "i", "m"),
+   claimFrontendRequest: (a) => a.claimFrontendRequest("r"),
    answerFrontendRequest: (a) => a.answerFrontendRequest("r", { text: "t" }),
    frontendReadImage: (a) => a.frontendReadImage("p"),
-   frontendWrite: (a) => a.frontendWrite("p", "c"),
+   frontendWrite: (a) => a.frontendWrite("p", "c", "h0"),
    frontendList: (a) => a.frontendList(),
+   frontendAddFiles: (a) => a.frontendAddFiles("canvas/files", []),
+   frontendOpenFile: (a) => a.frontendOpenFile("canvas/files/a.png"),
    authenticate: (a) => a.authenticate("m"),
    openAuthTerminal: (a) => a.openAuthTerminal("m"),
    authInTerminal: (a) => a.authInTerminal("m", "t"),
@@ -311,6 +320,37 @@ describe("HarnessClient wire shape", () => {
    });
 });
 
+describe("Agent update Commands", () => {
+   it("send these Commands and return the updates", async () => {
+      const updates = {
+         prefs: {},
+         checked_ms: null,
+         checking: false,
+         error: null,
+         updates: [],
+         skipped: {},
+      };
+      const { sent, transport } = recorder(() => ({ type: "AgentUpdates", updates }));
+      const c = new HarnessClient(transport);
+      expect(await c.getAgentUpdates()).toBe(updates);
+      await c.checkAgentUpdates();
+      await c.updateAgents(["a", "b"]);
+      await c.updateAgents(["a"], true);
+      await c.dismissAgentUpdates(["a"]);
+      await c.skipAgentVersion("a", "2.0.0", true);
+      await c.setAgentUpdatePrefs({ notify: "badge" });
+      expect(sent).toEqual([
+         { type: "GetAgentUpdates" },
+         { type: "CheckAgentUpdates" },
+         { type: "UpdateAgents", agent_ids: ["a", "b"], now: false },
+         { type: "UpdateAgents", agent_ids: ["a"], now: true },
+         { type: "DismissAgentUpdates", agent_ids: ["a"] },
+         { type: "SkipAgentVersion", agent_id: "a", version: "2.0.0", skip: true },
+         { type: "SetAgentUpdatePrefs", prefs: { notify: "badge" } },
+      ]);
+   });
+});
+
 describe("folderGit wire shape", () => {
    it("sends the Folder Commands with the Session's defaults", async () => {
       const { sent, transport } = recorder((cmd) => {
@@ -349,6 +389,7 @@ describe("unexpected results", () => {
       ["listPermissionRules", () => c.listPermissionRules()],
       ["listSharedArtifacts", () => c.listSharedArtifacts()],
       ["getAppSetting", () => c.getAppSetting("appearance")],
+      ["getAgentUpdates", () => c.getAgentUpdates()],
       ["getEditor", () => c.getEditor()],
       ["listBranches", () => c.listBranches("/f")],
       ["getWorktreeDir", () => c.getWorktreeDir()],

@@ -1,0 +1,143 @@
+import { type Static, s } from "jsonv-ts";
+
+// The Canvas Document, version 1 (plan `docs/plans/canvas-frontend.md`, section 4): the board's JSON file,
+// `frontend/canvas.json` in the Session Directory. Array order is z-order (last = on top). Positions and sizes
+// are canvas px. Objects may carry fields this version does not know: they are kept as they are.
+
+export const COLORS = [
+   "white",
+   "grey",
+   "violet",
+   "blue",
+   "lightblue",
+   "green",
+   "yellow",
+   "orange",
+   "red",
+   "pink",
+] as const;
+
+const num = s.number();
+const point = s.object({ x: num, y: num });
+const box = s.object({ x: num, y: num, w: s.number({ minimum: 0 }), h: s.number({ minimum: 0 }) });
+
+/** How an element looks. Every field is optional: the View fills in its defaults. */
+const style = s.object({
+   color: s.string({ enum: COLORS }).optional(),
+   fill: s.string({ enum: ["none", "semi", "solid"] }).optional(),
+   strokeWidth: s.string({ enum: ["s", "m", "l", "xl"] }).optional(),
+   /** Label size of a shape. */
+   size: s.string({ enum: ["s", "m", "l", "xl"] }).optional(),
+});
+
+/** Fields every element has. `createdBy`: `"user"` or the id of the Thread that made it. */
+const base = {
+   id: s.string({ minLength: 1 }),
+   x: num,
+   y: num,
+   w: s.number({ minimum: 0 }),
+   h: s.number({ minimum: 0 }),
+   style,
+   /** ms epoch. */
+   createdAt: num,
+   createdBy: s.string({ minLength: 1 }),
+   /** The size the View last measured (e.g. a text's real height), so the Agent sees it. */
+   measured: s.object({ w: num, h: num }).optional(),
+} as const;
+
+/** Where an arrow end or a pin is: bound to an element (follows it) or at a point. */
+const elementRef = s.object({ element: s.string({ minLength: 1 }) });
+const arrowEnd = s.anyOf([elementRef, point]);
+
+const rect = s.object({ ...base, type: s.literal("rect"), label: s.string() });
+const ellipse = s.object({ ...base, type: s.literal("ellipse"), label: s.string() });
+/** `h` is the last known height: text grows with its content (see `measured`). */
+const text = s.object({
+   ...base,
+   type: s.literal("text"),
+   text: s.string(),
+   fontSize: s.number({ exclusiveMinimum: 0 }),
+   weight: s.string({ enum: ["normal", "bold"] }),
+   align: s.string({ enum: ["start", "middle", "end"] }),
+});
+/** `x`, `y`, `w`, `h`: the bounds the View last drew; the ends say where the arrow is. */
+const arrow = s.object({
+   ...base,
+   type: s.literal("arrow"),
+   from: arrowEnd,
+   to: arrowEnd,
+   /** Offset of the curve's middle from the straight line, in px. 0 = straight. */
+   bend: num,
+   heads: s.string({ enum: ["none", "start", "end", "both"] }),
+   label: s.string(),
+});
+/** A Markdown artifact: `path` relative to the Session's `panels/` folder. */
+const note = s.object({ ...base, type: s.literal("note"), path: s.string({ minLength: 1 }) });
+/**
+ * One of the Session's Terminal tabs. Tabs live while the app runs; `terminalId` 0 (`NO_TERMINAL`)
+ * is none: a copy, or a tab of an earlier run of the app. The element then offers a new shell.
+ */
+const terminal = s.object({ ...base, type: s.literal("terminal"), terminalId: s.integer() });
+/** The `terminalId` of a terminal element with no Terminal tab (tab ids start at 1). */
+export const NO_TERMINAL = 0;
+/** `path` relative to `frontend/`. `crop` is reserved: always null in v1. */
+const image = s.object({
+   ...base,
+   type: s.literal("image"),
+   path: s.string({ minLength: 1 }),
+   naturalW: s.number({ minimum: 0 }),
+   naturalH: s.number({ minimum: 0 }),
+   crop: s.literal(null),
+});
+/** `path` relative to `frontend/`; `size` in bytes. */
+const file = s.object({
+   ...base,
+   type: s.literal("file"),
+   path: s.string({ minLength: 1 }),
+   name: s.string(),
+   size: s.number({ minimum: 0 }),
+   mime: s.string(),
+});
+/** A side chat's place on the board. */
+const pin = s.object({
+   ...base,
+   type: s.literal("pin"),
+   threadId: s.string({ minLength: 1 }),
+   anchor: s.anyOf([elementRef, point, s.object({ area: box })]),
+   title: s.string(),
+});
+
+/** The schema of each element type. */
+export const ELEMENT_SCHEMAS = { rect, ellipse, text, arrow, note, terminal, image, file, pin };
+
+/** A schema's static type without the `[x: string]: unknown` of open objects, so unions narrow. */
+type Known<T> = T extends readonly (infer U)[]
+   ? Known<U>[]
+   : T extends object
+     ? { [K in keyof T as string extends K ? never : K]: Known<T[K]> }
+     : T;
+
+export type ElementType = keyof typeof ELEMENT_SCHEMAS;
+export type ArrowEnd = Known<Static<typeof arrowEnd>>;
+export type PinAnchor = Known<Static<typeof pin>["anchor"]>;
+export type CanvasElement = {
+   [K in ElementType]: Known<Static<(typeof ELEMENT_SCHEMAS)[K]>>;
+}[ElementType];
+export type ArrowElement = Extract<CanvasElement, { type: "arrow" }>;
+export type CanvasDoc = { version: 1; elements: CanvasElement[] };
+
+/** The top level, checked before the elements (each by its own type, for clear errors). */
+export const docSchema = s.object({ version: s.literal(1), elements: s.array(s.object({})) });
+
+export const isArrow = (e: CanvasElement): e is ArrowElement => e.type === "arrow";
+export const isBound = (end: ArrowEnd | PinAnchor): end is { element: string } => "element" in end;
+
+/** An element's box: its measured size when the View reported one. */
+export function boxOf(e: CanvasElement): { x: number; y: number; w: number; h: number } {
+   return { x: e.x, y: e.y, w: e.measured?.w ?? e.w, h: e.measured?.h ?? e.h };
+}
+
+export function centerOf(e: CanvasElement): { x: number; y: number } {
+   const b = boxOf(e);
+   return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+}

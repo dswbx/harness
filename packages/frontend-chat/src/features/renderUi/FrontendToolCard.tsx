@@ -1,11 +1,12 @@
+import { fileName } from "@harness/frontend-kit/artifacts";
+import { Expandable } from "@harness/frontend-kit/markdown";
+import { quotableAttrs } from "@harness/frontend-kit/review";
+import type { Item } from "@harness/frontend-kit/state";
+import { CodeFrame } from "@harness/frontend-kit/toolDisplay";
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
-import type { Item } from "../../state/reducer";
 import { isLoneDiagram, uiTitle } from "../artifacts/artifacts";
-import { fileName, uiFormats } from "../artifacts/exportFormats";
-import { Expandable } from "../markdown/Expandable";
-import { quotableAttrs } from "../review/SelectionComment";
-import { CodeFrame } from "../toolDisplay/CodeFrame";
+import { uiFormats } from "../artifacts/uiFormats";
 import { asRenderUi } from "./decode";
 import { RenderUi, type UiEnv } from "./RenderUi";
 import { type RawNode, shortError } from "./tools";

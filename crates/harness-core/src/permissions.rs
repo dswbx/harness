@@ -182,7 +182,7 @@ fn rank(r: &PermissionRule, cx: &Context, folder: &Folder, facts: &ToolFacts, fo
 }
 
 /// `~` and `~/x` as the home directory; any other path as given.
-fn expand_home(path: &str) -> PathBuf {
+pub(crate) fn expand_home(path: &str) -> PathBuf {
     let rest = path.strip_prefix('~').filter(|r| r.is_empty() || r.starts_with('/'));
     match (rest, std::env::var_os("HOME")) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest.trim_start_matches('/')),
@@ -249,7 +249,9 @@ fn pattern_matches(pattern: &str, folder: &Folder, facts: &ToolFacts, forms: &[F
 }
 
 /// Built-in defaults: reading inside the Workspace, committing, Frontend Tools and Session State
-/// changes are allowed, and so are edits of files inside the Session's `panels/` folder (ADR 0023) or `apps/` folder (ADR 0035)
+/// changes are allowed (Frontend Tools: kind `frontend_tool`, also replying tools with effect
+/// `write` such as `canvas_edit`; they change only what the Frontend shows, which the user sees and
+/// can undo or remove: ADR 0033, Decision 3), and so are edits of files inside the Session's `panels/` folder (ADR 0023) or `apps/` folder (ADR 0035)
 /// or inside the folder of an attached Shared Artifact, but not its `meta.json` (ADR 0024); paths
 /// are resolved (symlinks followed, `..` refused), and a read counts as inside the Workspace by
 /// its resolved location (a recursive tool is judged by the root it names, not by what it finds below). A read or search that names no path asks. Everything else (edits,
@@ -266,7 +268,7 @@ fn default_decision(cx: &Context, folder: &Folder, facts: &ToolFacts, forms: &[F
     if facts.kind.as_deref() == Some("edit") && facts.command.is_none() && !facts.paths.is_empty() && facts.paths.iter().all(|p| writable(p)) {
         return Decision::Allow;
     }
-    let safe = matches!(facts.kind.as_deref(), Some("read" | "search" | "think" | "git_commit" | "frontend_tool" | "state"));
+    let safe = matches!(facts.kind.as_deref(), Some("read" | "search" | "think" | "git_commit" | crate::acp::FRONTEND_TOOL_KIND | "state"));
     let names_a_path = !matches!(facts.kind.as_deref(), Some("read" | "search")) || !facts.paths.is_empty();
     if safe && names_a_path && forms.iter().all(|f| folder.contains(f)) { Decision::Allow } else { Decision::Ask }
 }

@@ -16,12 +16,17 @@ pub fn default_data_dir(home: PathBuf, harness_home: Option<OsString>, dev: bool
     }
 }
 
-/// Manifests of the built-in Frontends (the chat and the inspector), to register at boot.
+/// Manifests of the built-in Frontends (chat, canvas, the inspector), to register at boot. Chat
+/// stays first.
 pub fn builtin_frontends() -> Vec<FrontendManifest> {
-    [include_str!("../../../../packages/frontend-chat/manifest.json"), include_str!("../../../../packages/frontend-inspector/manifest.json")]
-        .into_iter()
-        .map(|raw| serde_json::from_str(raw).expect("built-in Frontend Manifest is valid"))
-        .collect()
+    [
+        include_str!("../../../../packages/frontend-chat/manifest.json"),
+        include_str!("../../../../packages/frontend-canvas/manifest.json"),
+        include_str!("../../../../packages/frontend-inspector/manifest.json"),
+    ]
+    .into_iter()
+    .map(|raw| serde_json::from_str(raw).expect("built-in Frontend Manifest is valid"))
+    .collect()
 }
 
 #[cfg(test)]
@@ -55,8 +60,8 @@ mod tests {
     }
 
     #[test]
-    fn builtin_frontends_are_chat_and_inspector() {
+    fn builtin_frontends_are_chat_canvas_and_inspector() {
         let ids: Vec<_> = builtin_frontends().into_iter().map(|m| m.id).collect();
-        assert_eq!(ids, ["chat", "inspector"]);
+        assert_eq!(ids, ["chat", "canvas", "inspector"]);
     }
 }

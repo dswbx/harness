@@ -38,6 +38,24 @@ pub struct Opts {
     /// Allow `http://` and `file://`.
     pub insecure: bool,
     pub accept: Option<&'static str>,
+    /// Called with the bytes so far and the total size when the server says it.
+    pub on_progress: Option<Progress>,
+}
+
+/// A download's progress callback: bytes so far, total when known.
+#[derive(Clone)]
+pub struct Progress(std::sync::Arc<dyn Fn(u64, Option<u64>) + Send + Sync>);
+
+impl Progress {
+    pub fn new(f: impl Fn(u64, Option<u64>) + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(f))
+    }
+}
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Progress")
+    }
 }
 
 impl Opts {
@@ -54,6 +72,7 @@ impl Opts {
             sha256: None,
             insecure: false,
             accept: None,
+            on_progress: None,
         }
     }
 
@@ -87,6 +106,11 @@ impl Opts {
     #[cfg_attr(not(test), expect(dead_code, reason = "only tests lower the cap"))]
     pub fn max_bytes(mut self, n: u64) -> Self {
         self.max_bytes = n;
+        self
+    }
+
+    pub fn on_progress(mut self, p: Progress) -> Self {
+        self.on_progress = Some(p);
         self
     }
 
@@ -222,11 +246,15 @@ async fn pump(url: &str, o: &Opts, mut sink: impl FnMut(&[u8]) -> std::io::Resul
         }
         hasher.update(&bytes);
         sink(&bytes).map_err(io)?;
+        if let Some(p) = &o.on_progress {
+            (p.0)(bytes.len() as u64, Some(bytes.len() as u64));
+        }
         return Ok(hash(hasher));
     }
     let work = async {
         let secs = o.stall_timeout.as_secs();
         let resp = tokio::time::timeout(o.stall_timeout, open(url, o)).await.map_err(|_| Error::NoResponse(secs))??;
+        let size = resp.content_length();
         let mut stream = resp.bytes_stream();
         let (mut window_start, mut window_bytes) = (tokio::time::Instant::now(), 0u64);
         loop {
@@ -248,6 +276,9 @@ async fn pump(url: &str, o: &Opts, mut sink: impl FnMut(&[u8]) -> std::io::Resul
             }
             hasher.update(&chunk);
             sink(&chunk).map_err(io)?;
+            if let Some(p) = &o.on_progress {
+                (p.0)(total, size);
+            }
         }
         Ok(())
     };
@@ -520,9 +551,10 @@ mod tests {
     async fn a_body_under_the_speed_floor_counts_as_stalled() {
         let base = serve().await;
         let dir = tempfile::tempdir().unwrap();
-        // About 33 bytes/s against a 300 ms window: far under 1000 B/s although a byte arrives every 30 ms.
-        let slow = Opts { stall_timeout: Duration::from_millis(300), min_speed: 1000, ..opts() };
-        let e = download(&format!("{base}/drip-short"), &dir.path().join("f"), &slow).await.unwrap_err();
+        // About 20 bytes/s against a 1 s window: far under 1000 B/s although a byte arrives every 50 ms.
+        // The window is also the wait for the response headers: 1 s leaves room for a busy machine.
+        let slow = Opts { stall_timeout: Duration::from_secs(1), min_speed: 1000, ..opts() };
+        let e = download(&format!("{base}/drip"), &dir.path().join("f"), &slow).await.unwrap_err();
         assert!(matches!(e, Error::Stalled(_)), "{e}");
         // The same body passes a floor it meets, and with the floor off.
         for min_speed in [10, 0] {

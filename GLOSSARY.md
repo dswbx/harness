@@ -22,6 +22,14 @@ _Avoid_: marketplace, agent store
 An Agent the user adds by hand rather than from the ACP Registry.
 _Avoid_: local agent, manual agent
 
+**Agent Account**:
+One named sign-in of an Agent with its own config folder and env; chosen when a Session is created. An Agent with none set up has one implicit account, Default, which uses the Agent's own folder.
+_Avoid_: profile, login, identity
+
+**Folder Rule**:
+A glob on a Session's folder (the user's source folder, not the Worktree) that picks an Agent Account; the first match wins, else the default account.
+_Avoid_: mapping, routing rule
+
 ### Sessions and frontends
 
 **Session**:
@@ -109,7 +117,7 @@ The Agent's own ACP session backing a Thread; a Thread may span several Agent Se
 _Avoid_: ACP session (in prose), backend session
 
 **Frontend**:
-A kind of purpose-built working environment (e.g. chat, gen UI chat, canvas) chosen when a Session is created and fixed thereafter; it may keep its own Session-specific state.
+A kind of purpose-built working environment (e.g. chat, canvas, the Event Inspector) chosen when a Session is created and fixed thereafter; it may keep its own Session-specific state.
 _Avoid_: UI, client, mode
 
 **Frontend Manifest**:
@@ -147,6 +155,26 @@ _Avoid_: file panel, live file, source panel
 **Shared Artifact**:
 An artifact (a `render_ui` item, a file-backed panel, or a diagram or table from a message) moved out of its Session into `<data dir>/shared/<id>/` with its own state; any Session can attach it and show it as a Panel, and it can be opened without a Session (ADR 0024).
 _Avoid_: document, global artifact, pinned artifact
+
+**Canvas Document**:
+The board of a canvas Session: one JSON file, `frontend/canvas.json` in the Session Directory, that lists its Elements in z-order. Not part of the Session Log (ADR 0033).
+_Avoid_: board file, canvas state, scene
+
+**Element**:
+One item on a canvas board: a shape, text, arrow, note, terminal, image, file or Pin (ADR 0033).
+_Avoid_: shape (for all kinds), node, object, item
+
+**Pin**:
+The place of a Side Thread on a canvas board: an Element tied to another Element, a point or an area, which opens that Side Thread. It is made when the first message starts the Side Thread (ADR 0033).
+_Avoid_: marker, side chat (for the pin itself), comment
+
+**Master Chat**:
+The canvas Frontend's floating chat of the Main Thread; it stays in screen space and does not pan or zoom with the board (ADR 0033).
+_Avoid_: main chat, floating chat, assistant panel
+
+**Finder**:
+The canvas Frontend's floating panel that lists and searches the board's Elements, newest first (ADR 0033). Not the macOS Finder.
+_Avoid_: outline, layers panel, search panel
 
 **Folder Diff**:
 The diff window for a folder's git repository with no Session (`harness diff`, ADR 0030): the same viewer as a Session's diff, without Review Comments.
@@ -233,7 +261,7 @@ A shared capability the Harness owns (e.g. git status, create worktree), offered
 _Avoid_: command, action, API (alone)
 
 **Frontend Tool**:
-A tool a Frontend declares for its Sessions; when the Agent calls it, the Harness records the call's output in the Session Directory and the Frontend interprets it whenever a View renders (e.g. `render_ui`). One that `replies` is a request instead: nothing is recorded, a window of the app answers, and the Agent gets the answer (e.g. `view_artifact`).
+A tool a Frontend declares for its Sessions; when the Agent calls it, the Harness records the call's output in the Session Directory and the Frontend interprets it whenever a View renders (e.g. `render_ui`). One that `replies` is a request instead: nothing is recorded, one window of the app claims and answers it, and the Agent gets the answer (e.g. `view_artifact`). Its `effect` says whether it reads or writes the Frontend's state (e.g. `canvas_edit`); the Permission Policy judges it as that.
 _Avoid_: custom tool, plugin tool
 
 **Harness MCP**:

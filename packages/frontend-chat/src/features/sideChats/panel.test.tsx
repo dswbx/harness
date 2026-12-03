@@ -1,4 +1,7 @@
 import type { SessionApi, TextAnchor, ThreadInfo, ViewVariant } from "@harness/api";
+import { getPendingMessages, setDraft } from "@harness/frontend-kit/prompt";
+import { composerKey } from "@harness/frontend-kit/review";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -6,12 +9,8 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultLayout, isOpen, type Layout, resetLayout } from "../../shell/dock/model";
 import { usePanelHost } from "../../shell/usePanelHost";
-import { type ChatState, initialState } from "../../state/reducer";
 import { InlineList } from "../inlineThreads/InlineList";
 import type { InlineModel, InlineThread } from "../inlineThreads/model";
-import { setDraft } from "../prompt/drafts";
-import { getPendingMessages } from "../prompt/pendingMessages";
-import { composerKey } from "../review/reviewComments";
 import { type SideChatsModel, sideChatsPanel } from "./panel";
 import { INLINE_TAB } from "./threadTabs";
 
@@ -30,16 +29,16 @@ const api = {
 // Threads the Session Log has replayed (an open tab shows once its Thread did).
 let known: string[] = [];
 // Fields of a known Thread's state.
-let threadOf: Record<string, Partial<ChatState>> = {};
+let threadOf: Record<string, Partial<ThreadState>> = {};
 // The Session's Threads (Inline ones have an Anchor).
 let listed: ThreadInfo[] = [];
-const stateWith = (): ChatState => ({
+const stateWith = (): ThreadState => ({
    ...initialState(),
    mainThreadId: "main",
    threadList: listed,
    threads: Object.fromEntries(
       known.map((id) => [id, { ...initialState(), ...threadOf[id] }]),
-   ) as ChatState["threads"],
+   ) as ThreadState["threads"],
 });
 
 function setup(variant: ViewVariant = "full") {
@@ -268,7 +267,7 @@ describe("Side chat tab status", () => {
       threadOf = {
          t1: {
             turnId: "x",
-            items: [{ type: "permission", resolved: false } as ChatState["items"][number]],
+            items: [{ type: "permission", resolved: false } as ThreadState["items"][number]],
          },
       };
       again(3);

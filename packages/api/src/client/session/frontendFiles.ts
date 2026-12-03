@@ -7,27 +7,32 @@ type FrontendFiles = Pick<
    | "frontendRead"
    | "frontendReadImage"
    | "frontendWrite"
+   | "frontendFileChanged"
    | "frontendList"
+   | "frontendAddFiles"
+   | "frontendOpenFile"
    | "panelSourceRead"
+   | "panelSourceWrite"
    | "panelSourceChanged"
    | "getState"
    | "patchState"
    | "reportFrontendError"
    | "editPanel"
    | "deletePanel"
+   | "claimFrontendRequest"
    | "answerFrontendRequest"
 >;
 
 /** The Session's Frontend state (`frontend/`, panels), Session State and Frontend requests. */
 export const frontendFilesApi = (transport: Transport, sessionId: string): FrontendFiles => ({
-   frontendRead: async (path) =>
-      (
-         await expectResult(
-            transport,
-            { type: "FrontendRead", session_id: sessionId, path },
-            "FileContent",
-         )
-      ).content,
+   frontendRead: async (path) => {
+      const r = await expectResult(
+         transport,
+         { type: "FrontendRead", session_id: sessionId, path },
+         "FrontendFile",
+      );
+      return { content: r.content, hash: r.hash, path: r.path };
+   },
    panelSourceRead: async (name) => {
       const r = await expectResult(
          transport,
@@ -36,6 +41,14 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
       );
       return { content: r.content, hash: r.hash, mtime_ms: r.mtime_ms, path: r.path };
    },
+   panelSourceWrite: async (name, content, baseHash = null) =>
+      (
+         await expectResult(
+            transport,
+            { type: "PanelSourceWrite", session_id: sessionId, name, content, base_hash: baseHash },
+            "FileHash",
+         )
+      ).hash,
    panelSourceChanged: (onChange) =>
       transport.subscribeApp(
          (e) => e.type === "PanelSourceChanged" && e.session_id === sessionId && onChange(e.name),
@@ -49,6 +62,14 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
       run(transport, { type: "EditPanel", session_id: sessionId, item_id, title, icon }),
    deletePanel: (item_id) =>
       run(transport, { type: "DeletePanel", session_id: sessionId, item_id }),
+   claimFrontendRequest: async (request_id) =>
+      (
+         await expectResult(
+            transport,
+            { type: "ClaimFrontendRequest", session_id: sessionId, request_id },
+            "Claimed",
+         )
+      ).claimed,
    answerFrontendRequest: (request_id, answer) =>
       run(transport, {
          type: "AnswerFrontendRequest",
@@ -64,8 +85,28 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
       );
       return { mime: r.mime, data: r.data };
    },
-   frontendWrite: (path, content) =>
-      run(transport, { type: "FrontendWrite", session_id: sessionId, path, content }),
+   frontendWrite: async (path, content, baseHash = null) =>
+      (
+         await expectResult(
+            transport,
+            { type: "FrontendWrite", session_id: sessionId, path, content, base_hash: baseHash },
+            "FileHash",
+         )
+      ).hash,
+   frontendFileChanged: (onChange) =>
+      transport.subscribeApp(
+         (e) => e.type === "FrontendFileChanged" && e.session_id === sessionId && onChange(e.path),
+      ),
+   frontendAddFiles: async (dir, files) =>
+      (
+         await expectResult(
+            transport,
+            { type: "FrontendAddFiles", session_id: sessionId, dir, files },
+            "AddedFiles",
+         )
+      ).files,
+   frontendOpenFile: (path) =>
+      run(transport, { type: "FrontendOpenFile", session_id: sessionId, path }),
    frontendList: async (dir) =>
       (await expectResult(transport, { type: "FrontendList", session_id: sessionId, dir }, "Files"))
          .files,

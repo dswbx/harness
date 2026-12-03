@@ -2,7 +2,17 @@
 import { dirname, resolve } from "node:path";
 
 /** Imports every Frontend may use besides its own files and the deps its package.json declares. */
-const ALWAYS = new Set(["@harness/api", "@harness/ui", "react", "react-dom", "react/jsx-runtime"]);
+const ALWAYS = new Set([
+   "@harness/api",
+   "@harness/ui",
+   "@harness/frontend-kit",
+   "react",
+   "react-dom",
+   "react/jsx-runtime",
+]);
+
+/** The one `@harness/frontend-*` package a Frontend may import: the code Frontends share. */
+const KIT = "@harness/frontend-kit";
 
 /** The package name of a bare import: `@a/b/c` -> `@a/b`, `a/b` -> `a`. */
 function packageName(spec: string): string {
@@ -24,9 +34,22 @@ export function importViolation(
    }
    if (spec.startsWith("@harness/api/"))
       return "@harness/api subpaths (the mock) are for tests only";
-   if (ALWAYS.has(spec) || ALWAYS.has(packageName(spec))) return null;
-   if (declared.has(packageName(spec))) return null;
-   return "not @harness/api, @harness/ui, react or a dependency declared in this package.json";
+   const pkg = packageName(spec);
+   if (pkg.startsWith("@harness/frontend-") && pkg !== KIT)
+      return "a Frontend must not import another Frontend (deep paths too), share code through @harness/frontend-kit";
+   if (ALWAYS.has(spec) || ALWAYS.has(pkg)) return null;
+   if (declared.has(pkg)) return null;
+   return "not @harness/api, @harness/ui, @harness/frontend-kit, react or a dependency declared in this package.json";
+}
+
+/**
+ * Why `@harness/frontend-kit` may not import `spec`; null when it may (on top of `importViolation`).
+ * The kit is what Frontends share: it imports no Frontend, and not itself by name (no `@harness/frontend-kit/<area>` entry).
+ */
+export function kitViolation(spec: string): string | null {
+   return packageName(spec).startsWith("@harness/frontend-")
+      ? "@harness/frontend-kit must not import a Frontend or its own entries (use a relative path)"
+      : null;
 }
 
 /** Source without `//` and block comments (strings are not parsed: good enough for a guard). */
@@ -170,16 +193,65 @@ export function layerViolation(file: string, target: string): string | null {
 }
 
 /**
- * Pure chat modules that could move to `@harness/api` when a second Frontend lands (paths relative
- * to `frontend-chat/src`): no React, nothing from `state/`. Only the files where this holds.
+ * Layers inside `frontend-canvas/src`, lowest first: a unit imports only its own files and lower
+ * layers (no sideways imports either, so the folders have no cycles). `doc/` is the Canvas Document
+ * and pure helpers over it; `notes` the note files, `tools` the tool definitions, `store` the
+ * document's file; `board/` the board's state (`Board`, `UiStore`, camera, keys) every part uses;
+ * `elements/` the element views; `agent/` the canvas tools' answers; `chat/` the Master Chat;
+ * `side/` and `finder/` the side chats and the finder; `view/` the board's arrangement. A root file
+ * not listed (`View.tsx`, `index.ts`) is above all.
+ */
+const CANVAS_LAYERS: Record<string, number> = {
+   doc: 0,
+   notes: 1,
+   tools: 1,
+   store: 2,
+   board: 3,
+   elements: 4,
+   agent: 5,
+   chat: 6,
+   side: 7,
+   finder: 7,
+   view: 8,
+};
+
+/** The layer unit of a path relative to `src`: its folder, or a root file's name without extension. */
+const canvasUnit = (path: string): string =>
+   path.includes("/") ? path.split("/")[0]! : path.replace(/\.[^.]*$/, "");
+
+/**
+ * Why `file` may not import `target` inside `frontend-canvas/src` (both relative to `src`, target
+ * without extension); null when it may. See `CANVAS_LAYERS`.
+ */
+export function canvasLayerViolation(file: string, target: string): string | null {
+   if (target.startsWith("..")) return null; // Outside `src` (the manifest): not a layer.
+   const from = canvasUnit(file);
+   const to = canvasUnit(target);
+   if (from === to || !(from in CANVAS_LAYERS)) return null;
+   const rank = (u: string) => CANVAS_LAYERS[u] ?? Number.POSITIVE_INFINITY;
+   return rank(to) < rank(from)
+      ? null
+      : `${from} must not import ${to} (canvas layers, lowest first: doc, notes/tools, store, board, elements, agent, chat, side/finder, view)`;
+}
+
+/** Why a file in `packages/api/src` may not import `spec`; null when it may. The API knows no Frontend and not the kit. */
+export function apiViolation(spec: string): string | null {
+   return packageName(spec).startsWith("@harness/frontend-")
+      ? "@harness/api must not import @harness/frontend-kit or a Frontend"
+      : null;
+}
+
+/**
+ * Pure Frontend modules that could move to `@harness/api` (paths relative to `packages/`, then
+ * `<package>/src/`): no React, nothing from `state/`. Only the files where this holds.
  */
 export const PORTABLE_FILES = [
-   "features/prRefs/prMenu.ts",
-   "features/prRefs/prChip.ts",
-   "features/prompt/commands.ts",
+   "frontend-kit/src/prRefs/prMenu.ts",
+   "frontend-kit/src/prRefs/prChip.ts",
+   "frontend-kit/src/prompt/commands.ts",
 ];
 
-/** Why a `PORTABLE_FILES` file (relative to `src`) may not import `spec`; null when it may. */
+/** Why a `PORTABLE_FILES` file (relative to its package's `src`) may not import `spec`; null when it may. */
 export function portableViolation(file: string, spec: string): string | null {
    if (spec === "react" || spec === "react-dom" || spec.startsWith("react/"))
       return "portable module must stay React-free";
@@ -195,7 +267,7 @@ const HOMES: [RegExp, string, string][] = [
    [/^(?:formatAge|relativeTime|relTime|timeAgo)$/, "packages/api/src/derive/time.ts", "formatAge"],
    [/^(?:errText|errorMessage|errMsg)$/, "packages/api/src/errors.ts", "errText"],
    [/^openExternal(?:Url|Link)?$/, "packages/api/src/platform/window.ts", "openExternalUrl"],
-   [/^plurali?z?e?$/, "packages/frontend-chat/src/lib/plural.ts", "plural"],
+   [/^plurali?z?e?$/, "packages/frontend-kit/src/lib/plural.ts", "plural"],
 ];
 
 /** `catch (e) { x(e instanceof Error ? e.message : String(e)) }` and its variants. */

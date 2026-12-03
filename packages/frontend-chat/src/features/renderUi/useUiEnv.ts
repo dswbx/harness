@@ -1,11 +1,11 @@
 import type { SessionApi } from "@harness/api";
+import type { ThreadState } from "@harness/frontend-kit/state";
 import { useMemo } from "react";
-import type { ChatState } from "../../state/reducer";
 import type { UiEnv } from "./RenderUi";
 import { RENDER_UI } from "./tools";
 
 /** What the Session's render_ui items run against: its state, its Agent calls and the shared artifacts (`Env`, `runtime.tsx`). */
-export function useUiEnv(api: SessionApi, uiState: ChatState["uiState"]): UiEnv {
+export function useUiEnv(api: SessionApi, uiState: ThreadState["uiState"]): UiEnv {
    return useMemo<UiEnv>(
       () => ({
          state: uiState,

@@ -3,10 +3,13 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
    apiEntryViolation,
+   apiViolation,
    appViolation,
+   canvasLayerViolation,
    importedNames,
    importSpecs,
    importViolation,
+   kitViolation,
    knownDuplicates,
    layerViolation,
    leaks,
@@ -41,6 +44,58 @@ describe("layerViolation", () => {
    });
 });
 
+describe("canvasLayerViolation", () => {
+   it("keeps doc/ free of the rest of the package", () => {
+      for (const t of [
+         "store",
+         "notes",
+         "tools",
+         "board/board",
+         "elements/nodes",
+         "view/BoardView",
+      ])
+         expect(canvasLayerViolation("doc/ops.ts", t), t).not.toBeNull();
+      expect(canvasLayerViolation("doc/ops.ts", "doc/schema")).toBeNull();
+   });
+
+   it("keeps store, notes, board/ and agent/ out of view/", () => {
+      for (const f of ["store.ts", "notes.ts", "board/board.ts", "agent/edit.ts"])
+         expect(canvasLayerViolation(f, "view/BoardView"), f).not.toBeNull();
+   });
+
+   it("rejects upward and sideways imports", () => {
+      expect(canvasLayerViolation("store.ts", "board/board")).not.toBeNull();
+      expect(canvasLayerViolation("notes.ts", "store")).not.toBeNull();
+      expect(canvasLayerViolation("board/board.ts", "elements/nodes")).not.toBeNull();
+      expect(canvasLayerViolation("agent/edit.ts", "chat/receipts")).not.toBeNull();
+      expect(canvasLayerViolation("chat/Chats.tsx", "side/SideChats")).not.toBeNull();
+      expect(canvasLayerViolation("side/nearby.ts", "finder/search")).not.toBeNull();
+      expect(canvasLayerViolation("finder/Finder.tsx", "side/SideChats")).not.toBeNull();
+   });
+
+   it("allows downward imports and the root files above all", () => {
+      expect(canvasLayerViolation("store.ts", "doc/ops")).toBeNull();
+      expect(canvasLayerViolation("store.ts", "notes")).toBeNull();
+      expect(canvasLayerViolation("index.ts", "../manifest.json")).toBeNull();
+      expect(canvasLayerViolation("board/board.ts", "store")).toBeNull();
+      expect(canvasLayerViolation("elements/nodes.tsx", "board/board")).toBeNull();
+      expect(canvasLayerViolation("agent/StaticBoard.tsx", "elements/FileCard")).toBeNull();
+      expect(canvasLayerViolation("side/PinChat.tsx", "chat/ReceiptRow")).toBeNull();
+      expect(canvasLayerViolation("view/BoardView.tsx", "side/SideChats")).toBeNull();
+      expect(canvasLayerViolation("View.tsx", "view/BoardView")).toBeNull();
+      expect(canvasLayerViolation("index.ts", "agent/Request")).toBeNull();
+      expect(canvasLayerViolation("view/BoardView.tsx", "View")).not.toBeNull();
+   });
+});
+
+describe("apiViolation", () => {
+   it("rejects the kit and every Frontend, allows the rest", () => {
+      for (const s of ["@harness/frontend-kit", "@harness/frontend-chat/src/x"])
+         expect(apiViolation(s), s).not.toBeNull();
+      for (const s of ["@harness/ui", "react", "./x"]) expect(apiViolation(s), s).toBeNull();
+   });
+});
+
 describe("apiEntryViolation", () => {
    it("rejects the mock, allows the rest", () => {
       for (const s of ["./mock", "./mock/mock", "./mock/index"])
@@ -54,6 +109,21 @@ describe("importViolation: @harness/api subpaths", () => {
    it("rejects @harness/api/mock in Frontend source", () => {
       expect(importViolation("@harness/api/mock", "/r/src/a.ts", "/r", new Set())).not.toBeNull();
       expect(importViolation("@harness/api", "/r/src/a.ts", "/r", new Set())).toBeNull();
+   });
+});
+
+describe("kitViolation", () => {
+   it("rejects every Frontend package, the kit's own entries too", () => {
+      for (const s of [
+         "@harness/frontend-chat",
+         "@harness/frontend-canvas/src/x",
+         "@harness/frontend-kit/prompt",
+      ])
+         expect(kitViolation(s), s).not.toBeNull();
+   });
+   it("allows the rest", () => {
+      for (const s of ["@harness/api", "@harness/ui", "react", "./x", "lucide-react"])
+         expect(kitViolation(s), s).toBeNull();
    });
 });
 
@@ -122,6 +192,7 @@ describe("importViolation", () => {
          "../d",
          "@harness/api",
          "@harness/ui",
+         "@harness/frontend-kit/markdown",
          "react",
          "react-dom",
          "react/jsx-runtime",
@@ -129,6 +200,16 @@ describe("importViolation", () => {
          "@lexical/react/LexicalComposer",
       ])
          expect(check(s), s).toBeNull();
+   });
+
+   it("rejects another Frontend, deep paths and declared ones too", () => {
+      const withChat = new Set([...declared, "@harness/frontend-chat"]);
+      for (const s of [
+         "@harness/frontend-chat",
+         "@harness/frontend-chat/src/features/markdown/Markdown",
+         "@harness/frontend-inspector/src/View",
+      ])
+         expect(importViolation(s, file, root, withChat), s).not.toBeNull();
    });
 
    it("rejects everything else", () => {
@@ -202,8 +283,7 @@ describe("portableViolation", () => {
       expect(portableViolation(f, "../../state/reducer")).not.toBeNull();
    });
    it("lists only existing files", () => {
-      for (const f of PORTABLE_FILES)
-         expect(existsSync(resolve("packages/frontend-chat/src", f))).toBe(true);
+      for (const f of PORTABLE_FILES) expect(existsSync(resolve("packages", f))).toBe(true);
    });
 });
 

@@ -12,6 +12,7 @@ import {
 } from "@harness/api";
 import { cn, ResizeHandle } from "@harness/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { groundRef } from "../appearance/windowBackground";
 import { ComposerDialog } from "../composer/ComposerDialog";
 import { useStartFromTask } from "../composer/useStartFromTask";
 import { listenHost } from "../overlay/overlayHost";
@@ -30,6 +31,8 @@ import { hideUnusedQuick } from "../sessions/sessionGroups";
 import { useMarkSeen } from "../sessions/useMarkSeen";
 import { useSessions } from "../sessions/useSessions";
 import { useTurnNotices } from "../sessions/useTurnNotices";
+import type { AgentsTarget } from "../settings/AgentsPanel";
+import { useAgentUpdates } from "../settings/agents/useAgentUpdates";
 import { SettingsDialog, type SettingsSection } from "../settings/SettingsDialog";
 import { sectionStore } from "../settings/settingsStore";
 import { AttachDialog } from "../shared-artifacts/AttachDialog";
@@ -128,6 +131,14 @@ export function Shell({ transport }: { transport: Transport }) {
    const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
    // Settings > Instructions opened from a Session's Harness context: that scope first.
    const [instructionsScope, setInstructionsScope] = useState<InstructionsScope | null>(null);
+   /** Settings › Agents: the Agent (and tab) to open on, for deep links. */
+   const [agentsTarget, setAgentsTarget] = useState<AgentsTarget | null>(null);
+   /** Settings › Agents, on the overview (its updates banner). */
+   const openAgentUpdates = useCallback(() => {
+      setAgentsTarget({});
+      setSettingsSection("agents");
+   }, []);
+   const agentUpdates = useAgentUpdates(client, openAgentUpdates);
    // The next open lands on the last section shown, also after a restart.
    useEffect(() => {
       if (settingsSection) sectionStore.set(settingsSection);
@@ -309,18 +320,20 @@ export function Shell({ transport }: { transport: Transport }) {
       </div>
    );
 
+   const showsSession = !(inTasks && TasksView) && !sharedId && !!current;
+
    return (
-      <div className="flex h-full">
+      <div ref={groundRef} className="islands-ground flex h-full">
          {sidebarOpen && (
             <aside
-               className="relative flex shrink-0 flex-col border-r bg-card"
+               className="relative flex shrink-0 flex-col border-r bg-card islands:border-r-0 islands:bg-transparent"
                style={{ width: sidebar.width }}
             >
                <ResizeHandle label="Resize sidebar" {...sidebar.handle} />
                <div
                   data-tauri-drag-region
                   className={cn(
-                     "flex h-13 shrink-0 items-center gap-1 pr-2",
+                     "flex h-11 shrink-0 items-center gap-1 pr-2",
                      trafficLights ? "pl-[76px]" : "pl-3",
                   )}
                >
@@ -328,41 +341,55 @@ export function Shell({ transport }: { transport: Transport }) {
                   <DevBadge />
                   {controls}
                </div>
-               <SessionList
-                  sessions={listed}
-                  selected={selected}
-                  onSelect={setSelected}
-                  onArchive={toggleArchive}
-                  onDelete={askDelete}
-                  onRename={setRenaming}
-                  onResetTitle={resetTitle}
-                  onOpenWindow={(s) =>
-                     openViewWindow(s.id, s.title).catch((e) => report("Could not open window", e))
-                  }
-                  onNewQuick={() => void startQuick()}
-                  onNewInFolder={(folder) => {
-                     setComposerFolder(folder);
-                     setComposer(true);
-                  }}
-               >
-                  {menuError && (
-                     <p role="alert" className="px-4 pb-2 text-xs text-destructive">
-                        {menuError}
-                     </p>
+               {/* Islands layout: the header stays on the ground, the rest is one island (the stripes divide it from the chat). */}
+               <div className="flex min-h-0 flex-1 flex-col islands:overflow-hidden islands:rounded-island islands:bg-background">
+                  <SessionList
+                     sessions={listed}
+                     selected={selected}
+                     onSelect={setSelected}
+                     onArchive={toggleArchive}
+                     onDelete={askDelete}
+                     onRename={setRenaming}
+                     onResetTitle={resetTitle}
+                     onOpenWindow={(s) =>
+                        openViewWindow(s.id, s.title).catch((e) =>
+                           report("Could not open window", e),
+                        )
+                     }
+                     onNewQuick={() => void startQuick()}
+                     onNewInFolder={(folder) => {
+                        setComposerFolder(folder);
+                        setComposer(true);
+                     }}
+                  >
+                     {menuError && (
+                        <p role="alert" className="px-4 pb-2 text-xs text-destructive">
+                           {menuError}
+                        </p>
+                     )}
+                  </SessionList>
+                  {TasksView && (
+                     <TasksEntry tasks={tasks} selected={inTasks} onOpen={() => openTasks(null)} />
                   )}
-               </SessionList>
-               {TasksView && (
-                  <TasksEntry tasks={tasks} selected={inTasks} onOpen={() => openTasks(null)} />
-               )}
-               <SharedArtifactsSection
-                  list={sharedList}
-                  selected={sharedId}
-                  onSelect={openShared}
-               />
-               <UpdateFooter update={update} busy={busy} />
+                  <SharedArtifactsSection
+                     list={sharedList}
+                     selected={sharedId}
+                     onSelect={openShared}
+                  />
+                  <UpdateFooter update={update} busy={busy} />
+               </div>
             </aside>
          )}
-         <main className="flex min-w-0 flex-1 flex-col">
+         <main
+            className={cn(
+               "flex min-w-0 flex-1 flex-col",
+               // Islands layout: a Session's dock makes its own islands; any other view is one island.
+               !showsSession &&
+                  "islands:overflow-hidden islands:rounded-island islands:bg-background",
+               // No stripe divides it from the sidebar island: keep one gap.
+               !showsSession && sidebarOpen && "islands:ml-[var(--island-gap)]",
+            )}
+         >
             {inTasks && TasksView ? (
                <TasksView
                   client={client}
@@ -408,6 +435,8 @@ export function Shell({ transport }: { transport: Transport }) {
                      indicatorRef={setIndicator}
                      menuRef={setMenu}
                      onOpenSettings={() => setSettingsSection(sectionStore.get())}
+                     agentUpdates={agentUpdates.fresh}
+                     onOpenAgentUpdates={openAgentUpdates}
                      onOpenWindow={() =>
                         openViewWindow(current.id, current.title).catch((e) =>
                            report("Could not open window", e),
@@ -443,7 +472,7 @@ export function Shell({ transport }: { transport: Transport }) {
                   {/* Overlay header: drag handle without pushing the message down. */}
                   <div
                      data-tauri-drag-region
-                     className="absolute inset-x-0 top-0 flex h-13 items-center pl-5"
+                     className="absolute inset-x-0 top-0 flex h-11 items-center pl-5"
                   >
                      {leading}
                   </div>
@@ -486,15 +515,27 @@ export function Shell({ transport }: { transport: Transport }) {
                if (o) return;
                setSettingsSection(null);
                setInstructionsScope(null);
+               setAgentsTarget(null);
             }}
             section={settingsSection ?? "appearance"}
             onSectionChange={setSettingsSection}
             instructionsScope={instructionsScope}
+            agentsTarget={agentsTarget}
             sessionId={selected}
             busy={busy}
             agentsVersion={agentsVersion}
             onAgentsChanged={() => setAgentsVersion((v) => v + 1)}
             onMcpChanged={() => setMcpVersion((v) => v + 1)}
+            agentUpdates={agentUpdates}
+            onOpenSession={(id) => {
+               setSettingsSection(null);
+               setInstructionsScope(null);
+               setAgentsTarget(null);
+               refresh().then(
+                  () => setSelected(id),
+                  (e) => report("Could not load sessions", e),
+               );
+            }}
          />
          <ComposerDialog
             client={client}

@@ -37,6 +37,95 @@ pub enum Command {
         agent_id: String,
         hold: bool,
     },
+    /// What is known about Agent updates (from the cached ACP Registry). Answers `AgentUpdates`.
+    GetAgentUpdates,
+    /// Refreshes the ACP Registry and compares it with the installed Agents now. Answers
+    /// `AgentUpdates`; also emits `AgentUpdatesChanged`. Updates set to install on their own are queued.
+    CheckAgentUpdates,
+    /// Queues updates of these Agents to the registry's version, one at a time. Each waits while a
+    /// Session of that Agent works, unless `now` (also for one already waiting). Held Agents are
+    /// left out. Progress comes as `AgentUpdatesChanged`. Answers `AgentUpdates`.
+    UpdateAgents {
+        agent_ids: Vec<String>,
+        #[serde(default)]
+        now: bool,
+    },
+    /// "Later": no toast or dot for these Agents' current updates until a newer version. Answers `AgentUpdates`.
+    DismissAgentUpdates {
+        agent_ids: Vec<String>,
+    },
+    /// Skips a version of an Agent (never offered or installed on its own), or unskips it (`skip` false).
+    /// Answers `AgentUpdates`.
+    SkipAgentVersion {
+        agent_id: String,
+        version: String,
+        skip: bool,
+    },
+    /// How often to check, how to announce and what installs on its own. Answers `AgentUpdates`.
+    SetAgentUpdatePrefs {
+        prefs: UpdatePrefs,
+    },
+    /// An Agent's option catalog, option values and env rows, and its running processes. Answers `AgentSettings`.
+    GetAgentSettings {
+        agent_id: String,
+    },
+    /// Sets catalog options of an Agent; `None` goes back to the Agent's default. New Agent processes
+    /// use them; running ones keep their values until restarted. Answers `AgentSettings`.
+    SetAgentOptions {
+        agent_id: String,
+        values: std::collections::BTreeMap<String, Option<String>>,
+    },
+    /// Replaces an Agent's env rows. `secrets` holds values of secret rows, keyed
+    /// `"<account id or *>/<NAME>"`; they go to the Keychain, never to disk. A missing secret keeps the
+    /// stored one. Names must be `[A-Za-z_][A-Za-z0-9_]*`; `PATH` is refused. Answers `AgentSettings`.
+    SetAgentEnv {
+        agent_id: String,
+        env: Vec<EnvVar>,
+        #[serde(default)]
+        secrets: std::collections::BTreeMap<String, String>,
+    },
+    /// Running Agent processes, of one Agent or all. Answers `AgentProcesses`.
+    ListAgentProcesses {
+        #[serde(default)]
+        agent_id: Option<String>,
+    },
+    /// Restarts the Agent processes of these Sessions that are idle, so the next prompt starts them
+    /// with the current version and settings. Working ones are skipped. Answers `AgentsRestarted`.
+    RestartAgentProcesses {
+        session_ids: Vec<SessionId>,
+    },
+    /// Every installed Agent's accounts and Folder Rules. Answers `AgentAccounts`.
+    ListAgentAccounts,
+    /// Adds or changes an Agent Account. An empty id makes one from the name; `default` is the
+    /// implicit account (it can be renamed). A folder equal to the Agent's own default is stored as
+    /// `Inherit`. Answers `AgentAccounts`.
+    SaveAgentAccount {
+        agent_id: String,
+        account: AgentAccount,
+    },
+    /// Removes an Agent Account, its Folder Rules and its env rows. Refused while unarchived
+    /// Sessions use it. A managed folder stays on disk. Answers `AgentAccounts`.
+    RemoveAgentAccount {
+        agent_id: String,
+        account_id: String,
+    },
+    /// The account picked when no Folder Rule matches. Answers `AgentAccounts`.
+    SetDefaultAgentAccount {
+        agent_id: String,
+        account_id: String,
+    },
+    /// Replaces an Agent's Folder Rules (first match wins). Answers `AgentAccounts`.
+    SetAccountRules {
+        agent_id: String,
+        rules: Vec<AccountRule>,
+    },
+    /// The account a new Session in `folder` gets: the first matching Folder Rule, else the
+    /// default. Answers `Account`.
+    ResolveAgentAccount {
+        agent_id: String,
+        #[serde(default)]
+        folder: Option<String>,
+    },
     AddCustomAgent {
         name: String,
         command: String,
@@ -101,6 +190,10 @@ pub enum Command {
         /// Start from this task: link the Session to it and seed its first prompt (ADR 0028).
         #[serde(default)]
         task: Option<TaskStart>,
+        /// The Agent Account to run on; `None`: the first Folder Rule matching `folder`, else the
+        /// Agent's default account.
+        #[serde(default)]
+        account_id: Option<String>,
     },
     /// Creates a Quick Session: a Session with no folder from the user. The core makes an empty
     /// folder for it in `<data_dir>/quick/<id>/`, because an Agent needs a folder to start.
@@ -111,6 +204,10 @@ pub enum Command {
         /// MCP Library servers (ids) to give the Agent, besides the Harness MCP.
         #[serde(default)]
         mcp_servers: Vec<String>,
+        /// The Agent Account to run on; `None`: the quick default's account when it names this
+        /// Agent (`quick_agent`), else the Agent's default account.
+        #[serde(default)]
+        account_id: Option<String>,
     },
     ListMcpServers,
     /// Adds or replaces an MCP Library server. `secrets` holds values for `secret_keys`; they go
@@ -123,7 +220,10 @@ pub enum Command {
     RemoveMcpServer {
         server_id: String,
     },
-    /// Reads a file of the Session's Frontend state (`frontend/` in the Session Directory).
+    /// Reads a file of the Session's Frontend state (`frontend/` in the Session Directory) with its
+    /// hash (sha256, hex; returns `FrontendFile`): `content` null and `hash` empty when the file
+    /// does not exist. Pass `hash` back as `FrontendWrite::base_hash`. Starts the watch on
+    /// `frontend/` that sends `FrontendFileChanged`.
     FrontendRead {
         session_id: SessionId,
         path: String,
@@ -133,6 +233,17 @@ pub enum Command {
     PanelSourceRead {
         session_id: SessionId,
         name: String,
+    },
+    /// Writes a file-backed panel's source as the user (a canvas note); returns its new hash
+    /// (`FileHash`). `name` as for `PanelSourceRead`. Refused (`conflict`) when `base_hash` is set
+    /// and the file's hash is no longer it (empty: the file must not exist); without it the write
+    /// always wins.
+    PanelSourceWrite {
+        session_id: SessionId,
+        name: String,
+        content: String,
+        #[serde(default)]
+        base_hash: Option<String>,
     },
     /// An app setting (appearance, imported themes): JSON the app owns, null until saved.
     GetAppSetting {
@@ -144,8 +255,15 @@ pub enum Command {
         #[specta(type = Option<specta_typescript::Unknown>)]
         value: Option<Json>,
     },
-    /// Answers a `FrontendRequest` AppEvent. The first answer wins; an answer for an unknown
-    /// `request_id` does nothing (several windows may answer).
+    /// A window takes on a `FrontendRequest` AppEvent before it runs the Frontend's handler
+    /// (returns `Claimed`): `claimed` is true for the first window only, and only that window
+    /// answers. False for an unknown `request_id` (answered or timed out).
+    ClaimFrontendRequest {
+        session_id: SessionId,
+        request_id: String,
+    },
+    /// Answers a `FrontendRequest` AppEvent (after `ClaimFrontendRequest`). The first answer wins;
+    /// an answer for an unknown `request_id` does nothing.
     AnswerFrontendRequest {
         session_id: SessionId,
         request_id: String,
@@ -278,10 +396,30 @@ pub enum Command {
         session_id: SessionId,
         path: String,
     },
+    /// Writes a file of the Session's Frontend state; returns its new hash (`FileHash`).
+    /// Refused (`conflict`) when `base_hash` is set and the file's hash is no longer it (empty: the
+    /// file must not exist); without it the write always wins.
     FrontendWrite {
         session_id: SessionId,
         path: String,
         content: String,
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+    /// Copies files into `frontend/<dir>/`, e.g. dropped on the canvas (`dir` "canvas/files"),
+    /// and returns `AddedFiles`. `dir`: a folder of plain names, not `tools` or `files` (the
+    /// core's). A clashing name gets a suffix (`a-2.png`): never overwrites. Images (PNG, JPEG,
+    /// GIF, WebP) up to 20 MB, other files up to 100 MB; one refused file refuses all.
+    FrontendAddFiles {
+        session_id: SessionId,
+        dir: String,
+        files: Vec<AttachmentInput>,
+    },
+    /// Opens a file a Frontend added (`path` relative to `frontend/`) in its default app: a regular
+    /// file in a folder of `frontend/` (never a top-level file, never in `tools/` or `files/`).
+    FrontendOpenFile {
+        session_id: SessionId,
+        path: String,
     },
     /// Files under `dir` (recursive, relative to `frontend/`).
     FrontendList {
@@ -810,4 +948,16 @@ pub struct Attachment {
 pub enum AttachmentKind {
     Image,
     File,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Command;
+
+    /// A `FrontendWrite` from before `base_hash` still parses, as a write that always wins.
+    #[test]
+    fn frontend_write_without_base_hash_parses() {
+        let cmd: Command = serde_json::from_str(r#"{"type":"FrontendWrite","session_id":"s1","path":"canvas.json","content":"{}"}"#).unwrap();
+        assert!(matches!(cmd, Command::FrontendWrite { base_hash: None, .. }));
+    }
 }

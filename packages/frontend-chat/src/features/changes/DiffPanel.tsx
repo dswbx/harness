@@ -9,6 +9,13 @@ import {
    type WorkspaceInfo,
 } from "@harness/api";
 import {
+   CommentCount,
+   DiffViewer,
+   type FilePatch,
+   splitPatch,
+} from "@harness/frontend-kit/changes";
+import { activeCommentsOn } from "@harness/frontend-kit/review";
+import {
    Button,
    cn,
    DropdownMenu,
@@ -24,11 +31,8 @@ import {
 import { AppWindow, ChevronRight, Copy, MoreHorizontal, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PanelHeader } from "../../panels/PanelHeader";
-import { activeCommentsOn } from "../review/reviewComments";
 import { useLineComments } from "../review/useLineComments";
 import { CommitsPane, useCommits } from "./CommitsPane";
-import { CommentCount, DiffViewer } from "./DiffViewer";
-import { type FilePatch, splitPatch } from "./diff";
 import { type DiffScope, selectionScope } from "./scope";
 
 export { ALL_CHANGES, type DiffScope } from "./scope";

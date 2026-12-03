@@ -28,6 +28,7 @@ import {
    type FontOption,
    getAppearance,
    isDarkMode,
+   LAYOUTS,
    LEADINGS,
    MODES,
    MONO_FONTS,
@@ -340,6 +341,29 @@ export function AppearancePanel({ client }: { client: HarnessClient }) {
                            )}
                         >
                            {m}
+                        </button>
+                     ))}
+                  </div>
+               </Row>
+               <Row label="Layout">
+                  <div
+                     role="group"
+                     aria-label="Layout"
+                     className="inline-flex shrink-0 rounded-md border p-0.5"
+                  >
+                     {LAYOUTS.map((l) => (
+                        <button
+                           key={l}
+                           aria-pressed={a.layout === l}
+                           onClick={() => update({ layout: l })}
+                           className={cn(
+                              "rounded px-2.5 py-1 text-xs capitalize",
+                              a.layout === l
+                                 ? "bg-accent font-medium text-accent-foreground"
+                                 : "text-muted-foreground hover:bg-accent/50",
+                           )}
+                        >
+                           {l}
                         </button>
                      ))}
                   </div>

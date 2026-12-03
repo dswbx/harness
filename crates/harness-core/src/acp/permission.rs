@@ -130,6 +130,11 @@ pub async fn authorize(session: &Arc<Session>, thread: &ThreadId, tool: &str, ti
     authorize_at(session, thread, tool, title, kind, args, &[]).await
 }
 
+/// The kind of a Frontend Tool call that changes the Frontend's own state: `render_ui`, and a
+/// replying tool with effect `write` (`canvas_edit`). The default Permission Policy allows it
+/// (`permissions::default_decision`); a rule on this kind can make it ask or deny.
+pub const FRONTEND_TOOL_KIND: &str = "frontend_tool";
+
 /// The kind of a request to copy a file from outside the Workspace Folder (`frontend_files`): it
 /// always asks the user, once per call, and has no "always" answer.
 pub const OUTSIDE_FILE_KIND: &str = "frontend_file";

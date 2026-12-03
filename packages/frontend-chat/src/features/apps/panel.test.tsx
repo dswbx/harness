@@ -1,11 +1,11 @@
 import type { AppDef, AppInfo, AppState, DefinedApp, SessionApi } from "@harness/api";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultLayout, isOpen, type Layout, reconcile } from "../../shell/dock/model";
 import { type PanelPlace, usePanelHost } from "../../shell/usePanelHost";
-import { type ChatState, initialState } from "../../state/reducer";
 import { AppPanel } from "./AppPanel";
 import { appRef } from "./apps";
 import { appPanels } from "./panel";
@@ -76,7 +76,7 @@ const FAMILIES = [appPanels];
 
 function setup(api: SessionApi, apps: readonly DefinedApp[]) {
    const out = {} as { host: ReturnType<typeof usePanelHost>; lay: Layout };
-   let state: ChatState = { ...initialState(), apps };
+   let state: ThreadState = { ...initialState(), apps };
    function Harness({ tick }: { tick: number }) {
       const [lay, setLay] = useState(defaultLayout);
       const places = useRef<PanelPlace[]>([]);

@@ -1,12 +1,19 @@
-import type { AgentInfo, AgentSwitch, HarnessClient } from "@harness/api";
+import type { AgentAccountsInfo, AgentInfo, AgentSwitch, HarnessClient } from "@harness/api";
 import { type Dispatch, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+   type AgentChoice,
+   choiceRows,
+   currentKey,
+   parseChoice,
+   switchEntries,
+} from "../composer/agentChoices";
 import { QUICK_TITLE } from "../composer/composer";
 import { saveAgent, startQuickSession } from "../quick/startSession";
 import { discardEmpty } from "../sessions/forgetGone";
 import { overlayHost } from "./overlayHost";
 import type { OverlayAction, OverlayMode } from "./overlayMode";
 
-type Draft = { id: string; frontendId: string; agentId: string };
+type Draft = { id: string; frontendId: string; agentId: string; accountId: string | null };
 
 /**
  * The overlay's draft Quick Session: started when the overlay shows, the Agent picked, the Session
@@ -31,8 +38,11 @@ export function useQuickDraft({
    const [draft, setDraft] = useState<Draft | null>(null);
    const [title, setTitle] = useState(QUICK_TITLE);
    const [agents, setAgents] = useState<AgentInfo[]>([]);
+   const [accounts, setAccounts] = useState<AgentAccountsInfo[]>([]);
    const [error, setError] = useState<string | null>(null);
    const creating = useRef(false);
+   /** Picked in the menu: the next draft starts with it (before the quick default). */
+   const picked = useRef<AgentChoice | undefined>(undefined);
    const draftRef = useRef(draft);
    draftRef.current = draft;
 
@@ -42,15 +52,23 @@ export function useQuickDraft({
       creating.current = true;
       setError(null);
       try {
-         const started = await startQuickSession(client, { useSavedAgent: true });
+         const pick = picked.current;
+         picked.current = undefined;
+         const started = await startQuickSession(client, { useSavedAgent: true, pick });
          if (!started) {
             setError("No Agent installed. Add one in the main window's Settings.");
             return;
          }
          setAgents(started.agents);
+         setAccounts(started.accounts);
          const { id } = started;
          setTitle(QUICK_TITLE);
-         setDraft({ id, frontendId: started.frontendId, agentId: started.agent.id });
+         setDraft({
+            id,
+            frontendId: started.frontendId,
+            agentId: started.agent.id,
+            accountId: started.accountId,
+         });
          client
             .sessionApi(id)
             .warmUp()
@@ -77,7 +95,7 @@ export function useQuickDraft({
             if (e.type === "SessionStatus" && e.session_id === d.id) {
                setTitle(e.title);
                if (!e.unused) {
-                  saveAgent(d.agentId);
+                  saveAgent(d.agentId, d.accountId);
                   dispatch({ type: "sent" });
                }
             } else if (e.type === "TurnFinished" && e.session_id === d.id) {
@@ -112,29 +130,31 @@ export function useQuickDraft({
       if (!draft) return;
       overlayHost.merge(draft.id).then(reset, (e) => report("Could not open the main window", e));
    };
-   /** Another Agent: its models are known only once it runs, so the draft is replaced. */
+   /** Another Agent or account: its models are known only once it runs, so the draft is replaced. */
    const pickAgent = useCallback(
-      (agentId: string) => {
+      (key: string) => {
          const d = draftRef.current;
-         if (!d || d.agentId === agentId) return;
-         saveAgent(agentId);
+         if (!d || currentKey(accounts, d.agentId, d.accountId) === key) return;
+         const c = parseChoice(key);
+         saveAgent(c.agentId, c.accountId);
+         picked.current = c;
          setDraft(null);
          discardEmpty(client, d.id).catch(() => {});
       },
-      [client],
+      [client, accounts],
    );
    // The same Agent · model chip before and after the first message; after it the Agent is fixed.
    const agentSwitch = useMemo<AgentSwitch | undefined>(
       () =>
          draft
             ? {
-                 agents: agents.map((a) => ({ id: a.id, name: a.name })),
-                 current: draft.agentId,
+                 agents: switchEntries(choiceRows(agents, accounts)),
+                 current: currentKey(accounts, draft.agentId, draft.accountId),
                  onPick: pickAgent,
                  locked: mode !== "prompt",
               }
             : undefined,
-      [mode, draft, agents, pickAgent],
+      [mode, draft, agents, accounts, pickAgent],
    );
    return { draft, title, error, agentSwitch, close, merge };
 }

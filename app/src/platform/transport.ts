@@ -1,8 +1,19 @@
 import { inTauri, type StartupNotice, type Transport, tauriTransport } from "@harness/api";
 import { registry } from "./registry";
 
-/** Real IPC inside Tauri; otherwise a MockTransport replaying a fixture, for plain-browser development. */
-export async function makeTransport(): Promise<Transport> {
+let made: Promise<Transport> | undefined;
+
+/**
+ * Real IPC inside Tauri; otherwise a MockTransport replaying a fixture, for plain-browser development.
+ * One per page: StrictMode runs the caller's effect twice, and a second mock would take the
+ * `window.__harnessMock*` test hooks away from the one in use.
+ */
+export function makeTransport(): Promise<Transport> {
+   made ??= createTransport();
+   return made;
+}
+
+async function createTransport(): Promise<Transport> {
    if (inTauri()) return tauriTransport;
    const { MockTransport } = await import("@harness/api/mock");
    const { mockEvents } = await import("../mock/events");
@@ -13,6 +24,9 @@ export async function makeTransport(): Promise<Transport> {
       Object.values(registry).map((f) => f.manifest),
    );
    mock.notices = mockNotices(new URLSearchParams(location.search).get("notice"));
+   // `?agents=demo|updating|failed`: installed Agents (and update states) for the Settings › Agents preview.
+   const agents = new URLSearchParams(location.search).get("agents");
+   if (agents === "demo" || agents === "updating" || agents === "failed") mock.seedAgents(agents);
    // `?replay=<session id>`: a real Session Log streamed into a mock Session (dev server only).
    if (new URLSearchParams(location.search).has("replay"))
       await (await import("../mock/replay")).startReplay(

@@ -1,0 +1,26 @@
+{
+   "name": "tldraw-tauri-spike",
+   "private": true,
+   "version": "0.1.0",
+   "type": "module",
+   "scripts": {
+      "dev": "vite",
+      "build": "vite build",
+      "tauri": "tauri"
+   },
+   "dependencies": {
+      "@tauri-apps/api": "^2.12.5",
+      "@tldraw/assets": "5.6.2",
+      "react": "^19.3.1",
+      "react-dom": "^19.3.1",
+      "tldraw": "5.6.2"
+   },
+   "devDependencies": {
+      "@tauri-apps/cli": "^2.12.6",
+      "@types/react": "^19.3.3",
+      "@types/react-dom": "^19.3.0",
+      "@vitejs/plugin-react": "^6.3.0",
+      "typescript": "^7.0.2",
+      "vite": "^8.4.0"
+   }
+}

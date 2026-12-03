@@ -1,6 +1,7 @@
 import type { Transport } from "@harness/api";
 import { HarnessClient as Client, closeCurrentWindow, forgetPanelWindow } from "@harness/api";
 import { useEffect, useMemo, useState } from "react";
+import { groundRef } from "../appearance/windowBackground";
 import { ViewHost } from "../platform/ViewHost";
 import { SessionHeader, trafficLights } from "../session-header/SessionHeader";
 import { SessionRenameDialog } from "../sessions/SessionRenameDialog";
@@ -64,7 +65,7 @@ export function Solo({
       );
    }
    return (
-      <div className="flex h-full flex-col">
+      <div ref={groundRef} className="islands-ground flex h-full flex-col">
          <SessionHeader
             client={client}
             session={session}
@@ -75,7 +76,8 @@ export function Solo({
             statusRef={setStatus}
             indicatorRef={setIndicator}
             menuRef={setMenu}
-            leading={trafficLights && <div className="w-12 shrink-0" />}
+            // The same room as the main window header with the sidebar hidden (`Shell`: `pl-[68px]`).
+            leading={trafficLights && <div className="w-[68px] shrink-0" />}
          />
          <div className="min-h-0 flex-1">
             <ViewHost

@@ -1,0 +1,517 @@
+import { type AttachmentInput, errText, inTauri, revealPath } from "@harness/api";
+import { createContext, useContext, useSyncExternalStore } from "react";
+import { changedIds, countChanges } from "../doc/changes";
+import { fileElements, inputsOf } from "../doc/files";
+import { arrowBounds, arrowGeo, bindable, type Sizes } from "../doc/geometry";
+import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
+import { makeNote, makeTerminal } from "../doc/make";
+import { type Applied, type Op, OpError } from "../doc/ops";
+import {
+   type CanvasDoc,
+   type CanvasElement,
+   isArrow,
+   NO_TERMINAL,
+   type PinAnchor,
+} from "../doc/schema";
+import { CanvasNotReady, type CanvasStore } from "../store";
+import { fromClipboard, toClipboard } from "./clipboard";
+import { type Tool, UiStore } from "./uiState";
+
+/** Element types with an edit (or interact) mode. */
+const EDITABLE = new Set<CanvasElement["type"]>(["rect", "ellipse", "text", "note", "terminal"]);
+
+/** How far a paste or duplicate is moved from the copied elements, per repeat. */
+const PASTE_STEP = 24;
+/** Quiet time before measured sizes are written to the document. */
+const MEASURE_MS = 400;
+/** How long elements an Agent changed stay outlined. */
+const FLASH_MS = 3000;
+/** How long a notice stays. */
+const NOTICE_MS = 5000;
+
+type Point = { x: number; y: number };
+
+/** A style patch from the style panel: element style fields and arrow and text fields. */
+export type StylePatch = Partial<StyleDefaults> & { bend?: number };
+
+let gestures = 0;
+/** A new undo key: everything recorded under it is one undo step. */
+export const newGestureKey = (what: string) => `${what}:${++gestures}`;
+
+/**
+ * One board on screen: the Session's `CanvasStore` (the document, undo, persistence) and the UI
+ * state around it. Every change goes through `apply`, as ops, so undo and writes work.
+ */
+export class Board {
+   readonly ui = new UiStore();
+   /** Sizes React Flow measured, by element id (a text's real height). */
+   readonly sizes = new Map<string, { w: number; h: number }>();
+   private measureTimer: ReturnType<typeof setTimeout> | undefined;
+   private clip: { text: string; pastes: number } | null = null;
+   private flashTimer: ReturnType<typeof setTimeout> | undefined;
+   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+   constructor(readonly store: CanvasStore) {}
+
+   /** Outlines what an Agent changes, while the board is on screen; returns the stop. */
+   watchAgent(): () => void {
+      return this.store.onAgentChange((g) => this.flash(changedIds(countChanges(g.ops))));
+   }
+
+   doc = (): CanvasDoc => this.store.getSnapshot().doc;
+
+   find = (id: string): CanvasElement | undefined => this.doc().elements.find((e) => e.id === id);
+
+   /**
+    * Applies ops as one change. An op that no longer applies (the element went away, e.g. the file
+    * changed outside) changes nothing: it is reported in the console, not thrown.
+    */
+   apply(ops: Op[], opts: { undoKey?: string; undoable?: boolean } = {}): Applied | null {
+      if (!ops.length) return null;
+      try {
+         return this.store.apply(ops, opts);
+      } catch (e) {
+         if (e instanceof OpError || e instanceof CanvasNotReady) {
+            console.warn("canvas: change not applied:", e.message);
+            return null;
+         }
+         throw e;
+      }
+   }
+
+   // Selection, tools, edit mode
+
+   select = (ids: readonly string[]) => this.ui.select(ids);
+
+   setTool = (tool: Tool) => {
+      this.stopEditing();
+      this.ui.set({ tool, ...(tool === "select" ? {} : { selection: [] }) });
+   };
+
+   /**
+    * Edit mode for a label or text, or interact mode for a note or terminal (its content takes the
+    * pointer, wheel and keys; Escape (a terminal: ⌘Escape) or a click outside leaves). `key` and `created` when the edit
+    * started with a new element.
+    */
+   startEditing(id: string, opts: { key?: string; created?: boolean } = {}) {
+      const el = this.find(id);
+      if (!el || !(EDITABLE.has(el.type) || isArrow(el))) return;
+      if (this.ui.get().editing?.id === id) return;
+      this.stopEditing();
+      this.ui.set({
+         editing: { id, key: opts.key ?? newGestureKey("edit"), created: !!opts.created },
+         selection: [id],
+      });
+   }
+
+   /** Leaves edit mode. A text left empty is removed (and a new one leaves no undo step). */
+   stopEditing = () => {
+      const editing = this.ui.get().editing;
+      if (!editing) return;
+      this.ui.set({ editing: null });
+      const el = this.find(editing.id);
+      if (el?.type === "text" && !el.text.trim()) {
+         this.apply([{ op: "delete", ids: [el.id] }], { undoKey: editing.key });
+         if (editing.created) this.store.dropUndo(editing.key);
+         this.select(this.ui.get().selection.filter((id) => id !== el.id));
+      }
+   };
+
+   /** Sets an edited text or label (one undo step per edit). */
+   setText(id: string, field: "text" | "label", value: string) {
+      const key = this.ui.get().editing?.key;
+      this.apply([{ op: "update", id, patch: { [field]: value } }], { undoKey: key });
+   }
+
+   // Selection actions
+
+   private selected(): string[] {
+      const ids = new Set(this.doc().elements.map((e) => e.id));
+      return this.ui.get().selection.filter((id) => ids.has(id));
+   }
+
+   deleteSelection = () => {
+      const ids = this.selected();
+      if (!ids.length) return;
+      this.apply([{ op: "delete", ids }]);
+      this.select([]);
+   };
+
+   reorder = (to: "front" | "back") => {
+      const ids = this.selected();
+      if (ids.length) this.apply([{ op: "reorder", ids, to }]);
+   };
+
+   /** Selects every element but pins (a side chat is not part of a selection's work). */
+   selectAll = () =>
+      this.select(this.doc().elements.flatMap((e) => (e.type === "pin" ? [] : [e.id])));
+
+   // Side chats
+
+   /** Opens the composer of a new side chat pinned to `anchor`. */
+   startSideChat = (anchor: PinAnchor) => {
+      this.stopEditing();
+      this.ui.set({ side: { kind: "draft", anchor }, tool: "select" });
+   };
+
+   /** A new side chat on the first selected element an arrow could bind to (not an arrow or pin). */
+   sideChatOnSelection = () => {
+      const el = this.selected()
+         .map(this.find)
+         .find((e) => e && bindable(e));
+      if (el) this.startSideChat({ element: el.id });
+   };
+
+   /** Opens a pin's side chat. */
+   openPin = (id: string) => this.ui.set({ side: { kind: "pin", id } });
+
+   closeSide = () => {
+      if (this.ui.get().side) this.ui.set({ side: null });
+   };
+
+   // Clipboard
+
+   /** The clipboard text of the selection (null: nothing selected); later pastes start over. */
+   copy = (): string | null => {
+      const text = toClipboard(this.doc(), this.selected());
+      if (text) this.clip = { text, pastes: 0 };
+      return text;
+   };
+
+   /** Pastes clipboard text; false when it is not elements of a board. */
+   paste = (text: string): boolean => {
+      const same = this.clip?.text === text;
+      const pastes = same && this.clip ? this.clip.pastes + 1 : 1;
+      const els = fromClipboard(text, PASTE_STEP * pastes);
+      if (!els?.length) return false;
+      this.clip = { text, pastes };
+      void this.placeCopies(els);
+      return true;
+   };
+
+   /**
+    * Puts copied elements on the board as one undo step and selects them. A copied note gets a new
+    * file with a copy of the text first, so each note is edited alone (undo keeps the file).
+    */
+   private placeCopies(els: CanvasElement[]): Promise<void> {
+      const place = (copies: CanvasElement[]) => {
+         if (!this.apply(copies.map((element) => ({ op: "create", element })))) return;
+         this.ui.set({ tool: "select" });
+         this.select(copies.map((e) => e.id));
+      };
+      if (!els.some((e) => e.type === "note")) {
+         place(els);
+         return Promise.resolve();
+      }
+      return Promise.all(
+         els.map(async (e) =>
+            e.type === "note" ? { ...e, path: await this.store.notes.copy(e.path) } : e,
+         ),
+      ).then(place, (e) => this.notify(`The note could not be copied: ${errText(e)}`));
+   }
+
+   /**
+    * A paste event's content: board elements from its text first (the board's own copy), else its
+    * files, placed around `center`. Null when it has neither (the event is not ours); else resolves
+    * once the elements are on the board.
+    */
+   pasteFrom(
+      text: string | undefined,
+      files: readonly File[],
+      center: Point,
+   ): Promise<void> | null {
+      if (text && this.paste(text)) return Promise.resolve();
+      if (!files.length) return null;
+      return this.addFileList(files, center);
+   }
+
+   // Files: images and other files, copied into the Session by the core
+
+   /** Files from an HTML5 drop or a paste, placed around `at` (canvas px). */
+   addFileList = async (files: readonly File[], at: Point): Promise<void> => {
+      let inputs: AttachmentInput[];
+      try {
+         inputs = await inputsOf(files);
+      } catch (e) {
+         return this.notify(errText(e));
+      }
+      return this.addFiles(inputs, at);
+   };
+
+   /**
+    * Copies files into the Session and places them around `at` (canvas px), as one undo step, and
+    * selects them. A refused file (too large) refuses all and shows why.
+    */
+   addFiles = async (inputs: AttachmentInput[], at: Point): Promise<void> => {
+      if (!inputs.length) return;
+      try {
+         const els = fileElements(await this.store.addFiles(inputs), at);
+         if (!this.apply(els.map((element) => ({ op: "create", element })))) return;
+         this.stopEditing();
+         this.ui.set({ tool: "select" });
+         this.select(els.map((e) => e.id));
+      } catch (e) {
+         this.notify(`The files could not be added: ${errText(e)}`);
+      }
+   };
+
+   // Notes and terminals, inserted from the toolbar
+
+   /**
+    * A new note at `at` (canvas px): its Markdown file is made in `panels/` first, then the element
+    * (one undo step; undo keeps the file), in interact mode.
+    */
+   insertNote = async (at: Point): Promise<void> => {
+      let path: string;
+      try {
+         path = await this.store.notes.create("");
+      } catch (e) {
+         return this.notify(`The note could not be made: ${errText(e)}`);
+      }
+      const el = makeNote(path, at);
+      if (!this.apply([{ op: "create", element: el }])) return;
+      this.ui.set({ tool: "select" });
+      this.startEditing(el.id);
+   };
+
+   /** A new terminal at `at` (canvas px): a new Terminal tab of the Session, shown on the board. */
+   insertTerminal = async (at: Point): Promise<void> => {
+      let id: number;
+      try {
+         id = await this.store.api.terminalOpen();
+      } catch (e) {
+         return this.notify(`The terminal could not be opened: ${errText(e)}`);
+      }
+      const el = makeTerminal(id, at);
+      if (!this.apply([{ op: "create", element: el }])) return;
+      this.stopEditing();
+      this.ui.set({ tool: "select" });
+      this.select([el.id]);
+   };
+
+   /**
+    * A terminal element gets a new tab: when it has none (a copy, or the tab is gone: tabs live while
+    * the app runs, archive ends them) or from the menu's Restart shell (a stuck shell). The old tab
+    * closes. Not an undo step: undo would bring back the dead tab.
+    */
+   restartTerminal = async (id: string): Promise<void> => {
+      const old = this.find(id);
+      try {
+         const terminalId = await this.store.api.terminalOpen();
+         this.apply([{ op: "update", id, patch: { terminalId } }], { undoable: false });
+      } catch (e) {
+         this.notify(`The terminal could not be opened: ${errText(e)}`);
+         return;
+      }
+      // The old tab's shell ends (a stuck one too); a tab that is already gone is a no-op.
+      if (old?.type === "terminal" && old.terminalId !== NO_TERMINAL)
+         this.store.api.terminalClose(old.terminalId).catch(() => {});
+   };
+
+   /** The terminal selected alone (the menu's Restart shell). */
+   selectedTerminal(): Extract<CanvasElement, { type: "terminal" }> | null {
+      const ids = this.selected();
+      const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
+      return el?.type === "terminal" ? el : null;
+   }
+
+   /** The file or image selected alone (the menu's Open and Show in Finder). */
+   selectedFile(): Extract<CanvasElement, { type: "file" | "image" }> | null {
+      const ids = this.selected();
+      const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
+      return el && (el.type === "file" || el.type === "image") ? el : null;
+   }
+
+   /** Opens a file or image element's file in its default app. */
+   openFile = (id: string) => {
+      const el = this.find(id);
+      if (el?.type !== "file" && el?.type !== "image") return;
+      this.store
+         .openFile(el.path)
+         .catch((e) => this.notify(`Could not open ${el.path}: ${errText(e)}`));
+   };
+
+   /** Shows a file or image element's file in Finder (the app only). */
+   revealFile = (id: string) => {
+      const el = this.find(id);
+      if (el?.type !== "file" && el?.type !== "image") return;
+      const abs = this.store.absPath(el.path);
+      if (!abs || !inTauri()) return this.notify("Show in Finder works in the app only.");
+      revealPath(abs).catch((e) => this.notify(`Could not show the file: ${errText(e)}`));
+   };
+
+   /** Shows a short message over the board for a few seconds. */
+   notify(text: string) {
+      this.ui.set({ notice: text });
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = setTimeout(() => this.ui.set({ notice: null }), NOTICE_MS);
+   }
+
+   /** The text last copied in this board, for a paste when the system clipboard gives nothing. */
+   lastCopied = () => this.clip?.text ?? null;
+
+   duplicate = () => {
+      const text = toClipboard(this.doc(), this.selected());
+      if (!text) return;
+      const els = fromClipboard(text, PASTE_STEP);
+      if (els?.length) void this.placeCopies(els);
+   };
+
+   // Undo
+
+   undo = () => {
+      this.stopEditing();
+      this.store.undo();
+      this.dropGone();
+   };
+
+   redo = () => {
+      this.stopEditing();
+      this.store.redo();
+      this.dropGone();
+   };
+
+   /** Removes ids that are no longer in the document from the selection. */
+   dropGone() {
+      const ids = this.selected();
+      if (ids.length !== this.ui.get().selection.length) this.select(ids);
+   }
+
+   // Style
+
+   /** Applies a style to the selection (to the elements that have it) and keeps it as the default. */
+   applyStyle = (patch: StylePatch) => {
+      const { bend, ...defaults } = patch;
+      this.ui.set({ style: { ...this.ui.get().style, ...defaults } });
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el) continue;
+         const p = elementStylePatch(el, patch);
+         if (Object.keys(p).length) ops.push({ op: "update", id, patch: p });
+      }
+      this.apply(ops);
+   };
+
+   // Measured sizes
+
+   /** Notes a size React Flow measured; written to the document a moment later, not as an undo step. */
+   measured(id: string, w: number, h: number) {
+      const prev = this.sizes.get(id);
+      if (prev && Math.abs(prev.w - w) < 0.5 && Math.abs(prev.h - h) < 0.5) return false;
+      this.sizes.set(id, { w, h });
+      clearTimeout(this.measureTimer);
+      this.measureTimer = setTimeout(() => this.writeMeasured(), MEASURE_MS);
+      return true;
+   }
+
+   /** Writes measured sizes (`measured`) and arrow bounds that changed. */
+   writeMeasured() {
+      if (this.store.getSnapshot().status !== "ready") return;
+      const doc = this.doc();
+      const ops = measuredOps(doc, this.sizes);
+      if (ops.length) this.apply(ops, { undoable: false });
+   }
+
+   /** Outlines elements in violet for a few seconds (added to those outlined now). */
+   flash(ids: readonly string[]) {
+      if (!ids.length) return;
+      this.ui.set({ flash: [...new Set([...this.ui.get().flash, ...ids])] });
+      clearTimeout(this.flashTimer);
+      this.flashTimer = setTimeout(() => this.ui.set({ flash: [] }), FLASH_MS);
+   }
+
+   dispose() {
+      clearTimeout(this.measureTimer);
+      clearTimeout(this.flashTimer);
+      clearTimeout(this.noticeTimer);
+   }
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
+/** A canvas coordinate to two decimals. */
+export const round = (v: number) => Math.round(v * 100) / 100;
+
+/** The updates that bring `measured` and arrow bounds in line with what the View drew. */
+export function measuredOps(doc: CanvasDoc, sizes: Sizes): Op[] {
+   const ops: Op[] = [];
+   for (const el of doc.elements) {
+      if (isArrow(el)) {
+         const b = arrowBounds(arrowGeo(doc, el, STROKE[styleOf(el).strokeWidth], sizes));
+         if (!near(b.x, el.x) || !near(b.y, el.y) || !near(b.w, el.w) || !near(b.h, el.h))
+            ops.push({ op: "update", id: el.id, patch: b });
+         continue;
+      }
+      const m = sizes.get(el.id);
+      if (!m) continue;
+      const cur = el.measured ?? { w: el.w, h: el.h };
+      if (!near(cur.w, m.w) || !near(cur.h, m.h))
+         ops.push({
+            op: "update",
+            id: el.id,
+            patch: { measured: { w: round(m.w), h: round(m.h) } },
+         });
+   }
+   return ops;
+}
+
+/** The fields of `patch` that apply to `el`. */
+function elementStylePatch(el: CanvasElement, patch: StylePatch): Record<string, unknown> {
+   const out: Record<string, unknown> = {};
+   const style: Record<string, unknown> = { ...el.style };
+   let styleChanged = false;
+   const setStyle = (k: string, v: unknown) => {
+      if (v === undefined || style[k] === v) return;
+      style[k] = v;
+      styleChanged = true;
+   };
+   switch (el.type) {
+      case "rect":
+      case "ellipse":
+         setStyle("color", patch.color);
+         setStyle("fill", patch.fill);
+         setStyle("strokeWidth", patch.strokeWidth);
+         setStyle("size", patch.size);
+         break;
+      case "text":
+         setStyle("color", patch.color);
+         if (patch.size && FONT[patch.size] !== el.fontSize) out.fontSize = FONT[patch.size];
+         if (patch.weight && patch.weight !== el.weight) out.weight = patch.weight;
+         if (patch.align && patch.align !== el.align) out.align = patch.align;
+         break;
+      case "arrow":
+         setStyle("color", patch.color);
+         setStyle("strokeWidth", patch.strokeWidth);
+         if (patch.heads && patch.heads !== el.heads) out.heads = patch.heads;
+         if (patch.bend !== undefined && patch.bend !== el.bend) out.bend = patch.bend;
+         break;
+   }
+   if (styleChanged) out.style = style;
+   return out;
+}
+
+export const BoardContext = createContext<Board | null>(null);
+
+export function useBoard(): Board {
+   const b = useContext(BoardContext);
+   if (!b) throw new Error("useBoard outside a board");
+   return b;
+}
+
+/** The board's document, for React. */
+export function useDoc(board: Board): CanvasDoc {
+   return useSyncExternalStore(board.store.subscribe, board.doc);
+}
+
+/**
+ * After a drag of our own (a creation gesture, an arrow handle) the browser fires a click on the
+ * pane, which would clear the selection: the next click is dropped.
+ */
+export function swallowNextClick() {
+   const eat = (e: MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+   };
+   window.addEventListener("click", eat, { capture: true, once: true });
+   setTimeout(() => window.removeEventListener("click", eat, { capture: true }), 0);
+}

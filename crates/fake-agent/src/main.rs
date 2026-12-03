@@ -12,6 +12,7 @@
 //! - starts with "gated <file>": waits until `<file>` exists (at most 60 s) before answering
 //! - contains "crash": the process exits mid-Turn
 //! - contains "hangup": stdout closes mid-Turn but the process lingers (like a killed child of npx)
+//! - starts with "env <A,B,..>": answers "env: A=<value or unset> B=..." from its own env
 //! - contains "echo-prompt": answers "prompt: <the whole prompt text, blocks joined by ' '>"
 //! - contains "show-context": a `<harness_context>` block is not part of the prompt text; answers
 //!   "context: <the block>" (or "context: none")
@@ -46,7 +47,8 @@
 //! `session/new` with `auth_required` until `authenticate(login)` succeeds. With
 //! `--auth-file=<path>` it is signed in from the start when that file exists; `--login` (the
 //! terminal method) prints a line, creates that file and exits 0, or exits N without creating it
-//! when given `--login-exit=N`. `--images` advertises image and embedded-context prompt
+//! when given `--login-exit=N`; with `--login-env=A,B` the file holds `A=<value or unset> B=...`
+//! from the login's env instead of "signed in". `--images` advertises image and embedded-context prompt
 //! capabilities. `--fork` advertises `session/fork` (new id, copy of the source's history); with
 //! `--fork-fail` the request is refused. `--exit` prints a line to stderr and exits at startup
 //! (Agent conformance check tests). `--legacy-modes` makes it an Agent with legacy session modes
@@ -58,6 +60,11 @@
 
 use agent_client_protocol::schema::v1::*;
 use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
+
+/// `A=<value or unset> B=...` for the comma-separated `names`, from this process's env.
+fn env_line(names: &str) -> String {
+    names.split(',').map(|n| format!("{n}={}", std::env::var(n).unwrap_or_else(|_| "<unset>".into()))).collect::<Vec<_>>().join(" ")
+}
 
 fn update(cx: &ConnectionTo<Client>, session: &SessionId, u: SessionUpdate) -> agent_client_protocol::Result<()> {
     cx.send_notification(SessionNotification::new(session.clone(), u))
@@ -265,7 +272,8 @@ async fn main() -> agent_client_protocol::Result<()> {
         if code == 0
             && let Some(path) = &auth_file
         {
-            std::fs::write(path, "signed in").unwrap();
+            let note = args.iter().find_map(|a| a.strip_prefix("--login-env=")).map_or_else(|| "signed in".to_owned(), env_line);
+            std::fs::write(path, note).unwrap();
         }
         std::process::exit(code);
     }
@@ -477,6 +485,10 @@ async fn main() -> agent_client_protocol::Result<()> {
                     }
                     let earlier = history_of(&sid);
                     remember_prompt(&sid, &prompt);
+                    if let Some(names) = command.strip_prefix("env ") {
+                        update(&cx, &sid, text(&format!("env: {}", env_line(names.trim()))))?;
+                        return responder.respond(PromptResponse::new(StopReason::EndTurn));
+                    }
                     if command.contains("echo-prompt") {
                         update(&cx, &sid, text(&format!("prompt: {prompt}")))?;
                     }

@@ -10,6 +10,7 @@ import {
    topicProgress,
    useStoredValue,
 } from "@harness/api";
+import { useNow } from "@harness/frontend-kit/lib";
 import { Button, ScrollArea, Tooltip } from "@harness/ui";
 import {
    ChevronDown,
@@ -21,7 +22,6 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Segmented } from "../../lib/Segmented";
-import { useNow } from "../../lib/time";
 import type { PanelCtx } from "../../panels/contract";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { GraphView } from "./GraphView";

@@ -1,11 +1,12 @@
 import type { FrontendManifest } from "@harness/api";
 import { cn, Tooltip } from "@harness/ui";
-import { Info, List, MessageSquare, Puzzle } from "lucide-react";
+import { Info, LayoutDashboard, List, MessageSquare, Puzzle } from "lucide-react";
 import { Label } from "./parts";
 
 /** Known Frontends get an icon and a line of text; others show their version. */
 const FRONTEND_INFO: Record<string, { icon: typeof MessageSquare; text: string }> = {
    chat: { icon: MessageSquare, text: "Messages and tools" },
+   canvas: { icon: LayoutDashboard, text: "A board to draw and write on, with a chat" },
    inspector: { icon: List, text: "Raw Session Log" },
 };
 

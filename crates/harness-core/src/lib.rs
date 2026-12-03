@@ -1,7 +1,9 @@
 //! Harness core: UI-agnostic host for ACP Agents (ADR 0001).
 
 mod acp;
+mod agent_prefs;
 mod agent_quirks;
+pub mod agent_updates;
 pub mod agents;
 pub mod api;
 mod app_events;

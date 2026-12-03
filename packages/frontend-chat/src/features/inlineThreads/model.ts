@@ -1,18 +1,18 @@
 import type { AttachmentInput, SessionApi, TextAnchor } from "@harness/api";
 import { useStoredValue } from "@harness/api";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { TextQuote } from "../../lib/textQuote";
-import type { ChatState } from "../../state/reducer";
-import { clearDraft, getDraft, getDraftAttachments, setDraft } from "../prompt/drafts";
-import type { PendingMessage } from "../prompt/pendingMessages";
-import { deliverPending } from "../prompt/usePendingSend";
+import type { TextQuote } from "@harness/frontend-kit/lib";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
 import {
-   composerKey,
-   getReviewComments,
-   parseReviewComments,
-   setReviewComments,
-   withReviewComments,
-} from "../review/reviewComments";
+   clearDraft,
+   getDraft,
+   getDraftAttachments,
+   sendFirstMessage,
+   setDraft,
+} from "@harness/frontend-kit/prompt";
+import { composerKey, getReviewComments, setReviewComments } from "@harness/frontend-kit/review";
+import type { ThreadState } from "@harness/frontend-kit/state";
+import { parseReviewComments, withReviewComments } from "@harness/frontend-kit/state";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { draftsStore, type InlineDrafts, seenStore } from "./store";
 
 /** An Inline Thread of the Session: a Side Thread with an Anchor (ADR 0031). */
@@ -23,7 +23,7 @@ export type InlineThread = {
    itemId: string;
    resolved: boolean;
    /** Its Thread's state; null until its replay is here. */
-   state: ChatState | null;
+   state: ThreadState | null;
 };
 
 export type InlineStatus = "running" | "unread" | null;
@@ -74,7 +74,7 @@ export const seqOfItem = (itemId: string): number | null => {
 };
 
 /** The text of a Thread's last agent message. */
-export function lastReply(t: ChatState | null): string {
+export function lastReply(t: ThreadState | null): string {
    for (let i = (t?.items.length ?? 0) - 1; i >= 0; i--) {
       const it = t!.items[i]!;
       if (it.type === "agent" && it.parent === null) return it.text;
@@ -91,7 +91,7 @@ export function useInlineThreads({
    persist = true,
 }: {
    api: SessionApi;
-   state: ChatState;
+   state: ThreadState;
    /** False: nothing is written to storage (the Quick Overlay). */
    persist?: boolean;
 }): InlineModel {
@@ -243,14 +243,7 @@ export function useInlineThreads({
          }
          sentTo.current.set(draftId, thread_id);
          setStarted((m) => ({ ...m, [thread_id]: { itemId: draft.itemId, anchor } }));
-         const sent = deliverPending(
-            composerKey(sessionId, thread_id),
-            { ...item, prompt },
-            0,
-            () => api.prompt(prompt, attachments, thread_id),
-            // Its row says it was not sent, with Retry.
-            () => {},
-         );
+         const sent = sendFirstMessage(api, thread_id, prompt, attachments, { ...item, prompt });
          const key = composerKey(sessionId, draftId);
          clearDraft(key);
          setReviewComments(key, []);

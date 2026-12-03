@@ -8,8 +8,14 @@ impl Harness {
         Ok(CommandResult::Frontends { frontends: self.shared.frontends.read().clone() })
     }
 
-    pub(in crate::host) fn cmd_frontend_read(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
-        Ok(CommandResult::FileContent { content: self.session(&session_id)?.frontend_read(&path)? })
+    pub(in crate::host) async fn cmd_frontend_read(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let (content, hash, path) = tokio::task::spawn_blocking(move || {
+            let (content, hash) = session.frontend_read(&path)?;
+            anyhow::Ok((content, hash, session.frontend_path(&path)?.display().to_string()))
+        })
+        .await??;
+        Ok(CommandResult::FrontendFile { content, hash, path })
     }
 
     pub(in crate::host) async fn cmd_panel_source_read(&self, session_id: SessionId, name: String) -> anyhow::Result<CommandResult> {
@@ -23,6 +29,18 @@ impl Harness {
         .await?
         .map_err(|e| crate::error::not_found(format!("{e:#}")))?;
         Ok(CommandResult::PanelSource { content, hash, mtime_ms, path })
+    }
+
+    pub(in crate::host) async fn cmd_panel_source_write(
+        &self,
+        session_id: SessionId,
+        name: String,
+        content: String,
+        base_hash: Option<String>,
+    ) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let hash = tokio::task::spawn_blocking(move || session.panel_source_write(&name, &content, base_hash.as_deref())).await??;
+        Ok(CommandResult::FileHash { hash })
     }
 
     pub(in crate::host) fn cmd_get_state(&self, session_id: SessionId) -> anyhow::Result<CommandResult> {
@@ -43,6 +61,10 @@ impl Harness {
     ) -> anyhow::Result<CommandResult> {
         self.session(&session_id)?.report_frontend_error(&tool, &item, &message)?;
         Ok(CommandResult::Ok)
+    }
+
+    pub(in crate::host) fn cmd_claim_frontend_request(&self, session_id: SessionId, request_id: String) -> anyhow::Result<CommandResult> {
+        Ok(CommandResult::Claimed { claimed: self.session(&session_id)?.claim_frontend_request(&request_id) })
     }
 
     pub(in crate::host) fn cmd_answer_frontend_request(
@@ -77,12 +99,35 @@ impl Harness {
         Ok(CommandResult::Attachment { mime, data })
     }
 
-    pub(in crate::host) fn cmd_frontend_write(&self, session_id: SessionId, path: String, content: String) -> anyhow::Result<CommandResult> {
-        self.session(&session_id)?.frontend_write(&path, &content)?;
-        Ok(CommandResult::Ok)
+    pub(in crate::host) async fn cmd_frontend_write(
+        &self,
+        session_id: SessionId,
+        path: String,
+        content: String,
+        base_hash: Option<String>,
+    ) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let hash = tokio::task::spawn_blocking(move || session.frontend_write(&path, &content, base_hash.as_deref())).await??;
+        Ok(CommandResult::FileHash { hash })
     }
 
     pub(in crate::host) fn cmd_frontend_list(&self, session_id: SessionId, dir: String) -> anyhow::Result<CommandResult> {
         Ok(CommandResult::Files { files: self.session(&session_id)?.frontend_list(&dir)? })
+    }
+
+    pub(in crate::host) async fn cmd_frontend_add_files(
+        &self,
+        session_id: SessionId,
+        dir: String,
+        files: Vec<AttachmentInput>,
+    ) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let files = tokio::task::spawn_blocking(move || session.frontend_add_files(&dir, files)).await??;
+        Ok(CommandResult::AddedFiles { files })
+    }
+
+    pub(in crate::host) async fn cmd_frontend_open_file(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
+        self.session(&session_id)?.frontend_open_file(&path).await?;
+        Ok(CommandResult::Ok)
     }
 }

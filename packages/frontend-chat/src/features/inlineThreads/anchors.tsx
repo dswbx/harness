@@ -1,3 +1,4 @@
+import { findQuote, type TextQuote } from "@harness/frontend-kit/lib";
 import { cn, Tooltip } from "@harness/ui";
 import { Pencil } from "lucide-react";
 import {
@@ -13,7 +14,6 @@ import {
    useRef,
    useState,
 } from "react";
-import { findQuote, type TextQuote } from "../../lib/textQuote";
 import type { InlineModel, InlineStatus } from "./model";
 
 /** A quote to find and paint in one agent message: an open Inline Thread or a draft. */

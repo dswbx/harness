@@ -1,10 +1,4 @@
-import {
-   type AgentInfo,
-   errText,
-   type HarnessClient,
-   isCommandError,
-   type RegistryAgent,
-} from "@harness/api";
+import type { HarnessClient } from "@harness/api";
 import {
    Button,
    Dialog,
@@ -14,196 +8,125 @@ import {
    DialogHeader,
    DialogTitle,
 } from "@harness/ui";
-import { useCallback, useEffect, useState } from "react";
-import { CustomAgentForm } from "./agents/CustomAgentForm";
-import { InstalledList } from "./agents/InstalledList";
-import { RegistryList } from "./agents/RegistryList";
-import { SectionHeader } from "./SectionHeader";
+import { useEffect, useState } from "react";
+import { AgentDetail, type DetailTab } from "./agents/AgentDetail";
+import { AgentsOverview } from "./agents/AgentsOverview";
+import { type AgentsData, useAgentsData } from "./agents/useAgentsData";
+import type { AgentUpdatesApi } from "./agents/useAgentUpdates";
 
-/** Installed Agents, the ACP Registry, and Custom Agents. */
+/** Where Settings › Agents opens: an Agent's detail page (and tab), else the overview. */
+export type AgentsTarget = { agentId?: string; tab?: DetailTab };
+
+/** Installed Agents, the ACP Registry, and Custom Agents: an overview, and a detail page per Agent. */
 export function AgentsPanel({
    client,
    onChanged,
    version = 0,
+   target,
+   updates,
+   onOpenSession,
 }: {
    client: HarnessClient;
    /** Called after the installed list changed. */
    onChanged?: () => void;
    /** Bumps when the core reports AgentsChanged: reloads the lists while mounted. */
    version?: number;
+   /** A deep link: open this Agent (and tab). */
+   target?: AgentsTarget | null;
+   /** Agent updates (from `Shell`): banner, update states, prefs. */
+   updates?: AgentUpdatesApi;
+   /** Opens a Session and closes Settings (an account's "Sign in"). */
+   onOpenSession?: (sessionId: string) => void;
 }) {
-   const [agents, setAgents] = useState<AgentInfo[]>([]);
-   const [registry, setRegistry] = useState<RegistryAgent[]>([]);
-   const [refreshing, setRefreshing] = useState(false);
-   const [installing, setInstalling] = useState<Set<string>>(new Set());
-   const [errors, setErrors] = useState<Record<string, string>>({});
-   const [listError, setListError] = useState<string | null>(null);
-   const [unverified, setUnverified] = useState<{ id: string; name: string } | null>(null);
-   const [toRemove, setToRemove] = useState<AgentInfo | null>(null);
-   const [removeError, setRemoveError] = useState<string | null>(null);
+   const data = useAgentsData({ client, onChanged, version });
+   const [selected, setSelected] = useState<string | null>(target?.agentId ?? null);
+   const [tab, setTab] = useState<DetailTab>(target?.tab ?? "overview");
 
-   const load = useCallback(
-      async (refresh: boolean) => {
-         setListError(null);
-         try {
-            const [a, r] = await Promise.all([client.listAgents(), client.listRegistry(refresh)]);
-            setAgents(a);
-            setRegistry(r);
-         } catch (e) {
-            setListError(errText(e));
-         }
-      },
-      [client],
-   );
-
+   // A new deep link while the panel is open.
    useEffect(() => {
-      void load(false);
-   }, [load, version]);
+      if (!target) return;
+      setSelected(target.agentId ?? null);
+      setTab(target.tab ?? "overview");
+   }, [target]);
 
-   const refresh = async () => {
-      setRefreshing(true);
-      await load(true);
-      setRefreshing(false);
+   const open = (id: string | null) => {
+      setSelected(id);
+      setTab("overview");
    };
-
-   const install = async (id: string, allowUnverified = false) => {
-      setInstalling((s) => new Set(s).add(id));
-      setErrors((e) => ({ ...e, [id]: "" }));
-      try {
-         await client.installAgent(id, allowUnverified);
-         await load(false);
-         onChanged?.();
-      } catch (e) {
-         const message = errText(e);
-         if (!allowUnverified && isCommandError(e, "policy_denied")) {
-            // Ask before retrying without a checksum to verify against.
-            setUnverified({ id, name: registry.find((r) => r.id === id)?.name ?? id });
-         } else {
-            setErrors((x) => ({ ...x, [id]: message }));
-         }
-      } finally {
-         setInstalling((s) => {
-            const n = new Set(s);
-            n.delete(id);
-            return n;
-         });
-      }
-   };
-
-   const act = async (regId: string, run: () => Promise<unknown>) => {
-      setErrors((e) => ({ ...e, [regId]: "" }));
-      try {
-         await run();
-         await load(false);
-         onChanged?.();
-      } catch (e) {
-         setErrors((x) => ({ ...x, [regId]: errText(e) }));
-      }
-   };
-
-   const remove = async () => {
-      if (!toRemove) return;
-      try {
-         await client.removeAgent(toRemove.id);
-         setToRemove(null);
-         await load(false);
-         onChanged?.();
-      } catch (e) {
-         setRemoveError(errText(e));
-      }
-   };
+   const agent = selected ? data.agents.find((a) => a.id === selected) : undefined;
 
    return (
       <>
-         <SectionHeader
-            title="Agents"
-            description="Install Agents from the ACP Registry or add your own."
-         />
-         <div className="grid gap-6 text-sm">
-            {listError && (
-               <p role="alert" className="text-destructive">
-                  {listError}
-               </p>
-            )}
-
-            <InstalledList
+         {agent ? (
+            <AgentDetail
                client={client}
-               agents={agents}
-               registry={registry}
-               installing={installing}
-               errors={errors}
-               act={act}
-               install={install}
-               onRemove={(a) => {
-                  setToRemove(a);
-                  setRemoveError(null);
-               }}
+               agent={agent}
+               data={data}
+               tab={tab}
+               onTab={setTab}
+               onBack={() => open(null)}
+               updates={updates}
+               version={version}
+               onOpenSession={onOpenSession}
             />
+         ) : (
+            <AgentsOverview client={client} data={data} onOpen={open} updates={updates} />
+         )}
+         <AgentDialogs data={data} onRemoved={() => open(null)} />
+      </>
+   );
+}
 
-            <RegistryList
-               registry={registry}
-               installing={installing}
-               errors={errors}
-               refreshing={refreshing}
-               refresh={refresh}
-               install={install}
-            />
-
-            <CustomAgentForm
-               client={client}
-               onAdded={async () => {
-                  await load(false);
-                  onChanged?.();
-               }}
-            />
-         </div>
-         <Dialog open={unverified !== null} onOpenChange={(o) => !o && setUnverified(null)}>
+/** "Install without verification?" and "Remove Agent?". */
+function AgentDialogs({ data, onRemoved }: { data: AgentsData; onRemoved: () => void }) {
+   return (
+      <>
+         <Dialog
+            open={data.unverified !== null}
+            onOpenChange={(o) => !o && data.cancelUnverified()}
+         >
             <DialogContent>
                <DialogHeader>
                   <DialogTitle>Install without verification?</DialogTitle>
                   <DialogDescription>
-                     The ACP Registry lists no checksum for "{unverified?.name}", so the Harness
-                     cannot check that the download is the file its author published. Only continue
-                     if you trust the source. The download will run on your Mac with your
+                     The ACP Registry lists no checksum for "{data.unverified?.name}", so the
+                     Harness cannot check that the download is the file its author published. Only
+                     continue if you trust the source. The download will run on your Mac with your
                      permissions.
                   </DialogDescription>
                </DialogHeader>
                <DialogFooter>
-                  <Button variant="outline" onClick={() => setUnverified(null)}>
+                  <Button variant="outline" onClick={data.cancelUnverified}>
                      Cancel
                   </Button>
-                  <Button
-                     variant="destructive"
-                     onClick={() => {
-                        const id = unverified?.id;
-                        setUnverified(null);
-                        if (id) void install(id, true);
-                     }}
-                  >
+                  <Button variant="destructive" onClick={data.installUnverified}>
                      Install unverified
                   </Button>
                </DialogFooter>
             </DialogContent>
          </Dialog>
-         <Dialog open={toRemove !== null} onOpenChange={(o) => !o && setToRemove(null)}>
+         <Dialog open={data.toRemove !== null} onOpenChange={(o) => !o && data.cancelRemove()}>
             <DialogContent>
                <DialogHeader>
                   <DialogTitle>Remove Agent?</DialogTitle>
                   <DialogDescription>
-                     "{toRemove?.name}" will be removed. Existing Sessions keep their own copy of
-                     its launch settings.
+                     "{data.toRemove?.name}" will be removed. Existing Sessions keep their own copy
+                     of its launch settings.
                   </DialogDescription>
                </DialogHeader>
-               {removeError && (
+               {data.removeError && (
                   <p role="alert" className="text-sm text-destructive">
-                     {removeError}
+                     {data.removeError}
                   </p>
                )}
                <DialogFooter>
-                  <Button variant="outline" onClick={() => setToRemove(null)}>
+                  <Button variant="outline" onClick={data.cancelRemove}>
                      Cancel
                   </Button>
-                  <Button variant="destructive" onClick={() => void remove()}>
+                  <Button
+                     variant="destructive"
+                     onClick={() => void data.remove().then((ok) => ok && onRemoved())}
+                  >
                      Remove
                   </Button>
                </DialogFooter>

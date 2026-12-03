@@ -1,0 +1,56 @@
+[rs] start
+[js] +0ms location.href=tauri://localhost
+[js] +0ms location.origin=tauri://localhost
+[js] +0ms location.protocol=tauri:
+[js] +0ms location.hostname=localhost
+[js] +0ms import.meta.env.MODE=production PROD=true
+[js] +14ms assets=self-hosted
+[js] +26ms console.log: -------------------------------------------------------------------
+[js] +26ms console.log: No tldraw license key provided!
+[js] +26ms console.log: A license is required for production deployments.
+[js] +26ms console.log: Please reach out to sales@tldraw.com to purchase a license.
+[js] +26ms console.log: -------------------------------------------------------------------
+[js] +44ms csp: connect-src blocked https://cdn.tldraw.com/5.6.2/watermarks/watermark-track.svg?version=5.6.2&license_type=unlicensed&url=tauri%3A%2F%2Flocalhost&environment=production (disposition enforce)
+[js] +67ms onMount license.state=unlicensed-production isDevelopment=false
+[js] +553ms t=0.5s created geo shape; shapes=1
+[js] +556ms csp: img-src blocked blob (disposition enforce)
+[js] +556ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +557ms csp: img-src blocked blob (disposition enforce)
+[js] +1016ms [t=1s] .tl-container=1200x768 display=block visibility=visible
+[js] +1017ms [t=1s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +1017ms [t=1s] watermark=[] licenseGate=absent
+[js] +1017ms [t=1s] shapes=1 editor.isDisposed=false license.state=unlicensed-production isDevelopment=false root.children=1
+[js] +1017ms [t=1s] body.innerText="Move focus to canvas |  |  | Page 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 100% |  |  |  |  |  |  |  |  |  |  |  | "
+[js] +4015ms [t=4s] .tl-container=1200x768 display=block visibility=visible
+[js] +4016ms [t=4s] .tl-canvas=1200x768 display=block visibility=visible
+[js] +4016ms [t=4s] watermark=[] licenseGate=absent
+[js] +4016ms [t=4s] shapes=1 editor.isDisposed=false license.state=unlicensed-production isDevelopment=false root.children=1
+[js] +4017ms [t=4s] body.innerText="Move focus to canvas |  |  | Page 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 100% |  |  |  |  |  |  |  |  |  |  |  | "
+[js] +7016ms [t=7s] .tl-container=1200x768 display=block visibility=visible
+[js] +7016ms [t=7s] .tl-canvas=missing
+[js] +7016ms [t=7s] watermark=[] licenseGate=present
+[js] +7016ms [t=7s] shapes=1 editor.isDisposed=true license.state=unlicensed-production isDevelopment=false root.children=1
+[js] +7017ms [t=7s] body.innerText=""
+[js] +12016ms [t=12s] .tl-container=1200x768 display=block visibility=visible
+[js] +12016ms [t=12s] .tl-canvas=missing
+[js] +12016ms [t=12s] watermark=[] licenseGate=present
+[js] +12016ms [t=12s] shapes=1 editor.isDisposed=true license.state=unlicensed-production isDevelopment=false root.children=1
+[js] +12016ms [t=12s] body.innerText=""
+[js] +13015ms t=13s quit
+[rs] quit
+[run.sh] exit=0

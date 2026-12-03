@@ -1,9 +1,8 @@
 import type { InstructionsScope } from "@harness/api";
+import { FileRefProvider } from "@harness/frontend-kit/files";
+import { OpenInstructions, OpenSession } from "@harness/frontend-kit/lib";
 import { DiffWindow } from "../features/changes/DiffWindow";
-import { FileRefProvider } from "../features/files/FileRef";
 import { FilesPanel } from "../features/files/FilesPanel";
-import { OpenInstructions } from "../lib/OpenInstructions";
-import { OpenSession } from "../lib/OpenSession";
 import { diffScope, filesWindow, filesWindowFirst, panelWindowId } from "./routes";
 import { type ChatProps, ChatView } from "./View";
 

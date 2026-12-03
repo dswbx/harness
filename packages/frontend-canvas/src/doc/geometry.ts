@@ -1,0 +1,176 @@
+import {
+   type ArrowElement,
+   type ArrowEnd,
+   boxOf,
+   type CanvasDoc,
+   type CanvasElement,
+   isBound,
+} from "./schema";
+
+// Arrow geometry, from the document, not from React Flow's handles: ends clip to the outline of the
+// element they are bound to (rectangle or ellipse) with a small gap; a curve is a quadratic bezier
+// through a point `bend` px off the middle of the straight line.
+
+export type Pt = { x: number; y: number };
+export type Box = { x: number; y: number; w: number; h: number };
+/** Sizes the View measured, by element id: newer than the document's `measured`. */
+export type Sizes = ReadonlyMap<string, { w: number; h: number }>;
+type EndInfo = { kind: "point"; p: Pt } | { kind: "box"; box: Box; ellipse: boolean };
+
+const sub = (a: Pt, b: Pt) => ({ x: a.x - b.x, y: a.y - b.y });
+const len = (a: Pt) => Math.hypot(a.x, a.y);
+const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const center = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+/** Elements an arrow can bind to: all but arrows and pins. */
+export const bindable = (e: CanvasElement) => e.type !== "arrow" && e.type !== "pin";
+
+/** The element's box, with the size the View measured when there is one. */
+export function liveBox(e: CanvasElement, sizes?: Sizes): Box {
+   const b = boxOf(e);
+   const m = sizes?.get(e.id);
+   return m ? { x: b.x, y: b.y, w: m.w, h: m.h } : b;
+}
+
+function inside(p: Pt, b: Box, ellipse: boolean, pad = 0) {
+   if (ellipse) {
+      const c = center(b);
+      const rx = b.w / 2 + pad;
+      const ry = b.h / 2 + pad;
+      return ((p.x - c.x) / rx) ** 2 + ((p.y - c.y) / ry) ** 2 <= 1;
+   }
+   return p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad;
+}
+
+/** The top-most element an arrow can bind to at a canvas point. */
+export function hitTest(
+   doc: CanvasDoc,
+   p: Pt,
+   exclude?: Set<string>,
+   sizes?: Sizes,
+): string | null {
+   for (let i = doc.elements.length - 1; i >= 0; i--) {
+      const e = doc.elements[i]!;
+      if (!bindable(e) || exclude?.has(e.id)) continue;
+      if (inside(p, liveBox(e, sizes), e.type === "ellipse", 4)) return e.id;
+   }
+   return null;
+}
+
+export function resolveEnd(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes): EndInfo {
+   if (!isBound(end)) return { kind: "point", p: end };
+   const e = doc.elements.find((x) => x.id === end.element);
+   if (!e || !bindable(e)) return { kind: "point", p: { x: 0, y: 0 } };
+   return { kind: "box", box: liveBox(e, sizes), ellipse: e.type === "ellipse" };
+}
+
+/** Where the line from the box center toward `toward` leaves the box, plus `gap`. */
+function clip(info: EndInfo, toward: Pt, gap: number): Pt {
+   if (info.kind === "point") return info.p;
+   const c = center(info.box);
+   const d = sub(toward, c);
+   if (inside(toward, info.box, info.ellipse)) return c;
+   const rx = info.box.w / 2 + gap;
+   const ry = info.box.h / 2 + gap;
+   const t = info.ellipse
+      ? 1 / Math.sqrt((d.x / rx) ** 2 + (d.y / ry) ** 2)
+      : Math.min(d.x ? rx / Math.abs(d.x) : Infinity, d.y ? ry / Math.abs(d.y) : Infinity);
+   return { x: c.x + d.x * t, y: c.y + d.y * t };
+}
+
+export type ArrowGeo = {
+   /** Start and end points (after clipping). */
+   a: Pt;
+   b: Pt;
+   /** Bezier control point. */
+   ctrl: Pt;
+   /** The curve's middle: label and bend handle. */
+   mid: Pt;
+   /** SVG path of the line and of the heads ("" for none). */
+   path: string;
+   heads: string;
+};
+
+/** The gap between an arrow end and the outline it is bound to. */
+const GAP = 6;
+
+export function arrowGeometry(
+   fromInfo: EndInfo,
+   toInfo: EndInfo,
+   arrow: Pick<ArrowElement, "bend" | "heads">,
+   strokeW: number,
+): ArrowGeo {
+   const ca = fromInfo.kind === "point" ? fromInfo.p : center(fromInfo.box);
+   const cb = toInfo.kind === "point" ? toInfo.p : center(toInfo.box);
+   const perpOf = (p: Pt, q: Pt) => {
+      const d = sub(q, p);
+      const l = len(d) || 1;
+      return { x: -d.y / l, y: d.x / l };
+   };
+   // Aim at the bent middle of the center line, so a curve leaves the shape in the right place.
+   const p0 = perpOf(ca, cb);
+   const m0 = mid(ca, cb);
+   const aim = { x: m0.x + p0.x * arrow.bend, y: m0.y + p0.y * arrow.bend };
+   const a = clip(fromInfo, arrow.bend ? aim : cb, GAP);
+   const b = clip(toInfo, arrow.bend ? aim : ca, GAP);
+   const perp = perpOf(a, b);
+   const m = mid(a, b);
+   const midPt = { x: m.x + perp.x * arrow.bend, y: m.y + perp.y * arrow.bend };
+   // A quadratic bezier passes through midPt at t = 0.5 when ctrl = 2 * midPt - m.
+   const ctrl = { x: 2 * midPt.x - m.x, y: 2 * midPt.y - m.y };
+   const path = arrow.bend
+      ? `M ${a.x} ${a.y} Q ${ctrl.x} ${ctrl.y} ${b.x} ${b.y}`
+      : `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
+
+   const head = (tip: Pt, from: Pt) => {
+      const d = sub(tip, from);
+      const l = len(d) || 1;
+      const u = { x: d.x / l, y: d.y / l };
+      const size = 10 + strokeW * 2.2;
+      const back = { x: tip.x - u.x * size, y: tip.y - u.y * size };
+      const w = size * 0.55;
+      return `M ${back.x - u.y * w} ${back.y + u.x * w} L ${tip.x} ${tip.y} L ${back.x + u.y * w} ${back.y - u.x * w}`;
+   };
+   const heads: string[] = [];
+   if (arrow.heads === "end" || arrow.heads === "both") heads.push(head(b, arrow.bend ? ctrl : a));
+   if (arrow.heads === "start" || arrow.heads === "both")
+      heads.push(head(a, arrow.bend ? ctrl : b));
+   return { a, b, ctrl, mid: midPt, path, heads: heads.join(" ") };
+}
+
+/** The geometry of an arrow in a document. */
+export function arrowGeo(doc: CanvasDoc, arrow: ArrowElement, strokeW: number, sizes?: Sizes) {
+   return arrowGeometry(
+      resolveEnd(doc, arrow.from, sizes),
+      resolveEnd(doc, arrow.to, sizes),
+      arrow,
+      strokeW,
+   );
+}
+
+/** The bounds of an arrow's line (rounded out to whole px). */
+export function arrowBounds(geo: ArrowGeo): Box {
+   const at = (t: number) => ({
+      x: (1 - t) ** 2 * geo.a.x + 2 * (1 - t) * t * geo.ctrl.x + t ** 2 * geo.b.x,
+      y: (1 - t) ** 2 * geo.a.y + 2 * (1 - t) * t * geo.ctrl.y + t ** 2 * geo.b.y,
+   });
+   const pts = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1].map(at);
+   const x = Math.floor(Math.min(...pts.map((p) => p.x)));
+   const y = Math.floor(Math.min(...pts.map((p) => p.y)));
+   return {
+      x,
+      y,
+      w: Math.ceil(Math.max(...pts.map((p) => p.x))) - x,
+      h: Math.ceil(Math.max(...pts.map((p) => p.y))) - y,
+   };
+}
+
+/** The bend for a dragged middle handle at `p`: 0 (straight) near the straight line. */
+export function bendFromPoint(a: Pt, b: Pt, p: Pt): number {
+   const d = sub(b, a);
+   const l = len(d) || 1;
+   const perp = { x: -d.y / l, y: d.x / l };
+   const m = mid(a, b);
+   const bend = (p.x - m.x) * perp.x + (p.y - m.y) * perp.y;
+   return Math.abs(bend) < 6 ? 0 : Math.round(bend);
+}

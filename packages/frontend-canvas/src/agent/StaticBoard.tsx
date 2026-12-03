@@ -1,0 +1,246 @@
+import { baseName } from "@harness/api";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { File, Image, StickyNote, Terminal } from "lucide-react";
+import { arrowGeo } from "../doc/geometry";
+import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../doc/look";
+import { TEXT_PAD } from "../doc/make";
+import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
+import { FileCard } from "../elements/FileCard";
+import type { Area } from "../tools";
+import { boundsOf, touches } from "./area";
+
+// The board drawn without React Flow, for `canvas_view`: plain HTML and SVG at canvas px, no input,
+// so it renders off screen and needs no measuring. It draws as the View does (`elements/`).
+
+const ICON = { note: StickyNote, terminal: Terminal, image: Image, file: File };
+
+function Shape({ el }: { el: Extract<CanvasElement, { type: "rect" | "ellipse" }> }) {
+   const st = styleOf(el);
+   const sw = STROKE[st.strokeWidth];
+   const paint = {
+      fill: fillColor(st.color, st.fill),
+      stroke: strokeColor(st.color),
+      strokeWidth: sw,
+   };
+   return (
+      <>
+         <svg className="absolute inset-0 overflow-visible" width={el.w} height={el.h} aria-hidden>
+            {el.type === "rect" ? (
+               <rect
+                  x={sw / 2}
+                  y={sw / 2}
+                  width={Math.max(0, el.w - sw)}
+                  height={Math.max(0, el.h - sw)}
+                  rx={10}
+                  {...paint}
+               />
+            ) : (
+               <ellipse
+                  cx={el.w / 2}
+                  cy={el.h / 2}
+                  rx={Math.max(0, (el.w - sw) / 2)}
+                  ry={Math.max(0, (el.h - sw) / 2)}
+                  {...paint}
+               />
+            )}
+         </svg>
+         {el.label && (
+            <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-3">
+               <div
+                  className="max-w-full text-center font-medium break-words whitespace-pre-wrap"
+                  style={{
+                     fontSize: FONT[st.size],
+                     lineHeight: LEADING,
+                     color: strokeColor(st.color),
+                  }}
+               >
+                  {el.label}
+               </div>
+            </div>
+         )}
+      </>
+   );
+}
+
+function Text({ el }: { el: Extract<CanvasElement, { type: "text" }> }) {
+   const auto = el.w <= 0;
+   return (
+      <div
+         style={{
+            padding: `${TEXT_PAD.y}px ${TEXT_PAD.x}px`,
+            width: auto ? "max-content" : el.w,
+            whiteSpace: auto ? "pre" : "pre-wrap",
+            overflowWrap: "break-word",
+            fontSize: el.fontSize,
+            lineHeight: LEADING,
+            fontWeight: el.weight === "bold" ? 700 : 400,
+            textAlign: el.align === "start" ? "left" : el.align === "middle" ? "center" : "right",
+            color: strokeColor(styleOf(el).color),
+         }}
+      >
+         {el.text}
+      </div>
+   );
+}
+
+function Arrow({ doc, el }: { doc: CanvasDoc; el: ArrowElement }) {
+   const st = styleOf(el);
+   const sw = STROKE[st.strokeWidth];
+   const color = strokeColor(st.color);
+   const geo = arrowGeo(doc, el, sw);
+   return (
+      <>
+         <svg className="absolute top-0 left-0 overflow-visible" width={1} height={1} aria-hidden>
+            <path d={geo.path} fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" />
+            {geo.heads && (
+               <path
+                  d={geo.heads}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={sw}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+               />
+            )}
+         </svg>
+         {el.label && (
+            <div
+               className="absolute top-0 left-0 rounded bg-background px-1.5 py-0.5 text-center font-medium whitespace-pre"
+               style={{
+                  transform: `translate(${geo.mid.x}px, ${geo.mid.y}px) translate(-50%, -50%)`,
+                  color,
+                  fontSize: Math.round(FONT[st.strokeWidth === "s" ? "s" : "m"] * 0.9),
+               }}
+            >
+               {el.label}
+            </div>
+         )}
+      </>
+   );
+}
+
+function Placeholder({ el }: { el: CanvasElement }) {
+   const Icon = ICON[el.type as keyof typeof ICON] ?? File;
+   const name =
+      "name" in el ? el.name : "title" in el ? el.title : "path" in el ? el.path : el.type;
+   return (
+      <div className="flex h-full w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-2 text-xs text-muted-foreground">
+         <Icon className="size-4 shrink-0" />
+         <span className="truncate">{name}</span>
+      </div>
+   );
+}
+
+/** An image as on the board, or a box with its name when it could not be read. */
+function ImageShot({ el, url }: { el: Extract<CanvasElement, { type: "image" }>; url?: string }) {
+   if (!url) return <Placeholder el={el} />;
+   return <img src={url} alt="" className="block h-full w-full rounded-sm object-contain" />;
+}
+
+/** A note as on the board: its Markdown in the prompt-box card (a box with its path while unread). */
+function NoteShot({ el, text }: { el: Extract<CanvasElement, { type: "note" }>; text?: string }) {
+   if (text === undefined) return <Placeholder el={el} />;
+   return (
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-card px-3 pt-3 pb-2 shadow-sm dark:border-card">
+         <div className="min-h-0 flex-1 overflow-hidden px-1">
+            <Markdown html className="text-sm">
+               {text}
+            </Markdown>
+         </div>
+         <div className="truncate px-1 pt-1 text-xs text-muted-foreground">{baseName(el.path)}</div>
+      </div>
+   );
+}
+
+/** A terminal: its frame with a label (its output is not drawn). */
+function TerminalShot({ el }: { el: Extract<CanvasElement, { type: "terminal" }> }) {
+   return (
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
+         <div className="flex h-7 shrink-0 items-center gap-1.5 border-b px-3 text-xs text-muted-foreground">
+            <Terminal className="size-3.5" />
+            Terminal {el.terminalId}
+         </div>
+      </div>
+   );
+}
+
+/** A side chat's pin: the marker only, as on the board. */
+function PinMark({ box }: { box: Area }) {
+   return (
+      <div
+         className="absolute rounded-[50%_50%_50%_4px] bg-amber-400 shadow-sm"
+         style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+      />
+   );
+}
+
+/**
+ * `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. `images`:
+ * data URLs of the images by path (read before; one missing is drawn as a box with its name). `notes`:
+ * the notes' Markdown by path (read before; one missing is drawn as a box with its path).
+ */
+export function StaticBoard({
+   doc,
+   area,
+   zoom,
+   images = new Map(),
+   notes = new Map(),
+}: {
+   doc: CanvasDoc;
+   area: Area;
+   zoom: number;
+   images?: ReadonlyMap<string, string>;
+   notes?: ReadonlyMap<string, string | undefined>;
+}) {
+   const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
+   return (
+      <div
+         className="harness-canvas relative overflow-hidden bg-background"
+         style={{ width: Math.ceil(area.w * zoom), height: Math.ceil(area.h * zoom) }}
+      >
+         <div
+            className="absolute top-0 left-0"
+            style={{
+               transform: `scale(${zoom}) translate(${-area.x}px, ${-area.y}px)`,
+               transformOrigin: "0 0",
+            }}
+         >
+            {shown.map((el) =>
+               el.type === "arrow" ? (
+                  <Arrow key={el.id} doc={doc} el={el} />
+               ) : el.type === "pin" ? (
+                  <PinMark key={el.id} box={boundsOf(doc, el)} />
+               ) : (
+                  <div
+                     key={el.id}
+                     data-element={el.id}
+                     className="absolute"
+                     style={{
+                        left: el.x,
+                        top: el.y,
+                        width: el.type === "text" ? undefined : el.w,
+                        height: el.type === "text" ? undefined : el.h,
+                     }}
+                  >
+                     {el.type === "rect" || el.type === "ellipse" ? (
+                        <Shape el={el} />
+                     ) : el.type === "text" ? (
+                        <Text el={el} />
+                     ) : el.type === "image" ? (
+                        <ImageShot el={el} url={images.get(el.path)} />
+                     ) : el.type === "file" ? (
+                        <FileCard el={el} />
+                     ) : el.type === "note" ? (
+                        <NoteShot el={el} text={notes.get(el.path)} />
+                     ) : el.type === "terminal" ? (
+                        <TerminalShot el={el} />
+                     ) : (
+                        <Placeholder el={el} />
+                     )}
+                  </div>
+               ),
+            )}
+         </div>
+      </div>
+   );
+}

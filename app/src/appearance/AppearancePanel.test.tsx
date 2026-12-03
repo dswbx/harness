@@ -49,3 +49,19 @@ describe("Windows > Reopen panel windows on launch", () => {
       expect(sw.getAttribute("aria-checked")).toBe("false");
    });
 });
+
+describe("Theme > Layout", () => {
+   afterEach(() => document.documentElement.classList.remove("islands"));
+
+   it("switches between flat and islands", () => {
+      mount();
+      const islands = screen.getByRole("button", { name: "islands" });
+      const flat = screen.getByRole("button", { name: "flat" });
+      expect(flat.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(islands);
+      expect(islands.getAttribute("aria-pressed")).toBe("true");
+      expect(document.documentElement.classList.contains("islands")).toBe(true);
+      fireEvent.click(flat);
+      expect(document.documentElement.classList.contains("islands")).toBe(false);
+   });
+});

@@ -18,6 +18,11 @@ import type {
    WorkspaceInfo,
 } from "../generated";
 import type { TerminalOutput, Transport, Unsubscribe } from "../transport/transport";
+import { mockAccounts, seedAccounts } from "./agentAccounts";
+import { mockAgentSettings, seedAgentSettings } from "./agentSettings";
+import { mockUpdates, updatesSnapshot } from "./agentUpdates";
+import { demoAgents, KESTREL_REGISTRY, updatingAgents } from "./fixtures/agents";
+import { MOCK_REGISTRY } from "./fixtures/registry";
 import { seedSessions } from "./fixtures/sessions";
 import { mockShared } from "./fixtures/shared";
 import { mockNotes, mockTasks } from "./fixtures/tasks";
@@ -34,9 +39,14 @@ declare global {
          sessionId: string,
          tool: string,
          input: unknown,
+         threadId?: string,
+         /** The calling Turn; default the Thread's running Turn, as the core (null when none runs). */
+         turnId?: string | null,
       ) => Promise<FrontendAnswer>;
       /** Manual testing in the browser mock: writes a panel source file, as the Agent's Edit would. */
       __harnessMockPanelWrite?: (sessionId: string, name: string, content: string) => void;
+      /** Writes a file of a mock Session's `frontend/` as if from outside the app (e.g. the Agent). */
+      __harnessMockFrontendWrite?: (sessionId: string, path: string, content: string) => void;
       /** Manual testing in the browser mock: writes a Shared Artifact's content, as an editor would. */
       __harnessMockSharedWrite?: (id: string, content: string) => void;
    }
@@ -67,6 +77,10 @@ export class MockTransport implements Transport {
    mcp: McpServerDef[] = [];
    /** Per-session Frontend state files. @internal */
    frontendFiles = new Map<string, Map<string, string>>();
+   /** Files a Frontend added (`FrontendAddFiles`) by `${session}/${path}`; `data` is base64, empty for a path input. @internal */
+   addedFiles = new Map<string, { mime: string; data: string }>();
+   /** Added files "opened in the default app" (`FrontendOpenFile`), as `${session}/${path}` (tests). */
+   openedFiles: string[] = [];
    /** Per-session panel source files written with `__harnessMockPanelWrite` (else `MOCK_PANEL_SOURCES`). @internal */
    panelFiles = new Map<string, Map<string, string>>();
    /** When each of them was written, by `${session}/${name}`. @internal */
@@ -108,6 +122,13 @@ export class MockTransport implements Transport {
    attachments = new Map<string, { mime: string; data: string }>();
    /** Registry id -> installed version. @internal */
    installedVersions = new Map<string, string>();
+   /** The ACP Registry the mock lists (`?agents=updating` adds entries). @internal */
+   registry = [...MOCK_REGISTRY];
+   /** Agent update checks, prefs and jobs. @internal */
+   updates = mockUpdates();
+   /** Per-Agent options, env rows, secrets and running processes. @internal */
+   agentSettings = mockAgentSettings();
+   accounts = mockAccounts();
    /** @internal */
    commitN = 0;
    /** @internal */
@@ -130,7 +151,10 @@ export class MockTransport implements Transport {
    sideFresh = new Set<string>();
    private appSubs = new Set<(e: AppEvent) => void>();
    /** @internal */
-   frontendRequests = new Map<string, (answer: FrontendAnswer) => void>();
+   frontendRequests = new Map<
+      string,
+      { resolve: (answer: FrontendAnswer) => void; claimed: boolean }
+   >();
    /** A pretend shell per Terminal tab (key `session:id`): echoes input, `exit` ends it. */
    /** @internal */
    terminals = new Map<string, Set<(o: TerminalOutput) => void>>();
@@ -151,15 +175,12 @@ export class MockTransport implements Transport {
       }[],
    ) {
       if (typeof window !== "undefined") {
-         window.__harnessMockFrontendRequest = (sessionId, tool, input) =>
-            this.frontendRequest(sessionId, tool, input);
-         window.__harnessMockPanelWrite = (sessionId, name, content) => {
-            const m = this.panelFiles.get(sessionId) ?? new Map<string, string>();
-            m.set(name, content);
-            this.panelFiles.set(sessionId, m);
-            this.panelMtimes.set(`${sessionId}/${name}`, Date.now());
-            this.emitApp({ type: "PanelSourceChanged", session_id: sessionId, name });
-         };
+         window.__harnessMockFrontendRequest = (sessionId, tool, input, threadId, turnId) =>
+            this.frontendRequest(sessionId, tool, input, threadId, turnId);
+         window.__harnessMockPanelWrite = (sessionId, name, content) =>
+            this.writePanelFile(sessionId, name, content);
+         window.__harnessMockFrontendWrite = (sessionId, path, content) =>
+            this.writeFrontendFile(sessionId, path, content);
          window.__harnessMockSharedWrite = (id, content) => {
             const a = this.shared.get(id);
             if (!a) return;
@@ -170,6 +191,52 @@ export class MockTransport implements Transport {
          };
       }
       seedSessions(this);
+   }
+
+   /**
+    * Installed Agents for previews (`?agents=demo|updating|failed`): see `fixtures/agents.ts`.
+    * - `demo`: Claude one version behind the registry, Codex current.
+    * - `updating`: four updates at once: Claude downloading (40%), Codex waiting for 2 working
+    *   Sessions, OpenCode and Kestrel available; a check announces them 2 s after load (the toast).
+    * - `failed`: Claude's update failed its check (kept the old version); Codex 0.10.0 is skipped.
+    */
+   seedAgents(kind: "demo" | "updating" | "failed") {
+      const now = Date.now();
+      this.installed = kind === "updating" ? updatingAgents(now) : demoAgents(now);
+      for (const a of this.installed)
+         if (a.source?.type === "registry" && a.version)
+            this.installedVersions.set(a.source.registry_id, a.version);
+      seedAgentSettings(this, kind);
+      if (kind === "demo") {
+         seedAccounts(this);
+         return;
+      }
+      const u = this.updates;
+      u.checked_ms = now - 12 * 60_000;
+      this.registry = [
+         ...this.registry.map((r) => (r.id === "codex-acp" ? { ...r, version: "0.10.0" } : r)),
+         ...(kind === "updating" ? [KESTREL_REGISTRY] : []),
+      ];
+      if (kind === "failed") {
+         u.states.set("claude-acp", {
+            type: "failed",
+            error: "The conformance check of v1.2.0 failed: the Agent did not answer `initialize`.",
+         });
+         u.skipped = { "codex-acp": ["0.10.0"] };
+         return;
+      }
+      u.states.set("claude-acp", { type: "downloading", percent: 40 });
+      u.states.set("codex-acp", { type: "waiting", sessions: 2 });
+      u.busy.set("codex-acp", 2);
+      setTimeout(() => {
+         for (const x of updatesSnapshot(this).updates)
+            u.announced.add(`${x.agent_id}@${x.latest}`);
+         this.emitApp({
+            type: "AgentUpdatesChanged",
+            updates: updatesSnapshot(this),
+            announce: u.prefs.notify,
+         });
+      }, 2000);
    }
 
    /** @internal */
@@ -262,20 +329,44 @@ export class MockTransport implements Transport {
       return s;
    }
 
-   /** Defaults to the session's Main Thread (fixture logs carry real ids). */
-   private frontendRequest(sessionId: string, tool: string, input: unknown) {
+   /**
+    * From the session's Main Thread unless `threadId` says otherwise (fixture logs carry real ids),
+    * in its running Turn unless `turnId` says otherwise.
+    */
+   private frontendRequest(
+      sessionId: string,
+      tool: string,
+      input: unknown,
+      threadId?: string,
+      turnId?: string | null,
+   ) {
       const request_id = `mock-request-${++this.n}`;
+      const thread_id = threadId ?? this.mainThread(sessionId);
+      const turn_id = turnId === undefined ? this.runningTurn(sessionId, thread_id) : turnId;
       return new Promise<FrontendAnswer>((resolve) => {
-         this.frontendRequests.set(request_id, resolve);
+         this.frontendRequests.set(request_id, { resolve, claimed: false });
          this.emitApp({
             type: "FrontendRequest",
             session_id: sessionId,
             request_id,
+            thread_id,
+            turn_id,
+            frontend_id: this.session(sessionId).frontend_id,
             tool,
             input,
             last_seq: this.logs.get(sessionId)?.at(-1)?.seq ?? 0,
          });
       });
+   }
+
+   /** The Thread's running Turn, as the core's `thread_running_turn`: null when none runs. */
+   private runningTurn(sessionId: string, threadId: string): string | null {
+      for (const e of [...(this.logs.get(sessionId) ?? [])].reverse()) {
+         if (e.thread_id !== threadId) continue;
+         if (e.kind.type === "TurnEnded") return null;
+         if (e.kind.type === "TurnStarted") return e.kind.turn_id;
+      }
+      return null;
    }
 
    /** @internal */
@@ -310,6 +401,26 @@ export class MockTransport implements Transport {
          c: Command,
       ) => Promise<CommandResult> | CommandResult;
       return handle(this, cmd);
+   }
+
+   /** Writes a panel source file, as the Agent's Write tool or `PanelSourceWrite` would; the watcher's event follows. @internal */
+   writePanelFile(sessionId: string, name: string, content: string) {
+      const m = this.panelFiles.get(sessionId) ?? new Map<string, string>();
+      m.set(name, content);
+      this.panelFiles.set(sessionId, m);
+      this.panelMtimes.set(`${sessionId}/${name}`, Date.now());
+      this.emitApp({ type: "PanelSourceChanged", session_id: sessionId, name });
+   }
+
+   /**
+    * Writes a file of a Session's `frontend/` and sends `FrontendFileChanged`, like the core's watcher
+    * (which reports the app's own writes too). Tests call it to write from outside. @internal
+    */
+   writeFrontendFile(sessionId: string, path: string, content: string) {
+      const m = this.frontendFiles.get(sessionId) ?? new Map<string, string>();
+      m.set(path, content);
+      this.frontendFiles.set(sessionId, m);
+      this.emitApp({ type: "FrontendFileChanged", session_id: sessionId, path });
    }
 
    /** @internal */

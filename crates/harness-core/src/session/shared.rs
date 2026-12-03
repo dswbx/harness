@@ -16,6 +16,10 @@ pub struct Shared {
     /// How long an Agent may take to end a Turn after a Cancel before its process is stopped.
     pub cancel_grace: Duration,
     pub agents: crate::agents::Agents,
+    /// The user's Agent and update choices (`agent-settings.json`) and update state (`agent-state.json`).
+    pub agent_prefs: crate::agent_prefs::Prefs,
+    /// Agent update checks and jobs.
+    pub updates: crate::agent_updates::AgentUpdater,
     pub frontends: parking_lot::RwLock<Vec<crate::api::FrontendManifest>>,
     pub mcp: crate::mcp::HarnessMcp,
     pub library: crate::library::Library,

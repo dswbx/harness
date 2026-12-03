@@ -63,6 +63,11 @@ pub fn timeout(message: impl Into<String>) -> anyhow::Error {
     coded(ErrorCode::Timeout, message)
 }
 
+/// The code of `e`, if it was built here.
+pub fn code_of(e: &anyhow::Error) -> Option<ErrorCode> {
+    e.chain().find_map(|c| c.downcast_ref::<Coded>()).map(|c| c.code)
+}
+
 /// `e` with a new message, keeping its code (and path).
 pub fn reword(e: &anyhow::Error, message: impl Into<String>) -> anyhow::Error {
     match e.chain().find_map(|c| c.downcast_ref::<Coded>()) {

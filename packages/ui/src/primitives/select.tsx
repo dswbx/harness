@@ -49,7 +49,7 @@ function SelectContent({
             sideOffset={sideOffset}
             collisionPadding={8}
             className={cn(
-               "relative z-50 max-h-(--radix-select-content-available-height) min-w-[max(8rem,var(--radix-select-trigger-width))] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md",
+               "relative z-[110] max-h-(--radix-select-content-available-height) min-w-[max(8rem,var(--radix-select-trigger-width))] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md",
                className,
             )}
             {...props}
