@@ -3,7 +3,7 @@ import { arrowBounds, arrowGeo } from "../doc/geometry";
 import { FONT, LEADING, STROKE, styleOf } from "../doc/look";
 import { DEFAULT_SIZE, HTML_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
-import type { ArrowEnd, CanvasDoc, CanvasElement } from "../doc/schema";
+import { type ArrowEnd, type CanvasDoc, type CanvasElement, isUnknownElement } from "../doc/schema";
 import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";
 
@@ -218,6 +218,10 @@ export function planEdit(
             const set = op.set as Record<string, unknown>;
             const keys = Object.keys(set);
             if (!keys.length) fail("set is empty");
+            if (isUnknownElement(el!))
+               fail(
+                  `${op.id} is of type "${el!.type}", unknown to this build (a newer version wrote it): it can only be moved or deleted`,
+               );
             if (!TYPE_FIELDS[el!.type]) fail(`a ${el!.type} cannot be changed with canvas_edit`);
             allowed(el!.type, set, keys);
             for (const k of CONTENT)

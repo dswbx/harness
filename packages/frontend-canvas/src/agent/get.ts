@@ -1,5 +1,11 @@
 import { pinBox } from "../doc/pin";
-import { type ArrowElement, type CanvasDoc, isArrow, isBound } from "../doc/schema";
+import {
+   type ArrowElement,
+   type CanvasDoc,
+   isArrow,
+   isBound,
+   isUnknownElement,
+} from "../doc/schema";
 import type { GetInput } from "../tools";
 import { boundsOf, touches, union } from "./area";
 
@@ -91,6 +97,11 @@ export function canvasGet(
       const errors = e.type === "html" ? notes.errors?.(e.id) : undefined;
       const item = {
          ...el,
+         ...(isUnknownElement(e)
+            ? {
+                 unknown: `Type "${e.type}" is unknown to this build (a newer version wrote it). It can be moved, resized and deleted, nothing else.`,
+              }
+            : {}),
          ...(arrows ? { arrows } : {}),
          ...(input.content && (e.type === "note" || e.type === "html")
             ? contentOf(notes.text(e.path))

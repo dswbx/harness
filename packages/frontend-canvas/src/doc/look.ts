@@ -69,10 +69,15 @@ export function styleOf(e: CanvasElement): {
    strokeWidth: Size;
    size: Size;
 } {
+   // An element of an unknown type may have no style.
+   const st = e.style ?? {};
    return {
-      color: e.style.color ?? "white",
-      fill: e.style.fill ?? "none",
-      strokeWidth: e.style.strokeWidth ?? "s",
-      size: e.style.size ?? "m",
+      color: st.color ?? "white",
+      fill: st.fill ?? "none",
+      strokeWidth: st.strokeWidth ?? "s",
+      size: st.size ?? "m",
    };
 }
+
+/** What a placeholder says for an element of a type this build does not know. */
+export const unknownLabel = (type: string) => `Unknown element: ${type}. Open in a newer version.`;

@@ -109,7 +109,7 @@ export function createFlowMapper() {
          nodes.push(
             cached(el.id, [el, selected, editing, z], () => ({
                id: el.id,
-               type: NODE_TYPE[el.type] ?? "placeholder",
+               type: (Object.hasOwn(NODE_TYPE, el.type) && NODE_TYPE[el.type]) || "placeholder",
                position: { x: el.x, y: el.y },
                // A text has auto height (and auto width while `w` is 0): React Flow measures it.
                ...(el.type === "text"

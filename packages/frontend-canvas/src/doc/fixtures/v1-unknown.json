@@ -1,0 +1,43 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "r1",
+         "type": "rect",
+         "x": 0,
+         "y": 0,
+         "w": 160,
+         "h": 110,
+         "style": { "color": "blue" },
+         "createdAt": 1765000000000,
+         "createdBy": "user",
+         "label": "Seeds"
+      },
+      {
+         "id": "f1",
+         "type": "future-thing",
+         "x": 200,
+         "y": 40,
+         "w": 240,
+         "h": 120,
+         "createdAt": 1765000001000,
+         "widget": { "kind": "gauge", "values": [1, 2, 3], "nested": { "ok": true } },
+         "caption": "Feeder level"
+      },
+      {
+         "id": "t1",
+         "type": "text",
+         "x": 0,
+         "y": 200,
+         "w": 0,
+         "h": 30,
+         "style": {},
+         "createdAt": 1765000002000,
+         "createdBy": "user",
+         "text": "Refill on Friday",
+         "fontSize": 16,
+         "weight": "normal",
+         "align": "start"
+      }
+   ]
+}

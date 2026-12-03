@@ -44,6 +44,9 @@ export function elementText(el: CanvasElement): string {
          return el.title;
       case "terminal":
          return `Terminal ${el.terminalId}`;
+      default:
+         // An element of an unknown type (a newer build wrote it).
+         return "";
    }
 }
 

@@ -75,7 +75,7 @@ export function finderList(
    return doc.elements
       .map((el, z) => ({ el, z }))
       .filter(({ el }) => inFilter(el, filter) && finderMatches(el, query, noteText))
-      .sort((a, b) => b.el.createdAt - a.el.createdAt || b.z - a.z)
+      .sort((a, b) => (b.el.createdAt ?? 0) - (a.el.createdAt ?? 0) || b.z - a.z)
       .map(({ el }) => el);
 }
 
@@ -112,7 +112,7 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
       default:
          text = searchText(el);
    }
-   return oneLine(text) || TYPE_NAME[el.type];
+   return oneLine(text) || (TYPE_NAME[el.type] ?? el.type);
 }
 
 /** Where a row's element is on the board now: a pin shows what it is pinned to (or itself). */

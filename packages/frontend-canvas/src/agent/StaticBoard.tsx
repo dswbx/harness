@@ -4,9 +4,14 @@ import { Markdown } from "@harness/frontend-kit/markdown";
 import { cn } from "@harness/ui";
 import { File, FileCode, Image, StickyNote, Terminal } from "lucide-react";
 import { arrowGeo } from "../doc/geometry";
-import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../doc/look";
+import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
-import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
+import {
+   type ArrowElement,
+   type CanvasDoc,
+   type CanvasElement,
+   isUnknownElement,
+} from "../doc/schema";
 import { FileCard } from "../elements/FileCard";
 import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
 import type { Area } from "../tools";
@@ -125,8 +130,15 @@ function Arrow({ doc, el }: { doc: CanvasDoc; el: ArrowElement }) {
 
 function Placeholder({ el }: { el: CanvasElement }) {
    const Icon = ICON[el.type as keyof typeof ICON] ?? File;
-   const name =
-      "name" in el ? el.name : "title" in el ? el.title : "path" in el ? el.path : el.type;
+   const name = isUnknownElement(el)
+      ? unknownLabel(el.type)
+      : "name" in el
+        ? el.name
+        : "title" in el
+          ? el.title
+          : "path" in el
+            ? el.path
+            : el.type;
    return (
       <div className="flex h-full w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-2 text-xs text-muted-foreground">
          <Icon className="size-4 shrink-0" />

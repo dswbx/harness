@@ -1,4 +1,10 @@
-import { type CanvasDoc, docSchema, ELEMENT_SCHEMAS, type ElementType } from "./schema";
+import {
+   type CanvasDoc,
+   docSchema,
+   ELEMENT_SCHEMAS,
+   type ElementType,
+   unknownElementSchema,
+} from "./schema";
 
 /** The version this build writes. */
 export const CURRENT_VERSION = 1;
@@ -62,11 +68,20 @@ export function parseValue(value: unknown): ParseResult {
    return { ok: true, doc: doc as CanvasDoc };
 }
 
-/** Why `el` is not a valid element; null when it is. */
+/**
+ * Why `el` is not a valid element; null when it is. An element of an unknown type (a newer build
+ * wrote it) is valid when it has the box fields: it is kept as it is.
+ */
 export function elementError(el: unknown): string | null {
    const type = (el as { type?: unknown } | null)?.type;
-   if (typeof type !== "string" || !Object.hasOwn(ELEMENT_SCHEMAS, type))
+   if (typeof type !== "string" || type === "")
       return `unknown element type ${JSON.stringify(type)}`;
+   if (!Object.hasOwn(ELEMENT_SCHEMAS, type)) {
+      const u = unknownElementSchema.validate(el);
+      if (u.valid) return null;
+      const e = u.errors[0];
+      return `unknown element type ${JSON.stringify(type)} ${where(e?.instanceLocation ?? "")}: ${e?.error ?? "invalid"}`;
+   }
    const r = ELEMENT_SCHEMAS[type as ElementType].validate(el);
    if (r.valid) return null;
    const e = r.errors[0];

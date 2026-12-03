@@ -68,8 +68,13 @@ describe("parse", () => {
       ["a newer version", doc([], 2), "newer app version"],
       ["no elements", JSON.stringify({ version: 1 }), "/"],
       [
-         "an unknown type",
-         doc([{ ...rect, type: "blob" }]),
+         "a type that is not a string",
+         doc([{ ...rect, type: 5 }]),
+         "/elements/0: unknown element type 5",
+      ],
+      [
+         "an unknown type without box fields",
+         doc([{ ...rect, type: "blob", w: undefined }]),
          '/elements/0: unknown element type "blob"',
       ],
       ["a missing field", doc([{ ...rect, label: undefined }]), "/elements/0: rect"],
