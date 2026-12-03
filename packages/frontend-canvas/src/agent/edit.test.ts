@@ -156,9 +156,9 @@ describe("canvas_edit", () => {
          { op: "create", type: "note", ref: "n", x: 0, y: 300, markdown: "# Plan" },
          { op: "update", id: "n", set: { w: 400 } },
       ]);
-      expect(p.notes).toHaveLength(1);
-      const { path, markdown } = p.notes[0]!;
-      expect(markdown).toBe("# Plan");
+      expect(p.files).toHaveLength(1);
+      const { path, content } = p.files[0]!;
+      expect(content).toBe("# Plan");
       expect(path).toMatch(/^canvas\/note-[a-z0-9]+\.md$/);
       const d = applyOps(doc, p.ops).doc;
       expect(find(d, p.created[0]!.id)).toMatchObject({
@@ -170,7 +170,7 @@ describe("canvas_edit", () => {
          h: 220,
          createdBy: "thread-1",
       });
-      expect(JSON.parse(editAnswer(p, (x) => `/s/panels/${x}`)).notes).toEqual({
+      expect(JSON.parse(editAnswer(p, (x) => `/s/panels/${x}`)).files).toEqual({
          [p.created[0]!.id]: { path, absPath: `/s/panels/${path}` },
       });
       expect(() => plan([{ op: "create", type: "rect", x: 0, y: 0, markdown: "x" }])).toThrow(
@@ -182,9 +182,67 @@ describe("canvas_edit", () => {
       expect(
          editSchema.validate({ ops: [{ op: "create", type: "terminal", x: 0, y: 0 }] }).valid,
       ).toBe(false);
-      expect(
-         editSchema.validate({ ops: [{ op: "update", id: "n", set: { markdown: "x" } }] }).valid,
-      ).toBe(false);
+   });
+
+   it("creates html elements with their file, and writes files on update", () => {
+      const p = plan([
+         {
+            op: "create",
+            type: "html",
+            ref: "h",
+            x: 10,
+            y: 20,
+            html: "<p>Heron</p>",
+            frame: "none",
+            fit: "height",
+         },
+      ]);
+      expect(p.files).toEqual([
+         { path: expect.stringMatching(/^canvas\/html-[a-z0-9]+\.html$/), content: "<p>Heron</p>" },
+      ]);
+      const path = p.files[0]!.path;
+      const d = applyOps(doc, p.ops).doc;
+      const id = p.created[0]!.id;
+      expect(find(d, id)).toMatchObject({
+         type: "html",
+         path,
+         w: 400,
+         h: 300,
+         frame: "none",
+         fit: "height",
+      });
+      expect(JSON.parse(editAnswer(p)).files).toEqual({ [id]: { path } });
+
+      // Only the text: no op, one write.
+      const w = plan([{ op: "update", id, set: { html: "<p>Egret</p>" } }], d);
+      expect(w.ops).toEqual([]);
+      expect(w.writes).toEqual([{ path, content: "<p>Egret</p>" }]);
+      expect(w.summary).toBe("wrote 1 file");
+      // Fields and text together.
+      const f = plan([{ op: "update", id, set: { frame: "card", fit: "none", html: "x" } }], d);
+      expect(f.ops).toEqual([{ op: "update", id, patch: { frame: "card", fit: "none" } }]);
+      expect(f.writes).toHaveLength(1);
+
+      const n = plan([{ op: "create", type: "note", ref: "n", x: 0, y: 0, frame: "none" }]);
+      const nd = applyOps(doc, n.ops).doc;
+      const nid = n.created[0]!.id;
+      expect(find(nd, nid)).toMatchObject({ frame: "none" });
+      expect(plan([{ op: "update", id: nid, set: { markdown: "# Kite" } }], nd).writes).toEqual([
+         { path: n.files[0]!.path, content: "# Kite" },
+      ]);
+
+      expect(() => plan([{ op: "create", type: "note", x: 0, y: 0, html: "x" }])).toThrow(
+         /html is for html elements/,
+      );
+      expect(() => plan([{ op: "update", id: nid, set: { html: "x" } }], nd)).toThrow(
+         /html cannot be set on a note/,
+      );
+      expect(() => plan([{ op: "update", id: "a", set: { frame: "none" } }])).toThrow(
+         /frame cannot be set on a rect/,
+      );
+      expect(() => plan([{ op: "update", id: nid, set: { fit: "height" } }], nd)).toThrow(
+         /fit cannot be set on a note/,
+      );
    });
 
    it("its schema (what the core checks) takes every op shape and refuses others", () => {

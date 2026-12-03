@@ -1,6 +1,6 @@
 import { applyStatePatch, type StatePatchOp } from "@harness/api";
+import { buildSrcdoc, HTML_CSP, themeCss } from "@harness/frontend-kit/htmlFrame";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildSrcdoc, HTML_CSP, themeCss } from "./htmlBridge";
 import {
    isVisible,
    repeatScopes,

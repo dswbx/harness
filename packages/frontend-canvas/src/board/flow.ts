@@ -18,6 +18,7 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    image: "image",
    file: "file",
    note: "note",
+   html: "html",
    terminal: "terminal",
 };
 

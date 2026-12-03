@@ -33,6 +33,9 @@ let sid: string;
 let store: CanvasStore;
 
 const noShoot: Shoot = () => Promise.reject(new Error("no capture"));
+/** Renders what `shoot` got (content, or a function of the error reporter). */
+const draw = (content: Parameters<Shoot>[0], report = (_: string) => {}) =>
+   render((typeof content === "function" ? content(report) : content) as ReactNode).container;
 const TURN = "turn-1";
 const ask = (tool: string, input: unknown, shoot = noShoot, turn = TURN) =>
    answerCanvas(store, { tool, input, thread_id: THREAD, turn_id: turn }, shoot);
@@ -163,7 +166,7 @@ describe("canvas tools through the store", () => {
 
       let drawn: HTMLElement | null = null;
       const shoot: Shoot = async (content) => {
-         drawn = render(content as ReactNode).container;
+         drawn = draw(content);
          return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
       };
       await ask("canvas_view", { area: { x: 0, y: -200, w: 1200, h: 400 } }, shoot);
@@ -182,7 +185,7 @@ describe("canvas tools through the store", () => {
          ).text!,
       );
       const id = r.refs.n as string;
-      const { path, absPath } = r.notes[id];
+      const { path, absPath } = r.files[id];
       expect(mock.panelFiles.get(sid)?.get(path)).toBe("# Ferry");
       expect(absPath).toBe(`/Users/mock/.harness-dev/sessions/${sid}/panels/${path}`);
       expect(fileDoc()?.elements.find((e) => e.id === id)).toMatchObject({ type: "note", path });
@@ -195,11 +198,53 @@ describe("canvas tools through the store", () => {
 
       let drawn: HTMLElement | null = null;
       const shoot: Shoot = async (content) => {
-         drawn = render(content as ReactNode).container;
+         drawn = draw(content);
          return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
       };
       await ask("canvas_view", { ids: [id] }, shoot);
       expect(drawn!.textContent).toContain("Leaves at 9");
+   });
+
+   it("canvas_edit makes an html file; canvas_get gives its content and errors; canvas_view runs it in a frame", async () => {
+      const r = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: [{ op: "create", type: "html", ref: "h", x: 0, y: 200, html: "<b>Puffin</b>" }],
+            })
+         ).text!,
+      );
+      const id = r.refs.h as string;
+      const { path } = r.files[id];
+      expect(path).toMatch(/\.html$/);
+      expect(mock.panelFiles.get(sid)?.get(path)).toBe("<b>Puffin</b>");
+
+      // Without `content`: no text. With it: the file's text. Errors always.
+      const plain = JSON.parse((await ask("canvas_get", { ids: [id] })).text!);
+      expect(plain.elements[0].content).toBeUndefined();
+      store.reportFrameError(id, "ReferenceError: tern is not defined");
+      const got = JSON.parse((await ask("canvas_get", { ids: [id], content: true })).text!);
+      expect(got.elements[0]).toMatchObject({
+         content: "<b>Puffin</b>",
+         errors: ["ReferenceError: tern is not defined"],
+      });
+
+      // set.html writes the file.
+      await ask("canvas_edit", { ops: [{ op: "update", id, set: { html: "<i>Gannet</i>" } }] });
+      expect(mock.panelFiles.get(sid)?.get(path)).toBe("<i>Gannet</i>");
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = draw(content);
+         return {
+            png: new Blob(["png!"], { type: "image/png" }),
+            width: 1,
+            height: 1,
+            errors: ["SyntaxError: bad"],
+         };
+      };
+      const v = await ask("canvas_view", { ids: [id] }, shoot);
+      expect(drawn!.querySelector("iframe")?.getAttribute("sandbox")).toBe("allow-scripts");
+      expect(v.text).toContain("Script errors in html elements: SyntaxError: bad");
    });
 
    it("refuses while the board file is broken", async () => {
@@ -210,7 +255,7 @@ describe("canvas tools through the store", () => {
    it("canvas_view draws the asked area off screen and answers a PNG", async () => {
       let drawn: HTMLElement | null = null;
       const shoot = vi.fn<Shoot>(async (content, opts) => {
-         drawn = render(content as ReactNode).container;
+         drawn = draw(content);
          expect(opts?.width).toBe(100 + 2 * VIEW_MARGIN + 32);
          return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
       });

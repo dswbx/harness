@@ -18,7 +18,16 @@ import { fromClipboard, toClipboard } from "./clipboard";
 import { type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
-const EDITABLE = new Set<CanvasElement["type"]>(["rect", "ellipse", "text", "note", "terminal"]);
+const EDITABLE = new Set<CanvasElement["type"]>([
+   "rect",
+   "ellipse",
+   "text",
+   "note",
+   "html",
+   "terminal",
+]);
+/** The tallest an html element grows to with `fit: "height"`, in canvas px. */
+const FIT_MAX = 4000;
 
 /** How far a paste or duplicate is moved from the copied elements, per repeat. */
 const PASTE_STEP = 24;
@@ -190,8 +199,8 @@ export class Board {
    };
 
    /**
-    * Puts copied elements on the board as one undo step and selects them. A copied note gets a new
-    * file with a copy of the text first, so each note is edited alone (undo keeps the file).
+    * Puts copied elements on the board as one undo step and selects them. A copied note (or html)
+    * gets a new file with a copy of the text first, so each note is edited alone (undo keeps the file).
     */
    private placeCopies(els: CanvasElement[]): Promise<void> {
       const place = (copies: CanvasElement[]) => {
@@ -199,13 +208,15 @@ export class Board {
          this.ui.set({ tool: "select" });
          this.select(copies.map((e) => e.id));
       };
-      if (!els.some((e) => e.type === "note")) {
+      if (!els.some((e) => e.type === "note" || e.type === "html")) {
          place(els);
          return Promise.resolve();
       }
       return Promise.all(
          els.map(async (e) =>
-            e.type === "note" ? { ...e, path: await this.store.notes.copy(e.path) } : e,
+            e.type === "note" || e.type === "html"
+               ? { ...e, path: await this.store.notes.copy(e.path) }
+               : e,
          ),
       ).then(place, (e) => this.notify(`The note could not be copied: ${errText(e)}`));
    }
@@ -339,6 +350,50 @@ export class Board {
       if (!abs || !inTauri()) return this.notify("Show in Finder works in the app only.");
       revealPath(abs).catch((e) => this.notify(`Could not show the file: ${errText(e)}`));
    };
+
+   // Notes and html elements
+
+   /** The note or html element selected alone (the menu's background, source and reload entries). */
+   selectedEmbed(): Extract<CanvasElement, { type: "note" | "html" }> | null {
+      const ids = this.selected();
+      const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
+      return el && (el.type === "note" || el.type === "html") ? el : null;
+   }
+
+   /** Draws a note or html element on a card, or with no background of its own (`none`). */
+   setFrame(id: string, frame: "card" | "none") {
+      const el = this.find(id);
+      if (el?.type !== "note" && el?.type !== "html") return;
+      if ((el.frame ?? "card") === frame) return;
+      this.apply([{ op: "update", id, patch: { frame } }]);
+   }
+
+   /** Opens a note's or html element's file in the editor. */
+   openSource = (id: string) => {
+      const el = this.find(id);
+      if (el?.type !== "note" && el?.type !== "html") return;
+      const abs = this.store.notes.get(el.path).abs;
+      if (!abs) return this.notify(`${el.path} is not read yet.`);
+      this.store.api
+         .openInEditor(abs)
+         .catch((e) => this.notify(`Could not open ${el.path}: ${errText(e)}`));
+   };
+
+   /** Loads an html element's frame again (its scripts start over). */
+   reloadFrame = (id: string) => {
+      const reloads = this.ui.get().reloads;
+      this.ui.set({ reloads: { ...reloads, [id]: (reloads[id] ?? 0) + 1 } });
+      this.store.clearFrameErrors(id);
+   };
+
+   /** An html element with `fit: "height"` takes its content's height (not an undo step). */
+   fitHeight(id: string, h: number) {
+      const el = this.find(id);
+      if (el?.type !== "html" || el.fit !== "height") return;
+      const next = Math.min(FIT_MAX, Math.max(24, Math.round(h)));
+      if (Math.abs(el.h - next) < 1) return;
+      this.apply([{ op: "update", id, patch: { h: next } }], { undoable: false });
+   }
 
    /** Shows a short message over the board for a few seconds. */
    notify(text: string) {

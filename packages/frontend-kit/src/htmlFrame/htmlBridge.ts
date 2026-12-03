@@ -39,22 +39,38 @@ export const THEME_VARS = [
    "chart-5",
 ] as const;
 
-/** A `:root` block with the current values of the theme tokens. */
-export function themeCss(read: (name: string) => string, scheme: string): string {
-   const vars = THEME_VARS.map((n) => [n, read(`--${n}`).trim()] as const)
+/** A `:root` block with the current values of the theme tokens (and `extra` variable names). */
+export function themeCss(
+   read: (name: string) => string,
+   scheme: string,
+   extra: readonly string[] = [],
+): string {
+   const vars = [...THEME_VARS, ...extra]
+      .map((n) => [n, read(`--${n}`).trim()] as const)
       .filter(([, v]) => v)
       .map(([n, v]) => `--${n}: ${v};`)
       .join(" ");
    return `:root { ${vars} color-scheme: ${scheme || "light"}; }`;
 }
 
-/** The theme of the app's <html> now (`.dark` class and inline preset tokens). In a panel, chat-sized text uses the UI font size. */
-export function currentTheme(inPanel = false): string {
-   const root = document.documentElement;
-   const style = getComputedStyle(root);
+/** The app's color scheme now: its <html> has the `.dark` class or not. */
+export const currentScheme = (): "dark" | "light" =>
+   document.documentElement.classList.contains("dark") ? "dark" : "light";
+
+/**
+ * The theme of the app's <html> now (`.dark` class and inline preset tokens). In a panel, chat-sized text uses the UI font size.
+ * `extra` variables are read from `from` (an element they are set on), else from <html>.
+ */
+export function currentTheme(
+   inPanel = false,
+   extra: readonly string[] = [],
+   from: Element = document.documentElement,
+): string {
+   const style = getComputedStyle(from);
    return themeCss(
       (n) => style.getPropertyValue(inPanel && n === "--chat-font-size" ? "--app-font-size" : n),
-      root.classList.contains("dark") ? "dark" : "light",
+      currentScheme(),
+      extra,
    );
 }
 
@@ -81,6 +97,7 @@ export type FrameMessage =
    | { type: "height"; px: unknown }
    | { type: "snapshot"; id: unknown; xml: unknown; width: unknown; height: unknown }
    | { type: "open"; url: unknown }
+   | { type: "escape" }
    | { type: "error"; message: unknown };
 
 /**
@@ -211,6 +228,8 @@ export const BRIDGE = `(function () {
     }
     if (el.hasAttribute("data-on-change")) h.run(json(el, "data-on-change"));
   });
+  // Escape stays in the frame otherwise: the host may use it (the canvas leaves interact mode).
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") post({ type: "escape" }); });
   window.addEventListener("error", function (e) { post({ type: "error", message: e.message }); });
   window.addEventListener("unhandledrejection", function (e) { post({ type: "error", message: String(e.reason) }); });
   var last = 0;
@@ -228,12 +247,20 @@ export const BRIDGE = `(function () {
 /** Tags of a full document; the Agent's HTML goes into our body either way. */
 const docTags = /<!doctype[^>]*>|<\/?(html|head|body)(\s[^>]*)?>/gi;
 
-/** The frame's document: CSP, theme, initial state and the bridge, then the Agent's HTML in the body. */
-export function buildSrcdoc(html: string, theme: string, state: unknown): string {
+/**
+ * The frame's document: CSP, theme, initial state and the bridge, then the Agent's HTML in the body.
+ * `transparent`: the page itself has no background (the body has none in any case).
+ */
+export function buildSrcdoc(
+   html: string,
+   theme: string,
+   state: unknown,
+   transparent = false,
+): string {
    const data = JSON.stringify(state ?? null).replace(/</g, "\\u003c");
    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${HTML_CSP}">
 <style id="harness-theme">${theme}</style>
-<style>html { height: auto; } body { margin: 0; display: flow-root; background: transparent; color: var(--foreground); font-family: var(--font-sans); font-size: var(--chat-font-size, 14px); line-height: 1.5; } [data-on-click] { cursor: pointer; }</style>
+<style>html { height: auto; } body { margin: 0; display: flow-root; background: transparent; color: var(--foreground); font-family: var(--font-sans); font-size: var(--chat-font-size, 14px); line-height: 1.5; } [data-on-click] { cursor: pointer; }${transparent ? " html, body { background: transparent; }" : ""}</style>
 <script type="application/json" id="harness-state">${data}</script>
 <script>${BRIDGE}</script>
 </head><body>${html.replace(docTags, "")}</body></html>`;

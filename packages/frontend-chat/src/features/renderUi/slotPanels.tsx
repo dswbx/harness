@@ -1,5 +1,6 @@
 import type { SharedArtifactMeta } from "@harness/api";
 import { formatAgeAgo, formatDateTime } from "@harness/api";
+import { FillFrame } from "@harness/frontend-kit/htmlFrame";
 import { formatRelativeTime, useNow } from "@harness/frontend-kit/lib";
 import { quotableAttrs } from "@harness/frontend-kit/review";
 import { DropdownMenuItem, DropdownMenuSeparator, ScrollArea, Tooltip } from "@harness/ui";
@@ -20,7 +21,6 @@ import { useEnv } from "./runtime";
 import { lastSlot, nextSeen, type Slot, slotDot, slotRef, slotToAutoOpen } from "./slots";
 import { useSourceStamps } from "./source";
 import { sharedNode, sharedNodeId, sharedRef } from "./tools";
-import { FillFrame } from "./UiHtml";
 
 /**
  * "5m ago" at the right of a panel header. It takes only the room the title leaves and hides when

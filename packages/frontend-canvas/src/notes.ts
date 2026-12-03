@@ -1,13 +1,13 @@
 import { errText, isCommandError, type SessionApi } from "@harness/api";
 
-// Notes: a `note` element's Markdown is a file in the Session's `panels/` folder (ADR 0023, plan
-// Decision 7), so the Agent edits it with its own file tools. The board reads it with `panelSourceRead`,
+// Notes: a `note` element's Markdown (and an `html` element's HTML) is a file in the Session's `panels/`
+// folder (ADR 0023, plan Decision 7), so the Agent edits it with its own file tools. The board reads it with `panelSourceRead`,
 // writes the user's edits with `panelSourceWrite` (with the hash it read: never over a newer change),
 // and re-reads on `panelSourceChanged`.
 
 type NotesApi = Pick<SessionApi, "panelSourceRead" | "panelSourceWrite" | "panelSourceChanged">;
 
-/** Where new notes go, in `panels/`. */
+/** Where new note and html files go, in `panels/`. */
 export const NOTE_DIR = "canvas";
 /** Quiet time before an edit is written. */
 const WRITE_MS = 300;
@@ -40,13 +40,18 @@ const LOADING: NoteFile = {
    conflict: false,
 };
 
-/** A new note's file name: unique in practice (time and a random part). */
-export function newNotePath(): string {
+/** The kinds of panel files the board shows: a note's Markdown, an html element's HTML. */
+export type PanelFileKind = "md" | "html";
+
+/** A new note's (or html file's) name: unique in practice (time and a random part). */
+export function newNotePath(kind: PanelFileKind = "md"): string {
    const rand = Math.floor(Math.random() * 36 ** 4).toString(36);
-   return `${NOTE_DIR}/note-${Date.now().toString(36)}${rand}.md`;
+   return `${NOTE_DIR}/${kind === "html" ? "html" : "note"}-${Date.now().toString(36)}${rand}.${kind}`;
 }
 
-/** The note files of one Session in this webview. */
+const kindOf = (path: string): PanelFileKind => (/\.html?$/i.test(path) ? "html" : "md");
+
+/** The note (and html) files of one Session in this webview. */
 export class NoteFiles {
    private readonly files = new Map<string, NoteFile>();
    private readonly listeners = new Set<() => void>();
@@ -100,9 +105,9 @@ export class NoteFiles {
     * Makes a note file with `content` and returns its path. Never overwrites: a taken name (or `path`)
     * is refused by the core, then a new name is tried.
     */
-   async create(content: string, path?: string): Promise<string> {
+   async create(content: string, path?: string, kind: PanelFileKind = "md"): Promise<string> {
       for (let tries = 0; ; tries++) {
-         const p = path ?? newNotePath();
+         const p = path ?? newNotePath(kind);
          try {
             const hash = await this.api.panelSourceWrite(p, content, "");
             this.set(p, { ...LOADING, status: "ready", content, hash });
@@ -115,12 +120,25 @@ export class NoteFiles {
    }
 
    /**
-    * A new note file with the text `path` has now (unsaved edits too; empty when it is missing), for
-    * a copied note element. Returns the new file's path.
+    * A new file with the text `path` has now (unsaved edits too; empty when it is missing), for a
+    * copied note or html element. Same kind (`.md` or `.html`). Returns the new file's path.
     */
    async copy(path: string): Promise<string> {
       await this.load([path]);
-      return this.create(this.files.get(path)?.content ?? "");
+      return this.create(this.files.get(path)?.content ?? "", undefined, kindOf(path));
+   }
+
+   /**
+    * Writes `content` now, over the file as last read (the Agent's `set.markdown` or `set.html`).
+    * Throws when it could not be written, e.g. the file changed elsewhere since it was read.
+    */
+   async replace(path: string, content: string): Promise<void> {
+      await this.load([path]);
+      this.edit(path, content);
+      await this.write(path);
+      const f = this.files.get(path);
+      if (f?.conflict) throw new Error(`${path} changed elsewhere: read it and try again`);
+      if (f?.error) throw new Error(`${path} could not be written: ${f.error}`);
    }
 
    /** The user changed the note: shown at once, written after a short pause. */

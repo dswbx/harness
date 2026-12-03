@@ -37,6 +37,23 @@ const cases: [string, Op[]][] = [
    ["move", [{ op: "move", ids: ["r1", "a2", "p2", "p3"], dx: 15, dy: -5 }]],
    ["connect", [{ op: "connect", id: "a2", end: "to", target: { element: "n1" } }]],
    ["disconnect", [{ op: "connect", id: "a1", end: "from", target: { x: 1, y: 2 } }]],
+   ["set a note's frame", [{ op: "update", id: "n1", patch: { frame: "none" } }]],
+   [
+      "create an html element",
+      [
+         {
+            op: "create",
+            element: {
+               ...newText,
+               id: "h2",
+               type: "html",
+               path: "canvas/html-moth.html",
+               frame: "none",
+               fit: "height",
+            } as unknown as CanvasElement,
+         },
+      ],
+   ],
    ["delete", [{ op: "delete", ids: ["e1", "t1"] }]],
    ["delete an element and its arrow", [{ op: "delete", ids: ["r1", "a1"] }]],
    ["reorder to front", [{ op: "reorder", ids: ["r1", "t1"], to: "front" }]],
@@ -63,6 +80,12 @@ describe("ops", () => {
       expect(undone.doc).toEqual(before);
       expect(applyOps(undone.doc, undone.inverse).doc).toEqual(done.doc);
       expect(before).toEqual(fixture());
+   });
+
+   it("refuses a frame that is not card or none", () => {
+      expect(() =>
+         applyOps(fixture(), [{ op: "update", id: "n1", patch: { frame: "glass" } }]),
+      ).toThrow(OpError);
    });
 
    it("delete leaves bound arrow ends and pins at the element's center", () => {

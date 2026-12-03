@@ -18,6 +18,7 @@ import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
 import { useUi } from "../board/uiState";
 import { ArrowEdge } from "../elements/ArrowEdge";
+import { HtmlNode } from "../elements/HtmlNode";
 import { NoteNode } from "../elements/NoteNode";
 import {
    FileNode,
@@ -51,6 +52,7 @@ const nodeTypes: NodeTypes = {
    image: ImageNode,
    file: FileNode,
    note: NoteNode,
+   html: HtmlNode,
    terminal: TerminalNode,
    point: PointNode,
    placeholder: PlaceholderNode,

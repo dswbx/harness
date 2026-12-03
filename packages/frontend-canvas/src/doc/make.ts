@@ -72,8 +72,9 @@ export function makeArrow(from: ArrowEnd, to: ArrowEnd, st: StyleDefaults): Arro
    };
 }
 
-/** Size of a new note and a new terminal. */
+/** Size of a new note, html element and terminal. */
 export const NOTE_SIZE: [number, number] = [320, 220];
+export const HTML_SIZE: [number, number] = [400, 300];
 export const TERMINAL_SIZE: [number, number] = [560, 340];
 
 /** A new note centered on `at`, showing the Markdown file at `path` (relative to `panels/`). */

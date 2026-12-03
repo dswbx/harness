@@ -3,6 +3,7 @@ import { dataUrl, type Shoot } from "@harness/frontend-kit/artifacts";
 import type { CanvasDoc } from "../doc/schema";
 import type { CanvasStore } from "../store";
 import {
+   type Area,
    CANVAS_EDIT,
    CANVAS_GET,
    CANVAS_VIEW,
@@ -17,9 +18,13 @@ import { EditError, editAnswer, planEdit } from "./edit";
 import { canvasGet } from "./get";
 import { StaticBoard } from "./StaticBoard";
 
-/** The note files on the board. */
-const notePaths = (doc: CanvasDoc) =>
-   doc.elements.flatMap((e) => (e.type === "note" ? [e.path] : []));
+/** The files of the board's notes and html elements (in `area` when given). */
+const panelPaths = (doc: CanvasDoc, area?: Area) =>
+   doc.elements.flatMap((e) =>
+      (e.type === "note" || e.type === "html") && (!area || touches(boundsOf(doc, e), area))
+         ? [e.path]
+         : [],
+   );
 
 /** An image over 5 MB is refused: drawn smaller until it fits under this. */
 const MAX_BYTES = 3_500_000;
@@ -65,12 +70,13 @@ export async function answerCanvas(
    switch (request.tool) {
       case CANVAS_GET: {
          const input = checked<GetInput>(getSchema, request.input, request.tool);
-         // Notes are read first: their absolute path, and their text for `query`.
-         await store.notes.load(notePaths(doc));
+         // Notes and html files are read first: their absolute path, and their text for `query` and `content`.
+         await store.notes.load(panelPaths(doc));
          return reply(
             canvasGet(doc, input, undefined, (p) => store.absPath(p), {
                abs: (p) => store.notes.get(p).abs,
                text: (p) => store.notes.text(p),
+               errors: store.frameErrorsOf,
             }),
          );
       }
@@ -82,8 +88,9 @@ export async function answerCanvas(
             );
          const plan = planEdit(doc, { ops }, request.thread_id);
          checked(editSchema, request.input, request.tool);
-         // New notes' files first: when one cannot be made, the board does not change.
-         for (const n of plan.notes) await store.notes.create(n.markdown, n.path);
+         // New files first: when one cannot be made, the board does not change.
+         for (const f of plan.files) await store.notes.create(f.content, f.path);
+         for (const f of plan.writes) await store.notes.replace(f.path, f.content);
          store.apply(plan.ops, { origin: request.thread_id, turn: request.turn_id });
          await store.flush();
          return reply(editAnswer(plan, (p) => store.notes.get(p).abs));
@@ -99,12 +106,10 @@ export async function answerCanvas(
             ),
          );
          const images = new Map<string, string>();
-         // And the notes' text.
-         const notePathsIn = doc.elements.flatMap((e) =>
-            e.type === "note" && touches(boundsOf(doc, e), area) ? [e.path] : [],
-         );
-         await store.notes.load(notePathsIn);
-         const notes = new Map(notePathsIn.map((p) => [p, store.notes.text(p)]));
+         // And the text of notes and html elements.
+         const textPaths = panelPaths(doc, area);
+         await store.notes.load(textPaths);
+         const notes = new Map(textPaths.map((p) => [p, store.notes.text(p)]));
          await Promise.all(
             [...paths].map((p) =>
                store.image(p).then(
@@ -114,11 +119,22 @@ export async function answerCanvas(
             ),
          );
          let maxEdge = VIEW_MAX_EDGE;
+         const state = store.sessionState();
          const draw = () =>
-            shoot(<StaticBoard doc={doc} area={area} zoom={zoom} images={images} notes={notes} />, {
-               width: Math.ceil(area.w * zoom) + STAGE_PAD * 2,
-               maxEdge,
-            });
+            shoot(
+               (report) => (
+                  <StaticBoard
+                     doc={doc}
+                     area={area}
+                     zoom={zoom}
+                     images={images}
+                     notes={notes}
+                     state={state}
+                     report={report}
+                  />
+               ),
+               { width: Math.ceil(area.w * zoom) + STAGE_PAD * 2, maxEdge },
+            );
          let shot = await draw();
          while (shot.png.size > MAX_BYTES && maxEdge > 400) {
             maxEdge = Math.round(maxEdge * 0.7);
@@ -126,8 +142,9 @@ export async function answerCanvas(
          }
          const data = (await dataUrl(shot.png)).replace(/^data:[^,]*,/, "");
          const where = `x ${Math.round(area.x)}, y ${Math.round(area.y)}, w ${Math.round(area.w)}, h ${Math.round(area.h)}`;
+         const errors = [...new Set(shot.errors)];
          return {
-            text: `The board at ${where} (canvas px).`,
+            text: `The board at ${where} (canvas px).${errors.length ? ` Script errors in html elements: ${errors.join("; ")}` : ""}`,
             image: { mime: "image/png", data },
             error: null,
          };

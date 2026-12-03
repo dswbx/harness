@@ -161,7 +161,7 @@ The board of a canvas Session: one JSON file, `frontend/canvas.json` in the Sess
 _Avoid_: board file, canvas state, scene
 
 **Element**:
-One item on a canvas board: a shape, text, arrow, note, terminal, image, file or Pin (ADR 0033).
+One item on a canvas board: a shape, text, arrow, note, html, terminal, image, file or Pin (ADR 0033).
 _Avoid_: shape (for all kinds), node, object, item
 
 **Pin**:

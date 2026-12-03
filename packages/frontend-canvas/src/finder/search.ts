@@ -20,6 +20,7 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    text: "Text",
    arrow: "Arrow",
    note: "Note",
+   html: "HTML",
    terminal: "Terminal",
    image: "Image",
    file: "File",
@@ -99,6 +100,7 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
          text = firstLine(noteText?.(el.path) ?? "") || baseName(el.path);
          break;
       case "image":
+      case "html":
          text = baseName(el.path);
          break;
       case "file":

@@ -71,8 +71,27 @@ const arrow = s.object({
    heads: s.string({ enum: ["none", "start", "end", "both"] }),
    label: s.string(),
 });
+/** How a note or html element is drawn: on a card (default) or with no background of its own. */
+export const FRAMES = ["card", "none"] as const;
+const frame = s.string({ enum: FRAMES }).optional();
 /** A Markdown artifact: `path` relative to the Session's `panels/` folder. */
-const note = s.object({ ...base, type: s.literal("note"), path: s.string({ minLength: 1 }) });
+const note = s.object({
+   ...base,
+   type: s.literal("note"),
+   path: s.string({ minLength: 1 }),
+   frame,
+});
+/**
+ * An HTML file in the Session's `panels/` folder (`path` relative to it), shown in a sandboxed frame
+ * like render_ui `Html`. `fit`: `none` (default) keeps `w`×`h`; `height` grows `h` to the content.
+ */
+const html = s.object({
+   ...base,
+   type: s.literal("html"),
+   path: s.string({ minLength: 1 }),
+   frame,
+   fit: s.string({ enum: ["none", "height"] }).optional(),
+});
 /**
  * One of the Session's Terminal tabs. Tabs live while the app runs; `terminalId` 0 (`NO_TERMINAL`)
  * is none: a copy, or a tab of an earlier run of the app. The element then offers a new shell.
@@ -108,7 +127,18 @@ const pin = s.object({
 });
 
 /** The schema of each element type. */
-export const ELEMENT_SCHEMAS = { rect, ellipse, text, arrow, note, terminal, image, file, pin };
+export const ELEMENT_SCHEMAS = {
+   rect,
+   ellipse,
+   text,
+   arrow,
+   note,
+   html,
+   terminal,
+   image,
+   file,
+   pin,
+};
 
 /** A schema's static type without the `[x: string]: unknown` of open objects, so unions narrow. */
 type Known<T> = T extends readonly (infer U)[]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import v1 from "./fixtures/v1.json?raw";
+import v1Html from "./fixtures/v1-html.json?raw";
 import { emptyDoc, parse, serialize } from "./parse";
 import { ELEMENT_SCHEMAS } from "./schema";
 
@@ -22,10 +23,30 @@ describe("parse", () => {
       const r = parse(v1);
       if (!r.ok) throw new Error(r.error);
       expect(r.doc.version).toBe(1);
-      expect(new Set(r.doc.elements.map((e) => e.type))).toEqual(
-         new Set(Object.keys(ELEMENT_SCHEMAS)),
-      );
       expect(r.doc.elements.find((e) => e.id === "t1")?.measured).toEqual({ w: 260, h: 58 });
+      // Written before `frame` existed: notes have none (drawn on a card).
+      expect(r.doc.elements.find((e) => e.id === "n1")).not.toHaveProperty("frame");
+   });
+
+   it("loads html elements and frame (still version 1: the fields are additive)", () => {
+      const r = parse(v1Html);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.doc.version).toBe(1);
+      expect(r.doc.elements.map((e) => [e.type, "frame" in e ? e.frame : undefined])).toEqual([
+         ["note", "none"],
+         ["html", undefined],
+         ["html", "none"],
+      ]);
+      expect(r.doc.elements.find((e) => e.id === "h2")).toMatchObject({ fit: "height" });
+      expect(parse(serialize(r.doc))).toEqual(r);
+   });
+
+   it("the fixtures cover every element type", () => {
+      const types = [v1, v1Html].flatMap((t) => {
+         const r = parse(t);
+         return r.ok ? r.doc.elements.map((e) => e.type) : [];
+      });
+      expect(new Set(types)).toEqual(new Set(Object.keys(ELEMENT_SCHEMAS)));
    });
 
    it("round-trips through serialize", () => {
@@ -53,6 +74,11 @@ describe("parse", () => {
       ],
       ["a missing field", doc([{ ...rect, label: undefined }]), "/elements/0: rect"],
       ["a wrong field", doc([{ ...rect, w: -1 }]), "/elements/0: rect /w"],
+      [
+         "a bad frame",
+         doc([{ ...rect, type: "html", path: "canvas/a.html", frame: "glass" }]),
+         "/elements/0: html /frame",
+      ],
       ["a duplicate id", doc([rect, rect]), "/elements/1: duplicate id r1"],
       [
          "a bad arrow end",
