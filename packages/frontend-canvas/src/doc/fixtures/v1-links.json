@@ -1,0 +1,66 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "rect1",
+         "type": "rect",
+         "x": 0,
+         "y": 0,
+         "w": 160,
+         "h": 110,
+         "style": {},
+         "createdAt": 1764000000000,
+         "createdBy": "user",
+         "label": "Reading list"
+      },
+      {
+         "id": "link1",
+         "type": "link",
+         "x": 200,
+         "y": 0,
+         "w": 320,
+         "h": 280,
+         "style": {},
+         "createdAt": 1764000001000,
+         "createdBy": "user",
+         "url": "https://example.test/garden/tomatoes",
+         "display": "card",
+         "preview": {
+            "title": "Growing tomatoes on a balcony",
+            "description": "A made-up guide to pots, soil and sun.",
+            "siteName": "Example Garden",
+            "image": "https://example.test/img/tomatoes.png",
+            "imagePath": "canvas/files/tomatoes.png",
+            "favicon": "https://example.test/favicon.ico",
+            "fetchedAt": 1764000002000
+         }
+      },
+      {
+         "id": "link2",
+         "type": "link",
+         "x": 200,
+         "y": 320,
+         "w": 300,
+         "h": 40,
+         "style": {},
+         "createdAt": 1764000003000,
+         "createdBy": "user",
+         "url": "https://example.test/notes?page=2",
+         "display": "link"
+      },
+      {
+         "id": "link3",
+         "type": "link",
+         "x": 560,
+         "y": 0,
+         "w": 320,
+         "h": 120,
+         "style": {},
+         "createdAt": 1764000004000,
+         "createdBy": "user",
+         "url": "http://unreachable.example.test/",
+         "display": "card",
+         "preview": { "error": "could not read the page: HTTP 404", "fetchedAt": 1764000005000 }
+      }
+   ]
+}

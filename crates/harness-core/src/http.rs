@@ -9,6 +9,8 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 
+mod public;
+
 pub fn builder() -> reqwest::ClientBuilder {
     // Fails when a provider is installed already, which is fine.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -38,6 +40,9 @@ pub struct Opts {
     /// Allow `http://` and `file://`.
     pub insecure: bool,
     pub accept: Option<&'static str>,
+    /// Refuse hosts on this machine or a private network, also after redirects and DNS (`public.rs`):
+    /// for URLs from a web page (Link Previews). Off in the presets.
+    pub public_only: bool,
     /// Called with the bytes so far and the total size when the server says it.
     pub on_progress: Option<Progress>,
 }
@@ -72,6 +77,7 @@ impl Opts {
             sha256: None,
             insecure: false,
             accept: None,
+            public_only: false,
             on_progress: None,
         }
     }
@@ -111,6 +117,11 @@ impl Opts {
 
     pub fn on_progress(mut self, p: Progress) -> Self {
         self.on_progress = Some(p);
+        self
+    }
+
+    pub fn public_only(mut self) -> Self {
+        self.public_only = true;
         self
     }
 
@@ -183,6 +194,11 @@ fn client(url: &str, o: &Opts) -> Result<reqwest::Client, Error> {
     if !o.insecure && !url.starts_with("https://") {
         return Err(Error::NotHttps);
     }
+    let public_only = o.public_only;
+    if public_only {
+        let u = reqwest::Url::parse(url).map_err(|e| Error::Other(format!("{url} is not a URL ({e})")))?;
+        public::check_url(&u).map_err(Error::Refused)?;
+    }
     let insecure = o.insecure;
     let max = o.max_redirects;
     let policy = reqwest::redirect::Policy::custom(move |a| {
@@ -190,11 +206,17 @@ fn client(url: &str, o: &Opts) -> Result<reqwest::Client, Error> {
             a.error("too many redirects")
         } else if !insecure && a.url().scheme() != "https" {
             a.error("redirect to a non-https URL")
+        } else if let Some(e) = public_only.then(|| public::check_url(a.url()).err()).flatten() {
+            a.error(format!("redirect refused: {e}"))
         } else {
             a.follow()
         }
     });
-    builder().connect_timeout(o.connect_timeout).redirect(policy).build().map_err(|e| Error::Other(e.to_string()))
+    let mut b = builder().connect_timeout(o.connect_timeout).redirect(policy);
+    if public_only {
+        b = b.dns_resolver(std::sync::Arc::new(public::PublicResolver));
+    }
+    b.build().map_err(|e| Error::Other(e.to_string()))
 }
 
 /// Starts the GET and returns the response once the status is a success.
@@ -338,6 +360,56 @@ pub async fn get_json(url: &str, o: &Opts) -> anyhow::Result<serde_json::Value> 
     serde_json::from_slice(&bytes).map_err(|e| anyhow::anyhow!("{url} is not JSON: {e}"))
 }
 
+/// A page read by `get_head`: the URL after redirects, its `content-type` (lowercase, no parameters) and
+/// the first bytes of the body.
+#[derive(Debug)]
+pub struct Head {
+    pub url: String,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+/// The first `limit` bytes of `url` (the rest is not read), with the URL after redirects. Bodies of a
+/// type `read_body` refuses are not read at all. Limits of `o` apply (timeouts, redirects, https), but a
+/// larger body is cut, not refused; no retries.
+pub async fn get_head(url: &str, o: &Opts, limit: usize, read_body: impl Fn(&str) -> bool) -> Result<Head, Error> {
+    let work = async {
+        let secs = o.stall_timeout.as_secs();
+        let mut req = client(url, o)?.get(url);
+        if let Some(a) = o.accept {
+            req = req.header(reqwest::header::ACCEPT, a);
+        }
+        let resp = tokio::time::timeout(o.stall_timeout, req.send()).await.map_err(|_| Error::NoResponse(secs))?.map_err(|e| request_error(&e))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(Error::Status(status.as_u16()));
+        }
+        let final_url = resp.url().to_string();
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        let mut body = Vec::new();
+        if read_body(&content_type) {
+            let mut stream = resp.bytes_stream();
+            while body.len() < limit {
+                let next = tokio::time::timeout(o.stall_timeout, stream.next()).await.map_err(|_| Error::Stalled(secs))?;
+                let Some(chunk) = next else { break };
+                let chunk = chunk.map_err(|e| request_error(&e))?;
+                let take = chunk.len().min(limit - body.len());
+                body.extend_from_slice(&chunk[..take]);
+            }
+        }
+        Ok(Head { url: final_url, content_type, body })
+    };
+    match o.total_timeout {
+        Some(t) => tokio::time::timeout(t, work).await.map_err(|_| Error::TimedOut(t.as_secs()))?,
+        None => work.await,
+    }
+}
+
 /// Downloads `url` to `dest` and returns the sha256 of the body. The body goes to a temp file next
 /// to `dest`, which is renamed into place only after the hash matched: a failure leaves no `dest`.
 pub async fn download(url: &str, dest: &Path, o: &Opts) -> Result<String, Error> {
@@ -444,6 +516,14 @@ mod tests {
                         }
                         "/json" => {
                             let _ = s.write_all(&reply("200 OK", "content-type: application/json\r\n", br#"{"a":1}"#)).await;
+                        }
+                        "/page" => {
+                            let mut html = b"<html><head><title>Made up</title></head><body>".to_vec();
+                            html.extend_from_slice(&vec![b'x'; 10_000]);
+                            let _ = s.write_all(&reply("200 OK", "content-type: text/html; charset=utf-8\r\n", &html)).await;
+                        }
+                        "/to-page" => {
+                            let _ = s.write_all(&reply("302 Found", "location: /page\r\n", b"")).await;
                         }
                         "/ua" => {
                             let ua = req.lines().find(|l| l.to_ascii_lowercase().starts_with("user-agent:")).unwrap_or("").to_owned();
@@ -616,5 +696,38 @@ mod tests {
         std::fs::remove_file(&dest).unwrap();
         download(&url, &dest, &opts().sha256(Some("00"))).await.unwrap_err();
         assert!(!dest.exists());
+    }
+
+    #[tokio::test]
+    async fn get_head_cuts_the_body_and_gives_the_final_url() {
+        let base = serve().await;
+        let o = Opts::small().insecure(true);
+        let h = get_head(&format!("{base}/to-page"), &o, 100, |t| t == "text/html").await.unwrap();
+        assert_eq!(h.url, format!("{base}/page"));
+        assert_eq!(h.content_type, "text/html");
+        assert_eq!(h.body.len(), 100);
+        assert!(String::from_utf8_lossy(&h.body).contains("<title>Made up</title>"));
+        // A type it does not want: no body read.
+        let h = get_head(&format!("{base}/page"), &o, 100, |_| false).await.unwrap();
+        assert!(h.body.is_empty());
+        let e = get_head(&format!("{base}/missing"), &o, 100, |_| true).await.unwrap_err();
+        assert!(matches!(e, Error::Status(404)), "{e}");
+        let e = get_head(&format!("{base}/page"), &Opts::small(), 100, |_| true).await.unwrap_err();
+        assert!(matches!(e, Error::NotHttps), "{e}");
+    }
+
+    #[tokio::test]
+    async fn public_only_refuses_this_machine_before_any_request() {
+        // The test server is on 127.0.0.1: reachable without `public_only`, refused with it.
+        let base = serve().await;
+        let o = Opts::small().insecure(true);
+        assert!(get_head(&format!("{base}/page"), &o, 100, |_| true).await.is_ok());
+        let local = base.replace("127.0.0.1", "localhost");
+        for url in [format!("{base}/page"), format!("{local}/page")] {
+            let e = get_head(&url, &o.clone().public_only(), 100, |_| true).await.unwrap_err();
+            assert!(matches!(&e, Error::Refused(m) if m.contains("private network")), "{url}: {e}");
+            let e = get_bytes(&url, &o.clone().public_only()).await.unwrap_err();
+            assert!(matches!(&e, Error::Refused(_)), "{url}: {e}");
+        }
     }
 }

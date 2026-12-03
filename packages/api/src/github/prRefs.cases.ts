@@ -50,6 +50,7 @@ const url = (text: string, raw = text) => ({
    plain: [raw],
    chips: [S],
    qualified: [] as string[],
+   prompt: { chips: [raw], why: "the prompt imports a PR URL as a chip that keeps the exact URL" },
 });
 
 export const REF_CASES: Record<string, RefCase> = {
@@ -145,13 +146,45 @@ export const REF_CASES: Record<string, RefCase> = {
    "pull URL, sentence end": { ...url(`${U}.`, U) },
    "pull URL, files": { ...url(`${U}/files`) },
    "pull URL, fragment": { ...url(`${U}#issuecomment-1`) },
-   "pull URL, parentheses": { text: `(${U})`, plain: [U], chips: [S], qualified: [] },
+   "pull URL, commit": { ...url(`${U}/commits/4459fa2c0ffee`) },
+   "pull URL, commits": { ...url(`${U}/commits`) },
+   "pull URL, checks": { ...url(`${U}/checks`) },
+   "pull URL, file diff": { ...url(`${U}/files#diff-0a1b2c`) },
+   "pull URL, review comment": { ...url(`${U}#discussion_r123`) },
+   "pull URL, review": { ...url(`${U}#pullrequestreview-77`) },
+   "pull URL, parentheses": { ...url(`(${U})`, U) },
    "pull URL, query": { text: `${U}?w=1`, ...none },
    "issue URL": { text: "https://github.com/supabase/spark/issues/17", ...none },
    "other host": { text: "https://ghe.corp.com/supabase/spark/pull/17", ...none },
    "angle autolink": { text: `<${U}>`, plain: [], chips: [S], qualified: [] },
    "quoted URL": { text: `"${U}"`, plain: [], chips: [S], qualified: [] },
    "named link to a PR": { text: `[the PR](${U})`, plain: [U], chips: [], qualified: [] },
-   "link whose text is the URL": { text: `[${U}](${U})`, plain: [U], chips: [S], qualified: [] },
+   "link whose text is the URL": {
+      text: `[${U}](${U})`,
+      plain: [U],
+      chips: [S],
+      qualified: [],
+      prompt: { chips: [], why: "the prompt keeps a link's text as text" },
+   },
    "fragment on another URL": { text: "https://x.com/a#3", ...none },
+};
+
+/** What a PR chip shows after its ref for a URL into the PR (`#17 · files`); null: nothing. */
+export const SUFFIX_CASES: Record<string, string | null> = {
+   [U]: null,
+   [`${U}/`]: null,
+   [`${U}/commits/4459fa2c0ffee`]: "4459fa2",
+   [`${U}/commits/4459fa2c0ffee#diff-1`]: "4459fa2",
+   [`${U}/commits`]: "commits",
+   [`${U}/files`]: "files",
+   [`${U}/files#diff-0a1b2c`]: "files",
+   [`${U}/changes`]: "files",
+   [`${U}/checks`]: "checks",
+   [`${U}#issuecomment-1`]: "comment",
+   [`${U}#discussion_r123`]: "review comment",
+   [`${U}/files#r123`]: "review comment",
+   [`${U}#pullrequestreview-77`]: "review",
+   [`${U}/files#pullrequestreview-77`]: "review",
+   [`${U}/somewhere`]: null,
+   [`${U}#top`]: null,
 };

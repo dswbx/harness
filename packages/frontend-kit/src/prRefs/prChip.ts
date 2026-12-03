@@ -35,3 +35,11 @@ export const chipOpen = (s: ChipPopover, active: boolean) =>
 /** What a click on a chip does: Cmd/Ctrl+click opens the PR on GitHub, a plain click pins the popover. */
 export const chipClick = (e: { metaKey: boolean; ctrlKey: boolean }): "open" | "pin" =>
    e.metaKey || e.ctrlKey ? "open" : "pin";
+
+/** The look PR chips and link chips share. In the prompt (`prompt`) a plain span on a slightly lighter bg. */
+export const chipLook = (prompt: boolean) =>
+   prompt
+      ? "rounded-[4px] px-[3px] whitespace-nowrap cursor-pointer bg-foreground/7"
+      : "rounded-[4px] px-[3px] whitespace-nowrap bg-foreground/6 text-inherit no-underline outline-none";
+/** A chip's leading icon. */
+export const chipIcon = "mr-[3px] inline size-[13px] align-[-1px]";

@@ -6,6 +6,7 @@ import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../doc/l
 import { TEXT_PAD } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { FileCard } from "../elements/FileCard";
+import { LinkCard } from "../elements/LinkCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
 
@@ -176,7 +177,8 @@ function PinMark({ box }: { box: Area }) {
 
 /**
  * `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. `images`:
- * data URLs of the images by path (read before; one missing is drawn as a box with its name). `notes`:
+ * data URLs of the images by path, link cards' stored images too (read before; one missing is drawn
+ * as a box with its name, a card without its image). `notes`:
  * the notes' Markdown by path (read before; one missing is drawn as a box with its path).
  */
 export function StaticBoard({
@@ -234,6 +236,12 @@ export function StaticBoard({
                         <NoteShot el={el} text={notes.get(el.path)} />
                      ) : el.type === "terminal" ? (
                         <TerminalShot el={el} />
+                     ) : el.type === "link" ? (
+                        <LinkCard
+                           el={el}
+                           image={el.preview?.imagePath && images.get(el.preview.imagePath)}
+                           favicon={false}
+                        />
                      ) : (
                         <Placeholder el={el} />
                      )}

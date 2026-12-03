@@ -23,6 +23,7 @@ pub mod host;
 mod http;
 mod instructions;
 pub mod library;
+pub mod link_preview;
 pub mod log;
 pub mod mcp;
 mod panels;

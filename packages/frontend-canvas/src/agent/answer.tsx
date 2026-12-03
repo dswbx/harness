@@ -95,7 +95,13 @@ export async function answerCanvas(
          // Images in the area, read first: the picture is taken off screen, at once.
          const paths = new Set(
             doc.elements.flatMap((e) =>
-               e.type === "image" && touches(boundsOf(doc, e), area) ? [e.path] : [],
+               !touches(boundsOf(doc, e), area)
+                  ? []
+                  : e.type === "image"
+                    ? [e.path]
+                    : e.type === "link" && e.display === "card" && e.preview?.imagePath
+                      ? [e.preview.imagePath]
+                      : [],
             ),
          );
          const images = new Map<string, string>();
