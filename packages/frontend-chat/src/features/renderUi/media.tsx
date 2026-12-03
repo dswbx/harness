@@ -1,4 +1,4 @@
-import { cachedImage, cachedImageNow, lru } from "@harness/frontend-kit";
+import { cachedImage, cachedImageNow, lru } from "@harness/frontend-kit/lib";
 import { cn, Dialog, DialogContent, DialogTitle } from "@harness/ui";
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
 import { useContext, useEffect, useState } from "react";

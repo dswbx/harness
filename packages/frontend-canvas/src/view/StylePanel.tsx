@@ -1,4 +1,4 @@
-import { localPref } from "@harness/frontend-kit";
+import { localPref } from "@harness/frontend-kit/lib";
 import { cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";

@@ -1,5 +1,5 @@
 import { type TaskUpstream, upstreamId, webLink } from "@harness/api";
-import { FIELD_CHIP } from "@harness/frontend-kit";
+import { FIELD_CHIP } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,

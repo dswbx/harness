@@ -1,6 +1,7 @@
 import type { SessionApi } from "@harness/api";
-import type { Item } from "@harness/frontend-kit";
-import { FileRefProvider, PrRefProvider, useFileRefs } from "@harness/frontend-kit";
+import { FileRefProvider, useFileRefs } from "@harness/frontend-kit/files";
+import { PrRefProvider } from "@harness/frontend-kit/prRefs";
+import type { Item } from "@harness/frontend-kit/state";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";

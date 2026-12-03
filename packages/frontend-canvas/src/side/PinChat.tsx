@@ -1,15 +1,12 @@
 import type { SessionApi, ThreadInfo } from "@harness/api";
 import {
-   initialState,
-   PromptBox,
-   type PromptBoxHandle,
    ScrollUnder,
    sendReplyToMain,
-   type ThreadState,
    TranscriptList,
-   threadState,
    useThreadRows,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/conversation";
+import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
+import { initialState, type ThreadState, threadState } from "@harness/frontend-kit/state";
 import {
    Button,
    cn,

@@ -12,22 +12,20 @@ import {
    usePanelWindows,
    type ViewVariant,
 } from "@harness/api";
+import { ArchivedNotice, ScrollUnder } from "@harness/frontend-kit/conversation";
+import { FileRefProvider, FileViewProvider } from "@harness/frontend-kit/files";
+import { OpenTerminal } from "@harness/frontend-kit/lib";
+import { ShareBlock } from "@harness/frontend-kit/markdown";
 import {
-   ArchivedNotice,
-   FileRefProvider,
-   FileViewProvider,
-   OpenStep,
-   OpenTask,
-   OpenTerminal,
    type PendingMessage,
    PromptBox,
    type PromptBoxHandle,
-   PrRefProvider,
-   ScrollUnder,
-   ShareBlock,
    usePendingMessages,
-   useSessionLog,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/prompt";
+import { PrRefProvider } from "@harness/frontend-kit/prRefs";
+import { useSessionLog } from "@harness/frontend-kit/state";
+import { OpenTask } from "@harness/frontend-kit/tasks";
+import { OpenStep } from "@harness/frontend-kit/toolDisplay";
 import { MenuButton, Portal, type VirtualListHandle } from "@harness/ui";
 import { RotateCcw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";

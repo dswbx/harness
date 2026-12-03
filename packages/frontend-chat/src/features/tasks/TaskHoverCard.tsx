@@ -1,11 +1,11 @@
 import { isOpen, isOverdue, type SessionApi, type TaskSummary } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import {
-   InlineMarkdown,
    PRIORITY_LABEL,
    PriorityIcon,
    STATUS_LABEL,
    StatusIcon,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/tasks";
 import { cn, Tooltip } from "@harness/ui";
 import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import { dueTone, formatDue } from "./DuePicker";

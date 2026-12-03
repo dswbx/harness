@@ -1,5 +1,5 @@
 import { listSubagents, type SubagentRow } from "@harness/api";
-import { threadRowsOf } from "@harness/frontend-kit";
+import { threadRowsOf } from "@harness/frontend-kit/conversation";
 import { Bot } from "lucide-react";
 import { useMemo } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";

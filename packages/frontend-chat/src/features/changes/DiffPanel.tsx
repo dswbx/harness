@@ -9,12 +9,12 @@ import {
    type WorkspaceInfo,
 } from "@harness/api";
 import {
-   activeCommentsOn,
    CommentCount,
    DiffViewer,
    type FilePatch,
    splitPatch,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/changes";
+import { activeCommentsOn } from "@harness/frontend-kit/review";
 import {
    Button,
    cn,

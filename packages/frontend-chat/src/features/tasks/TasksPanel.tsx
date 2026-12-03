@@ -10,7 +10,7 @@ import {
    topicProgress,
    useStoredValue,
 } from "@harness/api";
-import { useNow } from "@harness/frontend-kit";
+import { useNow } from "@harness/frontend-kit/lib";
 import { Button, ScrollArea, Tooltip } from "@harness/ui";
 import {
    ChevronDown,

@@ -1,18 +1,17 @@
 import type { AttachmentInput, SessionApi, TextAnchor } from "@harness/api";
 import { useStoredValue } from "@harness/api";
-import type { PendingMessage, TextQuote, ThreadState } from "@harness/frontend-kit";
+import type { TextQuote } from "@harness/frontend-kit/lib";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
 import {
    clearDraft,
-   composerKey,
    getDraft,
    getDraftAttachments,
-   getReviewComments,
-   parseReviewComments,
    sendFirstMessage,
    setDraft,
-   setReviewComments,
-   withReviewComments,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/prompt";
+import { composerKey, getReviewComments, setReviewComments } from "@harness/frontend-kit/review";
+import type { ThreadState } from "@harness/frontend-kit/state";
+import { parseReviewComments, withReviewComments } from "@harness/frontend-kit/state";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { draftsStore, type InlineDrafts, seenStore } from "./store";
 

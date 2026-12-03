@@ -1,4 +1,4 @@
-// Frontends may import only their own files, @harness/api, @harness/ui, @harness/frontend-kit, react
+// Frontends may import only their own files, @harness/api, @harness/ui, @harness/frontend-kit/<area>, react
 // and the deps their own package.json declares (so they stay portable to another host), never another
 // Frontend (deep paths too), and must not read raw Agent payloads or name Agents (ADR 0012).
 import { readdirSync, readFileSync, statSync } from "node:fs";

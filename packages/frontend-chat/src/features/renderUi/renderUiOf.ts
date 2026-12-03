@@ -1,4 +1,4 @@
-import type { Item } from "@harness/frontend-kit";
+import type { Item } from "@harness/frontend-kit/state";
 import { splitRenderUi } from "./slots";
 
 type Ui = ReturnType<typeof splitRenderUi>;

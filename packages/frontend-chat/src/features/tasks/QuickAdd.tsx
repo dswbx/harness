@@ -1,5 +1,5 @@
 import { errText } from "@harness/api";
-import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit";
+import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
 import { cn } from "@harness/ui";
 import { CornerDownLeft, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

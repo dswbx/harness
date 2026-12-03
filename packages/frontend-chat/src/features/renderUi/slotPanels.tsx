@@ -1,6 +1,7 @@
 import type { SharedArtifactMeta } from "@harness/api";
 import { formatAgeAgo, formatDateTime } from "@harness/api";
-import { formatRelativeTime, quotableAttrs, useNow } from "@harness/frontend-kit";
+import { formatRelativeTime, useNow } from "@harness/frontend-kit/lib";
+import { quotableAttrs } from "@harness/frontend-kit/review";
 import { DropdownMenuItem, DropdownMenuSeparator, ScrollArea, Tooltip } from "@harness/ui";
 import { Copy, ExternalLink, Layers, Pencil, Share2, Trash2, Unlink, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

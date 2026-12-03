@@ -1,15 +1,9 @@
 import type { SessionApi } from "@harness/api";
-import type { ThreadState } from "@harness/frontend-kit";
-import {
-   composerKey,
-   hasArrived,
-   PendingRow,
-   parseReviewComments,
-   Row,
-   usePendingMessages,
-   Working,
-   withReviewComments,
-} from "@harness/frontend-kit";
+import { Row, Working } from "@harness/frontend-kit/conversation";
+import { hasArrived, PendingRow, usePendingMessages } from "@harness/frontend-kit/prompt";
+import { composerKey } from "@harness/frontend-kit/review";
+import type { ThreadState } from "@harness/frontend-kit/state";
+import { parseReviewComments, withReviewComments } from "@harness/frontend-kit/state";
 import { cn } from "@harness/ui";
 import { useMemo } from "react";
 import type { DiffScope } from "../changes/DiffPanel";

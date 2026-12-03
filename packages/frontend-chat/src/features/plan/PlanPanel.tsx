@@ -1,12 +1,9 @@
 import { errText, inTauri, revealPath, type SessionApi } from "@harness/api";
-import type { PlanEntry, ThreadState } from "@harness/frontend-kit";
-import {
-   approvedMeta,
-   diffLines,
-   Markdown,
-   PlanActions,
-   quotableAttrs,
-} from "@harness/frontend-kit";
+import { diffLines } from "@harness/frontend-kit/changes";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { approvedMeta, PlanActions } from "@harness/frontend-kit/plan";
+import { quotableAttrs } from "@harness/frontend-kit/review";
+import type { PlanEntry, ThreadState } from "@harness/frontend-kit/state";
 import {
    cn,
    DropdownMenuItem,

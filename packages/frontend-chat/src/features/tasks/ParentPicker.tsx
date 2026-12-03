@@ -1,5 +1,6 @@
 import type { TaskSummary } from "@harness/api";
-import { FIELD_CHIP, InlineMarkdown, StatusIcon } from "@harness/frontend-kit";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { FIELD_CHIP, StatusIcon } from "@harness/frontend-kit/tasks";
 import {
    cn,
    noAutocorrect,

@@ -1,5 +1,5 @@
 import { useStoredValue } from "@harness/api";
-import { useNow } from "@harness/frontend-kit";
+import { useNow } from "@harness/frontend-kit/lib";
 import {
    Button,
    cn,

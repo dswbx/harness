@@ -1,20 +1,16 @@
 import type { SharedArtifactEntry, SharedArtifactMeta } from "@harness/api";
 import { errText, formatAge, formatDateTime } from "@harness/api";
+import { ExportSubmenu, fileName, useCapture, useExport } from "@harness/frontend-kit/artifacts";
+import { fullMessageTime, useNow } from "@harness/frontend-kit/lib";
 import {
    CopyButton,
-   ExportSubmenu,
    Frame,
-   fileName,
-   fullMessageTime,
    Highlighted,
-   quotableAttrs,
-   useCapture,
-   useExport,
-   useNow,
    useWrapCode,
    WRAP,
    WrapButton,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/markdown";
+import { quotableAttrs } from "@harness/frontend-kit/review";
 import {
    Button,
    cn,

@@ -1,17 +1,15 @@
 import { displayRef, formatAge, formatDateTime, openExternalUrl, prKey } from "@harness/api";
-import type { Item } from "@harness/frontend-kit";
 import {
    FilePreview,
    type FileReader,
    type FileRef,
    lineLabel,
-   localPref,
-   prStateVisual,
    refWindow,
    useFileRefs,
-   useNow,
-   usePrRefs,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/files";
+import { localPref, useNow } from "@harness/frontend-kit/lib";
+import { prStateVisual, usePrRefs } from "@harness/frontend-kit/prRefs";
+import type { Item } from "@harness/frontend-kit/state";
 import { Button, cn, DropdownMenuItem, noAutocorrect, ScrollArea, Tooltip } from "@harness/ui";
 import {
    ChevronDown,

@@ -11,13 +11,13 @@ import {
    storedNumber,
 } from "@harness/api";
 import {
-   activeCommentsOn,
    CommentCount,
    DiffViewer,
    type FileContents,
    type FilePatch,
    splitPatch,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/changes";
+import { activeCommentsOn } from "@harness/frontend-kit/review";
 import { Button, cn, ResizeHandle, Tooltip, useResizableWidth } from "@harness/ui";
 import {
    ArrowDown,

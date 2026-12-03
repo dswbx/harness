@@ -1,5 +1,5 @@
 import type { TerminalInfo } from "@harness/api";
-import { type TerminalHandle, TerminalView } from "@harness/frontend-kit";
+import { type TerminalHandle, TerminalView } from "@harness/frontend-kit/terminal";
 import { Button, cn, Spinner } from "@harness/ui";
 import { type NodeProps, NodeResizer, useViewportStore } from "@xyflow/react";
 import { SquareTerminal } from "lucide-react";

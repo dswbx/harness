@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { Event, SessionApi } from "@harness/api";
-import { initialState, Row, type ThreadState } from "@harness/frontend-kit";
+import { Row } from "@harness/frontend-kit/conversation";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";

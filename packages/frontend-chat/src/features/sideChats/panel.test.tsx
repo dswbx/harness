@@ -1,11 +1,7 @@
 import type { SessionApi, TextAnchor, ThreadInfo, ViewVariant } from "@harness/api";
-import {
-   composerKey,
-   getPendingMessages,
-   initialState,
-   setDraft,
-   type ThreadState,
-} from "@harness/frontend-kit";
+import { getPendingMessages, setDraft } from "@harness/frontend-kit/prompt";
+import { composerKey } from "@harness/frontend-kit/review";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";

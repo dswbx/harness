@@ -1,5 +1,6 @@
 import { type TaskDepKind, type TaskSummary, wouldLoop } from "@harness/api";
-import { InlineMarkdown, StatusIcon } from "@harness/frontend-kit";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { StatusIcon } from "@harness/frontend-kit/tasks";
 import {
    Command,
    CommandEmpty,

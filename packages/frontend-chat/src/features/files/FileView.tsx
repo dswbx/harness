@@ -1,13 +1,7 @@
 import { anchorLine, type LineCommentState, type SessionApi } from "@harness/api";
-import {
-   CommentForm,
-   CommentList,
-   highlightLines,
-   languageOf,
-   type Run,
-   useCodeFontSize,
-   WRAP,
-} from "@harness/frontend-kit";
+import { useCodeFontSize } from "@harness/frontend-kit/lib";
+import { highlightLines, languageOf, type Run, WRAP } from "@harness/frontend-kit/markdown";
+import { CommentForm, CommentList } from "@harness/frontend-kit/review";
 import { cn } from "@harness/ui";
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";

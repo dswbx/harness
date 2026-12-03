@@ -5,7 +5,7 @@ import {
    isCommandError,
    type SessionApi,
 } from "@harness/api";
-import { cachedImage, cachedImageNow } from "@harness/frontend-kit";
+import { cachedImage, cachedImageNow } from "@harness/frontend-kit/lib";
 import { useEffect, useSyncExternalStore } from "react";
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";

@@ -1,4 +1,4 @@
-import { createReducer } from "@harness/frontend-kit";
+import { createReducer } from "@harness/frontend-kit/state";
 
 /**
  * The canvas Frontend's fold of the Session Log. It decodes no Frontend Tool input for rows (chat's

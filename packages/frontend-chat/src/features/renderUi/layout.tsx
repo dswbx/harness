@@ -1,4 +1,4 @@
-import { InlineMarkdown as Md } from "@harness/frontend-kit";
+import { InlineMarkdown as Md } from "@harness/frontend-kit/markdown";
 import { cn } from "@harness/ui";
 import {
    isVisible,

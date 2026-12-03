@@ -1,11 +1,6 @@
 import type { Event, EventKind } from "@harness/api";
-import {
-   type Item,
-   initialState,
-   stabilizeRows,
-   threadRows,
-   threadRowsOf,
-} from "@harness/frontend-kit";
+import { stabilizeRows, threadRows, threadRowsOf } from "@harness/frontend-kit/conversation";
+import { type Item, initialState } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
 import { reduce } from "../renderUi/chatReducer";
 import { renderUiOf } from "../renderUi/renderUiOf";

@@ -1,3 +1,4 @@
+// The kit's toolDisplay API: `@harness/frontend-kit/toolDisplay` (ADR 0033). Kit files import each other by relative path, never by package name.
 import type { SessionApi } from "@harness/api";
 import type { Approval, Step, ThreadSubagent } from "./group";
 
@@ -21,3 +22,7 @@ export type ToolGroupProps = {
    /** For the approvals' answers. */
    api?: SessionApi;
 };
+export { Diff } from "./blocks";
+export { CodeFrame } from "./CodeFrame";
+export { placeSteps } from "./group";
+export { OpenStep, type OpenStepRequest } from "./openStep";

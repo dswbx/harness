@@ -1,6 +1,8 @@
 import type { DiffScope, SessionApi } from "@harness/api";
-import type { Item, ThreadState, ThreadSubagent, TranscriptSlots } from "@harness/frontend-kit";
-import { TranscriptList, useThreadRows } from "@harness/frontend-kit";
+import type { TranscriptSlots } from "@harness/frontend-kit/conversation";
+import { TranscriptList, useThreadRows } from "@harness/frontend-kit/conversation";
+import type { Item, ThreadState } from "@harness/frontend-kit/state";
+import type { ThreadSubagent } from "@harness/frontend-kit/toolDisplay";
 import type { VirtualListHandle } from "@harness/ui";
 import { type Ref, useMemo } from "react";
 import { AnchoredText } from "../inlineThreads/anchors";

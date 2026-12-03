@@ -44,11 +44,11 @@ export function importViolation(
 
 /**
  * Why `@harness/frontend-kit` may not import `spec`; null when it may (on top of `importViolation`).
- * The kit is what Frontends share: it imports no Frontend, and not itself by name.
+ * The kit is what Frontends share: it imports no Frontend, and not itself by name (no `@harness/frontend-kit/<area>` entry).
  */
 export function kitViolation(spec: string): string | null {
    return packageName(spec).startsWith("@harness/frontend-")
-      ? "@harness/frontend-kit must not import a Frontend or its own entry (use a relative path)"
+      ? "@harness/frontend-kit must not import a Frontend or its own entries (use a relative path)"
       : null;
 }
 

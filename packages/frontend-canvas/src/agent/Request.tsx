@@ -1,6 +1,6 @@
 import type { FrontendRequestProps } from "@harness/api";
 import { errText } from "@harness/api";
-import { useCapture } from "@harness/frontend-kit";
+import { useCapture } from "@harness/frontend-kit/artifacts";
 import { useEffect } from "react";
 import { canvasStore } from "../store";
 import { answerCanvas } from "./answer";

@@ -1,4 +1,4 @@
-import { registerDropZone } from "@harness/frontend-kit";
+import { registerDropZone } from "@harness/frontend-kit/prompt";
 import { useReactFlow } from "@xyflow/react";
 import { type DragEvent as ReactDragEvent, type RefObject, useEffect } from "react";
 import type { Board } from "../board/board";

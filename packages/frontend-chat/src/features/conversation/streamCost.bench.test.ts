@@ -1,6 +1,7 @@
 import type { Event } from "@harness/api";
 import { listSubagents } from "@harness/api";
-import { initialState, stabilizeRows, type ThreadState, threadRowsOf } from "@harness/frontend-kit";
+import { stabilizeRows, threadRowsOf } from "@harness/frontend-kit/conversation";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
 import { syntheticLog } from "../../state/syntheticLog";
 import { collectArtifacts } from "../artifacts/artifacts";

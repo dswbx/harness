@@ -7,14 +7,13 @@ import {
 } from "@harness/api";
 import {
    clearDraft,
-   composerKey,
-   initialState,
    type PendingMessage,
    PromptBox,
    type PromptBoxHandle,
    startSideThreadWith,
-   type ThreadState,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/prompt";
+import { composerKey } from "@harness/frontend-kit/review";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { newGestureKey, useBoard, useDoc } from "../board/board";

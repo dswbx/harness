@@ -1,15 +1,8 @@
 import type { SessionApi, TextAnchor, ThreadInfo } from "@harness/api";
-import type { PendingMessage } from "@harness/frontend-kit";
-import {
-   composerKey,
-   getDraft,
-   initialState,
-   setDraft,
-   setQuotes,
-   type ThreadState,
-   updateDraftAttachments,
-   withReviewComments,
-} from "@harness/frontend-kit";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
+import { getDraft, setDraft, updateDraftAttachments } from "@harness/frontend-kit/prompt";
+import { composerKey, setQuotes } from "@harness/frontend-kit/review";
+import { initialState, type ThreadState, withReviewComments } from "@harness/frontend-kit/state";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type InlineModel, useInlineThreads } from "./model";

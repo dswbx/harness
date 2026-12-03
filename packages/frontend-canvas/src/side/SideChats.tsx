@@ -1,5 +1,5 @@
 import type { SessionApi } from "@harness/api";
-import { type ThreadState, threadState } from "@harness/frontend-kit";
+import { type ThreadState, threadState } from "@harness/frontend-kit/state";
 import { Button, cn } from "@harness/ui";
 import { useViewportStore } from "@xyflow/react";
 import { useEffect, useMemo, useRef } from "react";

@@ -1,5 +1,5 @@
 import { type SessionApi, sendPanelOpen, showPanelWindow, type ViewVariant } from "@harness/api";
-import type { ThreadState } from "@harness/frontend-kit";
+import type { ThreadState } from "@harness/frontend-kit/state";
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
    PanelCtx,

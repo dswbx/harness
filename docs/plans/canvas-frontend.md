@@ -82,7 +82,7 @@ Work happens in these folders:
 - Chat keeps `shell/`, the dock, `features/sideChats` tabs, `features/inlineThreads` and `features/renderUi`.
 - Tests move with the code. `bun run typecheck`, `bun run test` and `bun run dead-code` must pass after each move.
 - Built (step 4, moves 1 to 4; terminal waits for step 9):
-  - One entry, `src/index.ts`: Frontends import `@harness/frontend-kit`, kit files import each other by relative path. The kit never imports a `@harness/frontend-*` package (`kitViolation` in `scripts/boundaries.ts`).
+  - One entry per area (changed later; first one root entry, `src/index.ts`): Frontends import `@harness/frontend-kit/<area>` (`src/<area>/index.ts`, e.g. `/prompt`, `/markdown`, `/state`), kit files import each other by relative path. The kit never imports a `@harness/frontend-*` package (`kitViolation` in `scripts/boundaries.ts`).
   - Moved with the code above: file and PR refs (`files/`, `prRefs/`), artifact export (`artifacts/`: Capture, ExportMenu, toPng, table and Mermaid formats), the diff viewer and its comment widgets (`changes/`, `review/`), permission and auth cards (`interaction/`), the plan note (`plan/`), task status and priority menus (`tasks/`), and the `Open*` contexts (`lib/`). Storage keys keep their `harness.chat.*` names.
   - `state/threads.ts`: the Main Thread layout (`adoptMainThread`, `threadCtx`) and `threadState(state, threadId)`, which selects one Thread's state.
   - Transcript: `Transcript` (one Thread, rows computed), `TranscriptList` (rows given), `Row`, `useThreadRows(items, inline)`. `TranscriptSlots` adds Frontend parts: `frontendTool` (chat: `render_ui`) and `AnchoredText` (chat: Inline Thread anchors). `inline` hides rows and gives Frontend Tool views.

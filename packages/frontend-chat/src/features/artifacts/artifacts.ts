@@ -1,5 +1,5 @@
-import type { Item, PanelEdits } from "@harness/frontend-kit";
-import { markdownArtifacts, plain } from "@harness/frontend-kit";
+import { markdownArtifacts, plain } from "@harness/frontend-kit/artifacts";
+import type { Item, PanelEdits } from "@harness/frontend-kit/state";
 import { asRenderUi } from "../renderUi/decode";
 import { NO_EDITS } from "../renderUi/slots";
 import { type Placement, type RawNode, sharedRef, sourceTreeName } from "../renderUi/tools";

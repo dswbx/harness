@@ -9,7 +9,9 @@ import {
    useStoredValue,
    useTasks,
 } from "@harness/api";
-import { InlineMarkdown, OpenSession, PRIORITY_LABEL, useNow } from "@harness/frontend-kit";
+import { OpenSession, useNow } from "@harness/frontend-kit/lib";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { PRIORITY_LABEL } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,

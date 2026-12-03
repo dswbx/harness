@@ -1,5 +1,5 @@
 import { baseName } from "@harness/api";
-import { Markdown } from "@harness/frontend-kit";
+import { Markdown } from "@harness/frontend-kit/markdown";
 import { File, Image, StickyNote, Terminal } from "lucide-react";
 import { arrowGeo } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf } from "../doc/look";

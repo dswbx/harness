@@ -1,5 +1,5 @@
 import type { StatePatchOp } from "@harness/api";
-import { Markdown, InlineMarkdown as Md } from "@harness/frontend-kit";
+import { Markdown, InlineMarkdown as Md } from "@harness/frontend-kit/markdown";
 import {
    Button,
    cn,

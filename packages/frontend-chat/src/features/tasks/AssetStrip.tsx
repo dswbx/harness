@@ -1,5 +1,6 @@
 import { type AttachmentInput, errText, pickFiles } from "@harness/api";
-import { cachedImage, fromFile, ImageDialog } from "@harness/frontend-kit";
+import { cachedImage, ImageDialog } from "@harness/frontend-kit/lib";
+import { fromFile } from "@harness/frontend-kit/prompt";
 import { cn, Tooltip } from "@harness/ui";
 import { FileText, Paperclip, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";

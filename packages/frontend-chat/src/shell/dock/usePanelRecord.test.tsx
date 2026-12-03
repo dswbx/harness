@@ -1,5 +1,5 @@
 import type { SessionApi } from "@harness/api";
-import { initialState, type ThreadState } from "@harness/frontend-kit";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { definePanel, definePanelFamily } from "../../panels/contract";

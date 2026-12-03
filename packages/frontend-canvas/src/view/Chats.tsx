@@ -1,5 +1,7 @@
 import type { SessionApi } from "@harness/api";
-import { FileRefProvider, PrRefProvider, useSessionLog } from "@harness/frontend-kit";
+import { FileRefProvider } from "@harness/frontend-kit/files";
+import { PrRefProvider } from "@harness/frontend-kit/prRefs";
+import { useSessionLog } from "@harness/frontend-kit/state";
 import { MasterChat } from "../chat/MasterChat";
 import { canvasReducer } from "../chat/reducer";
 import { SideChats } from "../side/SideChats";

@@ -1,7 +1,7 @@
 import type { AttachmentInput, SessionApi, ThreadInfo } from "@harness/api";
 import { formatAge } from "@harness/api";
-import type { PendingMessage } from "@harness/frontend-kit";
-import { initialState, type ThreadState } from "@harness/frontend-kit";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import {
    Button,
    cn,

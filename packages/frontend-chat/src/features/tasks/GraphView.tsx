@@ -6,14 +6,14 @@ import {
    type TaskSummary,
    useStoredValue,
 } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import {
    COLORED_STATUSES,
-   InlineMarkdown,
    PriorityIcon,
    STATUS_COLOR,
    STATUS_LABEL,
    StatusIcon,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,

@@ -1,5 +1,8 @@
-import type { ThreadState } from "@harness/frontend-kit";
-import { composerKey, getDraft, Markdown, plural } from "@harness/frontend-kit";
+import { plural } from "@harness/frontend-kit/lib";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { getDraft } from "@harness/frontend-kit/prompt";
+import { composerKey } from "@harness/frontend-kit/review";
+import type { ThreadState } from "@harness/frontend-kit/state";
 import {
    Button,
    Collapsible,

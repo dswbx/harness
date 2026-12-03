@@ -1,5 +1,8 @@
-import type { Item } from "@harness/frontend-kit";
-import { CodeFrame, Expandable, fileName, quotableAttrs } from "@harness/frontend-kit";
+import { fileName } from "@harness/frontend-kit/artifacts";
+import { Expandable } from "@harness/frontend-kit/markdown";
+import { quotableAttrs } from "@harness/frontend-kit/review";
+import type { Item } from "@harness/frontend-kit/state";
+import { CodeFrame } from "@harness/frontend-kit/toolDisplay";
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
 import { isLoneDiagram, uiTitle } from "../artifacts/artifacts";

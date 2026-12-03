@@ -1,5 +1,5 @@
 import type { ThreadInfo } from "@harness/api";
-import { initialState, type ThreadState } from "@harness/frontend-kit";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
 import { lastReply, pinSize, pinStatus, replyCount } from "./pinState";
 

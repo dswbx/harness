@@ -1,4 +1,9 @@
-import { type ExportFormat, rowsToCsv, tableFormats, textFile } from "@harness/frontend-kit";
+import {
+   type ExportFormat,
+   rowsToCsv,
+   tableFormats,
+   textFile,
+} from "@harness/frontend-kit/artifacts";
 import type { RawNode } from "../renderUi/tools";
 
 const cellOf = (c: unknown): string =>

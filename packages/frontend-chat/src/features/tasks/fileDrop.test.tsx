@@ -1,6 +1,6 @@
 import { type FileDrop, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
-import { pickZone, registerDropTarget, registerDropZone } from "@harness/frontend-kit";
+import { pickZone, registerDropTarget, registerDropZone } from "@harness/frontend-kit/prompt";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

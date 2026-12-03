@@ -1,11 +1,7 @@
 import { errText } from "@harness/api";
-import {
-   AnsiText,
-   DiffViewer,
-   Diff as FileDiff,
-   Markdown,
-   splitPatch,
-} from "@harness/frontend-kit";
+import { DiffViewer, splitPatch } from "@harness/frontend-kit/changes";
+import { AnsiText, Markdown } from "@harness/frontend-kit/markdown";
+import { Diff as FileDiff } from "@harness/frontend-kit/toolDisplay";
 import { cn, Tooltip } from "@harness/ui";
 import { FileCode } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";

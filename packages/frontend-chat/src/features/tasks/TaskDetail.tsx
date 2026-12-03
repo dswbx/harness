@@ -19,17 +19,10 @@ import {
    type TaskSummary,
    topicProgress,
 } from "@harness/api";
-import {
-   InlineMarkdown,
-   OpenSession,
-   PriorityMenu,
-   PromptEditor,
-   type PromptEditorHandle,
-   STATUS_LABEL,
-   StatusIcon,
-   StatusMenu,
-   useNow,
-} from "@harness/frontend-kit";
+import { OpenSession, useNow } from "@harness/frontend-kit/lib";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
+import { PriorityMenu, STATUS_LABEL, StatusIcon, StatusMenu } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,

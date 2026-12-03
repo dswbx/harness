@@ -113,11 +113,11 @@ describe("importViolation: @harness/api subpaths", () => {
 });
 
 describe("kitViolation", () => {
-   it("rejects every Frontend package, the kit's own entry too", () => {
+   it("rejects every Frontend package, the kit's own entries too", () => {
       for (const s of [
          "@harness/frontend-chat",
          "@harness/frontend-canvas/src/x",
-         "@harness/frontend-kit",
+         "@harness/frontend-kit/prompt",
       ])
          expect(kitViolation(s), s).not.toBeNull();
    });
@@ -192,7 +192,7 @@ describe("importViolation", () => {
          "../d",
          "@harness/api",
          "@harness/ui",
-         "@harness/frontend-kit",
+         "@harness/frontend-kit/markdown",
          "react",
          "react-dom",
          "react/jsx-runtime",

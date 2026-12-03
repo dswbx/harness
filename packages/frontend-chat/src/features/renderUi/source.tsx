@@ -1,4 +1,5 @@
-import { lru, Markdown } from "@harness/frontend-kit";
+import { lru } from "@harness/frontend-kit/lib";
+import { Markdown } from "@harness/frontend-kit/markdown";
 import { type ReactNode, useEffect, useState } from "react";
 import { type UiEnv, useEnv } from "./runtime";
 

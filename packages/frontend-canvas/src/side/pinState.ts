@@ -1,5 +1,5 @@
 import type { ThreadInfo } from "@harness/api";
-import { type ThreadState, waitsForUser } from "@harness/frontend-kit";
+import { type ThreadState, waitsForUser } from "@harness/frontend-kit/state";
 
 // What a pin shows of its side chat: state, title and unread replies.
 

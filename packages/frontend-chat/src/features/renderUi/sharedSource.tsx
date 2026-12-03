@@ -1,6 +1,7 @@
 import type { SharedArtifactData, StatePatchOp } from "@harness/api";
 import { errText } from "@harness/api";
-import { lru, Markdown } from "@harness/frontend-kit";
+import { lru } from "@harness/frontend-kit/lib";
+import { Markdown } from "@harness/frontend-kit/markdown";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { runActions, type UiEnv, useEnv } from "./runtime";
 import type { RawNode, UiAction } from "./tools";

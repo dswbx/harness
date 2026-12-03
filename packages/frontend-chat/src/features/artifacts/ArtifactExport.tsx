@@ -1,16 +1,16 @@
 import { errText } from "@harness/api";
-import type { Shoot } from "@harness/frontend-kit";
+import type { Shoot } from "@harness/frontend-kit/artifacts";
 import {
    dataUrl,
    type ExportFormat,
    fileName,
-   Markdown,
    markdownTableRows,
    mermaidFormats,
    mermaidSvg,
    svgToPng,
    tableFormats,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/artifacts";
+import { Markdown } from "@harness/frontend-kit/markdown";
 import { useEffect, useState } from "react";
 import { RenderUi, type UiEnv } from "../renderUi/RenderUi";
 import type { Artifact } from "./artifacts";

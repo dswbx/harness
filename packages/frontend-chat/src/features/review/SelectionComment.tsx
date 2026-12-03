@@ -1,12 +1,6 @@
-import {
-   addReviewComment,
-   composerKey,
-   describeRange,
-   PromptEditor,
-   type PromptEditorHandle,
-   QUOTABLE,
-   type TextQuote,
-} from "@harness/frontend-kit";
+import { describeRange, type TextQuote } from "@harness/frontend-kit/lib";
+import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
+import { addReviewComment, composerKey, QUOTABLE } from "@harness/frontend-kit/review";
 import { Button } from "@harness/ui";
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

@@ -1,14 +1,12 @@
 import { type PromptContext, type SessionApi, useStoredValue } from "@harness/api";
 import {
    ArchivedNotice,
-   PromptBox,
-   type PromptBoxHandle,
    ScrollUnder,
-   type ThreadState,
    TranscriptList,
    useThreadRows,
-   waitsForUser,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/conversation";
+import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
+import { type ThreadState, waitsForUser } from "@harness/frontend-kit/state";
 import { Button, cn, Tooltip, useDragDelta } from "@harness/ui";
 import { useReactFlow } from "@xyflow/react";
 import { Minus } from "lucide-react";

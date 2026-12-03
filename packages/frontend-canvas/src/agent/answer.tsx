@@ -1,5 +1,5 @@
 import type { FrontendAnswer, FrontendRequest } from "@harness/api";
-import { dataUrl, type Shoot } from "@harness/frontend-kit";
+import { dataUrl, type Shoot } from "@harness/frontend-kit/artifacts";
 import type { CanvasDoc } from "../doc/schema";
 import type { CanvasStore } from "../store";
 import {

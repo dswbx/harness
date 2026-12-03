@@ -5,7 +5,8 @@ import {
    type SessionApi,
    useNote,
 } from "@harness/api";
-import { PromptEditor, useNow } from "@harness/frontend-kit";
+import { useNow } from "@harness/frontend-kit/lib";
+import { PromptEditor } from "@harness/frontend-kit/prompt";
 import { Button, cn, ScrollArea } from "@harness/ui";
 import { ChevronDown, ListPlus } from "lucide-react";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";

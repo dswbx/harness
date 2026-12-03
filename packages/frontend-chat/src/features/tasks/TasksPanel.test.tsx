@@ -1,6 +1,6 @@
 import { HarnessClient, type SessionApi } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
-import { initialState } from "@harness/frontend-kit";
+import { initialState } from "@harness/frontend-kit/state";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from "lexical";

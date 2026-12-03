@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Event } from "@harness/api";
-import { initialState, type ThreadState } from "@harness/frontend-kit";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
 import { reduce, reduceBatch } from "../features/renderUi/chatReducer";
 

@@ -1,4 +1,4 @@
-import type { Item, PanelEdits } from "@harness/frontend-kit";
+import type { Item, PanelEdits } from "@harness/frontend-kit/state";
 import type { PanelRef } from "../../panels/contract";
 import { asRenderUi } from "./decode";
 import { type Placement, type RawNode, sharedNode, sharedNodeId, sharedRef } from "./tools";

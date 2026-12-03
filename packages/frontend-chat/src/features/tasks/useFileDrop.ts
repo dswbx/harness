@@ -1,5 +1,5 @@
 import { type AttachmentInput, errText } from "@harness/api";
-import { registerDropZone } from "@harness/frontend-kit";
+import { registerDropZone } from "@harness/frontend-kit/prompt";
 import { type DragEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { filesToInputs } from "./AssetStrip";
 

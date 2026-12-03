@@ -1,5 +1,5 @@
 import { type Commit, type GitSource, storedNumber } from "@harness/api";
-import { formatRelativeTime, fullMessageTime } from "@harness/frontend-kit";
+import { formatRelativeTime, fullMessageTime } from "@harness/frontend-kit/lib";
 import { cn, ScrollArea, Tooltip } from "@harness/ui";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ALL, toggleSelection, WIP } from "./scope";

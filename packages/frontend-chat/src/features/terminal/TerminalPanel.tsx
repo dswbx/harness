@@ -1,5 +1,5 @@
 import type { SessionApi, TerminalInfo } from "@harness/api";
-import { type TerminalHandle, TerminalView } from "@harness/frontend-kit";
+import { type TerminalHandle, TerminalView } from "@harness/frontend-kit/terminal";
 import {
    Button,
    DropdownMenu,

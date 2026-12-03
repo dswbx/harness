@@ -1,5 +1,6 @@
 import { errText, htmlFrameUrl, openExternalUrl, type StatePatchOp } from "@harness/api";
-import { InExpanded, lru } from "@harness/frontend-kit";
+import { lru } from "@harness/frontend-kit/lib";
+import { InExpanded } from "@harness/frontend-kit/markdown";
 import {
    createContext,
    useCallback,

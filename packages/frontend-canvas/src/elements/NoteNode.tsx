@@ -1,5 +1,6 @@
 import { baseName } from "@harness/api";
-import { Markdown, MarkdownEditor } from "@harness/frontend-kit";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { MarkdownEditor } from "@harness/frontend-kit/prompt";
 import { cn, ScrollArea } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { useEffect, useRef, useSyncExternalStore } from "react";

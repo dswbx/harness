@@ -1,4 +1,4 @@
-import type { Item } from "@harness/frontend-kit";
+import type { Item } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
 import { type RawNode, type RenderUiInput, withSourceRoot } from "../renderUi/tools";
 import {

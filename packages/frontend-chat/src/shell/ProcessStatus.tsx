@@ -1,5 +1,5 @@
-import type { ThreadState } from "@harness/frontend-kit";
-import { type usePendingMessages, useSlow } from "@harness/frontend-kit";
+import { type usePendingMessages, useSlow } from "@harness/frontend-kit/prompt";
+import type { ThreadState } from "@harness/frontend-kit/state";
 import { Badge, cn, Tooltip } from "@harness/ui";
 
 /** What an Agent process state means, for the header's status dot. Ready shows nothing. */

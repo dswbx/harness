@@ -1,5 +1,5 @@
-import type { OpenStepRequest } from "@harness/frontend-kit";
-import { placeSteps } from "@harness/frontend-kit";
+import type { OpenStepRequest } from "@harness/frontend-kit/toolDisplay";
+import { placeSteps } from "@harness/frontend-kit/toolDisplay";
 import type { VirtualListHandle } from "@harness/ui";
 import { type RefObject, useCallback, useMemo, useState } from "react";
 import { flash } from "../lib/flash";

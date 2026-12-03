@@ -1,12 +1,8 @@
 import type { SessionApi, ThreadInfo } from "@harness/api";
-import type { PendingMessage } from "@harness/frontend-kit";
-import {
-   composerKey,
-   getDraft,
-   initialState,
-   setDraft,
-   type ThreadState,
-} from "@harness/frontend-kit";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
+import { getDraft, setDraft } from "@harness/frontend-kit/prompt";
+import { composerKey } from "@harness/frontend-kit/review";
+import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

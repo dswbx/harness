@@ -1,4 +1,4 @@
-import type { TranscriptSlots } from "@harness/frontend-kit";
+import type { TranscriptSlots } from "@harness/frontend-kit/conversation";
 import { Button, cn } from "@harness/ui";
 import { useReactFlow, useViewportStore } from "@xyflow/react";
 import { Shapes } from "lucide-react";

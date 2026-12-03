@@ -6,13 +6,8 @@ import {
    type TaskSummary,
    topicProgress,
 } from "@harness/api";
-import {
-   InlineMarkdown,
-   META_CHIP,
-   PriorityIcon,
-   STATUS_LABEL,
-   StatusMenu,
-} from "@harness/frontend-kit";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { META_CHIP, PriorityIcon, STATUS_LABEL, StatusMenu } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,

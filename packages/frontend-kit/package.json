@@ -4,7 +4,20 @@
    "private": true,
    "type": "module",
    "exports": {
-      ".": "./src/index.ts"
+      "./artifacts": "./src/artifacts/index.ts",
+      "./changes": "./src/changes/index.ts",
+      "./conversation": "./src/conversation/index.ts",
+      "./files": "./src/files/index.ts",
+      "./lib": "./src/lib/index.ts",
+      "./markdown": "./src/markdown/index.ts",
+      "./plan": "./src/plan/index.ts",
+      "./prRefs": "./src/prRefs/index.ts",
+      "./prompt": "./src/prompt/index.ts",
+      "./review": "./src/review/index.ts",
+      "./state": "./src/state/index.ts",
+      "./tasks": "./src/tasks/index.ts",
+      "./terminal": "./src/terminal/index.ts",
+      "./toolDisplay": "./src/toolDisplay/index.tsx"
    },
    "scripts": {
       "typecheck": "tsc -p ."

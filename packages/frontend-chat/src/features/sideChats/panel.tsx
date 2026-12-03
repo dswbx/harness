@@ -1,14 +1,9 @@
 import type { AttachmentInput, ThreadInfo } from "@harness/api";
 import { errText, threadTitle } from "@harness/api";
-import type { PendingMessage } from "@harness/frontend-kit";
-import {
-   addReviewComment,
-   clearDraft,
-   composerKey,
-   setReviewComments,
-   startSideThreadWith,
-   waitsForUser,
-} from "@harness/frontend-kit";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
+import { clearDraft, startSideThreadWith } from "@harness/frontend-kit/prompt";
+import { addReviewComment, composerKey, setReviewComments } from "@harness/frontend-kit/review";
+import { waitsForUser } from "@harness/frontend-kit/state";
 import { MessagesSquare } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";

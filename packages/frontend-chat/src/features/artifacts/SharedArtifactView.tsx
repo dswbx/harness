@@ -6,7 +6,8 @@ import {
    type StatePatchOp,
    storedNumber,
 } from "@harness/api";
-import { formatRelativeTime, useCapture, useNow } from "@harness/frontend-kit";
+import { useCapture } from "@harness/frontend-kit/artifacts";
+import { formatRelativeTime, useNow } from "@harness/frontend-kit/lib";
 import {
    Button,
    Dialog,

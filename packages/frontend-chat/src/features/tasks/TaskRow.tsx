@@ -1,5 +1,6 @@
 import { isOpen, type TaskStatus, type TaskSummary } from "@harness/api";
-import { InlineMarkdown, META_CHIP, PriorityIcon, StatusMenu } from "@harness/frontend-kit";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { META_CHIP, PriorityIcon, StatusMenu } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
 import { CalendarDays, CornerDownRight, Hourglass } from "lucide-react";
 import { dueTone, formatDue } from "./DuePicker";

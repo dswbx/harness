@@ -1,4 +1,4 @@
-import { findQuote, type TextQuote } from "@harness/frontend-kit";
+import { findQuote, type TextQuote } from "@harness/frontend-kit/lib";
 import { cn, Tooltip } from "@harness/ui";
 import { Pencil } from "lucide-react";
 import {

@@ -1,4 +1,4 @@
-import { Markdown, InlineMarkdown as Md } from "@harness/frontend-kit";
+import { Markdown, InlineMarkdown as Md } from "@harness/frontend-kit/markdown";
 import { cn } from "@harness/ui";
 import { IconOf, type Renderers, Sel, tip, tones } from "./runtime";
 import { SourceMarkdown } from "./source";

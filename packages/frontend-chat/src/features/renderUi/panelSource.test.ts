@@ -1,5 +1,6 @@
 import type { Event, EventKind } from "@harness/api";
-import { initialState, Markdown } from "@harness/frontend-kit";
+import { Markdown } from "@harness/frontend-kit/markdown";
+import { initialState } from "@harness/frontend-kit/state";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";

@@ -1,4 +1,4 @@
-import { FIELD_CHIP } from "@harness/frontend-kit";
+import { FIELD_CHIP } from "@harness/frontend-kit/tasks";
 import { Button, cn, Input, Tooltip } from "@harness/ui";
 import { Plus, X } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";

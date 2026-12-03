@@ -1,5 +1,5 @@
 import type { SessionApi } from "@harness/api";
-import type { ThreadState } from "@harness/frontend-kit";
+import type { ThreadState } from "@harness/frontend-kit/state";
 import { useMemo } from "react";
 import type { UiEnv } from "./RenderUi";
 import { RENDER_UI } from "./tools";

@@ -1,11 +1,6 @@
 import type { SessionApi } from "@harness/api";
-import {
-   groupConfigOptions,
-   initialState,
-   PromptBox,
-   type PromptBoxHandle,
-   type ThreadState,
-} from "@harness/frontend-kit";
+import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
+import { groupConfigOptions, initialState, type ThreadState } from "@harness/frontend-kit/state";
 import {
    Button,
    cn,

@@ -1,5 +1,5 @@
 import type { SessionApi } from "@harness/api";
-import { initialState } from "@harness/frontend-kit";
+import { initialState } from "@harness/frontend-kit/state";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { type ComponentType, lazy, Suspense, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";

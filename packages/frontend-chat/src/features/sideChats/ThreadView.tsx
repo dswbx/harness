@@ -1,13 +1,8 @@
 import type { AttachmentInput, SessionApi, SlashCommand } from "@harness/api";
-import type { PendingMessage } from "@harness/frontend-kit";
-import {
-   groupConfigOptions,
-   initialState,
-   PromptBox,
-   type PromptBoxHandle,
-   ScrollUnder,
-   type ThreadState,
-} from "@harness/frontend-kit";
+import { ScrollUnder } from "@harness/frontend-kit/conversation";
+import type { PendingMessage } from "@harness/frontend-kit/prompt";
+import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
+import { groupConfigOptions, initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { ScrollArea, ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { MessagesSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";

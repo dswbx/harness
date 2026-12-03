@@ -1,4 +1,4 @@
-import { initialState } from "@harness/frontend-kit";
+import { initialState } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
 import { withSourceRoot } from "../renderUi/tools";
 import { artifactFor } from "./ArtifactRequest";

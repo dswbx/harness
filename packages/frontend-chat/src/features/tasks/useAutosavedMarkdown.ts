@@ -1,5 +1,5 @@
 import { type AttachmentInput, errText } from "@harness/api";
-import type { PromptEditorHandle } from "@harness/frontend-kit";
+import type { PromptEditorHandle } from "@harness/frontend-kit/prompt";
 import {
    type ClipboardEvent,
    type FocusEvent,

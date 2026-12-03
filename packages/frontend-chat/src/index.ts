@@ -1,13 +1,12 @@
 import { type Frontend, storedValue } from "@harness/api";
 import {
-   MarkdownEditor,
    setGuessInlineCode,
-   setOptionIsMeta,
    setWrapCode,
    useGuessInlineCode,
-   useOptionIsMeta,
    useWrapCode,
-} from "@harness/frontend-kit";
+} from "@harness/frontend-kit/markdown";
+import { MarkdownEditor } from "@harness/frontend-kit/prompt";
+import { setOptionIsMeta, useOptionIsMeta } from "@harness/frontend-kit/terminal";
 import manifest from "../manifest.json";
 import { ArtifactRequest } from "./features/artifacts/ArtifactRequest";
 import { RenderUiGallery } from "./features/artifacts/Gallery";

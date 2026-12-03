@@ -1,4 +1,4 @@
-import { prStateVisual } from "@harness/frontend-kit";
+import { prStateVisual } from "@harness/frontend-kit/prRefs";
 import { cn, Tooltip } from "@harness/ui";
 import { ExternalLink, GitBranch } from "lucide-react";
 import type { UiNode } from "./tools";

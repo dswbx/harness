@@ -13,17 +13,10 @@ import {
    useGitStatus,
    type WorkspaceInfo,
 } from "@harness/api";
-import {
-   activeCommentsOn,
-   CommentCount,
-   fileViewComments,
-   LockedNotice,
-   Markdown,
-   ScopeBadge,
-   setWrapCode,
-   useFileRefs,
-   useWrapCode,
-} from "@harness/frontend-kit";
+import { CommentCount } from "@harness/frontend-kit/changes";
+import { LockedNotice, ScopeBadge, useFileRefs } from "@harness/frontend-kit/files";
+import { Markdown, setWrapCode, useWrapCode } from "@harness/frontend-kit/markdown";
+import { activeCommentsOn, fileViewComments } from "@harness/frontend-kit/review";
 import {
    Button,
    cn,

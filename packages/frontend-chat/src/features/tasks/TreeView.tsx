@@ -6,7 +6,8 @@ import {
    topicProgress,
    useStoredValue,
 } from "@harness/api";
-import { InlineMarkdown, PriorityIcon, StatusIcon } from "@harness/frontend-kit";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
+import { PriorityIcon, StatusIcon } from "@harness/frontend-kit/tasks";
 import { Button, cn, ScrollArea } from "@harness/ui";
 import { Check, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";

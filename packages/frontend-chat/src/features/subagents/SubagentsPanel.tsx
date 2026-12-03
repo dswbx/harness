@@ -1,5 +1,5 @@
 import type { SubagentRow } from "@harness/api";
-import { formatDuration } from "@harness/frontend-kit";
+import { formatDuration } from "@harness/frontend-kit/lib";
 import { ScrollArea, Spinner } from "@harness/ui";
 import { Check, X } from "lucide-react";
 import { useEffect, useState } from "react";

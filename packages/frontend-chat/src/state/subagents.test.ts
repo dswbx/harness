@@ -1,5 +1,5 @@
 import { type Event, type EventKind, groupSubagents, subagentState } from "@harness/api";
-import { initialState } from "@harness/frontend-kit";
+import { initialState } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
 import { reduce } from "../features/renderUi/chatReducer";
 

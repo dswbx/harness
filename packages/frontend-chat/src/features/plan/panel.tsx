@@ -1,4 +1,4 @@
-import { planToAutoOpen } from "@harness/frontend-kit";
+import { planToAutoOpen } from "@harness/frontend-kit/plan";
 import { ClipboardList } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";

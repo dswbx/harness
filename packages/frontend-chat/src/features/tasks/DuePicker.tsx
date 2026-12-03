@@ -1,5 +1,5 @@
 import { isOverdue, localDay } from "@harness/api";
-import { FIELD_CHIP } from "@harness/frontend-kit";
+import { FIELD_CHIP } from "@harness/frontend-kit/tasks";
 import { Button, Calendar, cn, Popover, PopoverContent, PopoverTrigger } from "@harness/ui";
 import { CalendarDays } from "lucide-react";
 import { useState } from "react";
