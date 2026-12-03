@@ -1,8 +1,10 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { LinkChip } from "../links/LinkChip";
 
 /**
- * `rich`: links open in a new tab, `code` is a chip, for a UI's own text (render_ui, table cells).
+ * `rich`: links open in a new tab, a bare URL is a link chip, `code` is a chip, for a UI's own text (render_ui, table
+ * cells).
  * `quiet`: links read as underlined text (the host sits in a click target), newlines become spaces,
  * for a one-line preview such as a review comment chip.
  */
@@ -16,16 +18,19 @@ const RICH: Components = {
       </code>
    ),
    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-   a: ({ href, children }) => (
-      <a
-         href={href}
-         target="_blank"
-         rel="noreferrer"
-         className="text-sky-600 underline underline-offset-2 dark:text-sky-400"
-      >
-         {children}
-      </a>
-   ),
+   a: ({ href, children }) =>
+      href && /^https?:\/\//i.test(href) && children === href ? (
+         <LinkChip url={href} />
+      ) : (
+         <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="text-sky-600 underline underline-offset-2 dark:text-sky-400"
+         >
+            {children}
+         </a>
+      ),
 };
 
 const QUIET: Components = {
@@ -53,7 +58,7 @@ export function InlineMarkdown({
    const raw = children == null ? "" : String(children);
    const quiet = variant === "quiet";
    // Skip the parser for plain text (most cells).
-   if (!quiet && !/[`*_~[]/.test(raw)) return <>{raw}</>;
+   if (!quiet && !/[`*_~[]|https?:\/\//.test(raw)) return <>{raw}</>;
    return (
       <ReactMarkdown
          remarkPlugins={[remarkGfm]}

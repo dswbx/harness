@@ -524,6 +524,7 @@ impl Harness {
             Command::FrontendList { session_id, dir } => self.cmd_frontend_list(session_id, dir),
             Command::FrontendAddFiles { session_id, dir, files } => self.cmd_frontend_add_files(session_id, dir, files).await,
             Command::FrontendOpenFile { session_id, path } => self.cmd_frontend_open_file(session_id, path).await,
+            Command::FrontendLinkPreview { session_id, url, fresh, image_dir } => self.cmd_frontend_link_preview(session_id, url, fresh, image_dir).await,
             Command::ListBranches { folder } => self.cmd_list_branches(folder).await,
             Command::FolderGitDiff { folder, from, to } => self.cmd_folder_git_diff(folder, from, to).await,
             Command::FolderGitLog { folder } => self.cmd_folder_git_log(folder).await,

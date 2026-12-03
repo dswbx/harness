@@ -2,6 +2,7 @@
 
 import {
    findPrRefs,
+   PR_URL,
    type PrEntry,
    type PrRefContext,
    type PrRefKey,
@@ -24,8 +25,10 @@ import {
    type LexicalEditor,
    type LexicalNode,
    type NodeKey,
+   PASTE_TAG,
    type TextNode,
 } from "lexical";
+import { $createLinkChipNode, $isLinkChipNode } from "../links/LinkChipNode";
 import { $createPrRefNode, $isPrRefNode, $nodeAt, PrRefNode } from "./PrRefNode";
 
 /** `owner/repo#N`, with the same boundaries as `findPrRefs`. */
@@ -46,8 +49,24 @@ export const PR_REF: TextMatchTransformer = {
    type: "text-match",
 };
 
+/** A PR URL, with the same boundaries as `findPrRefs`. Groups: owner, repo, number. */
+const PR_URL_RE = new RegExp(`${REF_START}${PR_URL}${REF_END}`);
+
+/** A PR URL in imported Markdown becomes a chip that keeps the exact URL (`PR_REF` exports it). Not in a link's text. */
+export const PR_URL_REF: TextMatchTransformer = {
+   dependencies: [PrRefNode],
+   export: () => null,
+   importRegExp: PR_URL_RE,
+   regExp: new RegExp(`${PR_URL_RE.source}$`),
+   replace: (node, m) => {
+      if ($noChips(node)) return;
+      node.replace($createPrRefNode(keyOf(m), m[0], m[0]));
+   },
+   type: "text-match",
+};
+
 /** Text where refs stay text: inline code, code blocks, links. */
-const $noChips = (n: TextNode) =>
+export const $noChips = (n: TextNode) =>
    n.hasFormat("code") || n.getParents().some((p: LexicalNode) => $isCodeNode(p) || $isLinkNode(p));
 
 /** Turn each `owner/repo#N` in `node` into a chip (for `setText`; Markdown import uses `PR_REF`). */
@@ -75,34 +94,65 @@ export function $unchip(dir: "backward" | "forward"): boolean {
       if (nodes.length === 1) node = nodes[0]!;
    } else if ($isRangeSelection(sel) && sel.isCollapsed())
       node = $nodeAt(sel.anchor, dir === "backward" ? "before" : "after");
-   if (!$isPrRefNode(node)) return false;
-   const text = $createTextNode(node.getTyped());
-   node.replace(text);
+   const typed = $isPrRefNode(node)
+      ? node.getTyped()
+      : $isLinkChipNode(node)
+        ? node.getURL()
+        : null;
+   if (typed === null) return false;
+   const text = $createTextNode(typed);
+   node!.replace(text);
    if (dir === "backward") text.selectEnd();
    else text.selectStart();
    return true;
 }
 
-export type AutoChip = { start: number; end: number; raw: string; key: PrRefKey };
+/** `url`: the ref is a PR URL (the chip keeps it). */
+export type AutoChip = { start: number; end: number; raw: string; key: PrRefKey; url?: string };
 
 /** Characters that end a ref the user just typed. */
-const BOUNDARY = /[\s.,;:!?)\]}'"]/;
+export const BOUNDARY = /[\s.,;:!?)\]}'"]/;
 
 /**
- * Refs in `text` whose ending boundary character (space, punctuation) was just typed, i.e. lies in `[from, to)`, and
- * that resolve strictly (`owner/repo#N`, a known repo's exact unique name, a PR URL; never fuzzy). `to` is the caret.
- * A bare `#N` stays text (often a list item); the `#` menu is how to pick a PR in the Session's repo.
+ * Whether a ref or URL at `[start, end)` of `text` was just completed by the input `[from, to)` (`to` is the caret):
+ * typed, its ending boundary character (space, punctuation) lies in the input; pasted (`paste`), all of it is in the
+ * input and it ends at the caret or a boundary.
  */
-export function autoChips(text: string, from: number, to: number, ctx: PrRefContext): AutoChip[] {
+export function justEnded(
+   text: string,
+   { start, end }: { start: number; end: number },
+   from: number,
+   to: number,
+   paste = false,
+): boolean {
+   if (paste)
+      return start >= from && end <= to && (end === text.length || BOUNDARY.test(text[end]!));
+   return end >= from && end < to && BOUNDARY.test(text[end]!);
+}
+
+/**
+ * Refs in `text` that the input `[from, to)` just completed (`justEnded`) and that resolve strictly (`owner/repo#N`, a
+ * known repo's exact unique name, a PR URL; never fuzzy). `to` is the caret. A bare `#N` stays text (often a list
+ * item); the `#` menu is how to pick a PR in the Session's repo.
+ */
+export function autoChips(
+   text: string,
+   from: number,
+   to: number,
+   ctx: PrRefContext,
+   paste = false,
+): AutoChip[] {
    return findPrRefs(text.slice(0, to), ctx).flatMap((m) => {
-      const typed = m.repo !== null && m.end >= from && m.end < to && BOUNDARY.test(text[m.end]!);
+      const typed = m.repo !== null && justEnded(text, m, from, to, paste);
       const key = typed ? qualify(m, ctx) : null;
-      return key ? [{ start: m.start, end: m.end, raw: m.raw, key }] : [];
+      if (!key) return [];
+      return [{ start: m.start, end: m.end, raw: m.raw, key, ...(m.url ? { url: m.url } : {}) }];
    });
 }
 
-/** Replace the ref at `c` in text node `nodeKey` with a chip, only if that text is still there. Returns whether it did. */
-export function $chipRange(nodeKey: NodeKey, c: AutoChip): boolean {
+/** Replace the ref at `c` in text node `nodeKey` with a chip, only if that text is still there; `asLink`: a link chip
+ * (for a PR URL whose PR is missing). Returns whether it did. */
+export function $chipRange(nodeKey: NodeKey, c: AutoChip, asLink = false): boolean {
    const node = $getNodeByKey(nodeKey);
    if (
       !$isTextNode(node) ||
@@ -114,7 +164,8 @@ export function $chipRange(nodeKey: NodeKey, c: AutoChip): boolean {
    const target = parts[c.start === 0 ? 0 : 1]!;
    const sel = $getSelection();
    const caretIn = $isRangeSelection(sel) && sel.anchor.key === target.getKey();
-   const chip = $createPrRefNode(c.key, c.raw);
+   const chip =
+      asLink && c.url ? $createLinkChipNode(c.url) : $createPrRefNode(c.key, c.raw, c.url);
    target.replace(chip);
    if (caretIn) chip.selectNext(0, 0);
    return true;
@@ -145,9 +196,9 @@ function whenSettled(
 }
 
 /**
- * Auto-chip: when the user types a boundary character right after a strictly resolvable ref, look the PR up and, if it
- * exists, replace the ref text with a chip (only if that text is unchanged by then). Missing or unavailable: stays text.
- * Also covers several characters in one update (fast typing, paste).
+ * Auto-chip: when the user types a boundary character right after a strictly resolvable ref (or pastes one), look the
+ * PR up and, if it exists, replace the ref text with a chip (only if that text is unchanged by then). Missing or
+ * unavailable: stays text, a PR URL becomes a link chip. Also covers several characters in one update (fast typing).
  */
 export function registerAutoChip(
    editor: LexicalEditor,
@@ -171,7 +222,7 @@ export function registerAutoChip(
       if (at.text.length <= prev.length) return;
       let from = 0;
       while (from < prev.length && prev[from] === at.text[from]) from++;
-      const chips = autoChips(at.text, from, at.offset, r.ctx);
+      const chips = autoChips(at.text, from, at.offset, r.ctx, tags.has(PASTE_TAG));
       if (!chips.length) return;
       // Cached entries settle at once, before `cancel` is set.
       let settled = false;
@@ -182,10 +233,15 @@ export function registerAutoChip(
          (entries) => {
             settled = true;
             pending.delete(cancel);
-            const found = chips.filter((_, i) => entries[i]!.status === "found");
+            const found = (i: number) => entries[i]!.status === "found";
+            const make = chips.flatMap((c, i) =>
+               found(i) || c.url ? [{ c, link: !found(i) }] : [],
+            );
             // Last first: splitting keeps the node's key on the text before, where the earlier refs are.
-            if (found.length)
-               editor.update(() => found.reverse().forEach((c) => $chipRange(at.key, c)));
+            if (make.length)
+               editor.update(() =>
+                  make.reverse().forEach(({ c, link }) => $chipRange(at.key, c, link)),
+               );
          },
       );
       if (!settled) pending.add(cancel);

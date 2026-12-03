@@ -130,4 +130,30 @@ impl Harness {
         self.session(&session_id)?.frontend_open_file(&path).await?;
         Ok(CommandResult::Ok)
     }
+
+    pub(in crate::host) async fn cmd_frontend_link_preview(
+        &self,
+        session_id: SessionId,
+        url: String,
+        fresh: bool,
+        image_dir: Option<String>,
+    ) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let mut preview = crate::link_preview::preview(&url, fresh).await?;
+        if let (Some(dir), Some(image)) = (image_dir, preview.image.clone()) {
+            preview.image_file = match crate::link_preview::fetch_image(&image).await {
+                Ok((name, mime, bytes)) => {
+                    use base64::Engine;
+                    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+                    let files = vec![AttachmentInput::Data { name, mime: mime.to_owned(), data }];
+                    tokio::task::spawn_blocking(move || session.frontend_add_files(&dir, files)).await??.into_iter().next()
+                }
+                Err(e) => {
+                    tracing::debug!("link preview image not stored: {e:#}");
+                    None
+                }
+            };
+        }
+        Ok(CommandResult::LinkPreview { preview })
+    }
 }

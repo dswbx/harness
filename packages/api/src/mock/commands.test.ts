@@ -158,6 +158,11 @@ const table: Record<Command["type"], () => Command> = {
       session_id: S,
       path: "canvas/files/a.png",
    }),
+   FrontendLinkPreview: () => ({
+      type: "FrontendLinkPreview",
+      session_id: S,
+      url: "https://example.test/post",
+   }),
    ListBranches: () => ({ type: "ListBranches", folder: "/tmp/x" }),
    FolderGitDiff: () => ({ type: "FolderGitDiff", folder: "/tmp/x", from: null, to: null }),
    FolderGitLog: () => ({ type: "FolderGitLog", folder: "/tmp/x" }),

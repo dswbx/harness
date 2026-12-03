@@ -15,6 +15,8 @@ export type PrRefMatch = {
    number: number;
    /** `PR #17` or `PR#17`: an explicit ref to the Session's repo (`repo` is null). */
    prefixed: boolean;
+   /** The ref is a PR URL (`raw`): the exact link, which may point inside the PR (a commit, a comment). */
+   url?: string;
 };
 
 /** A ref is "explicit" when it names its repo, is a URL, or is written `PR #17` / `PR#17`. Messages chip only these: a bare
@@ -73,7 +75,15 @@ export function findPrRefs(
       }
       if (repo === null && !prefixed)
          prefixed = PR_PREFIX.test(text.slice(Math.max(0, m.index - 4), m.index));
-      out.push({ start: m.index, end: m.index + raw.length, raw, repo, number, prefixed });
+      out.push({
+         start: m.index,
+         end: m.index + raw.length,
+         raw,
+         repo,
+         number,
+         prefixed,
+         ...(uOwner ? { url: raw } : {}),
+      });
    }
    return out;
 }
@@ -182,6 +192,28 @@ export function parsePrRef(q: string): number | null {
 }
 
 const PR_URL_ONLY = new RegExp(`^${PR_URL}$`);
+
+/** `url` is a GitHub PR URL (any part of the PR: files, a commit, a comment). */
+export const isPrUrl = (url: string) => PR_URL_ONLY.test(url);
+
+/**
+ * What a PR URL points at inside the PR, as a short label for its chip (`#28 · 4459fa2`): a commit's short sha,
+ * `commits`, `files`, `checks`, `comment`, `review`, `review comment`. Null for the PR itself or a part without a label.
+ */
+export function prUrlSuffix(url: string): string | null {
+   const m = /\/pull\/\d+((?:\/[^/?#]*)*)[^#]*(?:#(.*))?$/.exec(url);
+   if (!m) return null;
+   const frag = m[2] ?? "";
+   if (/^issuecomment-\d/.test(frag)) return "comment";
+   if (/^pullrequestreview-\d/.test(frag)) return "review";
+   if (/^(?:discussion_)?r\d+$/.test(frag)) return "review comment";
+   const [part, sha] = m[1]!.split("/").filter(Boolean);
+   if (part === "commits") return sha ? sha.slice(0, 7) : "commits";
+   if (part === "files" || part === "changes") return "files";
+   if (part === "checks") return "checks";
+   return null;
+}
+
 const SHORT_REF_ONLY = new RegExp(`^(?:PR ?)?${SHORT_REF}$`);
 
 /** The PR a Markdown link names: its `href` is a GitHub PR URL and its text is that URL or that ref (`#26`, `spark#26`,

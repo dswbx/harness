@@ -89,6 +89,23 @@ it("turns PR autolinks into chips; named PR links and other links stay links", (
    expect(links).toEqual(["https://github.com/o/r/pull/3", "https://github.com/o/r/issues/4"]);
 });
 
+it("a PR URL chip keeps the exact URL (`data-url`); a ref chip has none", () => {
+   const url = "https://github.com/supabase/spark/pull/17/commits/4459fa2c0ffee";
+   const { tree } = run(
+      `${url} and [spark#18](https://github.com/supabase/spark/pull/18#issuecomment-1) and spark#19`,
+   );
+   const urls: unknown[] = [];
+   const walk = (n: Node) => (
+      n.properties?.dataPrRef && urls.push(n.properties.dataUrl), n.children?.forEach(walk)
+   );
+   walk(tree);
+   expect(urls).toEqual([
+      url,
+      "https://github.com/supabase/spark/pull/18#issuecomment-1",
+      undefined,
+   ]);
+});
+
 it("does nothing without a context", () => {
    expect(run("#23 supabase/spark#17", null).chips).toEqual([]);
    expect(run("#23 o/r#1", { sessionRepo: null, knownRepos: [] }).chips).toEqual(["o/r#1 o/r#1"]);
