@@ -42,6 +42,8 @@ impl Problem {
             "permissions.json" => "Permission rules were reset".to_owned(),
             "agents.json" => "Installed Agents were reset".to_owned(),
             "agent-config.json" => "Agent settings were reset".to_owned(),
+            "agent-settings.json" => "Agent update settings and skipped versions were reset".to_owned(),
+            "agent-state.json" => "Agent update state was reset".to_owned(),
             "mcp.json" => "MCP servers were reset".to_owned(),
             "editor.json" => "The editor setting was reset".to_owned(),
             "appearance.json" => "Appearance settings were reset".to_owned(),

@@ -1,5 +1,6 @@
 import type { HarnessClient, InstructionsScope } from "@harness/api";
 import {
+   Badge,
    cn,
    Dialog,
    DialogContent,
@@ -25,7 +26,8 @@ import { useRef } from "react";
 import { AppearancePanel } from "../appearance/AppearancePanel";
 import { gallery } from "../platform/frontends";
 import { AboutPanel } from "./AboutPanel";
-import { AgentsPanel } from "./AgentsPanel";
+import { AgentsPanel, type AgentsTarget } from "./AgentsPanel";
+import type { AgentUpdatesApi } from "./agents/useAgentUpdates";
 import { EditorPanel } from "./EditorPanel";
 import { GitPanel } from "./GitPanel";
 import { InstructionsPanel } from "./InstructionsPanel";
@@ -65,11 +67,14 @@ export function SettingsDialog({
    section: wanted,
    onSectionChange,
    instructionsScope,
+   agentsTarget,
    sessionId,
    busy,
    agentsVersion,
    onAgentsChanged,
    onMcpChanged,
+   agentUpdates,
+   onOpenSession,
 }: {
    client: HarnessClient;
    open: boolean;
@@ -78,6 +83,8 @@ export function SettingsDialog({
    onSectionChange: (s: SettingsSection) => void;
    /** Instructions: the scope to show first (else Global). */
    instructionsScope?: InstructionsScope | null;
+   /** Agents: the Agent (and tab) to show first (else the overview). */
+   agentsTarget?: AgentsTarget | null;
    /** Currently selected Session, if any (enables the "this session" rule scope). */
    sessionId: string | null;
    /** An Agent is working: restarting to update is blocked. */
@@ -85,6 +92,10 @@ export function SettingsDialog({
    agentsVersion: number;
    onAgentsChanged: () => void;
    onMcpChanged: () => void;
+   /** Agent updates: their count badges the Agents nav item. */
+   agentUpdates?: AgentUpdatesApi;
+   /** Closes Settings and opens this Session (an account's "Sign in"). */
+   onOpenSession?: (sessionId: string) => void;
 }) {
    const nav = useRef<HTMLElement>(null);
    const Gallery = gallery();
@@ -143,6 +154,11 @@ export function SettingsDialog({
                                  )}
                               >
                                  <Icon className="size-4" /> {label}
+                                 {id === "agents" && !!agentUpdates?.count && (
+                                    <Badge variant="secondary" className="ml-auto px-1.5">
+                                       {agentUpdates.count}
+                                    </Badge>
+                                 )}
                               </button>
                            ),
                         )}
@@ -160,7 +176,7 @@ export function SettingsDialog({
                            {section === "appearance" && <AppearancePanel client={client} />}
                            {section === "editor" && <EditorPanel client={client} />}
                            {section === "git" && <GitPanel client={client} />}
-                           {section === "overlay" && <OverlayPanel />}
+                           {section === "overlay" && <OverlayPanel client={client} />}
                            {section === "permissions" && (
                               <PermissionsPanel
                                  client={client}
@@ -173,6 +189,9 @@ export function SettingsDialog({
                                  client={client}
                                  version={agentsVersion}
                                  onChanged={onAgentsChanged}
+                                 target={agentsTarget}
+                                 updates={agentUpdates}
+                                 onOpenSession={onOpenSession}
                               />
                            )}
                            {section === "mcp" && (

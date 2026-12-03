@@ -180,7 +180,7 @@ fn rank(r: &PermissionRule, cx: &Context, folder: &Folder, facts: &ToolFacts, fo
 }
 
 /// `~` and `~/x` as the home directory; any other path as given.
-fn expand_home(path: &str) -> PathBuf {
+pub(crate) fn expand_home(path: &str) -> PathBuf {
     let rest = path.strip_prefix('~').filter(|r| r.is_empty() || r.starts_with('/'));
     match (rest, std::env::var_os("HOME")) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest.trim_start_matches('/')),

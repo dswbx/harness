@@ -52,6 +52,7 @@ pub fn types() -> specta::Types {
         .register::<SessionMessage>()
         .register::<LogPage>()
         .register::<OverlaySettings>()
+        .register::<QuickAgent>()
 }
 
 pub fn export_ts() -> String {

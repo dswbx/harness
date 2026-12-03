@@ -13,6 +13,7 @@ import {
 } from "@harness/ui";
 import {
    AppWindow,
+   CircleArrowUp,
    Code,
    Copy,
    FolderOpen,
@@ -22,11 +23,13 @@ import {
    RotateCcw,
    Settings,
    Split,
+   UserRound,
    Zap,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useReportError } from "../platform/toast";
 import { SessionDetails } from "../sessions/SessionDetails";
+import { useAgentAccounts } from "../settings/agents/useAgentAccounts";
 import { editorName } from "../settings/editorName";
 import { type GitRef, GitRefButton } from "./GitRefButton";
 
@@ -58,6 +61,8 @@ export function SessionHeader({
    onOpenSettings,
    parent,
    onOpenParent,
+   agentUpdates = 0,
+   onOpenAgentUpdates,
 }: {
    client: HarnessClient;
    session: SessionSummary;
@@ -78,7 +83,13 @@ export function SessionHeader({
    menuRef?: (el: HTMLDivElement | null) => void;
    /** Opens Settings; without it the gear menu has no Settings entry. */
    onOpenSettings?: () => void;
+   /** Agent updates nobody acted on yet: a dot on the gear and a menu item. */
+   agentUpdates?: number;
+   /** Opens Settings › Agents. */
+   onOpenAgentUpdates?: () => void;
 }) {
+   const updatesItem = agentUpdates > 0 && !!onOpenAgentUpdates;
+   const account = useAccountName(client, session);
    const report = useReportError();
    const reveal = () =>
       revealPath(session.folder).catch((e) => report("Could not reveal folder", e));
@@ -224,6 +235,15 @@ export function SessionHeader({
                Quick Session
             </span>
          )}
+         {account && (
+            <span
+               aria-label={`Account: ${account}`}
+               className="flex min-w-0 max-w-40 shrink items-center gap-1.5 px-1.5 text-xs text-muted-foreground"
+            >
+               <UserRound className="size-3 shrink-0" />
+               <span className="truncate">{account}</span>
+            </span>
+         )}
          {session.parent && (
             <span className="flex shrink-0 items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
                <Split className="size-3" />
@@ -237,10 +257,17 @@ export function SessionHeader({
                   <Button
                      size="icon"
                      variant="ghost"
-                     className={iconBtn}
+                     className={cn(iconBtn, "relative")}
                      aria-label="Layout and settings"
                   >
                      <Settings />
+                     {updatesItem && (
+                        <span
+                           aria-hidden
+                           data-agent-updates-dot
+                           className="absolute right-1 top-1 size-1.5 rounded-full bg-sky-500"
+                        />
+                     )}
                   </Button>
                </Tooltip>
             </DropdownMenuTrigger>
@@ -250,16 +277,38 @@ export function SessionHeader({
                onCloseAutoFocus={(e) => e.preventDefault()}
             >
                <div ref={gearItemsRef} className="peer flex flex-col empty:hidden" />
-               {onOpenSettings && (
+               {(onOpenSettings || updatesItem) && (
                   <>
                      <DropdownMenuSeparator className="hidden peer-[:not(:empty)]:block" />
-                     <DropdownMenuItem onSelect={onOpenSettings}>
-                        <Settings /> Settings… <DropdownMenuShortcut>⌘,</DropdownMenuShortcut>
-                     </DropdownMenuItem>
+                     {updatesItem && (
+                        <DropdownMenuItem onSelect={onOpenAgentUpdates}>
+                           <CircleArrowUp className="text-sky-500" /> Agent updates · {agentUpdates}
+                        </DropdownMenuItem>
+                     )}
+                     {onOpenSettings && (
+                        <DropdownMenuItem onSelect={onOpenSettings}>
+                           <Settings /> Settings… <DropdownMenuShortcut>⌘,</DropdownMenuShortcut>
+                        </DropdownMenuItem>
+                     )}
                   </>
                )}
             </DropdownMenuContent>
          </DropdownMenu>
       </header>
    );
+}
+
+/**
+ * The Session's account name, only when its Agent has 2+ accounts (else there is nothing to tell
+ * apart). A Session with no account (made before it had any) runs in the Agent's own default
+ * folder: the account that uses that folder.
+ */
+function useAccountName(client: HarnessClient, session: SessionSummary): string | null {
+   const accounts = useAgentAccounts(client);
+   const own = accounts.of(session.agent_id)?.accounts;
+   if (!own || own.length < 2) return null;
+   const mine = session.account_id
+      ? own.find((a) => a.id === session.account_id)
+      : own.find((a) => a.home.type === "inherit");
+   return mine?.name ?? null;
 }

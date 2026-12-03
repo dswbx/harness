@@ -64,7 +64,7 @@ describe("useComposerCatalog", () => {
          { initialProps: { v: 0 } },
       );
       await waitFor(() => expect(hook.result.current.agentId).toBe("a1"));
-      act(() => hook.result.current.setAgentId("a2"));
+      act(() => hook.result.current.pickAgent("a2"));
       hook.rerender({ v: 1 });
       await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
       expect(hook.result.current.agentId).toBe("a2");
@@ -92,7 +92,7 @@ describe("useComposerCatalog", () => {
          { initialProps: { v: 0 } },
       );
       await waitFor(() => expect(hook.result.current.agentId).toBe("a2"));
-      act(() => hook.result.current.setAgentId("a1"));
+      act(() => hook.result.current.pickAgent("a1"));
       hook.rerender({ v: 1 });
       await waitFor(() => expect(client.listAgents).toHaveBeenCalledTimes(2));
       expect(hook.result.current.agentId).toBe("a1");
@@ -124,6 +124,72 @@ describe("useComposerCatalog", () => {
       await waitFor(() => expect(setError).toHaveBeenCalled());
       expect(String(setError.mock.calls[0]![0])).toContain("Could not load MCP servers");
       expect(hook.result.current.mcpServers).toEqual([]);
+   });
+
+   it("the account follows the folder's Folder Rules until one is picked by hand", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      mock.seedAgents("demo");
+      const client = new HarnessClient(mock);
+      const resolve = vi.spyOn(client, "resolveAgentAccount");
+      const hook = renderHook(
+         (p: { folder: string | null }) =>
+            useComposerCatalog({
+               client,
+               isOpen: true,
+               agentsVersion: 0,
+               mcpVersion: 0,
+               sessions: [],
+               folder: p.folder,
+               setError: vi.fn(),
+            }),
+         { initialProps: { folder: "/Users/me/work/app" as string | null } },
+      );
+      await waitFor(() => expect(hook.result.current.agents.length).toBeGreaterThan(0));
+      act(() => hook.result.current.pickAgent("claude-acp"));
+      await waitFor(() => expect(hook.result.current.accountId).toBe("work"));
+      expect(hook.result.current.accountByHand).toBe(false);
+      // Another folder: unknown (null) until the rules answer, then the default.
+      hook.rerender({ folder: "/Users/me/other" });
+      expect(hook.result.current.accountId).toBeNull();
+      await waitFor(() => expect(hook.result.current.accountId).toBe("personal"));
+      // Picked by hand: kept across folder changes, no more lookups.
+      act(() => hook.result.current.pickAgent("claude-acp", "work"));
+      expect(hook.result.current).toMatchObject({ accountId: "work", accountByHand: true });
+      const calls = resolve.mock.calls.length;
+      hook.rerender({ folder: null });
+      await new Promise((r) => setTimeout(r, 250));
+      expect(hook.result.current.accountId).toBe("work");
+      expect(resolve.mock.calls.length).toBe(calls);
+      // Another Agent's single row: its account follows the folder again.
+      act(() => hook.result.current.pickAgent("codex-acp"));
+      await waitFor(() => expect(hook.result.current.accountId).toBe("default"));
+      expect(hook.result.current.accountByHand).toBe(false);
+   });
+
+   it("each open drops the account picked by hand: it follows the folder again", async () => {
+      const mock = new MockTransport([], [{ id: "chat", name: "Chat", version: "1" }]);
+      mock.seedAgents("demo");
+      const client = new HarnessClient(mock);
+      const hook = renderHook(
+         (p: { isOpen: boolean }) =>
+            useComposerCatalog({
+               client,
+               isOpen: p.isOpen,
+               agentsVersion: 0,
+               mcpVersion: 0,
+               sessions: [],
+               folder: "/Users/me/work/app",
+               setError: vi.fn(),
+            }),
+         { initialProps: { isOpen: true } },
+      );
+      await waitFor(() => expect(hook.result.current.agents.length).toBeGreaterThan(0));
+      act(() => hook.result.current.pickAgent("claude-acp", "personal"));
+      expect(hook.result.current).toMatchObject({ accountId: "personal", accountByHand: true });
+      hook.rerender({ isOpen: false });
+      hook.rerender({ isOpen: true });
+      expect(hook.result.current.accountByHand).toBe(false);
+      await waitFor(() => expect(hook.result.current.accountId).toBe("work"));
    });
 
    it("reports a failed Agent load", async () => {

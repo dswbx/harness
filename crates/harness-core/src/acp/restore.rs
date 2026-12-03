@@ -441,6 +441,7 @@ pub(super) async fn new_agent_session(
     let cwd = std::path::PathBuf::from(session.meta().folder);
     let servers = mcp_servers(session, conn, thread).await?;
     let r = conn.cx.send_request(acp::NewSessionRequest::new(cwd).mcp_servers(servers)).block_task().await?;
+    session.note_auth(crate::api::AccountAuth::Ready);
     let mut options = r.config_options.map(serde_json::to_value).transpose()?;
     if boundary == Boundary::Initial
         && let Some(o) = options.take()

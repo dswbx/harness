@@ -19,7 +19,7 @@ use serde_json::Value;
 use crate::api::{
     AppEvent, EventKind, PromptOrigin, PromptOriginKind, SessionId, SessionParent, SessionStatus, SubSessionReport, SubSessionReportKind, ThreadId,
 };
-use crate::host::{Harness, NewSession};
+use crate::host::{AccountPick, Harness, NewSession};
 use crate::mcp::results::{SubSessionEntry, SubSessionListing, SubSessionSent, SubSessionStarted, SubSessionWaited};
 use crate::session::Session;
 
@@ -133,6 +133,8 @@ async fn start(host: &Arc<Harness>, session: &Arc<Session>, thread: &ThreadId, a
                 notify: args.get("notify").and_then(Value::as_bool).unwrap_or(true),
             }),
             initial_config: config.values.clone(),
+            // The same Agent keeps the parent's account; another resolves its Folder Rules.
+            account: if same_agent { AccountPick::Given(meta.account.clone()) } else { AccountPick::Resolve },
         })
         .await?;
     session.shared().app_events.emit(AppEvent::SessionsChanged);

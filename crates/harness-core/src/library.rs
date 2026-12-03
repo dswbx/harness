@@ -13,14 +13,25 @@ pub trait Secrets: Send + Sync {
     fn delete(&self, key: &str) -> anyhow::Result<()>;
 }
 
-/// macOS Keychain, one generic password per secret.
-pub struct Keychain;
+/// macOS Keychain, one generic password per secret, under one service.
+pub struct Keychain {
+    service: &'static str,
+}
 
-const SERVICE: &str = "dev.dswbx.harness.mcp";
+impl Keychain {
+    /// MCP Library secrets.
+    pub const MCP: &'static str = "dev.dswbx.harness.mcp";
+    /// Secret env values of Agents (`agent_prefs`).
+    pub const AGENT_ENV: &'static str = "dev.dswbx.harness.agent-env";
+
+    pub fn new(service: &'static str) -> Self {
+        Self { service }
+    }
+}
 
 impl Secrets for Keychain {
     fn get(&self, key: &str) -> anyhow::Result<Option<String>> {
-        match keyring::Entry::new(SERVICE, key)?.get_password() {
+        match keyring::Entry::new(self.service, key)?.get_password() {
             Ok(v) => Ok(Some(v)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.into()),
@@ -28,11 +39,11 @@ impl Secrets for Keychain {
     }
 
     fn set(&self, key: &str, value: &str) -> anyhow::Result<()> {
-        Ok(keyring::Entry::new(SERVICE, key)?.set_password(value)?)
+        Ok(keyring::Entry::new(self.service, key)?.set_password(value)?)
     }
 
     fn delete(&self, key: &str) -> anyhow::Result<()> {
-        match keyring::Entry::new(SERVICE, key)?.delete_credential() {
+        match keyring::Entry::new(self.service, key)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.into()),
         }

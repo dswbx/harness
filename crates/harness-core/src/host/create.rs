@@ -16,8 +16,17 @@ impl Harness {
         if self.shared.closing.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(crate::error::unavailable("the Harness is shutting down"));
         }
-        let NewSession { folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, parent, initial_config } = spec;
+        let NewSession { folder, agent_id, frontend_id, title, branch, worktree, new_branch, pr, mcp_servers, parent, initial_config, account } = spec;
         let agent = self.agent(&agent_id)?;
+        // Folder Rules match the user's folder, not the Worktree made below.
+        let account = match account {
+            AccountPick::Resolve => Some(self.shared.agent_prefs.resolve(&agent_id, Some(Path::new(&folder)))),
+            AccountPick::Given(Some(id)) => {
+                self.shared.agent_prefs.check_account(&agent_id, &id)?;
+                Some(id)
+            }
+            AccountPick::Given(None) => None,
+        };
         if !self.shared.frontends.read().iter().any(|f| f.id == frontend_id) {
             return Err(crate::error::not_found(format!("unknown frontend {frontend_id}")));
         }
@@ -35,10 +44,11 @@ impl Harness {
         let ids = mcp_servers.clone();
         self.shared.library_blocking(move |lib| ids.iter().try_for_each(|m| lib.resolve(m).map(drop))).await??;
         let session = Session::create(&dir, id.clone(), title, folder, agent, frontend_id, workspace, mcp_servers, self.shared.clone())?;
-        if parent.is_some() || !initial_config.is_empty() {
+        if parent.is_some() || !initial_config.is_empty() || account.is_some() {
             session.update_meta(|m| {
                 m.parent = parent;
                 m.initial_config = initial_config;
+                m.account = account;
             })?;
         }
         if let Some(folder) = session.meta().repo_folder() {
@@ -140,6 +150,7 @@ impl Harness {
         pr: Option<u32>,
         mcp_servers: Vec<String>,
         task: Option<TaskStart>,
+        account_id: Option<String>,
     ) -> anyhow::Result<CommandResult> {
         if let Some(t) = &task {
             self.check_task_start(t)?;
@@ -156,6 +167,7 @@ impl Harness {
             mcp_servers,
             parent: None,
             initial_config: Default::default(),
+            account: account_id.map_or(AccountPick::Resolve, |id| AccountPick::Given(Some(id))),
         };
         let session = self.create_session(spec).await?;
         // The Session exists now: a failed link must not fail the Command, or the windows are not
@@ -174,8 +186,16 @@ impl Harness {
         frontend_id: String,
         title: Option<String>,
         mcp_servers: Vec<String>,
+        account_id: Option<String>,
     ) -> anyhow::Result<CommandResult> {
         let agent = self.agent(&agent_id)?;
+        let account = match account_id {
+            Some(id) => {
+                self.shared.agent_prefs.check_account(&agent_id, &id)?;
+                id
+            }
+            None => self.quick_account(&agent_id),
+        };
         if !self.shared.frontends.read().iter().any(|f| f.id == frontend_id) {
             return Err(crate::error::not_found(format!("unknown frontend {frontend_id}")));
         }
@@ -201,9 +221,24 @@ impl Harness {
             m.quick = true;
             m.awaiting_first_prompt = true;
             m.title_from_prompt = title_from_prompt;
+            m.account = Some(account);
         })?;
         self.sessions.write().insert(id.clone(), Arc::new(session));
         Ok(CommandResult::SessionCreated { session_id: id })
+    }
+}
+
+impl Harness {
+    /// The account a Quick Session of `agent_id` gets with none asked: the quick default's
+    /// (`quick-agent.json`) when it names this Agent, else the Agent's default. No Folder Rules: a
+    /// Quick Session has no folder of the user's.
+    fn quick_account(&self, agent_id: &str) -> String {
+        let prefs = &self.shared.agent_prefs;
+        let fixed = crate::app_settings::load(&self.data_dir, AppSettingKey::QuickAgent).and_then(|v| serde_json::from_value::<QuickAgent>(v).ok());
+        match fixed {
+            Some(QuickAgent::Fixed { agent_id: a, account_id: Some(acc) }) if a == agent_id && prefs.check_account(agent_id, &acc).is_ok() => acc,
+            _ => prefs.resolve(agent_id, None),
+        }
     }
 }
 
@@ -225,6 +260,15 @@ pub(crate) struct NewSession {
     pub mcp_servers: Vec<String>,
     pub parent: Option<crate::api::SessionParent>,
     pub initial_config: std::collections::BTreeMap<String, String>,
+    pub account: AccountPick,
+}
+
+/// How a new Session gets its Agent Account.
+pub(crate) enum AccountPick {
+    /// The first Folder Rule matching the folder, else the Agent's default account.
+    Resolve,
+    /// This one; `None`: no account (the Agent's own folder), as the parent of a Sub Session.
+    Given(Option<String>),
 }
 
 /// Where a new Session's work starts.

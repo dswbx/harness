@@ -25,7 +25,7 @@ import {
    SlidersHorizontal,
    Zap,
 } from "lucide-react";
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import {
    type ConfigGroups,
    chipLabel,
@@ -181,7 +181,11 @@ function AgentModelMenu({
    side: MenuSide;
 }) {
    const current = agentSwitch.agents.find((a) => a.id === agentSwitch.current);
-   const name = current?.name ?? "Agent";
+   const name = current
+      ? current.group
+         ? `${current.group} · ${current.name}`
+         : current.name
+      : "Agent";
    return (
       <DropdownMenu>
          <DropdownMenuTrigger
@@ -203,50 +207,59 @@ function AgentModelMenu({
          </DropdownMenuTrigger>
          <DropdownMenuContent side={side} align="start" className="w-72">
             <DropdownMenuLabel>Agent</DropdownMenuLabel>
-            {agentSwitch.agents.map((a) =>
-               a.id === agentSwitch.current ? (
-                  <DropdownMenuSub key={a.id}>
-                     <DropdownMenuSubTrigger>
-                        <span className="flex-1 truncate font-medium">{a.name}</span>
-                        <span className="max-w-28 truncate text-xs text-muted-foreground">
-                           {label ?? "Starting..."}
+            {agentSwitch.agents.map((a, i) => {
+               const prev = agentSwitch.agents[i - 1];
+               const head = (a.group ?? "") !== (prev?.group ?? "") && (
+                  <Fragment key={`h:${a.id}`}>
+                     {prev && <DropdownMenuSeparator />}
+                     {a.group && <DropdownMenuLabel>{a.group}</DropdownMenuLabel>}
+                  </Fragment>
+               );
+               const row =
+                  a.id === agentSwitch.current ? (
+                     <DropdownMenuSub key={a.id}>
+                        <DropdownMenuSubTrigger>
+                           <span className="flex-1 truncate font-medium">{a.name}</span>
+                           <span className="max-w-28 truncate text-xs text-muted-foreground">
+                              {label ?? "Starting..."}
+                           </span>
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent className="w-60">
+                           {g.model ? (
+                              <>
+                                 <OptionHeader o={g.model} />
+                                 <Values o={g.model} onChange={onChange} />
+                              </>
+                           ) : (
+                              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                                 The models show once the Agent has started.
+                              </DropdownMenuLabel>
+                           )}
+                           {g.effort && (
+                              <>
+                                 <DropdownMenuSeparator />
+                                 <OptionSub o={g.effort} label="Effort" onChange={onChange} />
+                              </>
+                           )}
+                           {g.chipToggles.map((o) => (
+                              <OptionRow key={o.id} o={o} onChange={onChange} />
+                           ))}
+                        </DropdownMenuSubContent>
+                     </DropdownMenuSub>
+                  ) : (
+                     <DropdownMenuItem
+                        key={a.id}
+                        disabled={agentSwitch.locked}
+                        onSelect={() => agentSwitch.onPick(a.id)}
+                     >
+                        <span className="flex-1 truncate">{a.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                           {agentSwitch.locked ? "Close to switch Agent" : "Pick to load models"}
                         </span>
-                     </DropdownMenuSubTrigger>
-                     <DropdownMenuSubContent className="w-60">
-                        {g.model ? (
-                           <>
-                              <OptionHeader o={g.model} />
-                              <Values o={g.model} onChange={onChange} />
-                           </>
-                        ) : (
-                           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                              The models show once the Agent has started.
-                           </DropdownMenuLabel>
-                        )}
-                        {g.effort && (
-                           <>
-                              <DropdownMenuSeparator />
-                              <OptionSub o={g.effort} label="Effort" onChange={onChange} />
-                           </>
-                        )}
-                        {g.chipToggles.map((o) => (
-                           <OptionRow key={o.id} o={o} onChange={onChange} />
-                        ))}
-                     </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-               ) : (
-                  <DropdownMenuItem
-                     key={a.id}
-                     disabled={agentSwitch.locked}
-                     onSelect={() => agentSwitch.onPick(a.id)}
-                  >
-                     <span className="flex-1 truncate">{a.name}</span>
-                     <span className="text-xs text-muted-foreground">
-                        {agentSwitch.locked ? "Close to switch Agent" : "Pick to load models"}
-                     </span>
-                  </DropdownMenuItem>
-               ),
-            )}
+                     </DropdownMenuItem>
+                  );
+               return head ? [head, row] : row;
+            })}
          </DropdownMenuContent>
       </DropdownMenu>
    );

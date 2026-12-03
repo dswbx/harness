@@ -25,6 +25,27 @@ pub enum CommandResult {
     AgentInstalled {
         agent: AgentInfo,
     },
+    AgentUpdates {
+        updates: AgentUpdates,
+    },
+    AgentSettings {
+        settings: AgentSettingsInfo,
+    },
+    AgentProcesses {
+        processes: Vec<AgentProcessInfo>,
+    },
+    /// `restarted`: Sessions whose Agent process was stopped; `skipped`: working ones left running.
+    AgentsRestarted {
+        restarted: Vec<SessionId>,
+        skipped: Vec<SessionId>,
+    },
+    AgentAccounts {
+        agents: Vec<AgentAccountsInfo>,
+    },
+    /// `ResolveAgentAccount`.
+    Account {
+        account_id: String,
+    },
     Frontends {
         frontends: Vec<FrontendManifest>,
     },

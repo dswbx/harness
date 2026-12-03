@@ -22,7 +22,7 @@ function PopoverContent({
             align={align}
             collisionPadding={8}
             className={cn(
-               "z-50 overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none",
+               "z-[110] overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none",
                className,
             )}
             style={matchTrigger ? { width: "var(--radix-popover-trigger-width)", ...style } : style}

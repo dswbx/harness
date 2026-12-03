@@ -15,12 +15,16 @@ import {
 /** Title of a Quick Session until its first prompt (the core's `QUICK_TITLE`). */
 export const QUICK_TITLE = "New Quick Session";
 
-/** The Agent for a new Quick Session: the newest used Session's if still installed, else the first. */
-export function quickAgent(sessions: SessionSummary[], agents: AgentInfo[]): AgentInfo | undefined {
-   const newest = sessions.reduce<SessionSummary | undefined>(
+/** The newest used Session (never-used drafts are skipped). */
+export const newestUsed = (sessions: SessionSummary[]): SessionSummary | undefined =>
+   sessions.reduce<SessionSummary | undefined>(
       (a, s) => (s.unused || (a && a.created_ms >= s.created_ms) ? a : s),
       undefined,
    );
+
+/** The Agent for a new Quick Session: the newest used Session's if still installed, else the first. */
+export function quickAgent(sessions: SessionSummary[], agents: AgentInfo[]): AgentInfo | undefined {
+   const newest = newestUsed(sessions);
    return agents.find((a) => a.id === newest?.agent_id) ?? agents[0];
 }
 

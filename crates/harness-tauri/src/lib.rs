@@ -268,7 +268,8 @@ async fn terminal_detach(webview: Webview, harness: tauri::State<'_, Arc<Harness
 }
 
 /// Dock badge with the number of Sessions waiting for the user, and notifications while no
-/// Harness window has focus: a Session starts waiting, or a Turn ends.
+/// Harness window has focus: a Session starts waiting, or a Turn ends. Agent updates announced
+/// with `system` get a notification also while focused.
 fn watch_attention(app: &tauri::AppHandle, harness: &Harness) {
     use tauri_plugin_notification::NotificationExt;
     let app = app.clone();
@@ -278,6 +279,18 @@ fn watch_attention(app: &tauri::AppHandle, harness: &Harness) {
             return true;
         }
         let focused = || app.webview_windows().values().any(|w| w.is_focused().unwrap_or(false));
+        if let AppEvent::AgentUpdatesChanged { updates, announce: Some(harness_core::api::UpdateNotify::System) } = e {
+            let fresh: Vec<String> = updates
+                .updates
+                .iter()
+                .filter(|u| u.state == harness_core::api::AgentUpdateState::Available && !u.held && !u.skipped && !u.later)
+                .map(|u| format!("{} v{}", u.name, u.latest))
+                .collect();
+            if !fresh.is_empty() {
+                let _ = app.notification().builder().title("Agent updates available").body(fresh.join(", ")).show();
+            }
+            return true;
+        }
         if let AppEvent::TurnFinished { title, stop_reason, main, .. } = e {
             if !focused() {
                 let body = match (stop_reason.as_str(), *main) {
@@ -403,6 +416,7 @@ pub fn run() {
                 main.set_title(&app.package_info().name)?;
             }
             updates::spawn_checks(app.handle());
+            tauri::async_runtime::spawn(harness_core::agent_updates::run(Arc::downgrade(app.state::<Arc<Harness>>().inner())));
             cli::serve(app.handle(), &data_dir);
             stop_on_signal(app.handle());
             Ok(())

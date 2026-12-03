@@ -41,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
                     pr: None,
                     mcp_servers: vec![],
                     task: None,
+                    account_id: None,
                 })
                 .await
                 .map_err(anyhow::Error::msg)?

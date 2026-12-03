@@ -210,6 +210,7 @@ describe("registry", () => {
          "app harness.recentFolders",
          "app harness.composer.worktree",
          "app harness.overlay.agent",
+         "app harness.overlay.account",
          "app harness.sessionList.sort",
          "app harness.sessionList.display",
          "app harness.sessionList.group",

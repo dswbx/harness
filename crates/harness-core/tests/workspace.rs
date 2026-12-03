@@ -64,6 +64,7 @@ async fn create(h: &Harness, folder: &Path, branch: Option<&str>, worktree: bool
             pr: None,
             mcp_servers: vec![],
             task: None,
+            account_id: None,
         })
         .await
         .map_err(|e| e.message)?
@@ -328,6 +329,7 @@ async fn create_new_branch(h: &Harness, folder: &Path, base: Option<&str>, new_b
             pr: None,
             mcp_servers: vec![],
             task: None,
+            account_id: None,
         })
         .await
         .map_err(|e| e.message)?

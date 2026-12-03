@@ -1,5 +1,6 @@
 import { CommandError } from "../../errors";
 import type { WorkspaceInfo } from "../../generated";
+import { checkAccount, resolveAccount } from "../agentAccounts";
 import { MOCK_PRS } from "../fixtures/branches";
 import type { MockTransport } from "../mock";
 import { MOCK_NEW } from "../mockRepo";
@@ -76,7 +77,15 @@ export const sessionsHandlers = {
       };
       const title =
          cmd.title ?? (pr ? `#${pr.number} ${pr.title}` : (cmd.folder.split("/").pop() ?? id));
+      // Like the core: a bad account is refused before the Session exists.
+      const installed = mock.installed.some((a) => a.id === cmd.agent_id);
+      if (installed && cmd.account_id) checkAccount(mock, cmd.agent_id, cmd.account_id);
       mock.addSession(id, title, cmd.frontend_id, false, cmd.folder, workspace);
+      const created = mock.session(id);
+      if (installed) {
+         created.agent_id = cmd.agent_id;
+         created.account_id = cmd.account_id ?? resolveAccount(mock, cmd.agent_id, cmd.folder);
+      }
       if (cmd.task) {
          linkSessionTask(mock, cmd.task.id, id, title, cmd.task.set_status ?? null);
       }
@@ -84,9 +93,14 @@ export const sessionsHandlers = {
       return { type: "SessionCreated", session_id: id };
    },
    CreateQuickSession: (mock, cmd) => {
+      const installed = mock.installed.some((a) => a.id === cmd.agent_id);
+      if (installed && cmd.account_id) checkAccount(mock, cmd.agent_id, cmd.account_id);
       const id = `mock-${++mock.n + 1}`;
       mock.addQuickSession(id, cmd.title ?? "New Quick Session", cmd.frontend_id, cmd.agent_id);
       mock.session(id).unused = true;
+      if (installed) {
+         mock.session(id).account_id = cmd.account_id ?? resolveAccount(mock, cmd.agent_id, null);
+      }
       mock.emitApp({ type: "SessionsChanged" });
       return { type: "SessionCreated", session_id: id };
    },

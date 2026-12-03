@@ -19,6 +19,68 @@ pub fn extra_env() -> Vec<(&'static str, &'static str)> {
     [claude::extra_env(), codex::extra_env()].concat()
 }
 
+/// The option catalog of a registry Agent: settings with a known env var (`agent-options.json`).
+/// Custom Agents have none. ACP has no standard for Agent settings outside a Session.
+pub fn catalog(registry_id: &str) -> Vec<crate::api::AgentOptionDef> {
+    static CATALOG: std::sync::LazyLock<std::collections::BTreeMap<String, Vec<crate::api::AgentOptionDef>>> =
+        std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../agent-options.json")).unwrap_or_default());
+    CATALOG.get(registry_id).cloned().unwrap_or_default()
+}
+
+/// The env var that moves a registry Agent's config folder (sign-in, history, settings), so each
+/// Agent Account can have its own. `None`: accounts of this Agent are env-only. ACP has no
+/// standard for it. Claude Code reads `CLAUDE_CONFIG_DIR`; codex-acp loads its config through
+/// codex-core, whose `find_codex_home` reads `CODEX_HOME` (it must be an existing folder).
+pub fn home_env(registry_id: &str) -> Option<&'static str> {
+    match registry_id {
+        "claude-acp" => Some("CLAUDE_CONFIG_DIR"),
+        "codex-acp" => Some("CODEX_HOME"),
+        _ => None,
+    }
+}
+
+/// The config folder a registry Agent uses when `home_env` is not set (`~` is home).
+pub fn default_home(registry_id: &str) -> Option<&'static str> {
+    match registry_id {
+        "claude-acp" => Some("~/.claude"),
+        "codex-acp" => Some("~/.codex"),
+        _ => None,
+    }
+}
+
+/// Who an Agent Account is signed in as, read from the Agent's own config files. Only names
+/// (email, organization, how it signs in) leave this function, never tokens or keys. `config_dir`:
+/// the account's value of `home_env` (`None`: not set, the Agent's default folder); `user_home`:
+/// the user's home folder. Blocking file reads: call it on the blocking pool. `None` when the files
+/// are missing, too large or name no sign-in. ACP has no standard for it.
+pub fn account_identity(registry_id: &str, config_dir: Option<&std::path::Path>, user_home: &std::path::Path) -> Option<crate::api::AccountIdentity> {
+    let id = match registry_id {
+        "claude-acp" => claude::identity(config_dir, user_home),
+        "codex-acp" => codex::identity(&config_dir.map(std::path::Path::to_path_buf).unwrap_or_else(|| user_home.join(".codex"))),
+        _ => None,
+    }?;
+    (id.email.is_some() || id.method.is_some()).then_some(id)
+}
+
+/// A JSON file of at most `cap` bytes; `None` when missing, larger or not JSON.
+fn read_json(path: &std::path::Path, cap: u64) -> Option<Value> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).ok()?;
+    let meta = f.metadata().ok()?;
+    if !meta.is_file() || meta.len() > cap {
+        return None;
+    }
+    let mut buf = Vec::new();
+    f.take(cap).read_to_end(&mut buf).ok()?;
+    serde_json::from_slice(&buf).ok()
+}
+
+/// A short, non-empty display string out of a JSON value.
+fn name_text(v: &Value) -> Option<String> {
+    let t = v.as_str()?.trim();
+    (!t.is_empty() && t.chars().count() <= 200).then(|| t.to_owned())
+}
+
 /// Fills generic event fields from an Agent's own signals in the raw ACP `session/update`.
 pub fn adjust(update: &Value, kind: &mut EventKind) {
     claude::adjust(update, kind);
@@ -124,6 +186,27 @@ pub fn tool_detail(call: &Value) -> ToolDetail {
 /// Claude Agent (claude-agent-acp).
 mod claude {
     use super::*;
+
+    /// The sign-in in Claude Code's global config: `<CLAUDE_CONFIG_DIR or home>/.claude.json`, or a
+    /// legacy `<config folder>/.config.json` when that one is a non-empty file (the CLI prefers it).
+    /// OAuth sign-ins store `oauthAccount.emailAddress` and `organizationName` there (the token
+    /// itself is in the Keychain); an API key sign-in stores `primaryApiKey`, never read out.
+    pub fn identity(config_dir: Option<&std::path::Path>, user_home: &std::path::Path) -> Option<crate::api::AccountIdentity> {
+        let folder = config_dir.map(std::path::Path::to_path_buf).unwrap_or_else(|| user_home.join(".claude"));
+        let legacy = folder.join(".config.json");
+        let file =
+            if std::fs::metadata(&legacy).is_ok_and(|m| m.is_file() && m.len() > 0) { legacy } else { config_dir.unwrap_or(user_home).join(".claude.json") };
+        // The file also holds per-project history, so it can be large.
+        let cfg = read_json(&file, 16 << 20)?;
+        let acc = cfg.get("oauthAccount");
+        let email = acc.and_then(|a| a.get("emailAddress")).and_then(name_text);
+        // A personal account's organization is "<email>'s Organization": no news next to the email.
+        let org =
+            acc.and_then(|a| a.get("organizationName")).and_then(name_text).filter(|o| email.as_ref().is_none_or(|e| *o != format!("{e}'s Organization")));
+        let api_key = cfg.get("primaryApiKey").and_then(Value::as_str).is_some_and(|k| !k.is_empty());
+        let method = (email.is_none() && api_key).then(|| "API key".to_owned());
+        Some(crate::api::AccountIdentity { email, org, method })
+    }
 
     /// Plan Mode: the exit-plan tool is a `switch_mode` call with the plan in `rawInput.plan`.
     pub fn plan(kind: Option<&str>, raw_input: Option<&Value>) -> Option<String> {
@@ -360,11 +443,41 @@ mod claude {
 
 /// Codex Agent (codex-acp).
 mod codex {
+    use serde_json::Value;
+
     /// Codex has its `update_plan` tool (the task list, sent as ACP `plan`) only when
     /// `tools.update_plan.enabled` is set; codex-acp passes `CODEX_CONFIG` (JSON) into each thread's
     /// config. ACP has no standard way to ask for a task list.
     pub fn extra_env() -> Vec<(&'static str, &'static str)> {
         vec![("CODEX_CONFIG", r#"{"tools.update_plan.enabled":true}"#)]
+    }
+
+    /// The sign-in in `<CODEX_HOME>/auth.json`. A ChatGPT sign-in has `tokens.id_token`, a JWT whose
+    /// payload (read, not verified: it is only a hint) has `email` and, under
+    /// `https://api.openai.com/auth`, the `organizations` (`title`, `is_default`). An API key
+    /// sign-in has `auth_mode: "apikey"` or `OPENAI_API_KEY` and no tokens. No token or key is
+    /// returned. With the Keychain store (`cli_auth_credentials_store`) there is no file: `None`.
+    pub fn identity(home: &std::path::Path) -> Option<crate::api::AccountIdentity> {
+        let auth = super::read_json(&home.join("auth.json"), 1 << 20)?;
+        if let Some(claims) = auth.pointer("/tokens/id_token").and_then(Value::as_str).and_then(jwt_payload) {
+            let orgs = claims.get("https://api.openai.com/auth").and_then(|a| a.get("organizations")).and_then(Value::as_array);
+            let org = orgs
+                .and_then(|o| o.iter().find(|x| x.get("is_default").and_then(Value::as_bool) == Some(true)).or_else(|| o.first()))
+                .and_then(|o| o.get("title"))
+                .and_then(super::name_text);
+            return Some(crate::api::AccountIdentity { email: claims.get("email").and_then(super::name_text), org, method: Some("ChatGPT".into()) });
+        }
+        let mode = auth.get("auth_mode").and_then(Value::as_str).is_some_and(|m| m.eq_ignore_ascii_case("apikey"));
+        let key = auth.get("OPENAI_API_KEY").and_then(Value::as_str).is_some_and(|k| !k.is_empty());
+        (mode || key).then(|| crate::api::AccountIdentity { method: Some("API key".into()), ..Default::default() })
+    }
+
+    /// The payload of a JWT, decoded but not verified.
+    fn jwt_payload(token: &str) -> Option<Value> {
+        use base64::Engine;
+        let part = token.split('.').nth(1)?;
+        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(part.trim_end_matches('=')).ok()?;
+        serde_json::from_slice(&bytes).ok()
     }
 }
 
@@ -450,6 +563,23 @@ mod tests {
 
     fn plan_of(kind: Option<&str>, i: &Value) -> Option<String> {
         plan(kind, Some(i))
+    }
+
+    #[test]
+    fn option_catalog_parses_with_unique_ids_and_env_names() {
+        let raw: std::collections::BTreeMap<String, Vec<Value>> = serde_json::from_str(include_str!("../agent-options.json")).unwrap();
+        assert!(raw.contains_key("claude-acp"));
+        for (agent, entries) in raw {
+            let defs = catalog(&agent);
+            assert_eq!(defs.len(), entries.len(), "every entry of {agent} parses");
+            let ids: std::collections::BTreeSet<_> = defs.iter().map(|d| d.id.as_str()).collect();
+            let envs: std::collections::BTreeSet<_> = defs.iter().map(|d| d.env.as_str()).collect();
+            assert_eq!((ids.len(), envs.len()), (defs.len(), defs.len()), "{agent}: ids and env names are unique");
+            for d in &defs {
+                assert!(crate::agent_prefs::valid_env_name(&d.env) && d.env != "PATH", "{}", d.env);
+            }
+        }
+        assert!(catalog("custom-x").is_empty());
     }
 
     #[test]
@@ -552,5 +682,95 @@ mod tests {
         assert_eq!(f("Implement plan", "implement_plan"), want(None, false));
         assert_eq!(f("Revise plan", "revise_plan"), want(None, false));
         assert_eq!(f("whatever", "x"), PlanOptionFacts::default());
+    }
+
+    fn ident(email: Option<&str>, org: Option<&str>, method: Option<&str>) -> Option<crate::api::AccountIdentity> {
+        Some(crate::api::AccountIdentity { email: email.map(Into::into), org: org.map(Into::into), method: method.map(Into::into) })
+    }
+
+    fn jwt(claims: &Value) -> String {
+        use base64::Engine;
+        let b = |v: &Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string());
+        format!("{}.{}.sig-not-checked", b(&json!({"alg": "RS256"})), b(claims))
+    }
+
+    #[test]
+    fn claude_identity_reads_the_global_config_where_the_cli_does() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let cfg = |email: &str, org: &str| {
+            json!({"oauthAccount": {"emailAddress": email, "organizationName": org, "accountUuid": "u-1"}, "projects": {}}).to_string()
+        };
+        // Inherit (no CLAUDE_CONFIG_DIR): `$HOME/.claude.json`.
+        std::fs::write(home.path().join(".claude.json"), cfg("home@example.com", "Acme")).unwrap();
+        assert_eq!(account_identity("claude-acp", None, home.path()), ident(Some("home@example.com"), Some("Acme"), None));
+        // A folder account: `<CLAUDE_CONFIG_DIR>/.claude.json`, not the one in home.
+        assert_eq!(account_identity("claude-acp", Some(folder.path()), home.path()), None);
+        std::fs::write(folder.path().join(".claude.json"), cfg("work@example.com", "work@example.com's Organization")).unwrap();
+        assert_eq!(account_identity("claude-acp", Some(folder.path()), home.path()), ident(Some("work@example.com"), None, None));
+        // A legacy `.config.json` in the config folder wins, as in the CLI.
+        std::fs::write(folder.path().join(".config.json"), cfg("old@example.com", "Old Co")).unwrap();
+        assert_eq!(account_identity("claude-acp", Some(folder.path()), home.path()), ident(Some("old@example.com"), Some("Old Co"), None));
+    }
+
+    #[test]
+    fn claude_identity_api_key_and_bad_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |body: &str| {
+            std::fs::write(dir.path().join(".claude.json"), body).unwrap();
+            account_identity("claude-acp", Some(dir.path()), dir.path())
+        };
+        let id = at(r#"{"primaryApiKey": "sk-ant-made-up-key"}"#);
+        assert_eq!(id, ident(None, None, Some("API key")));
+        assert!(!format!("{id:?}").contains("sk-ant"));
+        assert_eq!(at("{not json"), None);
+        assert_eq!(at(r#"{"oauthAccount": {"emailAddress": 42}}"#), None);
+        assert_eq!(at(r#"{"oauthAccount": {"emailAddress": "  "}}"#), None);
+        assert_eq!(at("[]"), None);
+        assert_eq!(account_identity("custom-agent", Some(dir.path()), dir.path()), None);
+    }
+
+    #[test]
+    fn codex_identity_decodes_the_id_token_and_never_returns_tokens() {
+        let home = tempfile::tempdir().unwrap();
+        let codex_home = tempfile::tempdir().unwrap();
+        let claims = json!({
+            "email": "dev@example.com",
+            "https://api.openai.com/auth": {"chatgpt_plan_type": "team", "organizations": [
+                {"id": "org-1", "title": "Personal", "is_default": false},
+                {"id": "org-2", "title": "Example Labs", "is_default": true},
+            ]},
+        });
+        let auth = json!({"auth_mode": "chatgpt", "OPENAI_API_KEY": null, "tokens": {
+            "id_token": jwt(&claims), "access_token": "made-up-access", "refresh_token": "made-up-refresh", "account_id": "acc-1",
+        }});
+        std::fs::write(codex_home.path().join("auth.json"), auth.to_string()).unwrap();
+        let id = account_identity("codex-acp", Some(codex_home.path()), home.path());
+        assert_eq!(id, ident(Some("dev@example.com"), Some("Example Labs"), Some("ChatGPT")));
+        assert!(!format!("{id:?}").contains("made-up"));
+        // Inherit: `~/.codex/auth.json`; none there.
+        assert_eq!(account_identity("codex-acp", None, home.path()), None);
+        std::fs::create_dir(home.path().join(".codex")).unwrap();
+        let api = json!({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-made-up"});
+        std::fs::write(home.path().join(".codex/auth.json"), api.to_string()).unwrap();
+        let id = account_identity("codex-acp", None, home.path());
+        assert_eq!(id, ident(None, None, Some("API key")));
+        assert!(!format!("{id:?}").contains("sk-made-up"));
+    }
+
+    #[test]
+    fn codex_identity_bad_files_are_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |body: &str| {
+            std::fs::write(dir.path().join("auth.json"), body).unwrap();
+            account_identity("codex-acp", Some(dir.path()), dir.path())
+        };
+        assert_eq!(at("nope"), None);
+        assert_eq!(at(r#"{"tokens": {"id_token": "not-a-jwt"}}"#), None);
+        assert_eq!(at(r#"{"tokens": {"id_token": "a.%%%.c"}}"#), None);
+        assert_eq!(at(r#"{"auth_mode": "chatgpt", "OPENAI_API_KEY": null}"#), None);
+        // Over the size cap.
+        std::fs::write(dir.path().join("auth.json"), format!(r#"{{"OPENAI_API_KEY": "{}"}}"#, "x".repeat(2 << 20))).unwrap();
+        assert_eq!(account_identity("codex-acp", Some(dir.path()), dir.path()), None);
     }
 }

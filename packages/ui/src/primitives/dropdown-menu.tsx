@@ -34,7 +34,7 @@ function DropdownMenuSub(props: React.ComponentProps<typeof DropdownMenuPrimitiv
 const itemBase =
    "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 const contentBase =
-   "z-50 min-w-[8rem] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md";
+   "z-[110] min-w-[8rem] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md";
 
 /** Menu items scroll in a ScrollArea capped to the space left in the window. */
 const Scroll = ({ children, context }: { children: React.ReactNode; context?: boolean }) => (
@@ -163,13 +163,13 @@ function DropdownMenuSwitchItem({
    return (
       <P.CheckboxItem checked={checked} className={cn(itemBase, className)} {...props}>
          {children}
-         <Switch checked={on} className="ml-auto" />
+         <SwitchMark checked={on} className="ml-auto" />
       </P.CheckboxItem>
    );
 }
 
-/** Visual-only switch (no input). Use inside an element that handles the toggle. */
-function Switch({ checked, className }: { checked: boolean; className?: string }) {
+/** Visual-only switch (no input) of `DropdownMenuSwitchItem`. The real control is `Switch` (`./switch`). */
+function SwitchMark({ checked, className }: { checked: boolean; className?: string }) {
    return (
       <span
          aria-hidden
@@ -279,5 +279,4 @@ export {
    DropdownMenuSwitchItem,
    DropdownMenuTrigger,
    MenuButton,
-   Switch,
 };

@@ -15,6 +15,8 @@ export type PickItem = {
    onSelect: () => void;
    /** Heading shown above the first item of each section. */
    section?: string;
+   /** Shown as that heading instead of the `section` text (e.g. with an icon). */
+   sectionContent?: ReactNode;
    /** Divider above (e.g. a trailing "Choose another…" action). */
    separated?: boolean;
    selected?: boolean;
@@ -139,8 +141,8 @@ export function Picker({
                      <div key={it.key}>
                         {it.separated && <div className="-mx-1 my-1 h-px bg-border" />}
                         {it.section && it.section !== items[i - 1]?.section && (
-                           <div className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">
-                              {it.section}
+                           <div className="flex items-center gap-2 px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">
+                              {it.sectionContent ?? it.section}
                            </div>
                         )}
                         <button

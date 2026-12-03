@@ -100,6 +100,7 @@ impl Session {
             parent: None,
             initial_config: Default::default(),
             allowed_files: Vec::new(),
+            account: None,
         };
         write_meta(dir, &meta)?;
         let log = SessionLog::open(id, &dir.join("log.jsonl"))?;
@@ -269,18 +270,14 @@ impl Session {
         self.agent.authenticate(self, method_id).await
     }
 
-    /// Writes a `.command` script that runs the Agent's terminal auth and opens it in Terminal.
+    /// Writes a `.command` script that runs the Agent's terminal auth and opens it in Terminal. It
+    /// has the Agent's launch env; secret values are read from the Keychain when it runs, never
+    /// written into it.
     pub async fn open_auth_terminal(&self, method_id: &str) -> anyhow::Result<()> {
         let crate::acp::TerminalAuth { agent, args: extra_args, env: extra_env, .. } = self.agent.terminal_auth(self, method_id)?;
-        let quote = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
-        let mut script = String::from("#!/bin/sh\n");
-        script.push_str(&format!("export PATH={}\n", quote(&self.shared.agents.toolchain.path())));
-        for (k, v) in agent.env.iter().chain(extra_env.iter()) {
-            script.push_str(&format!("export {k}={}\n", quote(v)));
-        }
-        script.push_str(&format!("cd {}\n", quote(&self.meta().folder)));
-        let argv: Vec<String> = std::iter::once(&agent.command).chain(agent.args.iter()).chain(extra_args.iter()).map(|a| quote(a)).collect();
-        script.push_str(&format!("exec {}\n", argv.join(" ")));
+        let account = self.meta().account;
+        let (launch, layers) = crate::acp::user_launch(&self.shared, &agent, account.as_deref(), extra_env.into_iter().collect()).await?;
+        let script = auth_script(&launch, &layers.secrets, &self.meta().folder, &extra_args);
         let path = std::env::temp_dir().join(format!("harness-auth-{}.command", uuid::Uuid::now_v7()));
         std::fs::write(&path, script)?;
         use std::os::unix::fs::PermissionsExt;
@@ -291,18 +288,22 @@ impl Session {
     }
 
     /// Runs the Agent's terminal auth method in a new Terminal tab: the Agent's own launch (same
-    /// env and PATH as when the Harness runs it) plus the method's args and env, in the Session's
-    /// folder. When it ends, a sign-in restarts the Agent process and `AuthFinished` is logged in
-    /// `thread`. Returns the tab's id.
-    pub fn auth_in_terminal(self: &Arc<Self>, terminals: &crate::terminal::Terminals, method_id: &str, thread: Option<ThreadId>) -> anyhow::Result<u32> {
+    /// env and PATH as when the Harness runs it, with the user's settings) plus the method's args
+    /// and env, in the Session's folder. When it ends, a sign-in restarts the Agent process and
+    /// `AuthFinished` is logged in `thread`. Returns the tab's id.
+    pub async fn auth_in_terminal(self: &Arc<Self>, terminals: &crate::terminal::Terminals, method_id: &str, thread: Option<ThreadId>) -> anyhow::Result<u32> {
         let crate::acp::TerminalAuth { agent, args: extra_args, env: extra_env, name } = self.agent.terminal_auth(self, method_id)?;
-        let overrides: Vec<(String, String)> = extra_env.into_iter().collect();
-        let mut args = crate::acp::launch_args(&agent, &self.shared.agents.toolchain.path(), &overrides);
+        let account = self.meta().account;
+        let (launch, _) = crate::acp::user_launch(&self.shared, &agent, account.as_deref(), extra_env.into_iter().collect()).await?;
+        let mut args = launch.env_args();
         args.extend(extra_args);
-        let cmd = crate::terminal::command(Path::new(&self.meta().folder), "/usr/bin/env", &args);
+        let cmd = crate::terminal::command(Path::new(&self.meta().folder), "/usr/bin/env", &args, &launch.env);
+        // An update does not remove this version's files while the sign-in runs.
+        let in_use = agent.version.as_deref().map(|v| self.agents().use_version(&agent.id, v));
         let (session, method_id, rt) = (self.clone(), method_id.to_owned(), tokio::runtime::Handle::current());
         let label = format!("Sign in: {name}");
         let on_exit = Box::new(move |code: Option<u32>, natural: bool| {
+            drop(in_use);
             rt.spawn(async move { session.auth_finished(method_id, name, thread, code, natural).await });
         });
         terminals.run(&self.id(), &label, cmd, on_exit)
@@ -321,9 +322,21 @@ impl Session {
         if outcome == crate::api::AuthOutcome::SignedIn {
             // The running process signed in before; a new one reads the new credentials.
             self.agent.restart("signed_in").await;
+            self.note_auth(crate::api::AccountAuth::Ready);
         }
         self.log.append_or_report(thread, EventKind::AuthFinished { method_id, method_name, outcome, exit_code });
         self.sync_log().await;
+    }
+
+    /// Notes the sign-in of this Session's Agent Account as seen now; a change tells the windows
+    /// (`AgentsChanged`).
+    pub(crate) fn note_auth(&self, state: crate::api::AccountAuth) {
+        let meta = self.meta();
+        match self.shared.agent_prefs.note_auth(&meta.agent.id, meta.account.as_deref(), state) {
+            Ok(true) => self.shared.app_events.emit(crate::api::AppEvent::AgentsChanged),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("noting an account's sign-in: {e:#}"),
+        }
     }
 
     pub fn idle_timeout(&self) -> Duration {
@@ -425,6 +438,7 @@ impl Session {
             },
             parent: m.parent.clone(),
             log_error: self.log.degraded(),
+            account_id: m.account.clone(),
         }
     }
 
@@ -687,6 +701,30 @@ impl Session {
 /// Refuses an Inline Thread anchor unless it points to a finished Main Thread agent message: the
 /// Event at `seq` is the Main Thread's own `AgentMessageChunk`, and a later Main `TurnEnded` exists.
 /// Then the fork point always covers the anchored message.
+/// The `.command` script of `open_auth_terminal`: strips what the launch strips, exports its env
+/// (secrets read from the Keychain at run time, by `secrets`' keys), then runs the Agent plus `extra_args` in `folder`.
+fn auth_script(launch: &crate::acp::Launch, secrets: &std::collections::BTreeMap<String, String>, folder: &str, extra_args: &[String]) -> String {
+    let quote = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+    let mut script = String::from("#!/bin/sh\n");
+    for k in &launch.unset {
+        script.push_str(&format!("unset {k}\n"));
+    }
+    for (k, v) in &launch.env {
+        match secrets.get(k) {
+            Some(key) => script.push_str(&format!(
+                "export {k}=\"$(security find-generic-password -s {} -a {} -w)\"\n",
+                quote(crate::library::Keychain::AGENT_ENV),
+                quote(key)
+            )),
+            None => script.push_str(&format!("export {k}={}\n", quote(v))),
+        }
+    }
+    script.push_str(&format!("cd {}\n", quote(folder)));
+    let argv: Vec<String> = std::iter::once(&launch.program).chain(&launch.args).chain(extra_args).map(|a| quote(a)).collect();
+    script.push_str(&format!("exec {}\n", argv.join(" ")));
+    script
+}
+
 fn check_anchor(events: &[Arc<crate::api::Event>], main: &ThreadId, source: crate::api::ThreadStart, anchor: &crate::api::TextAnchor) -> anyhow::Result<()> {
     if source == crate::api::ThreadStart::Fresh {
         return Err(crate::error::invalid("an anchored Side Thread cannot start fresh"));
@@ -730,5 +768,34 @@ mod anchor_tests {
         assert!(check_anchor(&events, &main, ThreadStart::Fork, &anchor(2)).is_ok());
         assert!(check_anchor(&events, &main, ThreadStart::Seed, &anchor(2)).is_ok());
         assert!(check_anchor(&events, &main, ThreadStart::Fresh, &anchor(2)).is_err());
+    }
+}
+
+#[cfg(test)]
+mod auth_script_tests {
+    #[test]
+    fn the_auth_script_reads_secrets_from_the_keychain() {
+        let layers = crate::agent_prefs::Layers {
+            agent: vec![("TOKEN".into(), "s3cret".into()), ("PLAIN".into(), "it's".into())],
+            secrets: [("TOKEN".to_owned(), "a/*/TOKEN".to_owned())].into(),
+            ..Default::default()
+        };
+        let spec = crate::api::AgentInfo {
+            id: "a".into(),
+            name: "A".into(),
+            command: "/bin/agent".into(),
+            args: vec!["--x".into()],
+            env: Default::default(),
+            source: Default::default(),
+            version: None,
+            icon: None,
+            install: Default::default(),
+        };
+        let launch = crate::acp::launch(&spec, "/p", &layers);
+        let script = super::auth_script(&launch, &layers.secrets, "/w", &["--login".into()]);
+        assert!(!script.contains("s3cret"), "{script}");
+        assert!(script.contains("export TOKEN=\"$(security find-generic-password -s 'dev.dswbx.harness.agent-env' -a 'a/*/TOKEN' -w)\""), "{script}");
+        assert!(script.contains(r"export PLAIN='it'\''s'"), "{script}");
+        assert!(script.contains("export PATH='/p'") && script.ends_with("exec '/bin/agent' '--x' '--login'\n"), "{script}");
     }
 }

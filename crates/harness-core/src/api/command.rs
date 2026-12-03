@@ -37,6 +37,95 @@ pub enum Command {
         agent_id: String,
         hold: bool,
     },
+    /// What is known about Agent updates (from the cached ACP Registry). Answers `AgentUpdates`.
+    GetAgentUpdates,
+    /// Refreshes the ACP Registry and compares it with the installed Agents now. Answers
+    /// `AgentUpdates`; also emits `AgentUpdatesChanged`. Updates set to install on their own are queued.
+    CheckAgentUpdates,
+    /// Queues updates of these Agents to the registry's version, one at a time. Each waits while a
+    /// Session of that Agent works, unless `now` (also for one already waiting). Held Agents are
+    /// left out. Progress comes as `AgentUpdatesChanged`. Answers `AgentUpdates`.
+    UpdateAgents {
+        agent_ids: Vec<String>,
+        #[serde(default)]
+        now: bool,
+    },
+    /// "Later": no toast or dot for these Agents' current updates until a newer version. Answers `AgentUpdates`.
+    DismissAgentUpdates {
+        agent_ids: Vec<String>,
+    },
+    /// Skips a version of an Agent (never offered or installed on its own), or unskips it (`skip` false).
+    /// Answers `AgentUpdates`.
+    SkipAgentVersion {
+        agent_id: String,
+        version: String,
+        skip: bool,
+    },
+    /// How often to check, how to announce and what installs on its own. Answers `AgentUpdates`.
+    SetAgentUpdatePrefs {
+        prefs: UpdatePrefs,
+    },
+    /// An Agent's option catalog, option values and env rows, and its running processes. Answers `AgentSettings`.
+    GetAgentSettings {
+        agent_id: String,
+    },
+    /// Sets catalog options of an Agent; `None` goes back to the Agent's default. New Agent processes
+    /// use them; running ones keep their values until restarted. Answers `AgentSettings`.
+    SetAgentOptions {
+        agent_id: String,
+        values: std::collections::BTreeMap<String, Option<String>>,
+    },
+    /// Replaces an Agent's env rows. `secrets` holds values of secret rows, keyed
+    /// `"<account id or *>/<NAME>"`; they go to the Keychain, never to disk. A missing secret keeps the
+    /// stored one. Names must be `[A-Za-z_][A-Za-z0-9_]*`; `PATH` is refused. Answers `AgentSettings`.
+    SetAgentEnv {
+        agent_id: String,
+        env: Vec<EnvVar>,
+        #[serde(default)]
+        secrets: std::collections::BTreeMap<String, String>,
+    },
+    /// Running Agent processes, of one Agent or all. Answers `AgentProcesses`.
+    ListAgentProcesses {
+        #[serde(default)]
+        agent_id: Option<String>,
+    },
+    /// Restarts the Agent processes of these Sessions that are idle, so the next prompt starts them
+    /// with the current version and settings. Working ones are skipped. Answers `AgentsRestarted`.
+    RestartAgentProcesses {
+        session_ids: Vec<SessionId>,
+    },
+    /// Every installed Agent's accounts and Folder Rules. Answers `AgentAccounts`.
+    ListAgentAccounts,
+    /// Adds or changes an Agent Account. An empty id makes one from the name; `default` is the
+    /// implicit account (it can be renamed). A folder equal to the Agent's own default is stored as
+    /// `Inherit`. Answers `AgentAccounts`.
+    SaveAgentAccount {
+        agent_id: String,
+        account: AgentAccount,
+    },
+    /// Removes an Agent Account, its Folder Rules and its env rows. Refused while unarchived
+    /// Sessions use it. A managed folder stays on disk. Answers `AgentAccounts`.
+    RemoveAgentAccount {
+        agent_id: String,
+        account_id: String,
+    },
+    /// The account picked when no Folder Rule matches. Answers `AgentAccounts`.
+    SetDefaultAgentAccount {
+        agent_id: String,
+        account_id: String,
+    },
+    /// Replaces an Agent's Folder Rules (first match wins). Answers `AgentAccounts`.
+    SetAccountRules {
+        agent_id: String,
+        rules: Vec<AccountRule>,
+    },
+    /// The account a new Session in `folder` gets: the first matching Folder Rule, else the
+    /// default. Answers `Account`.
+    ResolveAgentAccount {
+        agent_id: String,
+        #[serde(default)]
+        folder: Option<String>,
+    },
     AddCustomAgent {
         name: String,
         command: String,
@@ -101,6 +190,10 @@ pub enum Command {
         /// Start from this task: link the Session to it and seed its first prompt (ADR 0028).
         #[serde(default)]
         task: Option<TaskStart>,
+        /// The Agent Account to run on; `None`: the first Folder Rule matching `folder`, else the
+        /// Agent's default account.
+        #[serde(default)]
+        account_id: Option<String>,
     },
     /// Creates a Quick Session: a Session with no folder from the user. The core makes an empty
     /// folder for it in `<data_dir>/quick/<id>/`, because an Agent needs a folder to start.
@@ -111,6 +204,10 @@ pub enum Command {
         /// MCP Library servers (ids) to give the Agent, besides the Harness MCP.
         #[serde(default)]
         mcp_servers: Vec<String>,
+        /// The Agent Account to run on; `None`: the quick default's account when it names this
+        /// Agent (`quick_agent`), else the Agent's default account.
+        #[serde(default)]
+        account_id: Option<String>,
     },
     ListMcpServers,
     /// Adds or replaces an MCP Library server. `secrets` holds values for `secret_keys`; they go

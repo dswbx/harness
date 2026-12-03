@@ -92,6 +92,7 @@ async fn create(h: &Harness, folder: &Path, mcp_servers: Vec<String>) -> String 
         pr: None,
         mcp_servers,
         task: None,
+        account_id: None,
     };
     match h.execute(cmd).await {
         Ok(CommandResult::SessionCreated { session_id }) => session_id,
@@ -471,6 +472,7 @@ async fn canvas_session_gets_only_canvas_tools_and_canvas_edit_reaches_its_front
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     };
     let Ok(CommandResult::SessionCreated { session_id: sid }) = h.execute(cmd).await else { panic!() };
 
@@ -532,6 +534,7 @@ async fn a_frontend_write_is_judged_as_kind_frontend_tool() {
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     };
     let Ok(CommandResult::SessionCreated { session_id: sid }) = h.execute(cmd).await else { panic!() };
     // A window answers whatever it gets.
@@ -799,6 +802,7 @@ async fn harness_context_starts_each_agent_session() {
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     };
     let CommandResult::SessionCreated { session_id: wt_sid } = h.execute(wt).await.unwrap() else { panic!() };
     let first = shown(ask(&h, &wt_sid, "show-context", None).await);
@@ -834,6 +838,7 @@ async fn harness_context_starts_each_agent_session() {
         pr: None,
         mcp_servers: vec![],
         task: None,
+        account_id: None,
     };
     let CommandResult::SessionCreated { session_id: nested_sid } = h.execute(nested).await.unwrap() else { panic!() };
     git(&repo, &["worktree", "remove", "--force", wt_dir.to_str().unwrap()]);
@@ -853,7 +858,7 @@ async fn harness_context_starts_each_agent_session() {
 
     // A Quick Session's folder is scratch space, also for a Session its Agent starts there
     // (a Sub Session is not Quick itself): no repository instructions, no list entry.
-    let quick = Command::CreateQuickSession { agent_id: "fake".into(), frontend_id: "chat".into(), title: None, mcp_servers: vec![] };
+    let quick = Command::CreateQuickSession { agent_id: "fake".into(), frontend_id: "chat".into(), title: None, mcp_servers: vec![], account_id: None };
     let CommandResult::SessionCreated { session_id: quick_sid } = h.execute(quick).await.unwrap() else { panic!() };
     let quick_folder = data.join("quick").join(&quick_sid).canonicalize().unwrap().display().to_string();
     let sub_sid = create(&h, Path::new(&quick_folder), vec![]).await;
@@ -905,6 +910,7 @@ async fn library_servers_are_given_to_the_agent_with_secrets() {
         pr: None,
         mcp_servers: vec!["nope".into()],
         task: None,
+        account_id: None,
     };
     assert!(h.execute(bad).await.is_err());
 }
@@ -1660,6 +1666,7 @@ async fn task_tools_add_with_this_origin_and_change_only_own_tasks() {
         pr: None,
         mcp_servers: vec![],
         task: Some(start),
+        account_id: None,
     };
     let Ok(CommandResult::SessionCreated { session_id: c }) = h.execute(cmd).await else { panic!() };
     let info = mcp_json(&h, &c, "harness_info {}").await;
@@ -2044,6 +2051,9 @@ async fn sub_session_rules_cap_and_cascade() {
     h.execute(Command::UnarchiveSession { session_id: sid.clone() }).await.unwrap();
     assert!(children.iter().all(|c| !summary(&h, c).unwrap().archived));
     let other = create(&h, &repo, vec![]).await;
+    // Delete only after the children's Turns end: a Turn still writing into its Session dir races
+    // `remove_dir_all` ("Directory not empty").
+    until("the Turns end", || h.busy_sessions() == 0).await;
     h.execute(Command::DeleteSession { session_id: sid.clone(), force: false }).await.unwrap();
     assert!(children.iter().all(|c| summary(&h, c).is_none()));
     assert!(summary(&h, &other).is_some(), "other Sessions stay");
@@ -2300,4 +2310,35 @@ async fn a_reply_is_found_when_another_turn_of_the_thread_still_streams() {
     h.execute(Command::Prompt { session_id: sid.clone(), thread_id: None, text: "slow".into(), attachments: vec![], comment_ids: vec![] }).await.unwrap();
     let info = mcp_json(&h, &sid, "harness_info {}").await;
     assert!(info.is_object(), "{info}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sub_sessions_inherit_the_parents_account_or_use_the_other_agents_rules() {
+    use harness_core::api::{AccountHome, AccountRule, AgentAccount};
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), &[]);
+    for (agent, name) in [("fake", "Work"), ("other", "Side")] {
+        let account = AgentAccount { id: String::new(), name: name.into(), home: AccountHome::Inherit };
+        h.execute(Command::SaveAgentAccount { agent_id: agent.into(), account }).await.unwrap();
+    }
+    let rules = vec![AccountRule { glob: format!("{}/**", dir.path().display()), account_id: "side".into() }];
+    h.execute(Command::SetAccountRules { agent_id: "other".into(), rules }).await.unwrap();
+    let cmd = Command::CreateSession {
+        folder: dir.path().display().to_string(),
+        agent_id: "fake".into(),
+        frontend_id: "chat".into(),
+        title: None,
+        branch: None,
+        worktree: false,
+        new_branch: None,
+        pr: None,
+        mcp_servers: vec![],
+        task: None,
+        account_id: Some("work".into()),
+    };
+    let CommandResult::SessionCreated { session_id: sid } = h.execute(cmd).await.unwrap() else { panic!() };
+    let same = mcp_json(&h, &sid, r#"session_start {"prompt":"hi","worktree":false,"notify":false}"#).await;
+    assert_eq!(summary(&h, same["session_id"].as_str().unwrap()).unwrap().account_id.as_deref(), Some("work"));
+    let other = mcp_json(&h, &sid, r#"session_start {"prompt":"hi","agent":"other","worktree":false,"notify":false}"#).await;
+    assert_eq!(summary(&h, other["session_id"].as_str().unwrap()).unwrap().account_id.as_deref(), Some("side"));
 }

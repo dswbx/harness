@@ -310,6 +310,37 @@ describe("HarnessClient wire shape", () => {
    });
 });
 
+describe("Agent update Commands", () => {
+   it("send these Commands and return the updates", async () => {
+      const updates = {
+         prefs: {},
+         checked_ms: null,
+         checking: false,
+         error: null,
+         updates: [],
+         skipped: {},
+      };
+      const { sent, transport } = recorder(() => ({ type: "AgentUpdates", updates }));
+      const c = new HarnessClient(transport);
+      expect(await c.getAgentUpdates()).toBe(updates);
+      await c.checkAgentUpdates();
+      await c.updateAgents(["a", "b"]);
+      await c.updateAgents(["a"], true);
+      await c.dismissAgentUpdates(["a"]);
+      await c.skipAgentVersion("a", "2.0.0", true);
+      await c.setAgentUpdatePrefs({ notify: "badge" });
+      expect(sent).toEqual([
+         { type: "GetAgentUpdates" },
+         { type: "CheckAgentUpdates" },
+         { type: "UpdateAgents", agent_ids: ["a", "b"], now: false },
+         { type: "UpdateAgents", agent_ids: ["a"], now: true },
+         { type: "DismissAgentUpdates", agent_ids: ["a"] },
+         { type: "SkipAgentVersion", agent_id: "a", version: "2.0.0", skip: true },
+         { type: "SetAgentUpdatePrefs", prefs: { notify: "badge" } },
+      ]);
+   });
+});
+
 describe("folderGit wire shape", () => {
    it("sends the Folder Commands with the Session's defaults", async () => {
       const { sent, transport } = recorder((cmd) => {
@@ -348,6 +379,7 @@ describe("unexpected results", () => {
       ["listPermissionRules", () => c.listPermissionRules()],
       ["listSharedArtifacts", () => c.listSharedArtifacts()],
       ["getAppSetting", () => c.getAppSetting("appearance")],
+      ["getAgentUpdates", () => c.getAgentUpdates()],
       ["getEditor", () => c.getEditor()],
       ["listBranches", () => c.listBranches("/f")],
       ["getWorktreeDir", () => c.getWorktreeDir()],
