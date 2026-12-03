@@ -4,17 +4,17 @@ import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
 import { arrowBounds, arrowGeo, bindable, type Sizes } from "../doc/geometry";
 import {
-   failedPreview,
-   LINK_CARD,
-   LINK_CARD_PLAIN,
-   linkSize,
-   makeLink,
-   previewOf,
-   webUrls,
-} from "../doc/link";
+   expandSelection,
+   groupOps,
+   groupsOf,
+   selectedGroups,
+   topGroup,
+   ungroupOps,
+} from "../doc/groups";
+import { LINK_CARD, linkSize, makeLink, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
-import { makeNote, makeTerminal } from "../doc/make";
-import { type Applied, type Op, OpError } from "../doc/ops";
+import { ICON_SIZE, makeIcon, makeNote, makeTerminal } from "../doc/make";
+import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
 import {
    type CanvasDoc,
    type CanvasElement,
@@ -36,6 +36,8 @@ const EDITABLE = new Set<CanvasElement["type"]>([
    "note",
    "html",
    "terminal",
+   "brace",
+   "icon",
 ]);
 /** The tallest an html element grows to with `fit: "height"`, in canvas px. */
 const FIT_MAX = 4000;
@@ -109,11 +111,124 @@ export class Board {
 
    // Selection, tools, edit mode
 
-   select = (ids: readonly string[]) => this.ui.select(ids);
+   /** `ids` plus the members of the Groups they select, as the drill level says (see `expandSelection`). */
+   expand = (ids: readonly string[]): string[] =>
+      expandSelection(this.doc(), ids, this.ui.get().drill);
+
+   /**
+    * Selects `ids` and, for each element in a Group, the whole Group. Drilling stays only while the
+    * selection is inside the drilled Group: anything else (or nothing) resets it.
+    */
+   select = (ids: readonly string[]) => {
+      let drill = this.ui.get().drill;
+      let sel = expandSelection(this.doc(), ids, drill);
+      if (drill) {
+         const inside = sel.length > 0 && sel.every((id) => this.groupsIncludes(id, drill!));
+         if (!inside) {
+            drill = null;
+            sel = expandSelection(this.doc(), sel, null);
+            this.ui.set({ drill });
+         }
+      }
+      this.ui.select(sel);
+   };
+
+   private groupsIncludes(id: string, group: string): boolean {
+      const el = this.find(id);
+      return !!el && groupsOf(el).includes(group);
+   }
+
+   /**
+    * Double-click on element `id` that is selected as part of a Group: drills in one level (selects the
+    * next inner Group or the element itself). False when it is not in a Group at this level: the
+    * double-click then does what it does on a loose element (edit, open).
+    */
+   drillIn = (id: string): boolean => {
+      const el = this.find(id);
+      if (!el) return false;
+      const group = topGroup(el, this.ui.get().drill);
+      if (!group) return false;
+      this.stopEditing();
+      this.ui.set({ drill: group });
+      this.ui.select(expandSelection(this.doc(), [id], group));
+      return true;
+   };
+
+   // Groups
+
+   private groupable = () => this.selected().filter((id) => this.find(id)?.type !== "pin");
+
+   /** Whether the selection can be grouped (2 or more elements). */
+   canGroup = () => this.groupable().length >= 2;
+
+   /** Whether the selection has a Group to dissolve. */
+   canUngroup = () => selectedGroups(this.doc(), this.selected(), this.ui.get().drill).length > 0;
+
+   /** Groups the selection into a new Group (one undo step). */
+   groupSelection = () => {
+      const ids = this.groupable();
+      if (ids.length < 2) return;
+      try {
+         const { ops } = groupOps(this.doc(), ids);
+         this.stopEditing();
+         if (this.apply(ops)) this.ui.set({ drill: null });
+         this.select(ids);
+      } catch (e) {
+         if (!(e instanceof OpError)) throw e;
+         this.notify(e.message);
+      }
+   };
+
+   /**
+    * Dissolves the Groups the selection selects (one level: a nested Group stays), as one undo step.
+    * Usually that is the one outermost Group the selection shares; with several Groups selected, each.
+    */
+   ungroupSelection = () => {
+      const ids = this.selected();
+      let cur = this.doc();
+      const ops: Op[] = [];
+      for (const g of selectedGroups(cur, ids, this.ui.get().drill)) {
+         const step = ungroupOps(cur, g);
+         cur = applyOps(cur, step).doc;
+         ops.push(...step);
+      }
+      if (!ops.length) return;
+      this.stopEditing();
+      this.apply(ops);
+      this.select(ids);
+   };
 
    setTool = (tool: Tool) => {
       this.stopEditing();
-      this.ui.set({ tool, ...(tool === "select" ? {} : { selection: [] }) });
+      this.ui.set({
+         tool,
+         ...(tool === "select" ? {} : { selection: [], drill: null }),
+      });
+   };
+
+   /** Places icon `name` centered on `at` (canvas px, the middle of the view) and selects it. */
+   pickIcon = (name: string, at: Point) => {
+      this.ui.set({ iconPicker: false });
+      const half = ICON_SIZE / 2;
+      const at0 = { x: Math.round(at.x - half), y: Math.round(at.y - half), size: ICON_SIZE };
+      const el = makeIcon(name, at0, this.ui.get().style);
+      if (!this.apply([{ op: "create", element: el }])) return;
+      this.ui.set({ tool: "select" });
+      this.select([el.id]);
+   };
+
+   /** Sets `patch` on the selected elements of `types` (the style panel: facing, label place, icon). */
+   setFields = (types: readonly CanvasElement["type"][], patch: Record<string, unknown>) => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el || !types.includes(el.type)) continue;
+         const changed = Object.fromEntries(
+            Object.entries(patch).filter(([k, v]) => (el as Record<string, unknown>)[k] !== v),
+         );
+         if (Object.keys(changed).length) ops.push({ op: "update", id, patch: changed });
+      }
+      this.apply(ops);
    };
 
    /**
@@ -303,33 +418,19 @@ export class Board {
    }
 
    /**
-    * Reads the page of link `id` and keeps its preview in the element (not an undo step: undo would
-    * only bring back an older preview). A card keeps the size the user gave it; one at a default size
-    * fits what the page has (with or without an image). A page that cannot be read keeps the error,
-    * and the card then looks like a link. `fresh`: read the page again, not the core's cache.
+    * Reads the page of link `id` into the element (`CanvasStore.readLinkPreview`, also used for the
+    * Agent's links) and tells the cards it is loading meanwhile. `fresh`: read the page again.
     */
    fetchPreview = async (id: string, fresh = false): Promise<void> => {
-      const el = this.find(id);
-      if (el?.type !== "link" || this.fetching.has(id)) return;
+      if (this.find(id)?.type !== "link" || this.fetching.has(id)) return;
       this.fetching.add(id);
       this.ui.set({ fetching: [...this.fetching] });
-      let preview: LinkElement["preview"];
       try {
-         preview = previewOf(await this.store.linkPreview(el.url, fresh), Date.now());
-      } catch (e) {
-         preview = failedPreview(errText(e), Date.now());
+         await this.store.readLinkPreview(id, fresh);
       } finally {
          this.fetching.delete(id);
          this.ui.set({ fetching: [...this.fetching] });
       }
-      const now = this.find(id);
-      if (now?.type !== "link" || now.url !== el.url) return;
-      const atDefault =
-         now.display === "card" &&
-         now.w === LINK_CARD.w &&
-         (now.h === LINK_CARD.h || now.h === LINK_CARD_PLAIN.h);
-      const size = atDefault ? linkSize("card", preview) : null;
-      this.apply([{ op: "update", id, patch: { preview, ...size } }], { undoable: false });
    };
 
    /** Shows link `id` as a card or as a chip, at that look's size (one undo step). */
@@ -623,7 +724,9 @@ export function measuredOps(doc: CanvasDoc, sizes: Sizes): Op[] {
             ops.push({ op: "update", id: el.id, patch: b });
          continue;
       }
-      const m = sizes.get(el.id);
+      // Only a text sizes itself. Any other element is `w`×`h`: a `measured` that says otherwise
+      // (left by an earlier build) is brought back in line.
+      const m = el.type === "text" ? sizes.get(el.id) : el.measured && { w: el.w, h: el.h };
       if (!m) continue;
       const cur = el.measured ?? { w: el.w, h: el.h };
       if (!near(cur.w, m.w) || !near(cur.h, m.h))
@@ -647,6 +750,12 @@ function elementStylePatch(el: CanvasElement, patch: StylePatch): Record<string,
       styleChanged = true;
    };
    switch (el.type) {
+      case "brace":
+      case "icon":
+         setStyle("color", patch.color);
+         setStyle("strokeWidth", patch.strokeWidth);
+         setStyle("size", patch.size);
+         break;
       case "rect":
       case "ellipse":
          setStyle("color", patch.color);

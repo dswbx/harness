@@ -18,7 +18,9 @@ import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
 import { useUi } from "../board/uiState";
 import { ArrowEdge } from "../elements/ArrowEdge";
+import { BraceNode } from "../elements/BraceNode";
 import { HtmlNode } from "../elements/HtmlNode";
+import { IconNode } from "../elements/IconNode";
 import { LinkNode } from "../elements/LinkNode";
 import { NoteNode } from "../elements/NoteNode";
 import {
@@ -36,6 +38,7 @@ import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { GroupBoxes } from "./GroupBoxes";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
 import { StylePanel } from "./StylePanel";
@@ -56,6 +59,8 @@ const nodeTypes: NodeTypes = {
    html: HtmlNode,
    terminal: TerminalNode,
    link: LinkNode,
+   brace: BraceNode,
+   icon: IconNode,
    point: PointNode,
    placeholder: PlaceholderNode,
 };
@@ -103,6 +108,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
    const tool = useUi(board.ui, (s) => s.tool);
    const space = useUi(board.ui, (s) => s.space);
+   const shift = useUi(board.ui, (s) => s.shift);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
@@ -122,6 +128,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
       void (what === "note" ? board.insertNote(at) : board.insertTerminal(at));
    };
    const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
+   const pickIcon = (name: string) => board.pickIcon(name, viewCenter(rf, wrap.current));
 
    const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
       useBoardGestures(board, wrap, tool, space);
@@ -161,12 +168,15 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   onSelectionDragStop={() => board.ui.set({ gesture: null })}
                   onNodeDoubleClick={(e, n) => {
                      if (e.metaKey || e.ctrlKey) return;
+                     // In a Group: the first double-click drills in, the next acts on the element.
+                     if (board.drillIn(ownerOf(n.id))) return;
                      if (n.data.el.type === "file") board.openFile(n.id);
                      else if (n.data.el.type === "link") board.openLink(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeDoubleClick={(e, edge) => {
-                     if (!e.metaKey && !e.ctrlKey) board.startEditing(edge.id);
+                     if (e.metaKey || e.ctrlKey || board.drillIn(edge.id)) return;
+                     board.startEditing(edge.id);
                   }}
                   onInit={onInit}
                   onMoveEnd={onMoveEnd}
@@ -199,8 +209,12 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   nodesFocusable={false}
                   edgesFocusable={false}
                   disableKeyboardA11y
-               />
-               {preview && rect && <GesturePreview g={preview} ox={rect.left} oy={rect.top} />}
+               >
+                  <GroupBoxes board={board} />
+               </ReactFlow>
+               {preview && rect && (
+                  <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
+               )}
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
                <div className="cv-ui pointer-events-none absolute inset-0">
@@ -209,6 +223,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      canUndo={snap.canUndo}
                      canRedo={snap.canRedo}
                      onInsert={insert}
+                     onPickIcon={pickIcon}
                   />
                   <StylePanel board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">

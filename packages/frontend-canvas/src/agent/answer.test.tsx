@@ -94,6 +94,26 @@ describe("canvas tools through the store", () => {
       expect(store.getSnapshot().doc).toEqual(start);
    });
 
+   it("canvas_edit checks icon names against Lucide (loaded on demand)", async () => {
+      const ok = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: [{ op: "create", type: "icon", ref: "i", x: 0, y: 0, name: "database" }],
+            })
+         ).text!,
+      );
+      expect(store.getSnapshot().doc.elements.find((e) => e.id === ok.refs.i)).toMatchObject({
+         type: "icon",
+         name: "database",
+         w: 48,
+      });
+      await expect(
+         ask("canvas_edit", { ops: [{ op: "create", type: "icon", x: 0, y: 0, name: "databse" }] }),
+      ).rejects.toThrow(/unknown icon "databse"/);
+      // A brace needs no icon list.
+      await ask("canvas_edit", { ops: [{ op: "create", type: "brace", x: 0, y: 0 }] });
+   });
+
    it("two Turns are two undo steps and two receipts, with no View on screen", async () => {
       await ask("canvas_edit", { ops: [{ op: "move", ids: ["a"], dx: 10, dy: 0 }] });
       await ask(
@@ -130,6 +150,36 @@ describe("canvas tools through the store", () => {
       await expect(ask("canvas_edit", { ops: [] })).rejects.toThrow(/ops must be a list/);
       expect(store.getSnapshot().doc).toBe(before);
       expect(store.agentGroupsAfter(0)).toEqual([]);
+   });
+
+   it("canvas_edit copies no file for invalid input, and plans on the board after the copy", async () => {
+      await store.load();
+      const copy = {
+         path: "canvas/files/pic.png",
+         name: "pic.png",
+         size: 3,
+         mime: "image/png",
+         natural_w: 10,
+         natural_h: 10,
+      };
+      const addSources = vi.spyOn(store, "addSources").mockImplementation(async () => {
+         // The user edits the board while the Agent's file is copied.
+         store.apply([{ op: "move", ids: ["a"], dx: 40, dy: 0 }]);
+         return [copy];
+      });
+      const image = { op: "create", type: "image", source: "pic.png", x: 0, y: 200 };
+      await expect(
+         ask("canvas_edit", { ops: [image, { op: "move", ids: ["a"], dx: "far", dy: 0 }] }),
+      ).rejects.toThrow();
+      expect(addSources).not.toHaveBeenCalled();
+      await ask("canvas_edit", {
+         ops: [image, { op: "update", id: "far", set: { label: "later" } }],
+      });
+      expect(addSources).toHaveBeenCalledTimes(1);
+      const doc = store.getSnapshot().doc;
+      expect(doc.elements.find((e) => e.id === "a")?.x).toBe(40);
+      expect(doc.elements.find((e) => e.id === "far")).toMatchObject({ label: "later" });
+      expect(doc.elements.some((e) => e.type === "image")).toBe(true);
    });
 
    it("canvas_get answers JSON and checks its input", async () => {

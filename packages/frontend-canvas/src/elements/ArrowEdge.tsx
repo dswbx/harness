@@ -2,10 +2,21 @@ import { EdgeLabelRenderer, type EdgeProps, useReactFlow } from "@xyflow/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { newGestureKey, swallowNextClick, useBoard, useDoc } from "../board/board";
 import { useUi } from "../board/uiState";
-import { arrowGeo, bendFromPoint, hitTest } from "../doc/geometry";
+import {
+   arrowGeo,
+   bendFromPoint,
+   endAnchor,
+   hitTest,
+   isLine,
+   lockAxis,
+   snapAngle,
+} from "../doc/geometry";
 import { FONT, STROKE, strokeColor, styleOf } from "../doc/look";
 import { type ArrowElement, isArrow, isBound } from "../doc/schema";
 import { EditableText } from "./EditableText";
+
+/** Under this many screen px a press on the line is a click (select), not a move. */
+const DRAG_MIN = 4;
 
 /**
  * An arrow. Its line comes from the document (`geometry.ts`), not from React Flow's handles. When
@@ -35,6 +46,11 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
       const { a, b } = geo;
       const other = arrow[which === "from" ? "to" : "from"];
       const exclude = new Set([id, ...(isBound(other) ? [other.element] : [])]);
+      // Lines (`heads: "none"`) never bind, so their ends skip the hit test and the drop-target
+      // highlight. An arrow switched to no heads is a line from then on: ends already bound stay
+      // bound until moved, but a moved end only ever becomes a point.
+      const binds = !isLine(arrow);
+      const anchor = endAnchor(board.doc(), other, board.sizes);
       const toFlow = (ev: PointerEvent) =>
          rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
       const move = (ev: PointerEvent) => {
@@ -46,18 +62,25 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
                board.apply([{ op: "update", id, patch: { bend } }], { undoKey: key });
             return;
          }
-         board.ui.set({ hoverTarget: hitTest(board.doc(), p, exclude, board.sizes) });
-         board.apply([{ op: "connect", id, end: which, target: { x: p.x, y: p.y } }], {
+         const hit = binds ? hitTest(board.doc(), p, exclude, board.sizes) : null;
+         board.ui.set({ hoverTarget: hit });
+         // Shift: 15° steps relative to the other end (unless the end is about to bind).
+         const q = board.ui.get().shift && !hit ? snapAngle(anchor, p) : p;
+         board.apply([{ op: "connect", id, end: which, target: { x: q.x, y: q.y } }], {
             undoKey: key,
          });
       };
-      const up = (ev: PointerEvent) => {
+      const stop = () => {
          window.removeEventListener("pointermove", move);
          window.removeEventListener("pointerup", up);
+         window.removeEventListener("pointercancel", stop);
          board.ui.set({ hoverTarget: null });
+      };
+      const up = (ev: PointerEvent) => {
+         stop();
          swallowNextClick();
          if (which === "mid") return;
-         const hit = hitTest(board.doc(), toFlow(ev), exclude, board.sizes);
+         const hit = binds ? hitTest(board.doc(), toFlow(ev), exclude, board.sizes) : null;
          if (hit)
             board.apply([{ op: "connect", id, end: which, target: { element: hit } }], {
                undoKey: key,
@@ -65,40 +88,83 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      // A cancelled pointer (the system took it) ends the drag where it is, without binding.
+      window.addEventListener("pointercancel", stop);
+   };
+
+   // Drag on the line itself moves it with the rest of the selection (React Flow drags nodes only).
+   // Ends bound to an element stay bound; loose ends move. A press without a drag stays a click.
+   const dragBody = (e: ReactPointerEvent) => {
+      const ui = board.ui.get();
+      if (e.button !== 0 || ui.tool !== "select" || ui.space || ui.editing) return;
+      const sx = e.clientX;
+      const sy = e.clientY;
+      const start = rf.screenToFlowPosition({ x: sx, y: sy });
+      let key: string | null = null;
+      let ids: string[] = [];
+      const done = { x: 0, y: 0 };
+      const move = (ev: PointerEvent) => {
+         if (!key) {
+            if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < DRAG_MIN) return;
+            key = newGestureKey("move");
+            if (!board.ui.get().selection.includes(id)) board.select([id]);
+            ids = board.ui.get().selection.filter((s) => board.find(s));
+         }
+         const raw = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
+         const p = board.ui.get().shift ? lockAxis(start, raw) : raw;
+         const dx = Math.round(p.x - start.x) - done.x;
+         const dy = Math.round(p.y - start.y) - done.y;
+         if (!dx && !dy) return;
+         board.apply([{ op: "move", ids, dx, dy }], { undoKey: key });
+         done.x += dx;
+         done.y += dy;
+      };
+      const up = (ev: PointerEvent) => {
+         window.removeEventListener("pointermove", move);
+         window.removeEventListener("pointerup", up);
+         window.removeEventListener("pointercancel", up);
+         if (key && ev.type === "pointerup") swallowNextClick();
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
    };
 
    const handles = selected && single && !editing;
    const labelSize = Math.round(FONT[st.strokeWidth === "s" ? "s" : "m"] * 0.9);
    return (
       <>
-         <path
-            d={geo.path}
-            fill="none"
-            stroke="transparent"
-            strokeWidth={20}
-            className="react-flow__edge-interaction"
-         />
-         {selected && (
+         {/* The press can land on any of these paths (the visible stroke is on top of the wide hit path). */}
+         <g onPointerDown={dragBody} style={{ cursor: "move" }}>
             <path
                d={geo.path}
                fill="none"
-               stroke="var(--cv-sel)"
-               strokeWidth={sw + 4}
-               strokeOpacity={0.35}
-               strokeLinecap="round"
+               stroke="transparent"
+               strokeWidth={20}
+               className="react-flow__edge-interaction"
             />
-         )}
-         <path d={geo.path} fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" />
-         {geo.heads && (
-            <path
-               d={geo.heads}
-               fill="none"
-               stroke={color}
-               strokeWidth={sw}
-               strokeLinecap="round"
-               strokeLinejoin="round"
-            />
-         )}
+            {selected && (
+               <path
+                  d={geo.path}
+                  fill="none"
+                  stroke="var(--cv-sel)"
+                  strokeWidth={sw + 4}
+                  strokeOpacity={0.35}
+                  strokeLinecap="round"
+               />
+            )}
+            <path d={geo.path} fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" />
+            {geo.heads && (
+               <path
+                  d={geo.heads}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={sw}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+               />
+            )}
+         </g>
          <EdgeLabelRenderer>
             {(arrow.label || editing) && (
                <div

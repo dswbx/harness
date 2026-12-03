@@ -421,6 +421,15 @@ pub enum Command {
         dir: String,
         files: Vec<AttachmentInput>,
     },
+    /// Like `FrontendAddFiles` with path inputs, for files an Agent names: each `source` is an
+    /// absolute path or relative to the Workspace's primary folder, and its real path (links and
+    /// `..` resolved) must be inside the Workspace or the Session Directory (else `policy_denied`
+    /// naming both folders). Returns `AddedFiles`.
+    FrontendAddSourceFiles {
+        session_id: SessionId,
+        dir: String,
+        sources: Vec<String>,
+    },
     /// Opens a file a Frontend added (`path` relative to `frontend/`) in its default app: a regular
     /// file in a folder of `frontend/` (never a top-level file, never in `tools/` or `files/`).
     FrontendOpenFile {

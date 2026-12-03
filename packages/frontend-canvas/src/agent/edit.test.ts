@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { groupOps } from "../doc/groups";
+import { DEFAULT_STYLE } from "../doc/look";
+import { makeBrace, makeIcon } from "../doc/make";
 import { applyOps } from "../doc/ops";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import { editSchema } from "../tools";
@@ -308,5 +311,120 @@ describe("canvas_edit", () => {
       expect(
          editSchema.validate({ ops: [{ op: "update", id: "a", set: { color: "red" } }] }).valid,
       ).toBe(false);
+   });
+});
+
+describe("canvas_edit groups", () => {
+   const three: CanvasDoc = { version: 1, elements: [rect("a"), rect("b", 300), rect("c", 600)] };
+
+   it("group gives the same document as the user's action, and returns the Group id", () => {
+      const p = plan([{ op: "group", ids: ["a", "c"], ref: "g" }], three);
+      const gid = p.groups[0]!.id;
+      expect(p.groups[0]!.ref).toBe("g");
+      expect(JSON.parse(editAnswer(p))).toMatchObject({ groups: [gid], refs: { g: gid } });
+      const viaAgent = applyOps(three, p.ops).doc;
+      const viaUser = applyOps(three, groupOps(three, ["a", "c"], gid).ops).doc;
+      expect(viaAgent).toEqual(viaUser);
+      expect(viaAgent.elements.map((e) => e.id)).toEqual(["b", "a", "c"]);
+   });
+
+   it("ungroup by id or ref, in one call with group", () => {
+      const d = run(
+         [
+            { op: "group", ids: ["a", "b"], ref: "g" },
+            { op: "ungroup", group: "g" },
+         ],
+         three,
+      );
+      expect(d.elements.every((e) => !("groups" in e))).toBe(true);
+      const grouped = run([{ op: "group", ids: ["a", "b"] }], three);
+      const gid = (grouped.elements.find((e) => e.id === "a") as { groups: string[] }).groups[0]!;
+      const out = run([{ op: "ungroup", group: gid }], grouped);
+      expect(out.elements.every((e) => !("groups" in e))).toBe(true);
+   });
+
+   it("fails clearly: one id, unknown element, unknown group", () => {
+      expect(() => plan([{ op: "group", ids: ["a"] }], three)).toThrow(EditError);
+      expect(() => plan([{ op: "group", ids: ["a", "zz"] }], three)).toThrow(/no element zz/);
+      expect(() => plan([{ op: "ungroup", group: "nope" }], three)).toThrow(/no group nope/);
+   });
+});
+
+describe("brace and icon through canvas_edit", () => {
+   const icons = new Set(["database", "server", "circle-check"]);
+   const planWith = (ops: unknown[], d = doc) => planEdit(d, { ops }, "thread-1", 42, icons);
+   const made = (p: ReturnType<typeof planEdit>) =>
+      (p.ops[0] as { element: CanvasElement }).element as unknown as Record<string, unknown>;
+   const rest = (e: Record<string, unknown>) => ({ ...e, id: 0, createdAt: 0, createdBy: 0 });
+   const style = { color: DEFAULT_STYLE.color, strokeWidth: DEFAULT_STYLE.strokeWidth, size: "m" };
+
+   it("creates a brace equal to the user's (facing from the box unless given)", () => {
+      const box = { x: 10, y: 20, w: 28, h: 140 };
+      const user = makeBrace(box, DEFAULT_STYLE, { label: "Phase" });
+      const agent = made(
+         planWith([{ op: "create", type: "brace", ...box, label: "Phase", style }]),
+      );
+      expect(rest(agent)).toEqual(rest(user as never));
+      expect(agent).toMatchObject({ facing: "right", createdBy: "thread-1" });
+      expect(
+         made(planWith([{ op: "create", type: "brace", x: 0, y: 0, w: 200, h: 20 }])),
+      ).toMatchObject({ facing: "down", w: 200, h: 20 });
+      expect(
+         made(
+            planWith([
+               { op: "create", type: "brace", x: 0, y: 0, facing: "left", labelAt: "center" },
+            ]),
+         ),
+      ).toMatchObject({ facing: "left", labelAt: "center", w: 28, h: 140 });
+   });
+
+   it("creates an icon equal to the user's, square, default 48", () => {
+      const user = makeIcon("database", { x: 5, y: 6, size: 48 }, DEFAULT_STYLE, { label: "DB" });
+      const agent = made(
+         planWith([
+            { op: "create", type: "icon", x: 5, y: 6, name: "database", label: "DB", style },
+         ]),
+      );
+      expect(rest(agent)).toEqual(rest(user as never));
+      expect(
+         made(planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "server", w: 80 }])),
+      ).toMatchObject({ w: 80, h: 80 });
+      expect(
+         made(planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "server", h: 30 }])),
+      ).toMatchObject({ w: 30, h: 30 });
+   });
+
+   it("fails with a clear error for an unknown or missing icon name, or a non-square size", () => {
+      expect(() => planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "databse" }])).toThrow(
+         /^op 0 \(create\): unknown icon "databse": use a Lucide icon name in kebab-case/,
+      );
+      expect(() => planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "data" }])).toThrow(
+         /similar: database/,
+      );
+      expect(() => planWith([{ op: "create", type: "icon", x: 0, y: 0 }])).toThrow(/needs a name/);
+      expect(() =>
+         planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "server", w: 40, h: 50 }]),
+      ).toThrow(/icon is square/);
+      expect(() => planWith([{ op: "create", type: "brace", x: 0, y: 0, name: "server" }])).toThrow(
+         /name cannot be set on a brace/,
+      );
+   });
+
+   it("updates facing, labelAt, name and a square size", () => {
+      const d = run(
+         [
+            { op: "create", type: "brace", ref: "br", x: 0, y: 0 },
+            { op: "create", type: "icon", ref: "ic", x: 0, y: 100, name: "server" },
+            { op: "update", id: "br", set: { facing: "up", labelAt: "bottom", label: "x" } },
+            { op: "update", id: "ic", set: { name: "database", w: 64, labelAt: "right" } },
+         ],
+         doc,
+      );
+      const [br, ic] = d.elements.slice(2) as unknown as Record<string, unknown>[];
+      expect(br).toMatchObject({ facing: "up", labelAt: "bottom", label: "x" });
+      expect(ic).toMatchObject({ name: "database", w: 64, h: 64, labelAt: "right" });
+      expect(() => planWith([{ op: "update", id: "a", set: { name: "nope" } }])).toThrow(
+         /name cannot be set on a rect/,
+      );
    });
 });

@@ -52,11 +52,12 @@ export function linkSize(
    return preview.error || !(preview.imagePath || preview.image) ? LINK_CARD_PLAIN : LINK_CARD;
 }
 
-/** A new link element centered on `at`, made by the user; its preview is read after. */
+/** A new link element centered on `at`, made by the user (or `createdBy`); its preview is read after. */
 export function makeLink(
    url: string,
    at: { x: number; y: number },
    display: LinkDisplay = "card",
+   createdBy = "user",
 ): LinkElement {
    const { w, h } = linkSize(display);
    return {
@@ -68,7 +69,7 @@ export function makeLink(
       h,
       style: {},
       createdAt: Date.now(),
-      createdBy: "user",
+      createdBy,
       url,
       display,
    };

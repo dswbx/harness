@@ -97,10 +97,25 @@ describe("nearbyOf", () => {
       expect(nearbyOf(doc, { element: "gone" })).toEqual([]);
    });
 
-   it("uses measured sizes", () => {
+   it("uses a text's measured size", () => {
       const sizes = new Map([["lone", { w: 300, h: 50 }]]);
-      expect(nearbyOf(doc, { x: 800, y: 3025 })).toEqual([]);
-      expect(summary(nearbyOf(doc, { x: 800, y: 3025 }, sizes))).toEqual(["lone:nearby"]);
+      const tdoc: CanvasDoc = {
+         ...doc,
+         elements: doc.elements.map((e) =>
+            e.id === "lone"
+               ? ({
+                    ...(e as object),
+                    type: "text",
+                    text: "",
+                    fontSize: 16,
+                    weight: "normal",
+                    align: "start",
+                 } as CanvasElement)
+               : e,
+         ),
+      };
+      expect(nearbyOf(tdoc, { x: 800, y: 3025 })).toEqual([]);
+      expect(summary(nearbyOf(tdoc, { x: 800, y: 3025 }, sizes))).toEqual(["lone:nearby"]);
    });
 });
 

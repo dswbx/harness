@@ -154,6 +154,12 @@ const table: Record<Command["type"], () => Command> = {
       dir: "canvas/files",
       files: [{ type: "data", name: "a.png", mime: "image/png", data: "eA==" }],
    }),
+   FrontendAddSourceFiles: () => ({
+      type: "FrontendAddSourceFiles",
+      session_id: S,
+      dir: "canvas/files",
+      sources: ["docs/a.png"],
+   }),
    FrontendOpenFile: () => ({
       type: "FrontendOpenFile",
       session_id: S,

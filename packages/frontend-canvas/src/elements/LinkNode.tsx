@@ -8,7 +8,7 @@ import { useUi } from "../board/uiState";
 import { showsAsChip } from "../doc/link";
 import type { LinkElement } from "../doc/schema";
 import { LinkCard } from "./LinkCard";
-import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
+import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
 
 /** The preview image's copy in the Session as a data URL; null while it loads or when there is none. */
 function useStoredImage(board: Board, path: string | undefined): string | null {
@@ -41,6 +41,7 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    const el = data.el as LinkElement;
    const single = useUi(board.ui, (s) => s.selection.length === 1);
    const hover = useUi(board.ui, (s) => s.hoverTarget === id);
+   const shift = useShift(board);
    const loading = useUi(board.ui, (s) => s.fetching.includes(id));
    const stored = useStoredImage(board, el.preview?.imagePath);
    const missing = !el.preview;
@@ -51,11 +52,9 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    return (
       <div className={cn("group relative h-full w-full", hover && "cv-drop-target")}>
          <HiddenHandle />
-         <Tooltip content={el.url} side="bottom" className="max-w-sm [overflow-wrap:anywhere]">
-            <div className="h-full w-full">
-               <LinkCard el={el} image={stored ?? el.preview?.image} loading={loading || missing} />
-            </div>
-         </Tooltip>
+         <div className="h-full w-full">
+            <LinkCard el={el} image={stored ?? el.preview?.image} loading={loading || missing} />
+         </div>
          <Tooltip content="Open link">
             <button
                type="button"
@@ -76,6 +75,7 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
          </Tooltip>
          <NodeResizer
             isVisible={selected && single}
+            keepAspectRatio={shift}
             minWidth={chip ? 120 : 200}
             minHeight={chip ? 32 : 80}
             {...resizeGesture(board)}

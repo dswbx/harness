@@ -2,7 +2,7 @@ import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_STYLE } from "../doc/look";
-import { makeArrow, makeNote, makeShape } from "../doc/make";
+import { makeArrow, makeBrace, makeIcon, makeNote, makeShape } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { Board, measuredOps, newGestureKey } from "./board";
@@ -185,7 +185,7 @@ describe("Board", () => {
 
 describe("measuredOps", () => {
    it("updates only what differs from the document", () => {
-      const r = { ...makeShape("rect", box, DEFAULT_STYLE), id: "r" };
+      const r = { ...makeShape("text", box, DEFAULT_STYLE), id: "r", w: 100, h: 80 };
       const a = {
          ...makeArrow({ x: 0, y: 200 }, { x: 100, y: 200 }, DEFAULT_STYLE),
          id: "a",
@@ -203,5 +203,132 @@ describe("measuredOps", () => {
       expect(measuredOps(moved, new Map())).toEqual([
          { op: "update", id: "a", patch: { x: 0, y: 200, w: 100, h: 60 } },
       ]);
+   });
+
+   it("a non-text element is w×h: a size it once had is not written, a stale `measured` is healed", () => {
+      const r = { ...makeShape("rect", box, DEFAULT_STYLE), id: "r" };
+      const doc: CanvasDoc = { version: 1, elements: [r] };
+      // e.g. resized to 200, then undone: React Flow reported 200 once, the document is back.
+      expect(measuredOps(doc, new Map([["r", { w: 200, h: 200 }]]))).toEqual([]);
+      const stale: CanvasDoc = { version: 1, elements: [{ ...r, measured: { w: 200, h: 200 } }] };
+      expect(measuredOps(stale, new Map())).toEqual([
+         { op: "update", id: "r", patch: { measured: { w: r.w, h: r.h } } },
+      ]);
+   });
+});
+
+describe("Board groups", () => {
+   const shape = (x: number) => makeShape("rect", { x, y: 0, w: 100, h: 80 }, DEFAULT_STYLE);
+   const groupsOf = (id: string) =>
+      (store.getSnapshot().doc.elements.find((e) => e.id === id) as { groups?: string[] }).groups;
+   let a: CanvasElement;
+   let b: CanvasElement;
+   let c: CanvasElement;
+   beforeEach(() => {
+      [a, b, c] = [shape(0), shape(200), shape(400)] as [
+         CanvasElement,
+         CanvasElement,
+         CanvasElement,
+      ];
+      for (const e of [a, b, c]) add(e);
+   });
+
+   it("⌘G groups the selection in one undo step; a click then selects the whole Group", () => {
+      board.select([a.id, b.id]);
+      expect(board.canGroup()).toBe(true);
+      board.groupSelection();
+      expect(groupsOf(a.id)).toHaveLength(1);
+      expect(groupsOf(a.id)).toEqual(groupsOf(b.id));
+      expect(groupsOf(c.id)).toBeUndefined();
+      board.select([c.id]);
+      board.select([a.id]);
+      expect(board.ui.get().selection).toEqual([a.id, b.id]);
+      board.undo();
+      expect(groupsOf(a.id)).toBeUndefined();
+      expect(groupsOf(b.id)).toBeUndefined();
+   });
+
+   it("double-click drills in one level, then reaches the element; elsewhere resets", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, b.id, c.id]);
+      board.groupSelection();
+      board.select([a.id]);
+      expect(board.ui.get().selection).toHaveLength(3);
+      // Outer drilled: the inner Group.
+      expect(board.drillIn(a.id)).toBe(true);
+      expect(board.ui.get().selection).toEqual([a.id, b.id]);
+      // Inner drilled: the element itself.
+      expect(board.drillIn(a.id)).toBe(true);
+      expect(board.ui.get().selection).toEqual([a.id]);
+      // Now it is alone: the next double-click edits as before.
+      expect(board.drillIn(a.id)).toBe(false);
+      // A click on a member keeps the drill, one outside resets it.
+      board.select([b.id]);
+      expect(board.ui.get().selection).toEqual([b.id]);
+      expect(board.ui.get().drill).not.toBeNull();
+      board.select([]);
+      expect(board.ui.get().drill).toBeNull();
+      board.select([b.id]);
+      expect(board.ui.get().selection).toHaveLength(3);
+   });
+
+   it("⌘⇧G dissolves the shared outermost Group only; delete removes the whole Group", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, b.id, c.id]);
+      board.groupSelection();
+      board.select([a.id]);
+      board.ungroupSelection();
+      expect(groupsOf(a.id)).toHaveLength(1);
+      expect(groupsOf(c.id)).toBeUndefined();
+      board.select([b.id]);
+      board.deleteSelection();
+      expect(els().map((e) => e.id)).toEqual([c.id]);
+   });
+
+   it("a shift-click on a member deselects its whole Group", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, c.id]);
+      expect(board.ui.get().selection).toEqual([a.id, b.id, c.id]);
+      expect(board.expand([b.id])).toEqual([b.id, a.id]);
+   });
+
+   it("setFields changes only the selected elements of the given types", () => {
+      const brace = makeBrace({ x: 0, y: 0, w: 28, h: 140 }, DEFAULT_STYLE);
+      const icon = makeIcon("server", { x: 100, y: 0, size: 48 }, DEFAULT_STYLE);
+      const rect = makeShape("rect", box, DEFAULT_STYLE);
+      for (const el of [brace, icon, rect]) add(el);
+      board.select([brace.id, icon.id, rect.id]);
+      board.setFields(["brace"], { facing: "left" });
+      board.setFields(["brace", "icon"], { labelAt: "center" });
+      board.setFields(["icon"], { name: "database" });
+      const by = (id: string) => els().find((e) => e.id === id) as Record<string, unknown>;
+      expect(by(brace.id)).toMatchObject({ facing: "left", labelAt: "center" });
+      expect(by(icon.id)).toMatchObject({ name: "database", labelAt: "center" });
+      expect(by(rect.id)).not.toHaveProperty("labelAt");
+      // Style (color, stroke, label size) reaches braces and icons too.
+      board.applyStyle({ color: "red", strokeWidth: "l" });
+      expect(by(brace.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
+      expect(by(icon.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
+   });
+
+   it("picking an icon places it centered on the given point, selected, picker closed", () => {
+      board.ui.set({ iconPicker: true });
+      board.pickIcon("server", { x: 200, y: 100 });
+      const icon = els().find((e) => e.type === "icon");
+      expect(icon).toMatchObject({ name: "server", x: 176, y: 76, w: 48, h: 48 });
+      expect(board.ui.get()).toMatchObject({ tool: "select", iconPicker: false });
+      expect(board.ui.get().selection).toEqual([icon!.id]);
+   });
+
+   it("a brace and an icon can be edited (label)", () => {
+      const icon = makeIcon("server", { x: 0, y: 0, size: 48 }, DEFAULT_STYLE);
+      add(icon);
+      board.startEditing(icon.id);
+      expect(board.ui.get().editing?.id).toBe(icon.id);
+      board.setText(icon.id, "label", "API");
+      expect(els().find((e) => e.id === icon.id)).toMatchObject({ label: "API" });
    });
 });

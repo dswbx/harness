@@ -134,10 +134,20 @@ describe("notes in the Finder", () => {
 });
 
 describe("finderBox", () => {
-   it("is the element's box, measured sizes first", () => {
+   it("is the element's box, a text's measured size first", () => {
       expect(finderBox(doc, doc.elements[0]!)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
       const sizes = new Map([["r1", { w: 120, h: 60 }]]);
-      expect(finderBox(doc, doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 120, h: 60 });
+      expect(finderBox(doc, doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
+      const e = doc.elements[0]!;
+      const t = {
+         ...(e as object),
+         type: "text",
+         text: "",
+         fontSize: 16,
+         weight: "normal",
+         align: "start",
+      } as CanvasElement;
+      expect(finderBox(doc, t, sizes)).toEqual({ x: 0, y: 0, w: 120, h: 60 });
    });
 
    it("for a pin: what it is pinned to, else the pin itself", () => {

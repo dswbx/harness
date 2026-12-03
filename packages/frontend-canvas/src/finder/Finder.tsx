@@ -12,6 +12,7 @@ import {
 import { useReactFlow, useViewportStore } from "@xyflow/react";
 import {
    ArrowUpRight,
+   Braces,
    Circle,
    File,
    FileCode,
@@ -20,6 +21,7 @@ import {
    Link2,
    MessageCircle,
    Search,
+   Shapes,
    Square,
    SquareTerminal,
    Type,
@@ -63,6 +65,8 @@ const ICON: Record<CanvasElement["type"], typeof Square> = {
    image: Image,
    file: File,
    link: Link2,
+   brace: Braces,
+   icon: Shapes,
    pin: MessageCircle,
 };
 

@@ -21,7 +21,14 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    html: "html",
    terminal: "terminal",
    link: "link",
+   brace: "brace",
+   icon: "icon",
 };
+
+// KEEP_HANDLES: a node object without `measured` makes React Flow drop its handle bounds until it
+// measures the node again, and every edge at it renders nothing for a frame: the edge's DOM is made
+// anew, so a double-click on it is lost and its label editor restarts on each key. Nodes of a known
+// size say so, so React Flow keeps the bounds it has.
 
 const POINT_SEP = "::";
 export const pointId = (arrowId: string, end: "from" | "to") => `${arrowId}${POINT_SEP}${end}`;
@@ -80,6 +87,8 @@ export function createFlowMapper() {
                      origin: [0.5, 0.5],
                      width: 2,
                      height: 2,
+                     // See KEEP_HANDLES below.
+                     measured: { width: 2, height: 2 },
                      className: "cv-point",
                      selected,
                      zIndex: z,
@@ -117,7 +126,7 @@ export function createFlowMapper() {
                   ? el.w > 0
                      ? { width: el.w }
                      : {}
-                  : { width: el.w, height: el.h }),
+                  : { width: el.w, height: el.h, measured: { width: el.w, height: el.h } }),
                selected,
                draggable: !editing,
                zIndex: z,

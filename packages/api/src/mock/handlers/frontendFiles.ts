@@ -149,6 +149,27 @@ const addFiles: Handler<"FrontendAddFiles"> = async (mock, cmd) => {
    return { type: "AddedFiles", files };
 };
 
+/** The mock has no disk: a source is checked as text (no `..`, absolute paths only below the Session's folder) and copied as a path input. */
+const addSourceFiles: Handler<"FrontendAddSourceFiles"> = async (mock, cmd) => {
+   const workspace = mock.session(cmd.session_id).folder.replace(/\/+$/, "");
+   if (cmd.sources.length === 0) throw new CommandError("invalid", "no files");
+   for (const s of cmd.sources) {
+      const outside =
+         s.split("/").includes("..") || (s.startsWith("/") && !s.startsWith(`${workspace}/`));
+      if (outside)
+         throw new CommandError(
+            "policy_denied",
+            `${s} is outside the allowed folders: the Workspace (${workspace}) or the Session Directory`,
+         );
+   }
+   return addFiles(mock, {
+      type: "FrontendAddFiles",
+      session_id: cmd.session_id,
+      dir: cmd.dir,
+      files: cmd.sources.map((path) => ({ type: "path" as const, path })),
+   });
+};
+
 export const frontendFilesHandlers = {
    EditPanel: (mock, cmd) => {
       mock.session(cmd.session_id);
@@ -260,6 +281,7 @@ export const frontendFilesHandlers = {
       return { type: "FileHash", hash: mockHash(cmd.content) };
    },
    FrontendAddFiles: addFiles,
+   FrontendAddSourceFiles: addSourceFiles,
    // Made-up pages: a URL with "fail" in it cannot be read, one with "plain" has no image.
    FrontendLinkPreview: async (mock, cmd) => {
       mock.session(cmd.session_id);

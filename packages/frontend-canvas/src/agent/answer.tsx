@@ -1,6 +1,7 @@
-import type { FrontendAnswer, FrontendRequest } from "@harness/api";
+import { type AddedFile, errText, type FrontendAnswer, type FrontendRequest } from "@harness/api";
 import { dataUrl, type Shoot } from "@harness/frontend-kit/artifacts";
 import type { CanvasDoc } from "../doc/schema";
+import { iconNameSet } from "../elements/iconLib";
 import type { CanvasStore } from "../store";
 import {
    type Area,
@@ -14,7 +15,7 @@ import {
    viewSchema,
 } from "../tools";
 import { boundsOf, touches, VIEW_MAX_EDGE, viewArea, viewZoom } from "./area";
-import { EditError, editAnswer, planEdit } from "./edit";
+import { EditError, editAnswer, planEdit, sourceOps } from "./edit";
 import { canvasGet } from "./get";
 import { StaticBoard } from "./StaticBoard";
 
@@ -49,6 +50,12 @@ function checked<T>(schema: Schema, input: unknown, tool: string): T {
 }
 
 const reply = (text: string): FrontendAnswer => ({ text, image: null, error: null });
+
+/** Whether an op names an icon (`create`'s `name`, or `update`'s `set.name`). */
+const namesIcon = (o: unknown) => {
+   const op = o as { name?: unknown; set?: { name?: unknown } } | null;
+   return typeof op?.name === "string" || typeof op?.set?.name === "string";
+};
 
 /**
  * Answers one canvas tool call through the Session's store, with or without the View on screen.
@@ -86,13 +93,44 @@ export async function answerCanvas(
             throw new EditError(
                "invalid input for canvas_edit: ops must be a list of at least one op",
             );
-         const plan = planEdit(doc, { ops }, request.thread_id);
+         // Checked before any file is copied: invalid input copies nothing.
          checked(editSchema, request.input, request.tool);
+         // Icon names are checked against Lucide's list, loaded only when an op names an icon.
+         const names = ops.some(namesIcon) ? await iconNameSet() : undefined;
+         // Files named by path are copied first (the core checks they are in the Workspace or the
+         // Session Directory), but only once everything else in the call checks out.
+         const sources = sourceOps(ops);
+         let added = new Map<number, AddedFile>();
+         if (sources.length) {
+            planEdit(doc, { ops }, request.thread_id, undefined, names, "dry");
+            let copies: AddedFile[];
+            try {
+               copies = await store.addSources(sources.map((s) => s.source));
+            } catch (e) {
+               throw new EditError(`canvas_edit: ${errText(e)}. Nothing was changed.`);
+            }
+            added = new Map(sources.map((s, k) => [s.index, copies[k]!]));
+         }
+         // The board may have changed during the awaits above (the user's edits): plan on the
+         // current one. Files copied before a failure here stay in the Session's files folder (the
+         // API has no delete; they are small, named uniquely, and never shown).
+         const plan = planEdit(
+            store.getSnapshot().doc,
+            { ops },
+            request.thread_id,
+            undefined,
+            names,
+            added,
+         );
          // New files first: when one cannot be made, the board does not change.
          for (const f of plan.files) await store.notes.create(f.content, f.path);
          for (const f of plan.writes) await store.notes.replace(f.path, f.content);
          store.apply(plan.ops, { origin: request.thread_id, turn: request.turn_id });
          await store.flush();
+         // Links read their page like a pasted one, with the board on screen or not.
+         for (const o of plan.ops)
+            if (o.op === "create" && o.element.type === "link")
+               void store.readLinkPreview(o.element.id);
          return reply(editAnswer(plan, (p) => store.notes.get(p).abs));
       }
       case CANVAS_VIEW: {

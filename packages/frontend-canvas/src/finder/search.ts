@@ -26,6 +26,8 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    image: "Image",
    file: "File",
    link: "Link",
+   brace: "Brace",
+   icon: "Icon",
    pin: "Side chat",
 };
 
@@ -42,8 +44,11 @@ function searchText(el: CanvasElement, noteText?: NoteText): string {
    switch (el.type) {
       case "rect":
       case "ellipse":
+      case "brace":
       case "arrow":
          return el.label;
+      case "icon":
+         return `${el.name} ${el.label}`.trim();
       case "text":
          return el.text;
       case "pin":
