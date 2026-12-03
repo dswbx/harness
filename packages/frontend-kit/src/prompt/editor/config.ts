@@ -23,6 +23,15 @@ const theme: InitialConfigType["theme"] = {
    codeHighlight: new Proxy<Record<string, string>>({}, { get: (_, type) => type }),
    link: "text-primary underline underline-offset-2",
    quote: "my-1 border-l-2 pl-3 text-muted-foreground",
+   // Notes only (`headings`): sizes and weights as the rendered Markdown (typeset.css).
+   heading: {
+      h1: "mt-3 mb-1 text-[1.75em] leading-[1.3] font-semibold first:mt-0",
+      h2: "mt-3 mb-1 text-[1.25em] leading-[1.4] font-semibold first:mt-0",
+      h3: "mt-2 mb-1 text-[1.125em] leading-[1.45] font-semibold first:mt-0",
+      h4: "mt-2 mb-1 font-semibold first:mt-0",
+      h5: "mt-2 mb-1 text-[0.875em] font-medium text-muted-foreground first:mt-0",
+      h6: "mt-2 mb-1 text-[0.8125em] font-medium uppercase tracking-[0.08em] text-muted-foreground first:mt-0",
+   },
 };
 
 export const config: InitialConfigType = {

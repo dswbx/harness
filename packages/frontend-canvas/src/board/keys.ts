@@ -52,6 +52,11 @@ export function isTyping(target: EventTarget | null): boolean {
    );
 }
 
+/** Whether the page has selected text (e.g. in the chat): then Copy copies that text, not board elements. */
+export function hasTextSelection(sel: Pick<Selection, "isCollapsed" | "toString"> | null): boolean {
+   return !!sel && !sel.isCollapsed && sel.toString().trim() !== "";
+}
+
 type KeyLike = Pick<
    KeyboardEvent,
    "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "target"

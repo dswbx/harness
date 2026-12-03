@@ -1,7 +1,7 @@
 import { baseName } from "@harness/api";
 import { Markdown } from "@harness/frontend-kit/markdown";
 import { MarkdownEditor } from "@harness/frontend-kit/prompt";
-import { cn, ScrollArea } from "@harness/ui";
+import { cn, ScrollArea, Tooltip } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useBoard } from "../board/board";
@@ -48,7 +48,7 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
    return (
       <div
          className={cn(
-            "flex h-full w-full flex-col rounded-2xl border bg-card px-3 pt-3 pb-2 transition-colors",
+            "flex h-full w-full flex-col rounded-2xl border bg-card p-3 transition-colors",
             editing ? "border-ring/60 shadow-overlay" : "shadow-sm dark:border-card",
             hover && "cv-drop-target",
          )}
@@ -72,9 +72,11 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
                   </div>
                </ScrollArea>
             ) : (
-               <div className="h-full overflow-hidden px-1">
+               // Above the cover but without the pointer, except web links (`_blank`: they open outside the app; others
+               // would navigate the app away). The rest of the note still drags and selects through the cover.
+               <div className="pointer-events-none relative z-10 h-full overflow-hidden px-1 [&_a[target=_blank]]:pointer-events-auto [&_a]:[-webkit-user-drag:none]">
                   {note.status === "ready" && !empty && (
-                     <Markdown html className="text-sm">
+                     <Markdown html breaks className="text-sm">
                         {note.content}
                      </Markdown>
                   )}
@@ -91,25 +93,34 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
                </div>
             )}
             {/* Outside interact mode this layer takes the pointer: the board drags, selects and pans. */}
-            {!editing && <div className="absolute inset-0" />}
-         </div>
-         <div className="flex items-center gap-1 pt-1 text-xs text-muted-foreground">
-            <span className="truncate px-1" title={el.path}>
-               {baseName(el.path)}
-            </span>
-            {note.conflict && editing && (
-               <span className="truncate text-amber-600 dark:text-amber-400">
-                  · changed elsewhere, reloaded
-               </span>
+            {!editing && (
+               <Tooltip
+                  content={
+                     <>
+                        {baseName(el.path)}
+                        <span className="text-muted-foreground"> · double-click to edit</span>
+                     </>
+                  }
+               >
+                  <div className="absolute inset-0" />
+               </Tooltip>
             )}
-            {note.error && note.status === "ready" && (
-               <span className="truncate text-destructive" title={note.error}>
-                  · not saved
-               </span>
-            )}
-            <span className="flex-1" />
-            {!editing && <span className="shrink-0 opacity-60">double-click to edit</span>}
          </div>
+         {/* Only problems show under the text; the file name is in the tooltip. */}
+         {((note.conflict && editing) || (note.error && note.status === "ready")) && (
+            <div className="flex items-center gap-1 pt-1 text-xs">
+               {note.conflict && editing && (
+                  <span className="truncate px-1 text-amber-600 dark:text-amber-400">
+                     Changed elsewhere, reloaded
+                  </span>
+               )}
+               {note.error && note.status === "ready" && (
+                  <Tooltip content={note.error}>
+                     <span className="truncate px-1 text-destructive">Not saved</span>
+                  </Tooltip>
+               )}
+            </div>
+         )}
          <NodeResizer
             isVisible={selected && single && !editing}
             minWidth={160}
