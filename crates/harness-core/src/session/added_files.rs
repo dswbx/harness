@@ -172,6 +172,11 @@ fn check(input: AttachmentInput, allowed: Option<&Allowed>) -> anyhow::Result<Pe
             (name, mime, bytes.len() as u64, Source::Bytes(bytes))
         }
         AttachmentInput::Path { path } => {
+            // Opening a FIFO or device would block: refuse non-files before opening (checked again
+            // on the open handle below).
+            if std::fs::metadata(&path).is_ok_and(|m| !m.is_file()) {
+                return Err(crate::error::invalid(format!("{path} is not a file")));
+            }
             let file = std::fs::File::open(&path).map_err(|e| {
                 let hint = allowed.map(|a| format!("; a source must be a file in {}", a.describe())).unwrap_or_default();
                 crate::error::invalid(format!("{path}: {e}{hint}"))
