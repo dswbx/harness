@@ -12,7 +12,11 @@ const PAGES = 4;
 const CLIP = 600;
 
 /** The log around `seq`, read page by page (ADR 0029). */
-async function readAround(client: HarnessClient, sessionId: string, seq: number): Promise<Event[]> {
+export async function readAround(
+   client: HarnessClient,
+   sessionId: string,
+   seq: number,
+): Promise<Event[]> {
    const api = client.sessionApi(sessionId);
    const to = seq + SPAN;
    let from = Math.max(0, seq - SPAN);
@@ -25,6 +29,64 @@ async function readAround(client: HarnessClient, sessionId: string, seq: number)
       from = last.seq + 1;
    }
    return out;
+}
+
+/**
+ * The newest Events of a Session's log and its Main Thread id. A probe past the end gives the next `seq`;
+ * the first Events hold the Main Thread's `ThreadStarted`.
+ */
+export async function readLatest(
+   client: HarnessClient,
+   sessionId: string,
+): Promise<{ events: Event[]; mainThread: string | null }> {
+   const api = client.sessionApi(sessionId);
+   const [{ end }, head] = await Promise.all([
+      api.readLogPage(Number.MAX_SAFE_INTEGER),
+      api.readLogPage(0, 32),
+   ]);
+   const started = head.events.find((e) => e.kind.type === "ThreadStarted" && e.kind.main);
+   const events = end > 0 ? await readAround(client, sessionId, Math.max(0, end - SPAN)) : [];
+   const lastTurn = [...events].reverse().find((e) => e.kind.type === "TurnStarted");
+   return { events, mainThread: started?.thread_id ?? lastTurn?.thread_id ?? null };
+}
+
+/** Turns as message cards; the message keyed by `hitSeq` is outlined and gets `hitRef`. */
+export function TurnList({
+   turns,
+   query,
+   hitSeq,
+   hitRef,
+}: {
+   turns: PreviewTurn[];
+   query: string;
+   hitSeq?: number | null;
+   hitRef?: React.Ref<HTMLDivElement>;
+}) {
+   return turns.map((t) => (
+      <div key={t.seq} className="flex flex-col gap-2 border-b pb-3 last:border-b-0">
+         {t.messages.map((m) => {
+            const isHit = m.seq === hitSeq;
+            const text = !isHit && m.text.length > CLIP ? `${m.text.slice(0, CLIP)}…` : m.text;
+            return (
+               <div
+                  key={m.seq}
+                  ref={isHit ? hitRef : undefined}
+                  data-hit={isHit || undefined}
+                  className={cn(
+                     "whitespace-pre-wrap break-words rounded-md p-2.5 text-sm leading-relaxed",
+                     m.role === "user" ? "bg-muted" : "bg-background",
+                     isHit && "ring-2 ring-sky-500/70",
+                  )}
+               >
+                  <div className="mb-1 text-[11px] font-medium text-muted-foreground">
+                     {m.role === "user" ? "You" : "Agent"}
+                  </div>
+                  <Highlighted text={text} ranges={termRanges(text, query)} />
+               </div>
+            );
+         })}
+      </div>
+   ));
 }
 
 type State = { turns: PreviewTurn[] } | { error: string } | null;
@@ -73,32 +135,7 @@ export function MessagePreview({
                <Highlighted text={hit.snippet} ranges={hit.snippetRanges} />
             </p>
          )}
-         {turns?.map((t) => (
-            <div key={t.seq} className="flex flex-col gap-2 border-b pb-3 last:border-b-0">
-               {t.messages.map((m) => {
-                  const isHit = m.seq === seq;
-                  const text =
-                     !isHit && m.text.length > CLIP ? `${m.text.slice(0, CLIP)}…` : m.text;
-                  return (
-                     <div
-                        key={m.seq}
-                        ref={isHit ? target : undefined}
-                        data-hit={isHit || undefined}
-                        className={cn(
-                           "whitespace-pre-wrap break-words rounded-md p-2.5 text-sm leading-relaxed",
-                           m.role === "user" ? "bg-muted" : "bg-background",
-                           isHit && "ring-2 ring-sky-500/70",
-                        )}
-                     >
-                        <div className="mb-1 text-[11px] font-medium text-muted-foreground">
-                           {m.role === "user" ? "You" : "Agent"}
-                        </div>
-                        <Highlighted text={text} ranges={termRanges(text, query)} />
-                     </div>
-                  );
-               })}
-            </div>
-         ))}
+         {turns && <TurnList turns={turns} query={query} hitSeq={seq} hitRef={target} />}
       </div>
    );
 }
