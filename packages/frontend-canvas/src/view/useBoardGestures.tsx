@@ -153,8 +153,12 @@ export function useBoardGestures(
 
    const onPointerDownCapture = (e: ReactPointerEvent) => {
       // Keys go to the board once the user works in it.
+      // Not for a press in a portal (a popover of the toolbar or style panel): React bubbles it here,
+      // and taking the focus would close the popover before its click lands.
       const root = wrap.current;
-      if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
+      const inRoot = e.target instanceof Node && !!root?.contains(e.target);
+      if (root && inRoot && !root.contains(document.activeElement))
+         root.focus({ preventScroll: true });
       if (!GESTURE_TOOLS.has(tool) || e.button !== 0 || space || !inBoard(e.target)) return;
       e.nativeEvent.stopPropagation();
       e.preventDefault();
