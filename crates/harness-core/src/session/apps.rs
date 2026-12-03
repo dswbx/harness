@@ -1,4 +1,4 @@
-//! A Session's App definitions (ADR 0033): logged as `AppDefined` / `AppRemoved`, folded by the log.
+//! A Session's App definitions (ADR 0035): logged as `AppDefined` / `AppRemoved`, folded by the log.
 
 use std::path::{Component, Path, PathBuf};
 

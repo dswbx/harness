@@ -242,7 +242,7 @@ export interface SessionApi {
    terminalAck(terminalId: number, bytes: number): Promise<void>;
    /** Ends the shell; the tab stays and the next attach starts a new one. */
    terminalKill(terminalId: number): Promise<void>;
-   /** The Session's Apps (ADR 0033) with their state; definitions come from `AppDefined` Events. */
+   /** The Session's Apps (ADR 0035) with their state; definitions come from `AppDefined` Events. */
    listApps(): Promise<AppInfo[]>;
    /** Starts an App (a port-only App checks its port). Returns at once; the state follows on `appsChanged`. */
    appStart(appId: string): Promise<void>;

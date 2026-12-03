@@ -261,7 +261,7 @@ export function seedSessions(mock: MockTransport): void {
    });
 }
 
-/** Apps (ADR 0033) the Agent defined earlier: one with a command, one that crashes, one port-only. */
+/** Apps (ADR 0035) the Agent defined earlier: one with a command, one that crashes, one port-only. */
 function seedApps(mock: MockTransport): void {
    const define = (id: string, name: string, command: string | null, port: number | null) =>
       mock.emit(

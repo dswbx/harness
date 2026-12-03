@@ -1,4 +1,4 @@
-//! Apps (ADR 0033) against the scripted `fake-app` server: start, ready, stop, the proxy, the
+//! Apps (ADR 0035) against the scripted `fake-app` server: start, ready, stop, the proxy, the
 //! supervisor and the Session and Harness lifecycle.
 #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
 

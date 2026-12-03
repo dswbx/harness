@@ -24,7 +24,7 @@ pub struct Context<'a> {
     pub folder: &'a Path,
     /// The Session's `panels/` folder (ADR 0023), where the Agent may write without asking.
     pub panels: Option<&'a Path>,
-    /// The Session's `apps/` folder (ADR 0033), where the Agent builds Apps without asking.
+    /// The Session's `apps/` folder (ADR 0035), where the Agent builds Apps without asking.
     pub apps: Option<&'a Path>,
     /// Folders of the Shared Artifacts attached to the Session (ADR 0024): writable without asking,
     /// except their `meta.json`.
@@ -249,7 +249,7 @@ fn pattern_matches(pattern: &str, folder: &Folder, facts: &ToolFacts, forms: &[F
 }
 
 /// Built-in defaults: reading inside the Workspace, committing, Frontend Tools and Session State
-/// changes are allowed, and so are edits of files inside the Session's `panels/` folder (ADR 0023) or `apps/` folder (ADR 0033)
+/// changes are allowed, and so are edits of files inside the Session's `panels/` folder (ADR 0023) or `apps/` folder (ADR 0035)
 /// or inside the folder of an attached Shared Artifact, but not its `meta.json` (ADR 0024); paths
 /// are resolved (symlinks followed, `..` refused), and a read counts as inside the Workspace by
 /// its resolved location (a recursive tool is judged by the root it names, not by what it finds below). A read or search that names no path asks. Everything else (edits,

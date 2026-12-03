@@ -1,5 +1,5 @@
 //! `harness app-run --parent <pid> -- <program> [args...]`: runs an App's command and ends its
-//! process group when the Harness dies, even by SIGKILL (ADR 0033).
+//! process group when the Harness dies, even by SIGKILL (ADR 0035).
 //!
 //! It leads its own process group; the App runs in it too. SIGTERM to the group (the Harness
 //! stopping the App) reaches the App; this process blocks it, waits for the App and exits with

@@ -1,4 +1,4 @@
-// Added by the Harness proxy to an App's HTML pages (ADR 0033). It sends the page's console
+// Added by the Harness proxy to an App's HTML pages (ADR 0035). It sends the page's console
 // lines and errors to the App's log, and tells the panel which page shows.
 (() => {
    if (window.__harnessBridge) return;

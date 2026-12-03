@@ -1,7 +1,7 @@
 //! Outside links open in the default browser, never in a Harness webview. A plain `<a href>` in a
 //! chat (or any page) would otherwise replace the main window or the Quick overlay with that page.
 //! This guards every webview (main, overlay, popped-out windows, agent HTML frames). On macOS it also
-//! sees frame loads, so an App's proxy (`http://localhost:<proxy port>`, ADR 0033) stays in its frame.
+//! sees frame loads, so an App's proxy (`http://localhost:<proxy port>`, ADR 0035) stays in its frame.
 
 use std::sync::Arc;
 

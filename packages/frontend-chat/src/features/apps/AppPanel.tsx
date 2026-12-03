@@ -100,7 +100,7 @@ function Center({ children }: { children: ReactNode }) {
 }
 
 /**
- * An App's panel (ADR 0033): a header with its state and menu, a body by its state, and a footer with
+ * An App's panel (ADR 0035): a header with its state and menu, a body by its state, and a footer with
  * the Console toggle, the port and Restart, Reload and Stop. The body:
  * a Start button while stopped, a spinner while starting, its page (through the Harness proxy) while
  * running, the reason and last log lines when it ended. The console drawer sits above the footer.

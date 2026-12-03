@@ -1,4 +1,4 @@
-//! Commands: Apps (ADR 0033). The Harness MCP's app tools use the same methods.
+//! Commands: Apps (ADR 0035). The Harness MCP's app tools use the same methods.
 
 use std::sync::Arc;
 

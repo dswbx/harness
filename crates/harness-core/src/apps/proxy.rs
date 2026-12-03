@@ -1,4 +1,4 @@
-//! The reverse proxy in front of a running App (ADR 0033): `http://localhost:<proxy_port>/` shows
+//! The reverse proxy in front of a running App (ADR 0035): `http://localhost:<proxy_port>/` shows
 //! the App in a panel frame. It forwards requests as they are, adds the bridge script to HTML pages,
 //! drops what forbids framing (`X-Frame-Options`, CSP `frame-ancestors`), tunnels upgrades (the dev
 //! server's HMR WebSocket) and takes the page's console lines at `/__harness/console`.

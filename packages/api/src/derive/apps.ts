@@ -1,7 +1,7 @@
 import type { AppDef, Event } from "../generated";
 
 /**
- * A Session's App (ADR 0033), folded from its `AppDefined` and `AppRemoved` Events. `created`: when the
+ * A Session's App (ADR 0035), folded from its `AppDefined` and `AppRemoved` Events. `created`: when the
  * newest `AppDefined` with `created` set was logged (0: none), so a View can open the panel of an App
  * the Agent made while it was open.
  */

@@ -449,7 +449,7 @@ pub enum Command {
         session_id: SessionId,
         terminal_id: u32,
     },
-    /// The Session's Apps with their state (ADR 0033); definitions come from `AppDefined` Events.
+    /// The Session's Apps with their state (ADR 0035); definitions come from `AppDefined` Events.
     ListApps {
         session_id: SessionId,
     },

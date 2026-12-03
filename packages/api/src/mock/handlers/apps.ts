@@ -4,7 +4,7 @@ import type { AppDef, AppInfo, AppLogLine, AppLogSource } from "../../generated"
 import type { MockTransport } from "../mock";
 import type { Handlers } from "./types";
 
-// The core's Apps (`apps/`, ADR 0033), pretended: nothing runs. A started App is "starting" for a
+// The core's Apps (`apps/`, ADR 0035), pretended: nothing runs. A started App is "starting" for a
 // second, then "running" at a made-up page served by the mock app (`app/public/mock/app-todo.html`).
 // A command with "exit" in it ends with code 1; a port-only App finds nothing on its port.
 

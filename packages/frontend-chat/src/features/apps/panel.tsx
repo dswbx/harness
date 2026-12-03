@@ -16,7 +16,7 @@ export type AppsModel = {
 const NONE: ReadonlyMap<string, AppInfo> = new Map();
 
 /**
- * One panel per App of the Session (`app:<id>`, ADR 0033), from the `AppDefined` Events. Its icon's dot
+ * One panel per App of the Session (`app:<id>`, ADR 0035), from the `AppDefined` Events. Its icon's dot
  * shows the App's state. An App the Agent creates while the Session is open shows at once, once. A
  * click on a link to a running App opens its panel (`useAppLinks`; the model runs once per View).
  */

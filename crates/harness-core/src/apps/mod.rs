@@ -1,4 +1,4 @@
-//! Apps (ADR 0033): processes the Harness runs for a Session, each bound to a port and shown
+//! Apps (ADR 0035): processes the Harness runs for a Session, each bound to a port and shown
 //! through a reverse proxy. Definitions are Session Log Events (`AppDefined`); what runs is kept
 //! here, in memory, keyed by Session and App id, like Terminals. Nothing survives the Harness:
 //! `stop_everything` ends every App at quit, the supervisor (`app-run`) when the Harness dies,

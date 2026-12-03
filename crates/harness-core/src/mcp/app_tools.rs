@@ -1,4 +1,4 @@
-//! The App Primitives (ADR 0033): `app_create`, `app_start`, `app_restart`, `app_stop`,
+//! The App Primitives (ADR 0035): `app_create`, `app_start`, `app_restart`, `app_stop`,
 //! `app_remove`, `app_list`, `app_logs`. Creating and starting run a command, so they follow the
 //! permission mode (kind `execute`); the others only touch the Session's own Apps.
 

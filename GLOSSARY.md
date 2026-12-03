@@ -133,11 +133,11 @@ Panels the Agent creates at runtime (the `render_ui` items placed left or right)
 _Avoid_: dynamic panel, panel group
 
 **Web panel**:
-A Panel that shows a web page in a frame (`WebSurface`). An App panel is a Web panel bound to an App; a browser tab (later) will be one bound to any URL (ADR 0033).
+A Panel that shows a web page in a frame (`WebSurface`). An App panel is a Web panel bound to an App; a browser tab (later) will be one bound to any URL (ADR 0035).
 _Avoid_: browser panel, iframe panel
 
 **App panel**:
-The Panel of one App (`app:<id>`, a Panel family): it shows the App's page through the Harness proxy while it runs, a Start button while it is stopped, and its logs in a drawer (ADR 0033).
+The Panel of one App (`app:<id>`, a Panel family): it shows the App's page through the Harness proxy while it runs, a Start button while it is stopped, and its logs in a drawer (ADR 0035).
 _Avoid_: preview panel, app tab
 
 **File-backed panel**:
@@ -215,7 +215,7 @@ A user's shell of one Session (a Session can have several, shown as tabs), runni
 _Avoid_: console, shell panel
 
 **App**:
-A process of one Session that the Harness starts, watches and stops, bound to a localhost port (e.g. a dev server the Agent built). Its definition is in the Session Log, its run state is live only, and it stops when the Session is archived or deleted or the Harness quits. A port-only App has no command: the Harness only checks a port the user runs (ADR 0033).
+A process of one Session that the Harness starts, watches and stops, bound to a localhost port (e.g. a dev server the Agent built). Its definition is in the Session Log, its run state is live only, and it stops when the Session is archived or deleted or the Harness quits. A port-only App has no command: the Harness only checks a port the user runs (ADR 0035).
 _Avoid_: server, preview, dev server (as names for the type)
 
 **Workspace Template** (planned, not built yet):

@@ -10,7 +10,7 @@ fn main() {
         }
         return;
     }
-    // `harness app-run --parent <pid> -- <command>`: runs an App and ends it when the Harness dies (ADR 0033).
+    // `harness app-run --parent <pid> -- <command>`: runs an App and ends it when the Harness dies (ADR 0035).
     if std::env::args().nth(1).as_deref() == Some("app-run") {
         harness_core::apps::supervisor::run(std::env::args().skip(2));
     }

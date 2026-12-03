@@ -197,7 +197,7 @@ export function useSharedArtifacts(source: SharedListSource): SharedArtifactEntr
 }
 
 /**
- * The Session's Apps with their state (ADR 0033), null while loading. Listed once and again on each
+ * The Session's Apps with their state (ADR 0035), null while loading. Listed once and again on each
  * `AppsChanged`; a list that started before a newer one is dropped. `api` must be stable. `active`
  * false (a Session without Apps): nothing is listed.
  */

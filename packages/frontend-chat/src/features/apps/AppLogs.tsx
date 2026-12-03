@@ -7,7 +7,7 @@ import { DEFAULT_CONSOLE_HEIGHT } from "./apps";
 const MAX_LINES = 2000;
 
 /**
- * The App's log lines (ADR 0033): read once, then from the last cursor on each `AppLogChanged` for
+ * The App's log lines (ADR 0035): read once, then from the last cursor on each `AppLogChanged` for
  * this App. One read at a time; a change during a read reads again after it.
  */
 export function useAppLog(

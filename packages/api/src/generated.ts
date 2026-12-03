@@ -17,7 +17,7 @@ export type AgentInfo = {
 
 export type AgentSource = { type: "registry"; registry_id: string } | { type: "custom" };
 
-/**  An App: a process the Harness runs for the Session, bound to a port (ADR 0033). */
+/**  An App: a process the Harness runs for the Session, bound to a port (ADR 0035). */
 export type AppDef = {
 	/**  Slug of `name`, unique in the Session. */
 	id: string,
@@ -92,7 +92,7 @@ title_explicit: boolean } |
 /**  Where an App runs: a folder below the Session's `apps/` folder, or below its primary Workspace Folder. */
 export type AppFolder = { type: "session"; path: string } | { type: "workspace"; path: string };
 
-/**  A running or stopped App of a Session (ADR 0033); its definition is the `AppDefined` Event. */
+/**  A running or stopped App of a Session (ADR 0035); its definition is the `AppDefined` Event. */
 export type AppInfo = {
 	id: string,
 	state: AppState,
@@ -467,7 +467,7 @@ mcp_servers?: string[] } | { type: "ListMcpServers" } |
 { type: "TerminalAck"; session_id: string; terminal_id: number; bytes: number } | 
 /**  Ends the tab's shell; the tab stays and the next attach starts a new one. */
 { type: "TerminalKill"; session_id: string; terminal_id: number } | 
-/**  The Session's Apps with their state (ADR 0033); definitions come from `AppDefined` Events. */
+/**  The Session's Apps with their state (ADR 0035); definitions come from `AppDefined` Events. */
 { type: "ListApps"; session_id: string } | 
 /**
  *  Starts an App (the user's click: never asks). Returns at once; its state moves on with
@@ -937,7 +937,7 @@ files?: { [key in string]: string } } |
 /**  These pending comments went out with a prompt: they are open from now on. */
 { type: "CommentsSent"; ids: string[] } | { type: "CommentResolved"; id: string; by: StateWriter; note?: string | null } | { type: "GitCommitted"; commit: string; message: string; by?: GitActor } | { type: "GitPushed"; branch: string; by?: GitActor } | { type: "SessionArchived"; archived: boolean } | 
 /**
- *  The Agent defined an App (`app_create`, ADR 0033) or changed it; the newest one per `id`
+ *  The Agent defined an App (`app_create`, ADR 0035) or changed it; the newest one per `id`
  *  wins. `created`: a new App, so a View opens its panel.
  */
 { type: "AppDefined"; app: AppDef; created?: boolean } | 

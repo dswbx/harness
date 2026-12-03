@@ -334,7 +334,7 @@ export type ChatState = {
    panelEdits: PanelEdits;
    /** Review Comments on diff and file lines (ADR 0027), in the order added, from the `Comment*` Events. */
    lineComments: readonly LineCommentState[];
-   /** The Session's Apps (ADR 0033) in the order first defined, from `AppDefined` and `AppRemoved`. Main state only. */
+   /** The Session's Apps (ADR 0035) in the order first defined, from `AppDefined` and `AppRemoved`. Main state only. */
    apps: readonly DefinedApp[];
    /**
     * Side Threads by id (ADR 0018). Each is a full ChatState of its own Thread (`threads` empty), so

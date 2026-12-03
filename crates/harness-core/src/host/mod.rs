@@ -70,7 +70,7 @@ pub struct Harness {
     shared: Arc<Shared>,
     sessions: RwLock<HashMap<SessionId, Arc<Session>>>,
     terminals: crate::terminal::Terminals,
-    /// The Sessions' running Apps (ADR 0033).
+    /// The Sessions' running Apps (ADR 0035).
     apps: crate::apps::Apps,
     /// When the PR states of the Session list were last refreshed.
     prs_refreshed: parking_lot::Mutex<Option<std::time::Instant>>,

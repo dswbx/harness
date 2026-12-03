@@ -36,7 +36,7 @@ pub struct TerminalInfo {
     pub busy: bool,
 }
 
-/// A running or stopped App of a Session (ADR 0033); its definition is the `AppDefined` Event.
+/// A running or stopped App of a Session (ADR 0035); its definition is the `AppDefined` Event.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AppInfo {
     pub id: String,

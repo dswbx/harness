@@ -1,7 +1,7 @@
 import type { AppDef, AppInfo, DefinedApp } from "@harness/api";
 import type { PanelDot, PanelRef } from "../../panels/contract";
 
-/** The App panel of App `id` (ADR 0033). The `app` prefix is stored in layouts: never rename it. */
+/** The App panel of App `id` (ADR 0035). The `app` prefix is stored in layouts: never rename it. */
 export const appRef = (id: string): PanelRef => ({ id: `app:${id}` });
 
 /** The dot on an App panel's icon: green running, amber starting, red failed or ended, none stopped. */

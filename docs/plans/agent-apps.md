@@ -1,6 +1,6 @@
 # Apps and Web panels plan
 
-Status: built. Design: [ADR 0033](../adr/0033-apps-and-web-panels.md). Built-in browser: later, but this plan fixes the shared parts now. Final decisions: the reverse proxy is in v1; `app_create` and `app_start` follow the permission mode (tool kind `execute`); see "Decisions" at the end.
+Status: built. Design: [ADR 0035](../adr/0035-apps-and-web-panels.md). Built-in browser: later, but this plan fixes the shared parts now. Final decisions: the reverse proxy is in v1; `app_create` and `app_start` follow the permission mode (tool kind `execute`); see "Decisions" at the end.
 
 **Directories:** `crates/harness-core` (new `apps/`, `api/`, `host/`, `session/`, `mcp/`, `permissions.rs`, `prompts/harness.md`, tests), `crates/harness-tauri` (`tauri.conf.json` CSP, `main.rs`/`cli.rs` for the `app-run` subcommand, shutdown), `packages/api` (client, generated, mock, `STORAGE_KEYS`), `packages/frontend-chat` (new `features/apps/`, new `features/web/`, `shell/panels.ts`), `docs/` (ADR, GLOSSARY).
 
@@ -117,7 +117,7 @@ Primitives (Rust, ADR 0002), in `mcp/app_tools.rs`, registered in `tools.rs prim
 3. MCP Primitives + permissions + prompt.
 4. `@harness/api` client + mock.
 5. App panel family + `WebSurface` + preview in mock.
-6. ADR 0033, GLOSSARY, AGENTS.md (Apps in the shutdown rule).
+6. ADR 0035, GLOSSARY, AGENTS.md (Apps in the shutdown rule).
 
 ## Decisions
 

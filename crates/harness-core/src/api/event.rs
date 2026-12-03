@@ -393,7 +393,7 @@ pub enum EventKind {
     SessionArchived {
         archived: bool,
     },
-    /// The Agent defined an App (`app_create`, ADR 0033) or changed it; the newest one per `id`
+    /// The Agent defined an App (`app_create`, ADR 0035) or changed it; the newest one per `id`
     /// wins. `created`: a new App, so a View opens its panel.
     AppDefined {
         app: AppDef,
@@ -711,7 +711,7 @@ pub struct TextAnchor {
     pub suffix: String,
 }
 
-/// An App: a process the Harness runs for the Session, bound to a port (ADR 0033).
+/// An App: a process the Harness runs for the Session, bound to a port (ADR 0035).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct AppDef {
     /// Slug of `name`, unique in the Session.

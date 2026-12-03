@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-/** The page a web surface shows, as the Harness bridge script reports it (ADR 0033). */
+/** The page a web surface shows, as the Harness bridge script reports it (ADR 0035). */
 export type WebLocation = { href: string; title: string };
 
 /**
