@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use super::extract::Kind;
+use super::extract::{self, Kind};
 
 /// A different value in `meta` (newer or older build) drops and rebuilds the index. No migrations:
 /// the index is a cache.
-pub const SCHEMA_VERSION: &str = "2";
+/// 3: U+0001 and U+0002 (the query's hit markers) are removed from stored text.
+pub const SCHEMA_VERSION: &str = "3";
 /// Larger pages than the 4 KiB default: message rows (about 1 KB of text each) waste less space.
 const PAGE_SIZE: i64 = 8192;
 pub const FILE: &str = "index.sqlite";
@@ -195,12 +196,24 @@ pub fn upsert(tx: &Transaction, d: &Doc) -> rusqlite::Result<()> {
          ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, session_id = excluded.session_id, thread_id = excluded.thread_id, seq = excluded.seq, \
          path = excluded.path, ts_ms = excluded.ts_ms, folder = excluded.folder, archived = excluded.archived, title = excluded.title, body = excluded.body",
     )?
-    .execute(params![d.key, d.kind.as_str(), d.session_id, d.thread_id, d.seq.map(|s| s as i64), d.path, d.ts_ms, d.folder, d.archived, d.title, d.body])?;
+    .execute(params![
+        d.key,
+        d.kind.as_str(),
+        d.session_id,
+        d.thread_id,
+        d.seq.map(|s| s as i64),
+        d.path,
+        d.ts_ms,
+        d.folder,
+        d.archived,
+        extract::clean(d.title),
+        extract::clean(d.body)
+    ])?;
     Ok(())
 }
 
 pub fn append_body(tx: &Transaction, key: &str, text: &str) -> rusqlite::Result<()> {
-    tx.prepare_cached("UPDATE docs SET body = body || ?2 WHERE key = ?1")?.execute(params![key, text])?;
+    tx.prepare_cached("UPDATE docs SET body = body || ?2 WHERE key = ?1")?.execute(params![key, extract::clean(text)])?;
     Ok(())
 }
 

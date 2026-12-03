@@ -35,17 +35,17 @@ export function segments(text: string, ranges: readonly Range[]): Segment[] {
    return out;
 }
 
-/** Ranges of each query word in `text` (any case), for text the core did not mark (previews). */
+/**
+ * Ranges of each query word in `text` (any case), for text the core did not mark (previews). A case-insensitive
+ * regex matches on `text` itself, so offsets stay right when lowercasing would change the length ("İ").
+ */
 export function termRanges(text: string, query: string): Range[] {
-   const words = query
-      .toLowerCase()
-      .split(/[\s"]+/)
-      .filter((w) => w.length > 0);
-   const lower = text.toLowerCase();
+   const words = query.split(/[\s"]+/).filter((w) => w.length > 0);
    const out: Range[] = [];
-   for (const w of words)
-      for (let i = lower.indexOf(w); i >= 0; i = lower.indexOf(w, i + w.length))
-         out.push([i, i + w.length]);
+   for (const w of words) {
+      const re = new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
+      for (const m of text.matchAll(re)) out.push([m.index, m.index + m[0].length]);
+   }
    return out;
 }
 

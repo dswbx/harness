@@ -52,6 +52,21 @@ describe("termRanges", () => {
          [8, 11],
       ]);
    });
+
+   it("keeps offsets on the text when lowercasing changes its length", () => {
+      // "İ".toLowerCase() is two UTF-16 units: offsets on the lowercased text would be one too far.
+      const text = "İ port";
+      expect(termRanges(text, "port")).toEqual([[2, 6]]);
+      expect(text.slice(2, 6)).toBe("port");
+   });
+
+   it("treats regex characters in a word as plain text", () => {
+      expect(termRanges("a.b (x) a+b", "a.b (x)")).toEqual([
+         [0, 3],
+         [4, 7],
+      ]);
+      expect(termRanges("axb", "a.b")).toEqual([]);
+   });
 });
 
 describe("focusLine", () => {

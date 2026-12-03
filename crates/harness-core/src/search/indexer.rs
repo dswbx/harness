@@ -16,8 +16,8 @@ use super::index::{self, Doc};
 use super::{Inner, Signal};
 use crate::api::SessionId;
 
-/// Quiet time after the last signal before reading: `SessionLog` hands lines to its writer
-/// thread, so a line may reach the file a little after the signal.
+/// Quiet time after the last signal before reading, so a burst of lines is read in one batch.
+/// `SessionLog`'s writer thread signals after each line is in the file.
 const DEBOUNCE: Duration = Duration::from_millis(250);
 /// Longest wait after the first signal of a burst, so a steady stream is still indexed.
 const MAX_DELAY: Duration = Duration::from_secs(1);
@@ -123,7 +123,10 @@ pub(super) fn run(inner: Arc<Inner>, rx: Receiver<Signal>, sources: Arc<dyn Sour
         if ix.stopping() {
             break;
         }
-        if ix.inner.rebuild.swap(false, Ordering::SeqCst) {
+        if ix.inner.rebuild.load(Ordering::SeqCst) {
+            // Indexing before the flag is cleared, so the state never reads Ready in between.
+            ix.inner.progress.indexing.store(true, Ordering::SeqCst);
+            ix.inner.rebuild.store(false, Ordering::SeqCst);
             ix.rebuild();
         }
         let received = match ix.work.wait() {
@@ -301,11 +304,18 @@ impl Indexer {
     fn replace_file(&mut self) {
         let mut store = self.inner.store.lock();
         *store = None;
+        self.inner.open.store(false, Ordering::SeqCst);
         if let Err(e) = index::move_aside(&index::path(&self.dir)) {
             tracing::warn!("search index: moving the broken file aside: {e:#}");
         }
         *store = index::open(&self.dir).map_err(|e| tracing::warn!("search index could not be opened again: {e:#}")).ok();
+        self.inner.open.store(store.is_some(), Ordering::SeqCst);
         self.inner.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Whether `forget` removed the Session. Call it under the `store` lock.
+    fn forgotten(&self, id: &str) -> bool {
+        self.inner.forgotten.lock().contains(id)
     }
 
     fn guard(&mut self, f: impl FnOnce(&mut Self) -> anyhow::Result<()>) {
@@ -346,6 +356,9 @@ impl Indexer {
         let Ok(len) = std::fs::metadata(&file).map(|m| m.len()) else { return Ok(false) };
         let mut store = self.inner.store.lock();
         let Some(conn) = store.as_mut() else { return Ok(false) };
+        if self.forgotten(&s.id) {
+            return Ok(false);
+        }
         let mut src = index::source(conn, &s.id)?;
         let tx = conn.transaction()?;
         if len < src.byte_offset {
@@ -416,6 +429,9 @@ impl Indexer {
         let prefix = index::panel_key(&s.id, "");
         let mut store = self.inner.store.lock();
         let Some(conn) = store.as_mut() else { return Ok(()) };
+        if self.forgotten(&s.id) {
+            return Ok(());
+        }
         let mut gone: BTreeSet<String> = index::file_keys(conn, &prefix)?.into_iter().collect();
         let mut changed = Vec::new();
         for (name, path, mtime_ms, size) in found {
@@ -539,9 +555,11 @@ impl Indexer {
             Some(id) => self.sources.session(id).map(|s| vec![s]),
             None => self.sources.sessions(),
         };
-        let Some(all) = found else { return Ok(()) };
+        let Some(mut all) = found else { return Ok(()) };
         let mut store = self.inner.store.lock();
         let Some(conn) = store.as_mut() else { return Ok(()) };
+        // Deleted since `all` was read: no rows again (and dropped below when `only` is `None`).
+        all.retain(|s| !self.forgotten(&s.id));
         let tx = conn.transaction()?;
         for s in all.iter().filter(|s| only.is_none_or(|id| *id == s.id)) {
             let key = index::session_key(&s.id);

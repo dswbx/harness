@@ -13,11 +13,21 @@ use crate::api::{EVENT_SCHEMA_VERSION, Event, EventKind, SearchKind};
 #[derive(Default)]
 struct Fake {
     sessions: Mutex<Vec<SessionSource>>,
+    /// On the next `sessions()` read: delete this Session from the index after the list was
+    /// taken (the read is stale, as when a delete runs right after it).
+    forget_after_read: Mutex<Option<(std::sync::Weak<SearchIndex>, String)>>,
 }
 
 impl Sources for Fake {
     fn sessions(&self) -> Option<Vec<SessionSource>> {
-        Some(self.sessions.lock().clone())
+        let list = self.sessions.lock().clone();
+        if let Some((ix, id)) = self.forget_after_read.lock().take() {
+            self.sessions.lock().retain(|s| s.id != id);
+            if let Some(ix) = ix.upgrade() {
+                ix.forget(&id);
+            }
+        }
+        Some(list)
     }
     fn shared(&self) -> Option<Vec<FileSource>> {
         Some(Vec::new())
@@ -173,4 +183,88 @@ fn panel_files_are_indexed_updated_and_removed() {
     std::fs::remove_file(panels.join("ports.md")).unwrap();
     assert!(ix.flush(Duration::from_secs(10)));
     assert!(hits(&ix, "5173").is_empty());
+}
+
+#[test]
+fn rebuild_reports_indexing_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = session(dir.path(), "s");
+    append(&log_path(&s), &line(0, chunk("guava")));
+    let fake = Arc::new(Fake::default());
+    fake.sessions.lock().push(s);
+    let ix = SearchIndex::open(dir.path());
+    ix.start(fake);
+    assert!(ix.flush(Duration::from_secs(10)));
+    assert_eq!(ix.state(), IndexState::Ready);
+    ix.rebuild();
+    // A Settings poll right after the command must not read Ready before the pass started.
+    assert_eq!(ix.state(), IndexState::Indexing { done: 0, total: 0 });
+    let start = Instant::now();
+    while ix.state() != IndexState::Ready {
+        assert!(start.elapsed() < Duration::from_secs(10), "the rebuild never ended");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(hits(&ix, "guava"), [(SearchKind::AgentMessage, Some(0))]);
+}
+
+#[test]
+fn a_session_deleted_during_a_pass_gets_no_rows_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = session(dir.path(), "s");
+    append(&log_path(&s), &line(0, chunk("lychee")));
+    std::fs::write(s.dir.join("panels/notes.md"), "lychee notes").unwrap();
+    let fake = Arc::new(Fake::default());
+    fake.sessions.lock().push(s);
+    let ix = Arc::new(SearchIndex::open(dir.path()));
+    ix.start(fake.clone());
+    assert!(ix.flush(Duration::from_secs(10)));
+    assert_eq!(hits(&ix, "lychee").len(), 2, "a message and a panel");
+    assert_eq!(hits(&ix, "made").len(), 1, "the Session row");
+    // The pass reads the Session list, then the Session is deleted before it writes.
+    *fake.forget_after_read.lock() = Some((Arc::downgrade(&ix), "s".into()));
+    assert!(ix.flush(Duration::from_secs(10)));
+    assert!(fake.forget_after_read.lock().is_none(), "the delete ran during the pass");
+    assert!(hits(&ix, "lychee").is_empty());
+    assert!(hits(&ix, "made").is_empty());
+    ix.shutdown(Duration::from_secs(5));
+}
+
+#[test]
+fn hit_marker_characters_in_text_do_not_shift_highlights() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = session(dir.path(), "s");
+    append(&log_path(&s), &line(0, chunk("a\u{1}b\u{2}c durian here")));
+    let fake = Arc::new(Fake::default());
+    fake.sessions.lock().push(s);
+    let ix = SearchIndex::open(dir.path());
+    ix.start(fake);
+    assert!(ix.flush(Duration::from_secs(10)));
+    let r = ix.query("durian", &[], &Default::default(), None).unwrap().0;
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].snippet, "abc durian here");
+    let utf16: Vec<u16> = r[0].snippet.encode_utf16().collect();
+    let marked: Vec<String> = r[0].snippet_ranges.iter().map(|[a, b]| String::from_utf16(&utf16[*a as usize..*b as usize]).unwrap()).collect();
+    assert_eq!(marked, ["durian"]);
+}
+
+#[test]
+fn queries_do_not_wait_for_the_writer_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = session(dir.path(), "s");
+    append(&log_path(&s), &line(0, chunk("quince")));
+    let fake = Arc::new(Fake::default());
+    fake.sessions.lock().push(s);
+    let ix = Arc::new(SearchIndex::open(dir.path()));
+    ix.start(fake);
+    assert!(ix.flush(Duration::from_secs(10)));
+    // A long indexer batch holds the writer's lock.
+    let held = ix.inner.store.lock();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let q = ix.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(hits(&q, "quince"));
+    });
+    let got = rx.recv_timeout(Duration::from_secs(5));
+    drop(held);
+    assert_eq!(got.unwrap(), [(SearchKind::AgentMessage, Some(0))]);
 }

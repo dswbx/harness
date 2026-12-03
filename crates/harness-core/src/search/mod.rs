@@ -15,6 +15,7 @@ pub mod query;
 
 pub use indexer::{FileDoc, FileSource, SessionSource, Sources};
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -58,6 +59,13 @@ impl Notifier {
     pub(crate) fn send(&self, signal: Signal) {
         let _ = self.tx.try_send(signal);
     }
+
+    /// A notifier and the signals it sends (tests).
+    #[cfg(test)]
+    pub(crate) fn channel() -> (Self, Receiver<Signal>) {
+        let (tx, rx) = sync_channel(QUEUE);
+        (Self { tx }, rx)
+    }
 }
 
 #[derive(Default)]
@@ -71,6 +79,11 @@ pub(crate) struct Progress {
 pub(crate) struct Inner {
     /// The writer connection; `None` when the index could not be opened (search then finds nothing).
     store: Mutex<Option<Connection>>,
+    /// Whether `store` is `Some`: queries read it without waiting for the writer's lock.
+    open: AtomicBool,
+    /// Sessions removed by `forget`. Changed and read under the `store` lock, so the indexer never
+    /// writes rows again for a Session deleted after it read its sources.
+    forgotten: Mutex<HashSet<SessionId>>,
     progress: Progress,
     stop: AtomicBool,
     rebuild: AtomicBool,
@@ -106,6 +119,8 @@ impl SearchIndex {
         };
         let (tx, rx) = sync_channel(queue);
         let inner = Arc::new(Inner {
+            open: AtomicBool::new(store.is_some()),
+            forgotten: Mutex::new(HashSet::new()),
             store: Mutex::new(store),
             progress: Progress::default(),
             stop: AtomicBool::new(false),
@@ -137,7 +152,8 @@ impl SearchIndex {
 
     pub fn state(&self) -> IndexState {
         let p = &self.inner.progress;
-        if p.indexing.load(Ordering::SeqCst) {
+        // A requested rebuild counts as indexing until the indexer has started it.
+        if p.indexing.load(Ordering::SeqCst) || self.inner.rebuild.load(Ordering::SeqCst) {
             IndexState::Indexing { done: p.done.load(Ordering::SeqCst), total: p.total.load(Ordering::SeqCst) }
         } else {
             IndexState::Ready
@@ -148,7 +164,7 @@ impl SearchIndex {
     pub fn query(&self, text: &str, scopes: &[SearchScope], filters: &SearchFilters, limit: Option<u32>) -> anyhow::Result<(Vec<SearchHit>, Vec<SearchCount>)> {
         let Some(fts) = query::fts_query(text) else { return Ok((Vec::new(), Vec::new())) };
         let kinds = query::kinds(scopes);
-        if kinds.is_empty() || self.inner.store.lock().is_none() {
+        if kinds.is_empty() || !self.inner.open.load(Ordering::SeqCst) {
             return Ok((Vec::new(), Vec::new()));
         }
         let generation = self.inner.generation.load(Ordering::SeqCst);
@@ -168,6 +184,7 @@ impl SearchIndex {
     /// Removes every row of a deleted Session now, under the writer's lock.
     pub fn forget(&self, session_id: &str) {
         let mut store = self.inner.store.lock();
+        self.inner.forgotten.lock().insert(session_id.to_owned());
         let Some(conn) = store.as_mut() else { return };
         let result = conn.transaction().and_then(|tx| {
             index::forget(&tx, session_id)?;
@@ -180,7 +197,12 @@ impl SearchIndex {
 
     /// Drops the index and builds it again in the background.
     pub fn rebuild(&self) {
+        // The state says Indexing from now on, not Ready until the indexer starts the pass.
+        let p = &self.inner.progress;
+        p.done.store(0, Ordering::SeqCst);
+        p.total.store(0, Ordering::SeqCst);
         self.inner.rebuild.store(true, Ordering::SeqCst);
+        p.indexing.store(true, Ordering::SeqCst);
         let _ = self.tx.try_send(Signal::Wake);
     }
 

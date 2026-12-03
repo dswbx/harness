@@ -163,6 +163,12 @@ pub fn panel_text(name: &str, content: &str) -> Option<String> {
     }
 }
 
+/// `s` without U+0001 and U+0002: the query marks hits with them (`query::ranges`), so stored
+/// text must not hold them. Every text the index stores goes through this.
+pub fn clean(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains(['\u{1}', '\u{2}']) { s.replace(['\u{1}', '\u{2}'], "").into() } else { s.into() }
+}
+
 /// `s` cut to `MAX_FILE_BYTES` at a char boundary.
 pub fn cap(s: &str) -> &str {
     if s.len() <= MAX_FILE_BYTES { s } else { &s[..s.floor_char_boundary(MAX_FILE_BYTES)] }
