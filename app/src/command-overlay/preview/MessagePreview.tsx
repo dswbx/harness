@@ -81,7 +81,9 @@ export function TurnList({
                   <div className="mb-1 text-[11px] font-medium text-muted-foreground">
                      {m.role === "user" ? "You" : "Agent"}
                   </div>
-                  <Highlighted text={text} ranges={termRanges(text, query)} />
+                  <div className="select-text">
+                     <Highlighted text={text} ranges={termRanges(text, query)} />
+                  </div>
                </div>
             );
          })}
@@ -125,13 +127,15 @@ export function MessagePreview({
 
    return (
       <div className="flex flex-col gap-3">
-         <h3 className="text-base font-semibold leading-snug">{sessionTitle}</h3>
+         <h3 className="select-text text-base font-semibold leading-snug">{sessionTitle}</h3>
          {state === null && <p className="text-sm text-muted-foreground">Loading…</p>}
          {state && "error" in state && (
-            <p className="text-sm text-destructive">Could not read the log: {state.error}</p>
+            <p className="select-text text-sm text-destructive">
+               Could not read the log: {state.error}
+            </p>
          )}
          {turns?.length === 0 && (
-            <p className="rounded-md border bg-background p-3 text-sm">
+            <p className="select-text rounded-md border bg-background p-3 text-sm">
                <Highlighted text={hit.snippet} ranges={hit.snippetRanges} />
             </p>
          )}

@@ -38,8 +38,10 @@ function CommandDialog({
          <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40" />
             <DialogPrimitive.Content
+               // A picker, like a native menu: its chrome is not selectable (`[role=dialog]` would make it all
+               // text). Content a user may copy (a preview's messages, paths) opts in with `select-text`.
                className={cn(
-                  "fixed left-1/2 top-[10vh] z-50 flex max-h-[80vh] w-[calc(100vw-2rem)] max-w-[1120px] -translate-x-1/2 flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-2xl outline-none",
+                  "fixed left-1/2 top-[10vh] z-50 flex select-none max-h-[80vh] w-[calc(100vw-2rem)] max-w-[1120px] -translate-x-1/2 flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-2xl outline-none",
                   className,
                )}
             >

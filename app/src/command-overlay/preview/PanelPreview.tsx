@@ -51,15 +51,17 @@ export function PanelPreview({
    return (
       <div className="flex flex-col gap-3">
          <div className="flex flex-col gap-0.5">
-            <h3 className="font-mono text-sm font-semibold">{path}</h3>
+            <h3 className="select-text font-mono text-sm font-semibold">{path}</h3>
             {sessionTitle && <p className="text-xs text-muted-foreground">{sessionTitle}</p>}
          </div>
          {state === null && <p className="text-sm text-muted-foreground">Loading…</p>}
          {state && "error" in state && (
-            <p className="text-sm text-destructive">Could not read the panel: {state.error}</p>
+            <p className="select-text text-sm text-destructive">
+               Could not read the panel: {state.error}
+            </p>
          )}
          {lines && (
-            <div className="rounded-md border bg-background p-2 font-mono text-xs leading-5">
+            <div className="select-text rounded-md border bg-background p-2 font-mono text-xs leading-5">
                {lines.map((line, i) => {
                   const ranges = termRanges(line, query);
                   const isHit = ranges.length > 0;
