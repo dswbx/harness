@@ -27,4 +27,4 @@ Toolchain, Agent and registry downloads first ran the system `curl`, with differ
 - Auto-install (`off`, `patch` = same major.minor, `all`) runs after a check, one Agent at a time. It never touches held Agents, skipped versions, or a version whose update failed before. A failed update keeps the current version.
 - An update waits while a Session of that Agent works (`Waiting { sessions }`), unless the user picks "Install now". A running Agent process keeps its version until it exits; the next prompt starts the new version and resumes the Agent Session.
 - Prune skips versions in use: each Agent process and terminal sign-in holds its version. A version that is neither current nor previous is removed when its last user exits. Before this, npx and uvx installs could lose their files while running, because they load files lazily.
-- Settings and state live in `agent-settings.json` (user choices) and `agent-state.json` (what the Harness saw), see ADR 0033.
+- Settings and state live in `agent-settings.json` (user choices) and `agent-state.json` (what the Harness saw), see ADR 0034.
