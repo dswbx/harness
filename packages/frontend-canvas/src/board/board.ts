@@ -11,15 +11,7 @@ import {
    topGroup,
    ungroupOps,
 } from "../doc/groups";
-import {
-   failedPreview,
-   LINK_CARD,
-   LINK_CARD_PLAIN,
-   linkSize,
-   makeLink,
-   previewOf,
-   webUrls,
-} from "../doc/link";
+import { LINK_CARD, linkSize, makeLink, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
 import { makeNote, makeTerminal } from "../doc/make";
 import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
@@ -422,33 +414,19 @@ export class Board {
    }
 
    /**
-    * Reads the page of link `id` and keeps its preview in the element (not an undo step: undo would
-    * only bring back an older preview). A card keeps the size the user gave it; one at a default size
-    * fits what the page has (with or without an image). A page that cannot be read keeps the error,
-    * and the card then looks like a link. `fresh`: read the page again, not the core's cache.
+    * Reads the page of link `id` into the element (`CanvasStore.readLinkPreview`, also used for the
+    * Agent's links) and tells the cards it is loading meanwhile. `fresh`: read the page again.
     */
    fetchPreview = async (id: string, fresh = false): Promise<void> => {
-      const el = this.find(id);
-      if (el?.type !== "link" || this.fetching.has(id)) return;
+      if (this.find(id)?.type !== "link" || this.fetching.has(id)) return;
       this.fetching.add(id);
       this.ui.set({ fetching: [...this.fetching] });
-      let preview: LinkElement["preview"];
       try {
-         preview = previewOf(await this.store.linkPreview(el.url, fresh), Date.now());
-      } catch (e) {
-         preview = failedPreview(errText(e), Date.now());
+         await this.store.readLinkPreview(id, fresh);
       } finally {
          this.fetching.delete(id);
          this.ui.set({ fetching: [...this.fetching] });
       }
-      const now = this.find(id);
-      if (now?.type !== "link" || now.url !== el.url) return;
-      const atDefault =
-         now.display === "card" &&
-         now.w === LINK_CARD.w &&
-         (now.h === LINK_CARD.h || now.h === LINK_CARD_PLAIN.h);
-      const size = atDefault ? linkSize("card", preview) : null;
-      this.apply([{ op: "update", id, patch: { preview, ...size } }], { undoable: false });
    };
 
    /** Shows link `id` as a card or as a chip, at that look's size (one undo step). */

@@ -8,9 +8,10 @@ import {
 } from "@harness/api";
 import { cachedImage, cachedImageNow } from "@harness/frontend-kit/lib";
 import { useEffect, useSyncExternalStore } from "react";
+import { failedPreview, LINK_CARD, LINK_CARD_PLAIN, linkSize, previewOf } from "./doc/link";
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
-import { type CanvasDoc, NO_TERMINAL } from "./doc/schema";
+import { type CanvasDoc, type LinkPreviewData, NO_TERMINAL } from "./doc/schema";
 import { UndoHistory } from "./doc/undo";
 import { NoteFiles } from "./notes";
 
@@ -35,6 +36,7 @@ type CanvasApi = Pick<
    | "frontendFileChanged"
    | "frontendReadImage"
    | "frontendAddFiles"
+   | "frontendAddSourceFiles"
    | "frontendOpenFile"
    | "frontendLinkPreview"
    | "panelSourceRead"
@@ -344,6 +346,14 @@ export class CanvasStore {
       return this.api.frontendAddFiles(FILES_DIR, files);
    }
 
+   /**
+    * Copies files an Agent named by path (`sources`: absolute, or relative to the Workspace) into the
+    * Session; the core only takes real paths inside the Workspace or the Session Directory.
+    */
+   addSources(sources: string[]): Promise<AddedFile[]> {
+      return this.api.frontendAddSourceFiles(FILES_DIR, sources);
+   }
+
    readonly subscribeState = (l: () => void) => {
       this.stateListeners.add(l);
       return () => void this.stateListeners.delete(l);
@@ -377,6 +387,39 @@ export class CanvasStore {
     */
    linkPreview(url: string, fresh = false): Promise<LinkPreview> {
       return this.api.frontendLinkPreview(url, { fresh, imageDir: FILES_DIR });
+   }
+
+   /** Link elements whose page is being read (`readLinkPreview`). */
+   private readonly reading = new Set<string>();
+
+   /**
+    * Reads the page of link `id` and keeps its preview in the element (not an undo step: undo would
+    * only bring back an older preview). A card keeps the size the user gave it; one at a default size
+    * fits what the page has (with or without an image). A page that cannot be read keeps the error,
+    * and the card then looks like a link. `fresh`: read the page again, not the core's cache. The one
+    * path for links made by the user's paste and by the Agent, with the board on screen or not.
+    */
+   async readLinkPreview(id: string, fresh = false): Promise<void> {
+      const find = () => this.snap.doc.elements.find((e) => e.id === id);
+      const el = find();
+      if (el?.type !== "link" || this.reading.has(id)) return;
+      this.reading.add(id);
+      let preview: LinkPreviewData;
+      try {
+         preview = previewOf(await this.linkPreview(el.url, fresh), Date.now());
+      } catch (e) {
+         preview = failedPreview(errText(e), Date.now());
+      } finally {
+         this.reading.delete(id);
+      }
+      const now = find();
+      if (now?.type !== "link" || now.url !== el.url || this.snap.status !== "ready") return;
+      const atDefault =
+         now.display === "card" &&
+         now.w === LINK_CARD.w &&
+         (now.h === LINK_CARD.h || now.h === LINK_CARD_PLAIN.h);
+      const size = atDefault ? linkSize("card", preview) : null;
+      this.apply([{ op: "update", id, patch: { preview, ...size } }], { undoable: false });
    }
 
    /** Opens a file of the board (`path` relative to `frontend/`) in its default app. */

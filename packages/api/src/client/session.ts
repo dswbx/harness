@@ -248,6 +248,13 @@ export interface SessionApi {
     * other files up to 100 MB; one refused file refuses all. One `AddedFile` per input, in order.
     */
    frontendAddFiles(dir: string, files: AttachmentInput[]): Promise<AddedFile[]>;
+   /**
+    * Copies files an Agent named by path into `frontend/<dir>/`, like `frontendAddFiles`. A relative
+    * source is relative to the Workspace's primary folder; its real path (links and `..` resolved)
+    * must be inside the Workspace or the Session Directory, else it fails (`policy_denied`) naming
+    * both folders. One `AddedFile` per source, in order.
+    */
+   frontendAddSourceFiles(dir: string, sources: string[]): Promise<AddedFile[]>;
    /** Opens a file `frontendAddFiles` added (`path` relative to `frontend/`) in its default app. */
    frontendOpenFile(path: string): Promise<void>;
    /**

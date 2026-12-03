@@ -1,6 +1,9 @@
+import type { AddedFile } from "@harness/api";
 import { countChanges, receiptLabel } from "../doc/changes";
+import { defaultSize, fileElement, isImage } from "../doc/files";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
 import { groupOps, ungroupOps } from "../doc/groups";
+import { linkSize, makeLink, webUrl } from "../doc/link";
 import { DEFAULT_STYLE, FONT, LEADING, STROKE, styleOf } from "../doc/look";
 import {
    BRACE_SIZE,
@@ -59,6 +62,8 @@ const TYPE_FIELDS: Record<string, string[]> = {
 };
 /** Fields that are a file's text, not the element's: written to the file. */
 const CONTENT = ["markdown", "html"];
+/** What a create may carry besides the box, per type (a create names more types than an update changes). */
+const CREATE_FIELDS: Record<string, string[]> = { link: [], file: [] };
 const BOX = ["x", "y", "w", "h", "style"];
 const SET_FIELDS = Object.keys(EDIT_OPS.update.properties.set.properties);
 
@@ -80,6 +85,28 @@ const textHeight = (text: string, fontSize: number) =>
 const pick = (o: Record<string, unknown>, keys: string[]) =>
    Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 
+/** Indexes of the ops that copy a file (`create` of an `image` or `file` with a `source`) and their sources. */
+export function sourceOps(ops: readonly unknown[]): { index: number; source: string }[] {
+   return ops.flatMap((raw, index) => {
+      const o = raw as { op?: unknown; type?: unknown; source?: unknown } | null;
+      return o?.op === "create" &&
+         (o.type === "image" || o.type === "file") &&
+         typeof o.source === "string"
+         ? [{ index, source: o.source }]
+         : [];
+   });
+}
+
+/** Stands in for a copied file while a call is only checked (`planEdit` with `added: "dry"`). */
+const DRY: AddedFile = {
+   path: "canvas/files/dry",
+   name: "dry",
+   size: 0,
+   mime: "image/png",
+   natural_w: null,
+   natural_h: null,
+};
+
 /**
  * Turns a `canvas_edit` call into ops on `doc`, checked by applying them in order: all or nothing.
  * `ref`s name new elements; later ops use them wherever an id goes. New elements get `createdBy`
@@ -92,6 +119,11 @@ export function planEdit(
    now = Date.now(),
    /** Lucide's icon names, to check `name` against (the caller loads them when an op names an icon). */
    icons?: ReadonlySet<string>,
+   /**
+    * The files copied for `image` and `file` creates (`sourceOps`), by op index; `"dry"`: not copied
+    * yet, check everything else (the caller copies after this passes, then plans again).
+    */
+   added: ReadonlyMap<number, AddedFile> | "dry" = new Map(),
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
@@ -124,7 +156,10 @@ export function planEdit(
          }
       };
       const allowed = (type: string, o: Record<string, unknown>, keys: string[]) => {
-         const ok = new Set([...(type === "arrow" ? ["style"] : BOX), ...TYPE_FIELDS[type]!]);
+         const ok = new Set([
+            ...(type === "arrow" ? ["style"] : BOX),
+            ...(TYPE_FIELDS[type] ?? CREATE_FIELDS[type]!),
+         ]);
          const wrong = keys.filter((k) => o[k] !== undefined && !ok.has(k));
          if (wrong.length) fail(`${wrong.join(", ")} cannot be set on a ${type}`);
       };
@@ -135,6 +170,12 @@ export function planEdit(
                fail(`markdown is for notes, not a ${op.type}`);
             if (op.html !== undefined && op.type !== "html")
                fail(`html is for html elements, not a ${op.type}`);
+            if (op.url !== undefined && op.type !== "link")
+               fail(`url is for links, not a ${op.type}`);
+            if (op.display !== undefined && op.type !== "link")
+               fail(`display is for links, not a ${op.type}`);
+            if (op.source !== undefined && op.type !== "image" && op.type !== "file")
+               fail(`source is for images and files, not a ${op.type}`);
             allowed(op.type, o, SET_FIELDS);
             if (op.ref !== undefined) {
                if (refs.has(op.ref)) fail(`ref ${op.ref} is used twice`);
@@ -199,6 +240,54 @@ export function planEdit(
                      ...(op.frame ? { frame: op.frame } : {}),
                      ...(op.fit ? { fit: op.fit } : {}),
                   };
+               } else if (op.type === "link") {
+                  if (op.url === undefined) fail("a link needs a url (http or https)");
+                  const url = webUrl(op.url!);
+                  if (!url) fail(`${op.url} is not a web URL: a link takes an http or https URL`);
+                  // The user's paste makes a link centered on a point, with the default look.
+                  const display = op.display ?? "card";
+                  const size = linkSize(display);
+                  const w = op.w ?? size.w;
+                  const h = op.h ?? size.h;
+                  el = {
+                     ...makeLink(url!, { x: 0, y: 0 }, display, origin),
+                     ...base,
+                     x: op.x!,
+                     y: op.y!,
+                     w,
+                     h,
+                  };
+               } else if (op.type === "image" || op.type === "file") {
+                  if (op.source === undefined)
+                     fail(`${op.type === "image" ? "an image" : "a file"} needs a source: a path`);
+                  const f =
+                     added === "dry"
+                        ? { ...DRY, mime: op.type === "image" ? "image/png" : "" }
+                        : added.get(i);
+                  if (!f) return fail("its file was not copied");
+                  if (op.type === "image" && !isImage(f))
+                     fail(
+                        `${op.source} is not an image the board shows (PNG, JPEG, GIF or WebP; it is ${f.mime}): create a file instead`,
+                     );
+                  if (op.type === "file" && isImage(f))
+                     fail(`${op.source} is an image (${f.mime}): create an image instead`);
+                  // As a drop: an image at its natural size, scaled to fit; give one side and the ratio holds.
+                  const d = defaultSize(f);
+                  const image = op.type === "image";
+                  const w =
+                     op.w ??
+                     (image && op.h !== undefined
+                        ? Math.max(1, Math.round((op.h * d.w) / d.h))
+                        : d.w);
+                  const h =
+                     op.h ??
+                     (image && op.w !== undefined
+                        ? Math.max(1, Math.round((op.w * d.h) / d.w))
+                        : d.h);
+                  el = {
+                     ...fileElement(f, { x: op.x!, y: op.y!, w, h }, origin, now),
+                     ...base,
+                  } as CanvasElement;
                } else if (op.type === "brace") {
                   const box = {
                      x: op.x!,

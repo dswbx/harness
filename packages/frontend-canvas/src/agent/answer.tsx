@@ -1,4 +1,4 @@
-import type { FrontendAnswer, FrontendRequest } from "@harness/api";
+import { type AddedFile, errText, type FrontendAnswer, type FrontendRequest } from "@harness/api";
 import { dataUrl, type Shoot } from "@harness/frontend-kit/artifacts";
 import type { CanvasDoc } from "../doc/schema";
 import { iconNameSet } from "../elements/iconLib";
@@ -15,7 +15,7 @@ import {
    viewSchema,
 } from "../tools";
 import { boundsOf, touches, VIEW_MAX_EDGE, viewArea, viewZoom } from "./area";
-import { EditError, editAnswer, planEdit } from "./edit";
+import { EditError, editAnswer, planEdit, sourceOps } from "./edit";
 import { canvasGet } from "./get";
 import { StaticBoard } from "./StaticBoard";
 
@@ -95,13 +95,31 @@ export async function answerCanvas(
             );
          // Icon names are checked against Lucide's list, loaded only when an op names an icon.
          const names = ops.some(namesIcon) ? await iconNameSet() : undefined;
-         const plan = planEdit(doc, { ops }, request.thread_id, undefined, names);
+         // Files named by path are copied first (the core checks they are in the Workspace or the
+         // Session Directory), but only once everything else in the call checks out.
+         const sources = sourceOps(ops);
+         let added = new Map<number, AddedFile>();
+         if (sources.length) {
+            planEdit(doc, { ops }, request.thread_id, undefined, names, "dry");
+            let copies: AddedFile[];
+            try {
+               copies = await store.addSources(sources.map((s) => s.source));
+            } catch (e) {
+               throw new EditError(`canvas_edit: ${errText(e)}. Nothing was changed.`);
+            }
+            added = new Map(sources.map((s, k) => [s.index, copies[k]!]));
+         }
+         const plan = planEdit(doc, { ops }, request.thread_id, undefined, names, added);
          checked(editSchema, request.input, request.tool);
          // New files first: when one cannot be made, the board does not change.
          for (const f of plan.files) await store.notes.create(f.content, f.path);
          for (const f of plan.writes) await store.notes.replace(f.path, f.content);
          store.apply(plan.ops, { origin: request.thread_id, turn: request.turn_id });
          await store.flush();
+         // Links read their page like a pasted one, with the board on screen or not.
+         for (const o of plan.ops)
+            if (o.op === "create" && o.element.type === "link")
+               void store.readLinkPreview(o.element.id);
          return reply(editAnswer(plan, (p) => store.notes.get(p).abs));
       }
       case CANVAS_VIEW: {

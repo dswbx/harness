@@ -126,6 +126,17 @@ impl Harness {
         Ok(CommandResult::AddedFiles { files })
     }
 
+    pub(in crate::host) async fn cmd_frontend_add_source_files(
+        &self,
+        session_id: SessionId,
+        dir: String,
+        sources: Vec<String>,
+    ) -> anyhow::Result<CommandResult> {
+        let session = self.session(&session_id)?;
+        let files = tokio::task::spawn_blocking(move || session.frontend_add_sources(&dir, &sources)).await??;
+        Ok(CommandResult::AddedFiles { files })
+    }
+
     pub(in crate::host) async fn cmd_frontend_open_file(&self, session_id: SessionId, path: String) -> anyhow::Result<CommandResult> {
         self.session(&session_id)?.frontend_open_file(&path).await?;
         Ok(CommandResult::Ok)

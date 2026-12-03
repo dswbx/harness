@@ -63,10 +63,28 @@ export const EDIT_OPS = {
    create: s.strictObject({
       op: s.literal("create"),
       type: s.string({
-         enum: ["rect", "ellipse", "text", "arrow", "note", "html", "brace", "icon"],
+         enum: [
+            "rect",
+            "ellipse",
+            "text",
+            "arrow",
+            "note",
+            "html",
+            "brace",
+            "icon",
+            "link",
+            "image",
+            "file",
+         ],
       }),
       ref: id().optional(),
       ...fields,
+      /** A link: its web page (http or https). */
+      url: s.string({ minLength: 1 }).optional(),
+      /** A link: a card (default) or a one-line chip. */
+      display: s.string({ enum: ["card", "link"] }).optional(),
+      /** An image or file: the file to copy into the board (absolute, or relative to the Workspace). */
+      source: s.string({ minLength: 1 }).optional(),
       from: end.optional(),
       to: end.optional(),
       index: s.integer({ minimum: 0 }).optional(),
@@ -129,13 +147,15 @@ export const frontendTools: {
       name: CANVAS_EDIT,
       description:
          "Change the board: a list of ops, applied in order as one change (all or none). The user can undo it. " +
-         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html"|"brace"|"icon", "ref"?: a name for later ops in this call, ...fields}. ' +
+         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html"|"brace"|"icon"|"link"|"image"|"file", "ref"?: a name for later ops in this call, ...fields}. ' +
          "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, bend (px off the straight line), heads (default end). " +
          "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path in `files`). " +
          "html: x, y, w (default 400), h (default 300), html (a new .html file, as for a note), fit (none: fixed size, default, the page is the element's size, so height: 100vh fills it; height: h follows the content). It runs in a sandboxed frame like render_ui Html: inline scripts and styles only, no network; window.harness reads and patches the Session State and sends messages. " +
          "Note and html: frame card (default) or none (no background: the board shows through; for a label, badge or diagram that should look drawn on the board). " +
          "brace: x, y, w (default 28), h (default 140), facing (left|right|up|down: where the tip points; default from the box: taller than wide right, else down), label, labelAt (left|right|top|bottom|center; default: the tip's side). " +
          "icon: x, y, name (a Lucide icon name in kebab-case, e.g. database; an unknown name fails), w (default 48; h is the same: icons are square), label, labelAt (default bottom). Icons and braces take style color and strokeWidth; the label is auto width, outside the box. " +
+         "link: x, y, url (http or https only), display (card, default, or link: a chip), w, h; the board reads the page's title, description and image like a pasted link. " +
+         "image, file: x, y, source (a path: absolute or relative to the Workspace; its real path must be inside the Workspace or the Session Directory, else the op fails), w, h. The file is copied into the board (the original is never used or changed). image: PNG, JPEG, GIF or WebP, shown at its size (at most 480 wide, ratio kept; give w or h to resize, the other follows); a file of another type fails, make it a `file`. file: a card with name and size. Pins and terminals are the user's: you cannot create them. " +
          "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
          COLORS.map((c) => `--cv-${c}`).join(", ") +
          "), so it fits light and dark mode. " +

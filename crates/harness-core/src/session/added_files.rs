@@ -39,6 +39,20 @@ impl Session {
         add(&root, dir, files)
     }
 
+    /// Copies files the Frontend's Agent named by path into `frontend/<dir>/`, like `frontend_add_files`
+    /// with path inputs. A relative `source` is relative to the Workspace's primary folder. Each one's
+    /// real path (links and `..` resolved) must be inside that folder or the Session Directory.
+    pub fn frontend_add_sources(&self, dir: &str, sources: &[String]) -> anyhow::Result<Vec<AddedFile>> {
+        let (root, dir) = self.added_dir(dir)?;
+        let folder = PathBuf::from(self.meta().folder);
+        let files = sources
+            .iter()
+            .map(|s| resolve_source(&folder, &self.dir, s).map(|p| AttachmentInput::Path { path: p.display().to_string() }))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let _guard = self.frontend_write_lock.lock();
+        add(&root, dir, files)
+    }
+
     /// Stores an image the core fetched (a Link Preview's) in `frontend/<dir>/`, named by its
     /// content (see `store_image`): the same image again is the same file, not a new copy.
     pub fn frontend_store_image(&self, dir: &str, name: String, mime: &str, bytes: &[u8]) -> anyhow::Result<AddedFile> {
@@ -74,6 +88,20 @@ impl Session {
         anyhow::ensure!(out.success(), "could not open {rel}");
         Ok(())
     }
+}
+
+/// The real path of `source` (absolute, or relative to `workspace`) when it lies inside `workspace`
+/// or `session_dir`; `invalid` naming both folders otherwise (also for a missing file).
+fn resolve_source(workspace: &Path, session_dir: &Path, source: &str) -> anyhow::Result<PathBuf> {
+    let allowed = || format!("the Workspace ({}) or the Session Directory ({})", workspace.display(), session_dir.display());
+    let given = Path::new(source);
+    let full = if given.is_absolute() { given.to_path_buf() } else { workspace.join(given) };
+    let real = std::fs::canonicalize(&full).map_err(|e| crate::error::invalid(format!("{source}: {e}; a source must be a file in {}", allowed())))?;
+    let inside = [workspace, session_dir].iter().any(|d| std::fs::canonicalize(d).is_ok_and(|d| real.starts_with(d)));
+    if !inside {
+        return Err(crate::error::policy_denied(format!("{source} is outside the allowed folders: {}", allowed())));
+    }
+    Ok(real)
 }
 
 enum Source {
@@ -445,6 +473,30 @@ mod tests {
         for bad in ["", ".", "../x", "canvas/../x", "/abs", "tools/render_ui", "files/a.png", "./canvas"] {
             assert!(!in_added_area(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn sources_must_be_inside_the_workspace_or_session_dir() {
+        let base = tempfile::tempdir().unwrap();
+        let ws = base.path().join("ws");
+        let sd = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(ws.join("docs")).unwrap();
+        std::fs::write(ws.join("docs/a.png"), b"x").unwrap();
+        std::fs::write(sd.path().join("b.txt"), b"y").unwrap();
+        let secret = base.path().join("secret.txt");
+        std::fs::write(&secret, b"z").unwrap();
+        std::os::unix::fs::symlink(&secret, ws.join("docs/link.txt")).unwrap();
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+        let ok = |s: &str| resolve_source(&ws, sd.path(), s);
+        assert_eq!(ok("docs/a.png").unwrap(), real(&ws.join("docs/a.png")));
+        assert_eq!(ok(&ws.join("docs/a.png").display().to_string()).unwrap(), real(&ws.join("docs/a.png")));
+        assert_eq!(ok(&sd.path().join("b.txt").display().to_string()).unwrap(), real(&sd.path().join("b.txt")));
+        for bad in ["docs/link.txt", "../secret.txt", "docs/../../secret.txt", &secret.display().to_string()] {
+            let e = ok(bad).unwrap_err();
+            assert!(e.to_string().contains("Workspace") && e.to_string().contains("Session Directory"), "{bad}: {e}");
+            assert_eq!(code(e), ErrorCode::PolicyDenied, "{bad}");
+        }
+        assert_eq!(code(ok("docs/missing.png").unwrap_err()), ErrorCode::Invalid);
     }
 
     #[test]

@@ -10,6 +10,7 @@ type FrontendFiles = Pick<
    | "frontendFileChanged"
    | "frontendList"
    | "frontendAddFiles"
+   | "frontendAddSourceFiles"
    | "frontendOpenFile"
    | "frontendLinkPreview"
    | "panelSourceRead"
@@ -106,6 +107,14 @@ export const frontendFilesApi = (transport: Transport, sessionId: string): Front
          await expectResult(
             transport,
             { type: "FrontendAddFiles", session_id: sessionId, dir, files },
+            "AddedFiles",
+         )
+      ).files,
+   frontendAddSourceFiles: async (dir, sources) =>
+      (
+         await expectResult(
+            transport,
+            { type: "FrontendAddSourceFiles", session_id: sessionId, dir, sources },
             "AddedFiles",
          )
       ).files,
