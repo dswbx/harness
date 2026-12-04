@@ -49,6 +49,7 @@ export function useBoardKeys(
                } else if (ui.side) board.closeSide();
                else if (ui.finder) board.ui.set({ finder: false });
                else if (ui.tool !== "select") board.setTool("select");
+               else if (ui.depLine) board.selectDepLine(null);
                else board.select([]);
                return;
             case "tool":
@@ -61,6 +62,8 @@ export function useBoardKeys(
                return insert(sc.what);
             case "delete":
                prevent();
+               // A selected Dependency Line: its dependency goes (ADR 0040).
+               if (ui.depLine) return board.removeDepLine();
                return board.deleteSelection();
             case "undo":
                prevent();

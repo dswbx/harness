@@ -1,4 +1,4 @@
-import type { TaskDepKind, TaskSummary } from "@harness/api";
+import type { TaskDep, TaskDepKind, TaskSummary } from "@harness/api";
 import { bindable, liveBox, type Sizes } from "../doc/geometry";
 import { makeTaskCard, TASK_CARD_SIZE } from "../doc/make";
 import type { CanvasDoc, TaskElement } from "../doc/schema";
@@ -19,6 +19,28 @@ const PREFIX = "dep:";
 export const depLineId = (a: string, b: string) => `${PREFIX}${a}>${b}`;
 /** Whether a React Flow edge id is a Dependency Line (not an element). */
 export const isDepLine = (id: string) => id.startsWith(PREFIX);
+
+/** The tasks of a Dependency Line id: `from` (waited on) and `to` (waits); null for another id. */
+export function depLineTasks(id: string): { from: string; to: string } | null {
+   if (!isDepLine(id)) return null;
+   const [from, to] = id.slice(PREFIX.length).split(">");
+   return from && to ? { from, to } : null;
+}
+
+/**
+ * `deps` with a dependency on `id` of `kind`: added at the end, or its kind changed in place. Null
+ * when `deps` has it already (no change).
+ */
+export function withDep(deps: readonly TaskDep[], id: string, kind: TaskDepKind): TaskDep[] | null {
+   const cur = deps.find((d) => d.id === id);
+   if (cur?.kind === kind) return null;
+   return cur ? deps.map((d) => (d.id === id ? { id, kind } : d)) : [...deps, { id, kind }];
+}
+
+/** `deps` without the dependency on `id`; null when it has none. */
+export function withoutDep(deps: readonly TaskDep[], id: string): TaskDep[] | null {
+   return deps.some((d) => d.id === id) ? deps.filter((d) => d.id !== id) : null;
+}
 
 /** The first card of each task on the board, by task id. */
 export function cardsByTask(doc: CanvasDoc): Map<string, string> {

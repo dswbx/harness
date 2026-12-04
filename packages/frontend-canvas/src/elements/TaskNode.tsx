@@ -24,6 +24,11 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
    const el = data.el as TaskElement;
    const single = useUi(board.ui, (s) => s.selection.length === 1);
    const hover = useUi(board.ui, (s) => s.hoverTarget === id);
+   // A dependency drag points here: "ok" (blue) or "loop" (red, a drop does nothing).
+   const depTarget = useUi(board.ui, (s) =>
+      s.depTarget?.id === id ? (s.depTarget.loop ? "loop" : "ok") : null,
+   );
+   const canConnect = useUi(board.ui, (s) => s.tool === "select" && !s.space);
    const shift = useShift(board);
    const task = tasks.byId ? (tasks.byId.get(el.taskId) ?? null) : undefined;
    const small = el.w < SMALL_CARD.w || el.h < SMALL_CARD.h;
@@ -35,7 +40,14 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
          .update(el.taskId, patch)
          .catch((e) => board.notify(`The task could not be changed: ${errText(e)}`));
    return (
-      <div className={cn("relative h-full w-full", hover && "cv-drop-target")}>
+      <div
+         className={cn(
+            "group/task relative h-full w-full",
+            hover && "cv-drop-target",
+            depTarget === "ok" && "cv-dep-target",
+            depTarget === "loop" && "cv-dep-loop",
+         )}
+      >
          <HiddenHandle />
          <TaskCard
             taskId={el.taskId}
@@ -64,6 +76,15 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
                )
             }
          />
+         {task && canConnect && (
+            // The connect handle: drag it to another task card to make that task wait on this one
+            // (`useBoardGestures`, ADR 0040).
+            <div
+               data-dep-from={id}
+               title="Drag to a task that waits on this one (Alt: follow-up)"
+               className="nodrag nopan cv-dep-handle opacity-0 group-hover/task:opacity-100"
+            />
+         )}
          <NodeResizer
             isVisible={selected && single}
             keepAspectRatio={shift}

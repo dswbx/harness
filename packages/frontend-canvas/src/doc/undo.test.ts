@@ -1,3 +1,4 @@
+import type { TaskDep } from "@harness/api";
 import { describe, expect, it } from "vitest";
 import { applyOps, type Op } from "./ops";
 import { emptyDoc } from "./parse";
@@ -113,5 +114,54 @@ describe("UndoHistory", () => {
       // Undone by key at the top: it can be redone, still with its key.
       const d3 = h.redo(r!.doc)!.doc;
       expect(h.undoKey(d3, "agent:t:1")?.doc).toEqual(emptyDoc());
+   });
+
+   it("undoes task effects with their `before` and redoes them with their `after`", () => {
+      const h = new UndoHistory();
+      const before = [{ id: "t1", kind: "blocks" as const }];
+      const after = [...before, { id: "t2", kind: "follow_up" as const }];
+      h.record([], undefined, [{ taskId: "t3", before, after }]);
+      expect(h.canUndo).toBe(true);
+      const u = h.undo(emptyDoc())!;
+      expect(u.ops).toEqual([]);
+      expect(u.effects).toEqual([{ taskId: "t3", deps: before }]);
+      const r = h.redo(u.doc)!;
+      expect(r.effects).toEqual([{ taskId: "t3", deps: after }]);
+   });
+
+   it("merges effects by key: one per task, `before` from the first, `after` from the last", () => {
+      const h = new UndoHistory();
+      const doc = apply(h, emptyDoc(), [{ op: "create", element: rect("a") }], "g");
+      const d0: TaskDep[] = [];
+      const d1: TaskDep[] = [{ id: "t1", kind: "blocks" }];
+      const d2: TaskDep[] = [{ id: "t1", kind: "follow_up" }];
+      h.record([], "g", [{ taskId: "t3", before: d0, after: d1 }]);
+      h.record([], "g", [
+         { taskId: "t3", before: d1, after: d2 },
+         { taskId: "t4", before: d0, after: d1 },
+      ]);
+      const u = h.undo(doc)!;
+      // One step: the card goes and both tasks get their deps from before the gesture.
+      expect(u.doc).toEqual(emptyDoc());
+      expect(u.effects).toEqual([
+         { taskId: "t4", deps: d0 },
+         { taskId: "t3", deps: d0 },
+      ]);
+      expect(h.canUndo).toBe(false);
+      expect(h.redo(u.doc)!.effects).toEqual([
+         { taskId: "t3", deps: d2 },
+         { taskId: "t4", deps: d1 },
+      ]);
+   });
+
+   it("forgets a step whose effects the task store refused", () => {
+      const h = new UndoHistory();
+      h.record([], undefined, [
+         { taskId: "t3", before: [], after: [{ id: "t1", kind: "blocks" }] },
+      ]);
+      const u = h.undo(emptyDoc())!;
+      expect(h.canRedo).toBe(true);
+      expect(h.forget(u.step!)).toBe(true);
+      expect([h.canUndo, h.canRedo]).toEqual([false, false]);
    });
 });

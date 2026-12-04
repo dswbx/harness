@@ -7,7 +7,8 @@ import type { DepLine } from "./deps";
 // arrow end becomes a tiny hidden "point" node, because a React Flow edge needs a node at each end;
 // it is selectable and draggable, so marquee and multi-move carry loose ends along. Pins are not
 // nodes: the side chat layer draws them. Dependency Lines (`deps.ts`) are edges of type `dep`
-// between task cards, under all elements; they are not in the document and not selectable.
+// between task cards, under all elements; they are not in the document, and a click selects one in
+// the board's ui state (`depLine`), not as an element.
 
 export type ElementData = { el: CanvasElement };
 export type FlowNode = Node<ElementData>;

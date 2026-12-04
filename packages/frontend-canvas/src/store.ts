@@ -12,7 +12,7 @@ import { failedPreview, LINK_CARD, LINK_CARD_PLAIN, linkSize, previewOf } from "
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
 import { type CanvasDoc, type LinkPreviewData, NO_TERMINAL } from "./doc/schema";
-import { UndoHistory } from "./doc/undo";
+import { type TaskEffect, UndoHistory, type Undone } from "./doc/undo";
 import { NoteFiles } from "./notes";
 
 /** The Canvas Document's file, relative to `frontend/`. */
@@ -53,6 +53,7 @@ type CanvasApi = Pick<
    | "terminalInput"
    | "terminalResize"
    | "terminalAck"
+   | "updateTask"
 >;
 
 /**
@@ -150,6 +151,8 @@ export class CanvasStore {
    private readonly stateListeners = new Set<() => void>();
    /** Script errors of html elements' frames, by element id (`canvas_get` gives them). */
    private readonly frameErrors = new Map<string, string[]>();
+   /** Who shows the store's short messages (a refused dependency change): the board on screen. */
+   private readonly noticeListeners = new Set<(text: string) => void>();
 
    constructor(
       /** The Session: also what terminal elements attach with. */
@@ -306,6 +309,36 @@ export class CanvasStore {
       return this.step((doc) => this.history.undoKey(doc, undoKey));
    }
 
+   /** Calls `l` with each short message for the user (a dependency change the task store refused). */
+   onNotice(l: (text: string) => void): () => void {
+      this.noticeListeners.add(l);
+      return () => void this.noticeListeners.delete(l);
+   }
+
+   private notice(text: string) {
+      for (const l of this.noticeListeners) l(text);
+   }
+
+   /**
+    * Changes tasks' deps from the board (ADR 0040) as an undo step: each effect's `after` goes to
+    * the task store (`api.updateTask`, the whole list). Once the store took them, the effects join
+    * the undo step `undoKey` (the step of cards placed in the same gesture), else a step of their
+    * own. A refusal (a loop made elsewhere, a deleted task) shows a notice and records nothing.
+    * Resolves to whether the store took them.
+    */
+   async changeDeps(effects: TaskEffect[], undoKey?: string): Promise<boolean> {
+      if (!effects.length) return false;
+      try {
+         await Promise.all(effects.map((e) => this.api.updateTask(e.taskId, { deps: e.after })));
+      } catch (e) {
+         this.notice(`The dependency could not be changed: ${errText(e)}`);
+         return false;
+      }
+      this.history.record([], undoKey, effects);
+      this.set({});
+      return true;
+   }
+
    /** Drops the last undo step when it has `undoKey` (see `UndoHistory.drop`). */
    dropUndo(undoKey: string) {
       if (this.history.drop(undoKey)) this.set({});
@@ -454,12 +487,27 @@ export class CanvasStore {
       this.unsubscribe = null;
    }
 
-   private step(fn: (doc: CanvasDoc) => { doc: CanvasDoc; ops: Op[] } | null): boolean {
+   /**
+    * Runs an undo or redo: its doc ops first, then its task deps through the task store. A refused
+    * deps change drops the step (undo and redo) and shows a notice; the doc ops stay.
+    */
+   private step(fn: (doc: CanvasDoc) => Undone | null): boolean {
       if (this.snap.status !== "ready") return false;
       const r = fn(this.snap.doc);
       if (!r) return false;
-      this.changed(r.doc, r.ops);
+      if (r.ops.length) this.changed(r.doc, r.ops);
+      else this.set({});
+      if (r.effects.length) void this.runEffects(r);
       return true;
+   }
+
+   private async runEffects({ effects, step }: Undone) {
+      try {
+         await Promise.all(effects.map((e) => this.api.updateTask(e.taskId, { deps: e.deps })));
+      } catch (e) {
+         if (step && this.history.forget(step)) this.set({});
+         this.notice(`The dependency could not be changed: ${errText(e)}`);
+      }
    }
 
    private changed(doc: CanvasDoc, ops: Op[]) {

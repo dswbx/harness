@@ -31,6 +31,16 @@ export type UiState = {
    editing: Editing | null;
    /** The element shown as a drop target while an arrow end is dragged. */
    hoverTarget: string | null;
+   /**
+    * The task card a dependency drag points at (ADR 0040): outlined blue, or red when the
+    * dependency would make a loop (`loop`; a drop there does nothing).
+    */
+   depTarget: { id: string; loop: boolean } | null;
+   /**
+    * The selected Dependency Line (its edge id, `depLineId`). Not in `selection`: a line is not an
+    * element. Selecting one clears the element selection, and selecting elements clears it.
+    */
+   depLine: string | null;
    style: StyleDefaults;
    /** The icon picker in the toolbar is open. */
    iconPicker: boolean;
@@ -72,6 +82,8 @@ export class UiStore {
       drill: null,
       editing: null,
       hoverTarget: null,
+      depTarget: null,
+      depLine: null,
       style: DEFAULT_STYLE,
       iconPicker: false,
       space: false,

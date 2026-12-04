@@ -10,7 +10,14 @@ import {
    SelectionMode,
    useReactFlow,
 } from "@xyflow/react";
-import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+   type ReactNode,
+   useEffect,
+   useLayoutEffect,
+   useMemo,
+   useRef,
+   useSyncExternalStore,
+} from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
 import { viewCenter } from "../board/camera";
 import { depEdges, isDepLine } from "../board/deps";
@@ -96,6 +103,7 @@ export function BoardView({
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
    useEffect(() => board.watchAgent(), [board]);
+   useEffect(() => board.watchNotices(), [board]);
    return (
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
@@ -118,8 +126,18 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
    // Dependency Lines between task cards, from the live task list (ADR 0040).
-   const tasks = useBoardTasks().byId;
+   const boardTasks = useBoardTasks();
+   const tasks = boardTasks.byId;
+   // Dependency gestures and the line toolbar read the list from the board.
+   useLayoutEffect(() => {
+      board.tasks = boardTasks;
+   }, [board, boardTasks]);
    const depLines = useMemo(() => (tasks ? depEdges(doc, tasks) : []), [doc, tasks]);
+   // The selected line is gone (removed, a card deleted, changed elsewhere): nothing is selected.
+   useEffect(() => {
+      const sel = board.ui.get().depLine;
+      if (sel && !depLines.some((l) => l.id === sel)) board.selectDepLine(null);
+   }, [board, depLines]);
    const { nodes, edges } = useMemo(
       () => toFlow(doc, selection, editingId, depLines),
       [toFlow, doc, selection, editingId, depLines],
@@ -182,6 +200,10 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      else if (n.data.el.type === "link") board.openLink(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
+                  onEdgeClick={(_, edge) => {
+                     if (isSelect && isDepLine(edge.id)) board.selectDepLine(edge.id);
+                  }}
+                  onPaneClick={() => board.selectDepLine(null)}
                   onEdgeDoubleClick={(e, edge) => {
                      if (e.metaKey || e.ctrlKey || isDepLine(edge.id) || board.drillIn(edge.id))
                         return;

@@ -1,4 +1,13 @@
-import { type AttachmentInput, errText, inTauri, openExternalUrl, revealPath } from "@harness/api";
+import {
+   type AttachmentInput,
+   errText,
+   inTauri,
+   openExternalUrl,
+   revealPath,
+   type TaskDep,
+   type TaskDepKind,
+   wouldLoop,
+} from "@harness/api";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
@@ -26,7 +35,8 @@ import {
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { fromClipboard, oneCardPerTask, toClipboard } from "./clipboard";
-import { placeLeftOf } from "./deps";
+import { depLineTasks, placeLeftOf, withDep, withoutDep } from "./deps";
+import type { BoardTasks } from "./tasks";
 import { type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
@@ -82,11 +92,19 @@ export class Board {
    /** Link elements whose page is being read (`fetchPreview`). */
    private readonly fetching = new Set<string>();
 
+   /** The live task list (ADR 0040), kept current by the View: dependency changes read it. */
+   tasks: Pick<BoardTasks, "list" | "byId"> = { list: [], byId: null };
+
    constructor(readonly store: CanvasStore) {}
 
    /** Outlines what an Agent changes, while the board is on screen; returns the stop. */
    watchAgent(): () => void {
       return this.store.onAgentChange((g) => this.flash(changedIds(countChanges(g.ops))));
+   }
+
+   /** Shows the store's messages (a refused dependency change) over the board; returns the stop. */
+   watchNotices(): () => void {
+      return this.store.onNotice((text) => this.notify(text));
    }
 
    doc = (): CanvasDoc => this.store.getSnapshot().doc;
@@ -121,6 +139,7 @@ export class Board {
     * selection is inside the drilled Group: anything else (or nothing) resets it.
     */
    select = (ids: readonly string[]) => {
+      if (this.ui.get().depLine) this.ui.set({ depLine: null });
       let drill = this.ui.get().drill;
       let sel = expandSelection(this.doc(), ids, drill);
       if (drill) {
@@ -529,6 +548,75 @@ export class Board {
       if (!this.apply(ops, { undoKey: newGestureKey("tasks") })) return;
       this.ui.set({ tool: "select" });
       this.select(cards.map((e) => e.id));
+   };
+
+   // Dependencies between task cards (ADR 0040): changed in the task store, drawn from its deps.
+
+   /** The task of task card `id`, or null. */
+   private taskOf(id: string): string | null {
+      const el = this.find(id);
+      return el?.type === "task" ? el.taskId : null;
+   }
+
+   /**
+    * What a dependency from card `from` to element `to` would be: null unless `to` is another task
+    * card and both tasks exist; `loop` when it would make a loop (the task store refuses it).
+    */
+   depTarget(from: string, to: string | null): { id: string; loop: boolean } | null {
+      const a = this.taskOf(from);
+      const b = to && to !== from ? this.taskOf(to) : null;
+      const byId = this.tasks.byId;
+      if (!a || !b || !byId?.has(a) || !byId.has(b)) return null;
+      return { id: to!, loop: wouldLoop(this.tasks.list, b, a) };
+   }
+
+   /**
+    * Makes the task of card `to` wait on the task of card `from` (`kind`), or changes the kind of
+    * that dependency: one undo step. A loop is refused with a notice. Resolves to whether the task
+    * store took the change.
+    */
+   linkCards = async (from: string, to: string, kind: TaskDepKind): Promise<boolean> => {
+      const t = this.depTarget(from, to);
+      if (!t) return false;
+      if (t.loop) {
+         this.notify("That dependency would make a loop.");
+         return false;
+      }
+      const a = this.taskOf(from)!;
+      return this.changeDeps(this.taskOf(to)!, (deps) => withDep(deps, a, kind));
+   };
+
+   /** Sets the deps of task `taskId` to `change(deps)` (null: no change) as one undo step. */
+   private changeDeps(
+      taskId: string,
+      change: (deps: readonly TaskDep[]) => TaskDep[] | null,
+   ): Promise<boolean> {
+      const before = this.tasks.byId?.get(taskId)?.deps;
+      const after = before && change(before);
+      if (!before || !after) return Promise.resolve(false);
+      return this.store.changeDeps([{ taskId, before: [...before], after }]);
+   }
+
+   /** Selects the Dependency Line `id` (an edge id) alone, or none. */
+   selectDepLine = (id: string | null) => {
+      const ui = this.ui.get();
+      if (ui.depLine === id && (!id || !ui.selection.length)) return;
+      if (id) this.stopEditing();
+      this.ui.set(id ? { depLine: id, selection: [], drill: null } : { depLine: null });
+   };
+
+   /** Gives the selected Dependency Line kind `kind` (one undo step). */
+   setDepLineKind = (kind: TaskDepKind) => {
+      const line = depLineTasks(this.ui.get().depLine ?? "");
+      if (line) void this.changeDeps(line.to, (deps) => withDep(deps, line.from, kind));
+   };
+
+   /** Removes the selected Dependency Line's dependency from the task store (one undo step). */
+   removeDepLine = () => {
+      const line = depLineTasks(this.ui.get().depLine ?? "");
+      if (!line) return;
+      this.ui.set({ depLine: null });
+      void this.changeDeps(line.to, (deps) => withoutDep(deps, line.from));
    };
 
    /** A new terminal at `at` (canvas px): a new Terminal tab of the Session, shown on the board. */

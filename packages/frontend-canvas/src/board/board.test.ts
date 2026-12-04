@@ -1,4 +1,4 @@
-import { createSessionApi, HarnessClient } from "@harness/api";
+import { createSessionApi, HarnessClient, type Task, type TaskSummary } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_STYLE } from "../doc/look";
@@ -6,6 +6,7 @@ import { makeArrow, makeBrace, makeIcon, makeNote, makeShape, makeTaskCard } fro
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { Board, measuredOps, newGestureKey } from "./board";
+import { boardTasks } from "./tasks";
 
 let store: CanvasStore;
 let board: Board;
@@ -44,6 +45,43 @@ describe("Board", () => {
       expect(board.ui.get().selection).toEqual(added.map((e) => e.id));
       board.undo();
       expect(els().map((e) => e.id)).toEqual([card.id]);
+   });
+
+   it("a selected Dependency Line: kind change and Remove go to the task store, selection is either line or elements", async () => {
+      const calls: [string, unknown][] = [];
+      const s2 = new CanvasStore({
+         ...store.api,
+         updateTask: async (id, patch) => {
+            calls.push([id, patch.deps]);
+            return {} as Task;
+         },
+      } as typeof store.api);
+      await s2.load();
+      const b = new Board(s2);
+      b.tasks = boardTasks(
+         [
+            { id: "t1", deps: [] } as unknown as TaskSummary,
+            {
+               id: "t2",
+               deps: [{ id: "t1", kind: "blocks" }],
+            } as unknown as TaskSummary,
+         ],
+         async () => {},
+      );
+      b.ui.set({ selection: ["x"] });
+      b.selectDepLine("dep:t1>t2");
+      expect(b.ui.get()).toMatchObject({ depLine: "dep:t1>t2", selection: [] });
+      b.setDepLineKind("blocks"); // Already blocks: no change.
+      b.setDepLineKind("follow_up");
+      await vi.waitFor(() => expect(calls).toEqual([["t2", [{ id: "t1", kind: "follow_up" }]]]));
+      b.removeDepLine();
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t2", []]));
+      expect(b.ui.get().depLine).toBeNull();
+      b.selectDepLine("dep:t1>t2");
+      b.select(["x"]);
+      expect(b.ui.get().depLine).toBeNull();
+      b.dispose();
+      s2.dispose();
    });
 
    it("a new text left empty is removed and leaves no undo step", () => {

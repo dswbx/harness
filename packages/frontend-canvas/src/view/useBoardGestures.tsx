@@ -20,7 +20,7 @@ import {
    type Pt,
    snapAngle,
 } from "../doc/geometry";
-import { STROKE } from "../doc/look";
+import { STROKE, type StyleDefaults } from "../doc/look";
 import {
    BRACE_SIZE,
    BRACE_THIN,
@@ -39,14 +39,77 @@ const AREA_MIN = 8;
 /** Under this many screen px a press is a click, not a drag. */
 const DRAG_MIN = 4;
 
-type Gesture = { tool: Tool; sx: number; sy: number; cx: number; cy: number };
+/** A drawing gesture (screen px), or a dependency drag (`dep`) from the handle of card `from`. */
+type Gesture = {
+   tool: Tool | "dep";
+   from?: string;
+   sx: number;
+   sy: number;
+   cx: number;
+   cy: number;
+};
+
+/** Puts a new element on the board (undo step `key`), back to the select tool, and selects it. */
+function create(board: Board, el: CanvasElement, key: string) {
+   board.apply([{ op: "create", element: el }], { undoKey: key });
+   board.ui.set({ tool: "select" });
+   board.select([el.id]);
+}
+
+/** The task card a dependency drag from card `from` points at (canvas point `p`), or null. */
+export const depTargetAt = (board: Board, from: string, p: Pt) =>
+   board.depTarget(from, hitTest(board.doc(), p, new Set([from]), board.sizes));
+
+/**
+ * The drop of a dependency drag from card `from` at canvas point `p` (ADR 0040): on another task
+ * card, its task waits on the task of `from` (`follow_up` with Alt held, else `blocks`; an existing
+ * dependency changes its kind). On a loop target, the empty board or the card itself: nothing.
+ */
+export function dropDep(board: Board, from: string, p: Pt, alt: boolean): Promise<boolean> {
+   const t = depTargetAt(board, from, p);
+   if (!t || t.loop) return Promise.resolve(false);
+   return board.linkCards(from, t.id, alt ? "follow_up" : "blocks");
+}
+
+/**
+ * The end of an arrow or line drawn from `a` to `b` (canvas px). An arrow binds its ends to the
+ * elements under them. An arrow from one task card to another makes a dependency instead (no arrow,
+ * ADR 0040), unless Alt is held at release.
+ */
+export function finishArrow(
+   board: Board,
+   a: Pt,
+   b: Pt,
+   opts: { line: boolean; alt: boolean; style: StyleDefaults; key: string },
+) {
+   const doc = board.doc();
+   // Lines never bind: no hit test, both ends are points.
+   const fromHit = opts.line ? null : hitTest(doc, a, undefined, board.sizes);
+   const toHit = opts.line
+      ? null
+      : hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes);
+   if (fromHit && toHit && !opts.alt && board.depTarget(fromHit, toHit)) {
+      board.ui.set({ tool: "select" });
+      void board.linkCards(fromHit, toHit, "blocks");
+      return;
+   }
+   const endOf = (hit: string | null, p: Pt): ArrowEnd =>
+      hit ? { element: hit } : { x: round(p.x), y: round(p.y) };
+   const arrow = makeArrow(endOf(fromHit, a), endOf(toHit, b), opts.style);
+   if (opts.line) arrow.heads = "none";
+   Object.assign(
+      arrow,
+      arrowBounds(arrowGeo(doc, arrow, STROKE[opts.style.strokeWidth], board.sizes)),
+   );
+   create(board, arrow, opts.key);
+}
 
 /**
  * The end of a drawing gesture (screen px) with Shift: a rectangle becomes a square, an ellipse a
  * circle, an arrow or line snaps to 15° steps, a brace spans only vertically or horizontally.
  * Screen scale is uniform, so this equals the canvas.
  */
-export function constrainGesture(g: Gesture, shift: boolean): Pt {
+export function constrainGesture(g: Omit<Gesture, "from">, shift: boolean): Pt {
    const a = { x: g.sx, y: g.sy };
    const b = { x: g.cx, y: g.cy };
    if (!shift) return b;
@@ -72,14 +135,7 @@ export function useBoardGestures(
 
    const toFlowPt = (x: number, y: number) => rf.screenToFlowPosition({ x, y });
 
-   const create = (el: CanvasElement, key: string) => {
-      board.apply([{ op: "create", element: el }], { undoKey: key });
-      board.ui.set({ tool: "select" });
-      board.select([el.id]);
-   };
-
-   const finishGesture = (g: Gesture) => {
-      const doc = board.doc();
+   const finishGesture = (g: Gesture, alt: boolean) => {
       const style = board.ui.get().style;
       const key = newGestureKey("create");
       const dragged = Math.hypot(g.cx - g.sx, g.cy - g.sy) > DRAG_MIN;
@@ -100,26 +156,13 @@ export function useBoardGestures(
       if (g.tool === "arrow" || g.tool === "line") {
          board.ui.set({ hoverTarget: null });
          if (!dragged) return;
-         // Lines never bind: no hit test, both ends are points.
-         const line = g.tool === "line";
-         const fromHit = line ? null : hitTest(doc, a, undefined, board.sizes);
-         const toHit = line
-            ? null
-            : hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes);
-         const endOf = (hit: string | null, p: { x: number; y: number }): ArrowEnd =>
-            hit ? { element: hit } : { x: round(p.x), y: round(p.y) };
-         const arrow = makeArrow(endOf(fromHit, a), endOf(toHit, b), style);
-         if (line) arrow.heads = "none";
-         Object.assign(
-            arrow,
-            arrowBounds(arrowGeo(doc, arrow, STROKE[style.strokeWidth], board.sizes)),
-         );
-         return create(arrow, key);
+         return finishArrow(board, a, b, { line: g.tool === "line", alt, style, key });
       }
       if (g.tool === "brace") {
          if (!dragged) {
             const [bw, bh] = BRACE_SIZE;
             return create(
+               board,
                makeBrace({ x: round(a.x - bw / 2), y: round(a.y - bh / 2), w: bw, h: bh }, style),
                key,
             );
@@ -133,20 +176,54 @@ export function useBoardGestures(
             w: flatX ? BRACE_THIN : Math.max(box.w, 8),
             h: flatY ? BRACE_THIN : Math.max(box.h, 8),
          };
-         return create(makeBrace(spot, style, { facing: facingOfDrag(a, b) }), key);
+         return create(board, makeBrace(spot, style, { facing: facingOfDrag(a, b) }), key);
       }
       const type = g.tool as ShapeType;
       if (type === "text") {
          const w = dragged && box.w > 24 ? box.w : 0;
          const el = makeShape("text", { x: round(a.x), y: round(a.y - 16), w, h: 0 }, style);
-         create(el, key);
+         create(board, el, key);
          return board.startEditing(el.id, { key, created: true });
       }
       const [dw, dh] = DEFAULT_SIZE[type];
       const el = dragged
          ? makeShape(type, { ...box, w: Math.max(box.w, 16), h: Math.max(box.h, 16) }, style)
          : makeShape(type, { x: round(a.x - dw / 2), y: round(a.y - dh / 2), w: dw, h: dh }, style);
-      create(el, key);
+      create(board, el, key);
+   };
+
+   /** A dependency drag from the connect handle of task card `from` (ADR 0040). */
+   const startDep = (e: ReactPointerEvent, from: string) => {
+      e.nativeEvent.stopPropagation();
+      e.preventDefault();
+      board.selectDepLine(null);
+      const g: Gesture = {
+         tool: "dep",
+         from,
+         sx: e.clientX,
+         sy: e.clientY,
+         cx: e.clientX,
+         cy: e.clientY,
+      };
+      setGesture(g);
+      const move = (ev: PointerEvent) => {
+         g.cx = ev.clientX;
+         g.cy = ev.clientY;
+         const t = depTargetAt(board, from, toFlowPt(ev.clientX, ev.clientY));
+         const cur = board.ui.get().depTarget;
+         if (t?.id !== cur?.id || t?.loop !== cur?.loop) board.ui.set({ depTarget: t });
+         setGesture({ ...g });
+      };
+      const up = (ev: PointerEvent) => {
+         window.removeEventListener("pointermove", move);
+         window.removeEventListener("pointerup", up);
+         setGesture(null);
+         board.ui.set({ depTarget: null });
+         swallowNextClick();
+         void dropDep(board, from, toFlowPt(ev.clientX, ev.clientY), ev.altKey);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
    };
 
    const inBoard = (t: EventTarget | null) =>
@@ -160,6 +237,9 @@ export function useBoardGestures(
       const inRoot = e.target instanceof Node && !!root?.contains(e.target);
       if (root && inRoot && !root.contains(document.activeElement))
          root.focus({ preventScroll: true });
+      const handle = (e.target as Element).closest?.("[data-dep-from]");
+      if (handle && tool === "select" && e.button === 0 && !space)
+         return startDep(e, handle.getAttribute("data-dep-from")!);
       if (!GESTURE_TOOLS.has(tool) || e.button !== 0 || space || !inBoard(e.target)) return;
       e.nativeEvent.stopPropagation();
       e.preventDefault();
@@ -181,12 +261,12 @@ export function useBoardGestures(
             });
          setGesture({ ...g });
       };
-      const up = () => {
+      const up = (ev: PointerEvent) => {
          window.removeEventListener("pointermove", move);
          window.removeEventListener("pointerup", up);
          setGesture(null);
          swallowNextClick();
-         finishGesture(g);
+         finishGesture(g, ev.altKey);
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
@@ -228,7 +308,7 @@ export function useBoardGestures(
          { x: round(p.x), y: round(p.y - 16), w: 0, h: 0 },
          board.ui.get().style,
       );
-      create(el, key);
+      create(board, el, key);
       board.startEditing(el.id, { key, created: true });
    };
 
@@ -274,7 +354,7 @@ export function GesturePreview({
    const y = Math.min(g.sy, g.cy) - oy;
    const w = Math.abs(g.cx - g.sx);
    const h = Math.abs(g.cy - g.sy);
-   if (g.tool === "arrow" || g.tool === "line")
+   if (g.tool === "arrow" || g.tool === "line" || g.tool === "dep")
       return (
          <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
             <line

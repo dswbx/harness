@@ -1,4 +1,4 @@
-import { createSessionApi, HarnessClient } from "@harness/api";
+import { createSessionApi, HarnessClient, type Task, type TaskDep } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Op } from "./doc/ops";
@@ -276,5 +276,69 @@ describe("CanvasStore", () => {
       expect(store.getSnapshot().canUndo).toBe(true);
       await vi.waitFor(() => expect(listening).toBe(1));
       again();
+   });
+});
+
+describe("CanvasStore task effects (dependency changes, ADR 0040)", () => {
+   const d0: TaskDep[] = [];
+   const d1: TaskDep[] = [{ id: "t1", kind: "blocks" }];
+
+   /** A store whose task store records each deps change, and refuses while `refuse` is set. */
+   async function withTasks() {
+      const calls: [string, TaskDep[] | null | undefined][] = [];
+      const state = { refuse: false };
+      store = new CanvasStore({
+         ...createSessionApi(mock, sid),
+         updateTask: async (id, patch) => {
+            if (state.refuse) throw new Error("the task is gone");
+            calls.push([id, patch.deps]);
+            return {} as Task;
+         },
+      });
+      await store.load();
+      const notices: string[] = [];
+      store.onNotice((t) => notices.push(t));
+      return { calls, state, notices };
+   }
+
+   it("a deps change is an undo step: undo sets `before`, redo `after`", async () => {
+      const { calls } = await withTasks();
+      expect(await store.changeDeps([{ taskId: "t3", before: d0, after: d1 }])).toBe(true);
+      expect(calls).toEqual([["t3", d1]]);
+      expect(store.getSnapshot().canUndo).toBe(true);
+      expect(store.undo()).toBe(true);
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t3", d0]));
+      expect(store.redo()).toBe(true);
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t3", d1]));
+      // No doc ops: nothing to write.
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(writes()).toBe(0);
+   });
+
+   it("cards placed and deps changed in one gesture are one undo step", async () => {
+      const { calls } = await withTasks();
+      store.apply(create("card"), { undoKey: "g" });
+      await store.changeDeps([{ taskId: "t3", before: d0, after: d1 }], "g");
+      store.undo();
+      expect(idsOf(store.getSnapshot().doc)).toEqual([]);
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t3", d0]));
+      expect(store.getSnapshot().canUndo).toBe(false);
+   });
+
+   it("a refused change records nothing and shows a notice", async () => {
+      const { state, notices } = await withTasks();
+      state.refuse = true;
+      expect(await store.changeDeps([{ taskId: "t3", before: d0, after: d1 }])).toBe(false);
+      expect(store.getSnapshot().canUndo).toBe(false);
+      expect(notices).toEqual(["The dependency could not be changed: the task is gone"]);
+   });
+
+   it("an undo the task store refuses drops the step and shows a notice", async () => {
+      const { state, notices } = await withTasks();
+      await store.changeDeps([{ taskId: "t3", before: d0, after: d1 }]);
+      state.refuse = true;
+      expect(store.undo()).toBe(true);
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+      expect(store.getSnapshot()).toMatchObject({ canUndo: false, canRedo: false });
    });
 });
