@@ -28,7 +28,7 @@ import {
 import type { Board } from "../board/board";
 import { PANEL } from "../board/chrome";
 import type { Insertable } from "../board/keys";
-import { type Tool, useUi } from "../board/uiState";
+import { inOverlay, type Tool, useUi } from "../board/uiState";
 import { IconPicker } from "./IconPicker";
 
 const TOOLS: [Tool, string, string, typeof Hand][] = [
@@ -70,6 +70,7 @@ export function Toolbar({
 }) {
    const tool = useUi(board.ui, (s) => s.tool);
    const picker = useUi(board.ui, (s) => s.iconPicker);
+   const inFrame = useUi(board.ui, (s) => !!s.openFrame);
    return (
       <div
          data-cv-toolbar
@@ -89,7 +90,12 @@ export function Toolbar({
          >
             {TOOLS.map(([t, label, key, Icon]) => (
                <Tooltip key={t} content={label} shortcut={[key]} side="bottom">
-                  <ToggleGroupItem value={t} aria-label={label} className={ITEM}>
+                  <ToggleGroupItem
+                     value={t}
+                     aria-label={label}
+                     className={ITEM}
+                     disabled={inFrame && !inOverlay(t)}
+                  >
                      <Icon />
                   </ToggleGroupItem>
                </Tooltip>

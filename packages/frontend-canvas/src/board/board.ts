@@ -42,7 +42,7 @@ import {
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { type ClipOrigin, clipOrigin, fromClipboard, toClipboard } from "./clipboard";
-import { type Tool, UiStore } from "./uiState";
+import { inOverlay, type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
 const EDITABLE = new Set<CanvasElement["type"]>([
@@ -217,6 +217,9 @@ export class Board {
    };
 
    setTool = (tool: Tool) => {
+      // The frame overlay has no frame tool (frames do not nest) and no area side chat (its area
+      // would be hidden on the board).
+      if (this.ui.get().openFrame && !inOverlay(tool)) return;
       this.stopEditing();
       this.ui.set({
          tool,
@@ -831,7 +834,13 @@ export class Board {
       const f = this.find(id);
       if (f?.type !== "frame" || !f.collapsed) return;
       this.stopEditing();
-      this.ui.set({ openFrame: id, selection: [], drill: null });
+      const tool = this.ui.get().tool;
+      this.ui.set({
+         openFrame: id,
+         selection: [],
+         drill: null,
+         ...(inOverlay(tool) ? {} : { tool: "select" as const }),
+      });
    };
 
    /** Closes the frame overlay. Its members leave the selection: they are not on the board. */

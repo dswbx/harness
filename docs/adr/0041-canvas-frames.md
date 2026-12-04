@@ -36,7 +36,7 @@ Example: the user draws a frame around three shapes and names it "Login flow". T
 - A drag on the bar above the frame (name, size, buttons) moves it. Its place is not stored: it opens centered.
 - The 4 edges and 4 corners resize the frame itself (`board.resizeFrame`, one undo step). The frame keeps its place on the board, so its card does not move: a move of the left or top edge moves the members by the same amount, and they stay where they were on screen. Membership does not change.
 - Escape, the close button, or a press on the board outside closes it. "Expand on board" opens the frame on the board.
-- Not in this version: drawing tools inside the overlay.
+- The drawing tools work in the overlay as on the board (`useBoardGestures` with `fold` `{ open: id }`): shapes, text (also a double-click), arrows, lines and braces. Dropped files and links (`useBoardDrop`) land where they are dropped. All of these go in the frame. The frame tool (no nesting) and the area side chat (its area would be hidden on the board) are off while the overlay is open; a ⌘-double-click side chat needs a member under the pointer.
 
 ## Agent
 

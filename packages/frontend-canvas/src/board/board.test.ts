@@ -381,4 +381,25 @@ describe("Board: frame overlay resize", () => {
       board.deleteSelection();
       expect(els().some((e) => e.id === m.id)).toBe(true);
    });
+
+   it("the overlay has no frame or area tool; opening it leaves them", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.setTool("frame");
+      board.openFrame(f.id);
+      expect(board.ui.get().tool).toBe("select");
+      board.setTool("area");
+      expect(board.ui.get().tool).toBe("select");
+      board.setTool("rect");
+      expect(board.ui.get().tool).toBe("rect");
+   });
+
+   it("a shape drawn in the overlay goes in the frame, where it was drawn", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.openFrame(f.id);
+      const r = makeShape("rect", { x: 100, y: 100, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: r }]);
+      expect(els().find((e) => e.id === r.id)).toMatchObject({ frameId: f.id, x: 100, y: 100 });
+   });
 });

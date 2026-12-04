@@ -18,6 +18,8 @@ import { useUi } from "../board/uiState";
 import type { FrameElement } from "../doc/schema";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
 import { edgeTypes, nodeTypes } from "./nodeTypes";
+import { useBoardDrop } from "./useBoardDrop";
+import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 
 /** Room kept around the frame inside the board when it opens, px. */
 const MARGIN = 32;
@@ -84,7 +86,6 @@ function drag(e: ReactPointerEvent, move: (dx: number, dy: number) => void, end?
 
 function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) {
    const host = useRef<HTMLDivElement>(null);
-   const root = useRef<HTMLDivElement>(null);
    const [place, setPlace] = useState<Place | null>(null);
    const [draft, setDraft] = useState<Draft | null>(null);
 
@@ -160,22 +161,14 @@ function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) 
       <div ref={host} className="pointer-events-none absolute inset-0 z-20">
          <div className="absolute inset-0 bg-black/20" />
          <div
-            ref={root}
             role="dialog"
             aria-label={`Frame ${frame.name}`}
-            tabIndex={-1}
             className="cv-frame-overlay harness-canvas pointer-events-auto absolute outline-none"
             style={{
                left: place.x - box.left * zoom,
                top: place.y - box.top * zoom,
                width: box.w * zoom,
                height: box.h * zoom,
-            }}
-            onPointerDownCapture={(e) => {
-               // Keys go to the board (`useBoardKeys`) while the user works in the frame.
-               const r = root.current;
-               if (r && e.target instanceof Node && !r.contains(document.activeElement))
-                  r.focus({ preventScroll: true });
             }}
          >
             <ReactFlowProvider>
@@ -310,13 +303,33 @@ function OverlayFlow({
    );
    const gesture = () => board.ui.set({ gesture: newGestureKey("drag") });
    const endGesture = () => board.ui.set({ gesture: null });
+   // Drawing tools, double-click for a text, and dropped files and links work as on the board;
+   // what they make goes in the frame (`Board.apply`). Keys go to the board (`useBoardKeys`) once
+   // the user presses in here.
+   const wrap = useRef<HTMLDivElement>(null);
+   const tool = useUi(board.ui, (s) => s.tool);
+   const space = useUi(board.ui, (s) => s.space);
+   const shift = useUi(board.ui, (s) => s.shift);
+   const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
+      useBoardGestures(board, wrap, tool, space, fold);
+   const { onDragOver, onDragLeave, onDrop } = useBoardDrop(board, wrap);
+   const rect = wrap.current?.getBoundingClientRect();
    return (
       <FoldContext.Provider value={fold}>
          <ContextMenu>
             <ContextMenuTrigger asChild>
                <div
-                  className={cn("harness-canvas h-full w-full")}
+                  ref={wrap}
+                  tabIndex={-1}
+                  className="harness-canvas relative h-full w-full outline-none"
+                  style={{ cursor }}
+                  onPointerDownCapture={onPointerDownCapture}
+                  onMouseDownCapture={onMouseDownCapture}
+                  onDoubleClick={onDoubleClick}
                   onContextMenu={(e) => onBoardContextMenu(board, e)}
+                  onDragOver={onDragOver}
+                  onDragLeave={onDragLeave}
+                  onDrop={onDrop}
                >
                   <ReactFlow<FlowNode, FlowEdge>
                      nodes={nodes}
@@ -370,6 +383,9 @@ function OverlayFlow({
                      edgesFocusable={false}
                      disableKeyboardA11y
                   />
+                  {preview && rect && (
+                     <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
+                  )}
                </div>
             </ContextMenuTrigger>
             <ElementMenu board={board} />
