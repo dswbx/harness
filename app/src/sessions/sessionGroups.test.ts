@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
    bubbledStatus,
    groupSessions,
+   groupSize,
    hideUnusedQuick,
    highlight,
+   isInactive,
    moveFolder,
    nestSubSessions,
    sessionMatches,
+   splitHidden,
    viewChanges,
    withNewFolders,
 } from "./sessionGroups";
@@ -126,7 +129,12 @@ describe("search", () => {
 
 describe("labels", () => {
    it("viewChanges", () => {
-      expect(viewChanges({ sort: "created", display: "condensed", group: "date" })).toBe(3);
+      expect(
+         viewChanges({ sort: "created", display: "condensed", group: "date", hideAfter: "14" }),
+      ).toBe(3);
+      expect(
+         viewChanges({ sort: "recent", display: "detail", group: "folder", hideAfter: "never" }),
+      ).toBe(1);
    });
 });
 
@@ -245,5 +253,54 @@ describe("Sub Sessions", () => {
       expect(ids(n.roots)).toEqual(["p"]);
       expect(ids(n.children.get("p")!)).toEqual(["k1", "k2"]);
       expect(ids(nestSubSessions(all, "zzz").roots)).toEqual([]);
+   });
+});
+
+describe("auto-hide", () => {
+   const D = 24;
+   const old = s("old", "/p/harness", 20 * D, 15 * D);
+   const fresh = s("fresh", "/p/harness", 20 * D, 13 * D);
+
+   it("hides idle, seen Sessions inactive longer than the setting", () => {
+      expect(isInactive(old, "14", NOW)).toBe(true);
+      expect(isInactive(fresh, "14", NOW)).toBe(false);
+      expect(isInactive(fresh, "7", NOW)).toBe(true);
+      expect(isInactive(old, "30", NOW)).toBe(false);
+      expect(isInactive(old, "never", NOW)).toBe(false);
+   });
+   it("never hides working, waiting, unread or selected Sessions", () => {
+      expect(isInactive({ ...old, status: "working" }, "14", NOW)).toBe(false);
+      expect(isInactive({ ...old, status: "needs_attention" }, "14", NOW)).toBe(false);
+      expect(isInactive({ ...old, unseen: true }, "14", NOW)).toBe(false);
+      expect(isInactive(old, "14", NOW, undefined, "old")).toBe(false);
+   });
+   it("counts Sub Sessions' activity, status and selection", () => {
+      const kid = (o: Partial<SessionSummary> = {}) =>
+         s("kid", "/p/harness", 20 * D, 15 * D, {
+            parent: { session_id: "old" },
+            ...o,
+         } as Partial<SessionSummary>);
+      const c = (k: SessionSummary) => new Map([["old", [k]]]);
+      expect(isInactive(old, "14", NOW, c(kid()))).toBe(true);
+      expect(isInactive(old, "14", NOW, c(kid({ updated_ms: NOW - H })))).toBe(false);
+      expect(isInactive(old, "14", NOW, c(kid({ status: "working" })))).toBe(false);
+      expect(isInactive(old, "14", NOW, c(kid({ unseen: true })))).toBe(false);
+      expect(isInactive(old, "14", NOW, c(kid()), "kid")).toBe(false);
+   });
+   it("splits each group, keeping order and the full count", () => {
+      const groups = groupSessions(
+         [old, fresh, s("other", "/p/jsonv", 99 * D, 90 * D)],
+         { sort: "recent", group: "folder" },
+         NOW,
+      );
+      const split = splitHidden(groups, "14", NOW);
+      const harness = split.find((g) => g.id === "folder:harness")!;
+      expect(ids(harness.sessions)).toEqual(["fresh"]);
+      expect(ids(harness.hidden!)).toEqual(["old"]);
+      expect(groupSize(harness)).toBe(2);
+      const jsonv = split.find((g) => g.id === "folder:jsonv")!;
+      expect(ids(jsonv.sessions)).toEqual([]);
+      expect(ids(jsonv.hidden!)).toEqual(["other"]);
+      expect(splitHidden(groups, "never", NOW)).toBe(groups);
    });
 });
