@@ -2,6 +2,12 @@
 @import "@harness/ui/styles.css";
 @source "../../packages";
 
+/* Query words in the ⌘K preview's rendered messages (`useQueryHighlight`), like the overlay's <mark>. */
+::highlight(overlay-query) {
+   background-color: color-mix(in oklab, var(--color-sky-400) 30%, transparent);
+   color: inherit;
+}
+
 /* The Quick overlay's window is transparent; its card has the background (ADR 0022). */
 html.overlay,
 html.overlay body {

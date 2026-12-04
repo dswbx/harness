@@ -171,6 +171,9 @@ export function appViolation(
    }
    const pkg = packageName(spec);
    if (!pkg.startsWith("@harness/frontend-")) return null;
+   // The kit is shared code, not a Frontend: its areas, as Frontends take them.
+   if (pkg === "@harness/frontend-kit")
+      return spec === pkg ? "use a kit area: @harness/frontend-kit/<area>" : null;
    if (spec !== pkg) return "deep import into a Frontend package, use its root entry";
    if (names === null || names.some((n) => n !== FRONTEND_EXPORT))
       return `takes more than \`${FRONTEND_EXPORT}\` from a Frontend package`;

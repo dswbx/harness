@@ -165,6 +165,7 @@ describe("appViolation", () => {
       expect(check("@harness/frontend-chat", ["frontend"])).toBeNull();
       expect(check("@harness/frontend-chat", [])).toBeNull();
       expect(check("@harness/api", ["Event"])).toBeNull();
+      expect(check("@harness/frontend-kit/markdown", ["Markdown"])).toBeNull();
       expect(check("../c", ["x"])).toBeNull();
       expect(check("../../../vite.config", ["x"])).toBeNull();
    });
@@ -175,6 +176,7 @@ describe("appViolation", () => {
       expect(check("@harness/frontend-chat", ["*"])).not.toBeNull();
       expect(check("@harness/frontend-chat", null)).not.toBeNull();
       expect(check("@harness/frontend-chat/src/x", ["frontend"])).not.toBeNull();
+      expect(check("@harness/frontend-kit", ["x"])).not.toBeNull();
       expect(check("../../../packages/frontend-chat/src/f.jsonl?raw", ["default"])).not.toBeNull();
       expect(check("../../../packages/ui/src/index", ["x"])).not.toBeNull();
    });

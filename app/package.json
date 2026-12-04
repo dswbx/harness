@@ -21,6 +21,7 @@
       "@harness/frontend-canvas": "workspace:*",
       "@harness/frontend-chat": "workspace:*",
       "@harness/frontend-inspector": "workspace:*",
+      "@harness/frontend-kit": "workspace:*",
       "@harness/ui": "workspace:*",
       "@tauri-apps/api": "^2",
       "lucide-react": "^1.0.0",
