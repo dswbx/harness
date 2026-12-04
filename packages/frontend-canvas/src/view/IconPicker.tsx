@@ -6,6 +6,8 @@ import { rememberIcon, useRecentIcons } from "./recentIcons";
 
 const COLS = 8;
 const CELL = 36;
+/** Room for the overlay scrollbar (`ScrollBar`, `w-2`) right of the last column. */
+const SCROLLBAR = 8;
 /** Rows kept above and below the view (each is `COLS` icons that load their chunks). */
 const OVERSCAN = 2;
 
@@ -70,9 +72,12 @@ export function IconPicker({
    };
    const rows = Math.ceil(names.length / COLS);
    return (
-      <div className="flex w-[19.5rem] flex-col gap-2 select-none">
+      <div className="flex flex-col gap-2 select-none" style={{ width: COLS * CELL + SCROLLBAR }}>
          <Input
             autoFocus
+            // A search field: macOS offers no autofill (one-time codes) on it.
+            type="search"
+            className="[&::-webkit-search-cancel-button]:hidden"
             value={query}
             placeholder="Search icons"
             aria-label="Search icons"

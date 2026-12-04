@@ -86,6 +86,8 @@ export type UiState = {
    openFrame: string | null;
    /** A marquee is being dragged: frames are picked only when it holds them whole (`BoardView`). */
    marquee: boolean;
+   /** The selected link's "Edit link" popover is open (its toolbar, or the menu's Edit link…). */
+   linkUrlOpen: boolean;
 };
 
 export class UiStore {
@@ -117,6 +119,7 @@ export class UiStore {
       fetching: [],
       openFrame: null,
       marquee: false,
+      linkUrlOpen: false,
    };
    private readonly listeners = new Set<() => void>();
 

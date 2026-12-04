@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fileElements } from "../doc/files";
 import { LINK_CARD, makeLink } from "../doc/link";
 import { parse, serialize } from "../doc/parse";
-import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import type { CanvasDoc, CanvasElement, LinkElement } from "../doc/schema";
 import { CANVAS_FILE, CanvasStore } from "../store";
 import { answerCanvas } from "./answer";
 import { planEdit } from "./edit";
@@ -90,6 +90,36 @@ describe("canvas_edit create link", () => {
          [400, 150, "card"],
       ]);
       expect(LINK_CARD.w).toBe(320);
+   });
+
+   it("a chip's label and icon on create and update; an empty label shows the URL again", async () => {
+      await edit([
+         {
+            op: "create",
+            type: "link",
+            ref: "a",
+            x: 0,
+            y: 0,
+            url: "https://example.test/a",
+            display: "link",
+            label: " Seed list ",
+            icon: "sprout",
+         },
+         { op: "create", type: "link", x: 0, y: 80, url: "https://example.test/b", icon: "none" },
+      ]);
+      const [a, b] = els() as LinkElement[];
+      expect(a).toMatchObject({ label: "Seed list", icon: "sprout" });
+      expect(b).toMatchObject({ icon: "none" });
+      expect(b!.label).toBeUndefined();
+      await edit([{ op: "update", id: a!.id, set: { label: "", icon: "favicon" } }]);
+      expect((els()[0] as LinkElement).label).toBeUndefined();
+      expect((els()[0] as LinkElement).icon).toBe("favicon");
+      await expect(
+         edit([{ op: "update", id: a!.id, set: { icon: "no-such-icon-here" } }]),
+      ).rejects.toThrow(/unknown icon/);
+      await expect(
+         edit([{ op: "create", type: "rect", x: 0, y: 0, icon: "sprout" }]),
+      ).rejects.toThrow(/icon cannot be set on a rect/);
    });
 
    it("refuses anything but an http or https URL, and changes nothing", async () => {

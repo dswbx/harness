@@ -27,6 +27,7 @@ import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
 import { liveBox } from "../doc/geometry";
+import { showsAsChip } from "../doc/link";
 import { boxOf } from "../doc/schema";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
@@ -36,6 +37,7 @@ import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
 import { FrameOverlay } from "./FrameOverlay";
 import { GroupBoxes } from "./GroupBoxes";
+import { LinkToolbar } from "./LinkToolbar";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
 import { edgeTypes, nodeTypes } from "./nodeTypes";
@@ -242,8 +244,10 @@ function BoardInner({
                      const el = n.data.el;
                      if (el.type === "frame" && el.collapsed) board.openFrame(n.id);
                      else if (el.type === "file") board.openFile(n.id);
-                     else if (el.type === "link") board.openLink(n.id);
-                     else if (el.type === "task") board.openTaskCard(n.id);
+                     // A chip's text is edited in place; a card does nothing (⌘-click opens a link).
+                     else if (el.type === "link") {
+                        if (showsAsChip(el)) board.startEditing(n.id);
+                     } else if (el.type === "task") board.openTaskCard(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeClick={(_, edge) => {
@@ -292,6 +296,7 @@ function BoardInner({
                   disableKeyboardA11y
                >
                   <GroupBoxes board={board} />
+                  <LinkToolbar board={board} />
                </ReactFlow>
                {preview && rect && (
                   <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />

@@ -1,7 +1,7 @@
 import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
 import { foldedInto } from "../doc/frames";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
-import { linkLabel } from "../doc/link";
+import { linkName } from "../doc/link";
 import { anchorBox, pinBox } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 
@@ -126,7 +126,7 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
          text = `Terminal ${el.terminalId}`;
          break;
       case "link":
-         text = el.preview?.title || linkLabel(el.url);
+         text = linkName(el);
          break;
       case "task":
          text = `Task ${el.taskId}`;

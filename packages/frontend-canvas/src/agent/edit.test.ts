@@ -604,19 +604,33 @@ describe("frames through canvas_edit", () => {
       expect(frameOf(run([{ op: "move", ids: ["c"], dx: 5000, dy: 0 }], framed), "c")).toBe("f2");
    });
 
-   it("puts links and files in a frame by update, but changes nothing else on them", () => {
+   it("puts links and files in a frame by update; a file changes nothing else", () => {
       const link = { ...(rect("l", 600) as object), type: "link" } as unknown as CanvasElement;
+      const file = {
+         ...(rect("fl", 900) as object),
+         type: "file",
+         path: "a.pdf",
+         name: "a.pdf",
+         size: 1,
+         mime: "application/pdf",
+      } as unknown as CanvasElement;
       const d: CanvasDoc = {
          version: 1,
          elements: [
             ...framed.elements,
             { ...link, url: "https://example.test", display: "card" } as CanvasElement,
+            file,
          ],
       };
       expect(frameOf(run([{ op: "update", id: "l", set: { frameId: "f1" } }], d), "l")).toBe("f1");
-      expect(() => plan([{ op: "update", id: "l", set: { x: 3 } }], d)).toThrow(
-         /a link cannot be changed/,
+      expect(frameOf(run([{ op: "update", id: "fl", set: { frameId: "f1" } }], d), "fl")).toBe(
+         "f1",
       );
+      expect(() => plan([{ op: "update", id: "fl", set: { x: 3 } }], d)).toThrow(
+         /a file cannot be changed/,
+      );
+      // A link is edited like other elements (its box, label and icon).
+      expect(find(run([{ op: "update", id: "l", set: { x: 3 } }], d), "l")).toMatchObject({ x: 3 });
    });
 
    it("deleting a frame keeps its members, in no frame", () => {

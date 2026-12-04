@@ -32,7 +32,7 @@ import {
    topGroup,
    ungroupOps,
 } from "../doc/groups";
-import { LINK_CARD, linkSize, makeLink, webUrls } from "../doc/link";
+import { LINK_CARD, labelOp, linkSize, makeLink, showsAsChip, urlOp, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
 import {
    ICON_SIZE,
@@ -299,7 +299,8 @@ export class Board {
     */
    startEditing(id: string, opts: { key?: string; created?: boolean } = {}) {
       const el = this.find(id);
-      if (!el || !(EDITABLE.has(el.type) || isArrow(el))) return;
+      const chip = el?.type === "link" && showsAsChip(el);
+      if (!el || !(EDITABLE.has(el.type) || isArrow(el) || chip)) return;
       if (this.ui.get().editing?.id === id) return;
       this.stopEditing();
       this.ui.set({
@@ -308,10 +309,29 @@ export class Board {
       });
    }
 
-   /** Leaves edit mode. A text left empty is removed (and a new one leaves no undo step). */
-   stopEditing = () => {
+   /**
+    * What the element in edit mode does when edit mode ends (a link chip's text field: `save` keeps
+    * its draft, else it is dropped). Set by the field while it is shown; returns its removal.
+    */
+   private leaveEdit: { id: string; leave: (save: boolean) => void } | null = null;
+   onLeaveEdit(id: string, leave: (save: boolean) => void): () => void {
+      const entry = { id, leave };
+      this.leaveEdit = entry;
+      return () => {
+         if (this.leaveEdit === entry) this.leaveEdit = null;
+      };
+   }
+
+   /**
+    * Leaves edit mode. A text left empty is removed (and a new one leaves no undo step). `save`
+    * false (Escape): a link chip's text field drops its draft.
+    */
+   stopEditing = (save = true) => {
       const editing = this.ui.get().editing;
       if (!editing) return;
+      const leave = this.leaveEdit?.id === editing.id ? this.leaveEdit.leave : null;
+      this.leaveEdit = null;
+      leave?.(save);
       this.ui.set({ editing: null });
       const el = this.find(editing.id);
       if (el?.type === "text" && !el.text.trim()) {
@@ -694,6 +714,35 @@ export class Board {
       const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
       return el?.type === "link" ? el : null;
    }
+
+   /** Sets the text of link chip `id`; empty or blank text shows the short URL again (one undo step). */
+   setLinkLabel = (id: string, text: string) => {
+      const el = this.find(id);
+      if (el?.type !== "link") return;
+      const op = labelOp(el, text);
+      if (op) this.apply([op]);
+   };
+
+   /** Sets the chip icon of link `id`: `favicon`, `none` or a Lucide name (one undo step). */
+   setLinkIcon = (id: string, icon: string) => {
+      const el = this.find(id);
+      if (el?.type !== "link" || el.icon === icon) return;
+      this.apply([{ op: "update", id, patch: { icon } }]);
+   };
+
+   /**
+    * Points link `id` at the page `text` as one undo step: the old preview goes and the new page is
+    * read. `label` and `icon` stay unless `freshText`. False when `text` is not a web URL (nothing changes).
+    */
+   setLinkUrl = (id: string, text: string, freshText = false): boolean => {
+      const el = this.find(id);
+      if (el?.type !== "link") return false;
+      const op = urlOp(el, text, freshText);
+      if (op === "invalid") return false;
+      if (op && this.apply([op]) && op.op === "update" && "url" in op.patch)
+         void this.fetchPreview(id, true);
+      return true;
+   };
 
    /** Opens link `id` in the default browser. */
    openLink = (id: string) => {

@@ -145,13 +145,23 @@ const linkPreview = s.object({
    error: s.string().optional(),
    fetchedAt: num,
 });
-/** A web page (http or https). No `preview` yet: it is being read (or never was). */
+/** A link chip's icon besides auto (absent): the page's icon, none, or any other text: a Lucide name. */
+export const LINK_ICON_FAVICON = "favicon";
+export const LINK_ICON_NONE = "none";
+/**
+ * A web page (http or https). No `preview` yet: it is being read (or never was). `label`: the
+ * chip's text (absent: the short URL). `icon`: the chip's icon, `favicon`, `none` or a Lucide name
+ * (absent or a name Lucide does not have: the page's icon, else the link icon). A card ignores both
+ * but keeps them for when it shows as a chip again.
+ */
 const link = s.object({
    ...base,
    type: s.literal("link"),
    url: s.string({ minLength: 1 }),
    display: s.string({ enum: LINK_DISPLAYS }),
    preview: linkPreview.optional(),
+   label: s.string().optional(),
+   icon: s.string({ minLength: 1 }).optional(),
 });
 /** Where a label sits next to its element's box (`center`: over it). */
 export const LABEL_AT = ["left", "right", "top", "bottom", "center"] as const;

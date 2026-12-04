@@ -14,9 +14,11 @@ export function ElementMenu({ board }: { board: Board }) {
    return (
       <ContextMenuContent
          className="min-w-48"
-         // "Side chat here" opened a composer that took the focus: the menu must not take it back.
+         // "Side chat here" opened a composer, "Edit text" a text field, "Edit link…" a popover: each
+         // took the focus, and the menu must not take it back.
          onCloseAutoFocus={(e) => {
-            if (board.ui.get().side) e.preventDefault();
+            const s = board.ui.get();
+            if (s.side || s.editing || s.linkUrlOpen) e.preventDefault();
          }}
       >
          {groups.map((g, i) => (

@@ -1,13 +1,15 @@
 import { cn } from "@harness/ui";
 import { Link2, LoaderCircle } from "lucide-react";
-import { useState } from "react";
-import { linkHost, linkLabel, showsAsChip } from "../doc/link";
+import { type ReactNode, useState } from "react";
+import { chipIcon, chipText, linkHost, linkLabel, showsAsChip } from "../doc/link";
 import type { LinkElement } from "../doc/schema";
+import { IconGlyph } from "./IconGlyph";
+import { isIconName, useIconLib } from "./iconLib";
 
 /** The page's icon; the link icon when there is none or it does not load (offline). */
-function Favicon({ src }: { src?: string }) {
+function Favicon({ src, className = "size-3.5" }: { src?: string; className?: string }) {
    const [failed, setFailed] = useState<string | null>(null);
-   if (!src || failed === src) return <Link2 className="size-3.5 shrink-0" />;
+   if (!src || failed === src) return <Link2 className={cn(className, "shrink-0")} />;
    return (
       <img
          src={src}
@@ -15,36 +17,60 @@ function Favicon({ src }: { src?: string }) {
          draggable={false}
          referrerPolicy="no-referrer"
          onError={() => setFailed(src)}
-         className="size-3.5 shrink-0 rounded-sm object-contain"
+         className={cn(className, "shrink-0 rounded-sm object-contain")}
       />
    );
 }
 
+/** The chip's icon (`chipIcon`): a Lucide icon in the text's color, the page's icon, the link icon or none. */
+export function ChipIconView({ el, favicon }: { el: LinkElement; favicon: boolean }) {
+   // Rendered again once the library loads, so a Lucide name is checked.
+   useIconLib();
+   const icon = chipIcon(el, favicon, isIconName);
+   switch (icon.kind) {
+      case "none":
+         return null;
+      case "lucide":
+         return (
+            <span className="flex size-4 shrink-0 items-center justify-center">
+               <IconGlyph name={icon.name} size={16} color="currentColor" stroke={2} />
+            </span>
+         );
+      case "favicon":
+         return <Favicon src={icon.src} className="size-4" />;
+      default:
+         return <Link2 className="size-4 shrink-0 text-muted-foreground" />;
+   }
+}
+
 /**
  * A `link` element's look, on the board and in `canvas_view`. A chip (`display` "link", or a page
- * that could not be read): the link icon and `host/path`. A card: the preview image on top (`image`:
+ * that could not be read): an icon and `host/path`. A card: the preview image on top (`image`:
  * a data URL or the web URL), the title and description (2 lines each) and the site with its icon.
  * `loading`: the page is being read. `favicon`: show the page's icon (not in `canvas_view`, which
- * draws no web images).
+ * draws no web images). The chip shows its `label` and `icon` when set (a card keeps them unused);
+ * `editor` replaces the chip's text (its text field while it is edited).
  */
 export function LinkCard({
    el,
    image,
    loading = false,
    favicon = true,
+   editor,
 }: {
    el: LinkElement;
    image?: string;
    loading?: boolean;
    favicon?: boolean;
+   editor?: ReactNode;
 }) {
    const p = el.preview;
    const [imageFailed, setImageFailed] = useState<string | null>(null);
    if (showsAsChip(el))
       return (
          <div className="flex h-full w-full items-center gap-2 overflow-hidden rounded-lg border border-border bg-card px-3 text-card-foreground shadow-sm">
-            <Link2 className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate text-sm">{linkLabel(el.url)}</span>
+            <ChipIconView el={el} favicon={favicon} />
+            {editor ?? <span className="min-w-0 flex-1 truncate text-sm">{chipText(el)}</span>}
          </div>
       );
    const shownImage = image && imageFailed !== image ? image : undefined;
