@@ -1,5 +1,6 @@
 import type { TaskDepKind } from "@harness/api";
 import type { Edge, Node } from "@xyflow/react";
+import { clampTaskSize } from "../doc/make";
 import { type ArrowEnd, type CanvasDoc, type CanvasElement, isArrow, isBound } from "../doc/schema";
 import type { DepLine } from "./deps";
 
@@ -133,6 +134,8 @@ export function createFlowMapper() {
          if (el.type === "pin") return;
          const editing = editingId === el.id;
          seen.add(el.id);
+         // A task card saved bigger or smaller than the limits is drawn within them (the document is kept).
+         const [w, h] = el.type === "task" ? clampTaskSize(el.w, el.h) : [el.w, el.h];
          nodes.push(
             cached(el.id, [el, selected, editing, z], () => ({
                id: el.id,
@@ -143,7 +146,7 @@ export function createFlowMapper() {
                   ? el.w > 0
                      ? { width: el.w }
                      : {}
-                  : { width: el.w, height: el.h, measured: { width: el.w, height: el.h } }),
+                  : { width: w, height: h, measured: { width: w, height: h } }),
                selected,
                draggable: !editing,
                zIndex: z,

@@ -7,6 +7,7 @@ import { linkSize, makeLink, webUrl } from "../doc/link";
 import { DEFAULT_STYLE, FONT, LEADING, STROKE, styleOf } from "../doc/look";
 import {
    BRACE_SIZE,
+   clampTaskSize,
    DEFAULT_SIZE,
    HTML_SIZE,
    ICON_SIZE,
@@ -73,6 +74,12 @@ const BOX = ["x", "y", "w", "h", "style"];
 const SET_FIELDS = Object.keys(EDIT_OPS.update.properties.set.properties);
 
 /** Why `op` does not match its op's schema; null when it does. */
+/** A task card's `w`, `h` held to the card limits. */
+const sizeOf = (w: number, h: number) => {
+   const [cw, ch] = clampTaskSize(w, h);
+   return { w: cw, h: ch };
+};
+
 function schemaError(op: unknown): string | null {
    const name = (op as { op?: unknown } | null)?.op;
    if (typeof name !== "string" || !Object.hasOwn(EDIT_OPS, name))
@@ -354,8 +361,7 @@ export function planEdit(
                      type: "task",
                      x: op.x!,
                      y: op.y!,
-                     w: op.w ?? TASK_CARD_SIZE[0],
-                     h: op.h ?? TASK_CARD_SIZE[1],
+                     ...sizeOf(op.w ?? TASK_CARD_SIZE[0], op.h ?? TASK_CARD_SIZE[1]),
                      taskId: op.taskId!,
                   };
                } else if (op.type === "text") {
@@ -419,6 +425,14 @@ export function planEdit(
                set,
                keys.filter((k) => !CONTENT.includes(k)),
             );
+            if (el!.type === "task" && (set.w !== undefined || set.h !== undefined))
+               Object.assign(
+                  patch,
+                  sizeOf(
+                     (set.w as number | undefined) ?? el!.w,
+                     (set.h as number | undefined) ?? el!.h,
+                  ),
+               );
             if (set.style) patch.style = { ...el!.style, ...(set.style as object) };
             if (el!.type === "icon") {
                if (typeof set.name === "string") iconName(set.name);

@@ -1,8 +1,9 @@
 import { isOpen, localDay, type TaskPatch, type TaskSummary } from "@harness/api";
 import { StatusMenu, TaskCardFace } from "@harness/frontend-kit/tasks";
+import { TASK_CARD_LIMITS } from "../doc/make";
 
 /** From this height (canvas px) a task card shows the excerpt: the Graph view's detail card height. */
-export const DETAIL_HEIGHT = 64;
+export const DETAIL_HEIGHT = TASK_CARD_LIMITS.maxH;
 
 /** The frame of a card with no task (deleted, loading): dashed, as the Graph view's outside card. */
 const EMPTY =

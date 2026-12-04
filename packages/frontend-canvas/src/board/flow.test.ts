@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import v1 from "../doc/fixtures/v1.json?raw";
 import v1Tasks from "../doc/fixtures/v1-tasks.json?raw";
+import { makeTaskCard, TASK_CARD_LIMITS } from "../doc/make";
 import { parse } from "../doc/parse";
 import type { CanvasDoc } from "../doc/schema";
 import { createFlowMapper, ownerOf, pointEnd, pointId } from "./flow";
@@ -19,6 +20,23 @@ describe("toFlow", () => {
       expect(by("r1").measured).toEqual({ width: by("r1").width, height: by("r1").height });
       // A text measures itself.
       expect(by("t1").measured).toBeUndefined();
+   });
+
+   it("a task card saved outside the limits is drawn clamped; the document keeps its size", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [
+            { ...makeTaskCard("t1", 0, 0), id: "big", w: 600, h: 200 },
+            { ...makeTaskCard("t2", 0, 0), id: "small", w: 50, h: 10 },
+         ],
+      };
+      const { nodes } = createFlowMapper()(doc, [], null);
+      const by = (id: string) => nodes.find((n) => n.id === id)!;
+      const L = TASK_CARD_LIMITS;
+      expect([by("big").width, by("big").height]).toEqual([L.maxW, L.maxH]);
+      expect([by("small").width, by("small").height]).toEqual([L.minW, L.minH]);
+      expect(by("big").measured).toEqual({ width: L.maxW, height: L.maxH });
+      expect(doc.elements[0]).toMatchObject({ w: 600, h: 200 });
    });
 
    it("task cards are task nodes; Dependency Lines are dep edges under all elements, not selectable", () => {

@@ -108,6 +108,18 @@ export function makeTerminal(terminalId: number, at: { x: number; y: number }): 
 /** Size of a new task card: the Graph view's detail card (cards made before keep their size). */
 export const TASK_CARD_SIZE: [number, number] = [240, 64];
 
+/**
+ * Size limits of a task card, px. minH 48: title + meta line (the Graph view's condensed card, 42 px of
+ * content). maxH 64: the excerpt is shown too (60 px of content), so a taller card shows nothing more.
+ */
+export const TASK_CARD_LIMITS = { minW: 160, maxW: 400, minH: 48, maxH: 64 };
+
+/** `w`, `h` held to `TASK_CARD_LIMITS`. */
+export const clampTaskSize = (w: number, h: number): [number, number] => {
+   const L = TASK_CARD_LIMITS;
+   return [Math.min(L.maxW, Math.max(L.minW, w)), Math.min(L.maxH, Math.max(L.minH, h))];
+};
+
 /** A new card for the task `taskId` with its top left at `x`, `y`. */
 export function makeTaskCard(taskId: string, x: number, y: number): TaskElement {
    const [w, h] = TASK_CARD_SIZE;

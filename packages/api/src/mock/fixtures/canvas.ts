@@ -3,7 +3,7 @@ import type { MockTransport } from "../mock";
 /** The terminal element's tab (tab 1 is the Session's first, made on the first list). */
 const TERMINAL_ID = 2;
 
-const taskCard = (id: string, taskId: string, x: number, y: number, w = 280, h = 132) => ({
+const taskCard = (id: string, taskId: string, x: number, y: number, w = 240, h = 64) => ({
    id,
    type: "task",
    x,
@@ -236,7 +236,7 @@ const BOARD = {
       taskCard("tc3", "t3", 760, 900),
       taskCard("tc4", "t4", 1100, 900),
       taskCard("tc5", "t15", 420, 1080, 170, 48),
-      taskCard("tc6", "t39", 80, 1080, 280, 48),
+      taskCard("tc6", "t39", 80, 1080),
    ],
 };
 

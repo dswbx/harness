@@ -867,6 +867,28 @@ export class Board {
       void this.placeCopies(els, existing);
    };
 
+   /** Task cards in the selection whose size is not the default size. */
+   private resizedTaskCards() {
+      const [w, h] = TASK_CARD_SIZE;
+      return this.selected()
+         .map((id) => this.find(id))
+         .filter((e) => e?.type === "task" && (e.w !== w || e.h !== h));
+   }
+
+   /** True when the selection has a task card that is not the default size. */
+   canResetSize = () => this.resizedTaskCards().length > 0;
+
+   /** Sets the selected task cards to the default size, top left kept: one undo step. */
+   resetSize = () => {
+      const [w, h] = TASK_CARD_SIZE;
+      const ops: Op[] = this.resizedTaskCards().map((e) => ({
+         op: "update",
+         id: e!.id,
+         patch: { w, h },
+      }));
+      if (ops.length) this.apply(ops);
+   };
+
    // Undo
 
    undo = () => {

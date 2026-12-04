@@ -11,6 +11,7 @@ import { DEFAULT_STYLE } from "../doc/look";
 import { makeArrow, makeBrace, makeIcon, makeNote, makeShape, makeTaskCard } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
+import { ELEMENT_MENU } from "../view/menu";
 import { Board, measuredOps, newGestureKey } from "./board";
 import { boardTasks } from "./tasks";
 
@@ -39,6 +40,33 @@ afterEach(() => {
 const box = { x: 0, y: 0, w: 100, h: 80 };
 const add = (el: CanvasElement) => board.apply([{ op: "create", element: el }]);
 const els = () => store.getSnapshot().doc.elements;
+
+describe("Reset size", () => {
+   const entry = ELEMENT_MENU.find((e) => e.id === "reset-size")!;
+   it("is shown only for a selection with a resized task card; runs as one undo step", () => {
+      const card = makeTaskCard("t1", 40, 50);
+      const other = makeTaskCard("t2", 400, 50);
+      add(card);
+      add({ ...other, w: 400, h: 48 });
+      board.select([card.id]);
+      expect(entry.when!(board)).toBe(false);
+      board.select([card.id, other.id]);
+      expect(entry.when!(board)).toBe(true);
+      const before = els().length;
+      entry.run(board);
+      expect(els().find((e) => e.id === other.id)).toMatchObject({ x: 400, y: 50, w: 240, h: 64 });
+      expect(entry.when!(board)).toBe(false);
+      board.undo();
+      expect(els().find((e) => e.id === other.id)).toMatchObject({ w: 400, h: 48 });
+      expect(els()).toHaveLength(before);
+   });
+   it("is hidden for a resized non-task element", () => {
+      const r = makeShape("rect", { x: 0, y: 0, w: 50, h: 50 }, DEFAULT_STYLE);
+      add(r);
+      board.select([r.id]);
+      expect(entry.when!(board)).toBe(false);
+   });
+});
 
 describe("Board", () => {
    it("+N not on board: the cards are added left of the card as one undo step, and selected", () => {

@@ -11,6 +11,7 @@ import {
    PanelTop,
    RefreshCw,
    RotateCcw,
+   Scaling,
    Square,
    Trash,
    Ungroup,
@@ -159,6 +160,14 @@ export const ELEMENT_MENU: MenuEntry[] = [
          const el = b.selectedTerminal();
          if (el) void b.restartTerminal(el.id);
       },
+   },
+   {
+      id: "reset-size",
+      group: "order",
+      label: "Reset size",
+      icon: Scaling,
+      when: (b) => b.canResetSize(),
+      run: (b) => b.resetSize(),
    },
    {
       id: "group",
