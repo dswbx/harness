@@ -62,6 +62,7 @@ export function mockTasks(): Task[] {
    const s2: [string, string] = ["mock-s2", "Schema refs"];
    const s3: [string, string] = ["mock-s3", "Ping and pong greeting"];
    const m1: [string, string] = ["mock-1", "Mock session (fixture replay)"];
+   const trip: [string, string] = ["mock-canvas", "Trip board"];
    const tasks = [
       task(1, "Release v2026.12", {
          priority: "high",
@@ -159,6 +160,20 @@ export function mockTasks(): Task[] {
          due: day(13),
       }),
       task(21, "Try sccache for CI", { status: "cancelled", origin: s1 }),
+      // Made on the Trip board (the canvas mock): its own task cards, not external.
+      task(22, "Book the campsite at the lake", {
+         status: "in_progress",
+         priority: "high",
+         due: day(2),
+         body: "Two nights, a pitch near the water. The site takes bookings by phone only.",
+         origin: trip,
+      }),
+      task(23, "Pack the tent and sleeping bags", {
+         body: "Check the tent poles and the repair kit first.",
+         origin: trip,
+      }),
+      task(24, "Plan the day 2 hike", { priority: "medium", due: day(4), origin: trip }),
+      task(25, "Buy gas cartridges for the stove", { status: "done", origin: trip }),
    ];
    const t1 = tasks[0] as Task;
    t1.upstream = { url: "https://linear.app/harness/issue/HAR-42/release-v2026-12", label: null };
@@ -211,6 +226,9 @@ export function mockTasks(): Task[] {
    wait(20, blocks(17), follows(7));
    wait(7, blocks(6));
    wait(9, follows(19));
+   wait(23, blocks(22));
+   wait(24, blocks(22), follows(23));
+   wait(25, follows(23));
    const t3 = tasks[2] as Task;
    t3.sessions = [
       { session_id: "mock-1", title: "Mock session (fixture replay)", started_ms: now - DAY },

@@ -1,19 +1,6 @@
-import {
-   isOpen,
-   openBlockers,
-   storedValue,
-   type TaskStatus,
-   type TaskSummary,
-   useStoredValue,
-} from "@harness/api";
+import { openBlockers, storedValue, type TaskSummary, useStoredValue } from "@harness/api";
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
-import {
-   COLORED_STATUSES,
-   PriorityIcon,
-   STATUS_COLOR,
-   STATUS_LABEL,
-   StatusIcon,
-} from "@harness/frontend-kit/tasks";
+import { LINE_TONES, lineTone, TaskCardFace, toneStyle } from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,
@@ -23,7 +10,7 @@ import {
    DropdownMenuTrigger,
    ScrollArea,
 } from "@harness/ui";
-import { ChevronDown, MoveUpRight } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import {
    type ReactNode,
    type RefObject,
@@ -34,7 +21,6 @@ import {
    useRef,
    useState,
 } from "react";
-import { dueTone, formatDue } from "./DuePicker";
 import { PREVIEW_SPACE } from "./FloatingPreview";
 import {
    type GraphGroupBy,
@@ -44,7 +30,6 @@ import {
    MIN_WIDTH,
 } from "./graphLayout";
 import { type Sessions, sessionTitle } from "./sessionTitle";
-import { WaitsOnChip } from "./TaskRow";
 import { underSheet } from "./TaskSheet";
 
 const NONE: readonly TaskSummary[] = [];
@@ -111,28 +96,6 @@ export function LinesMenu() {
 
 const shows = (lines: GraphLines, kind: GraphLineKind) =>
    kind === "blocks" ? lines.blocks : kind === "follow_up" ? lines.followUps : lines.parents;
-
-/**
- * A line's color: the status color of its `from` task (the one waited on), `gray` for a status without a color,
- * `parent` for parent lines (the border color).
- */
-type LineTone = TaskStatus | "gray" | "parent";
-const TONES: LineTone[] = ["gray", "parent", ...COLORED_STATUSES];
-
-function lineTone(kind: GraphLineKind, from: TaskSummary | undefined): LineTone {
-   if (kind === "parent") return "parent";
-   return from && COLORED_STATUSES.includes(from.status) ? from.status : "gray";
-}
-
-/** At rest a status color is mixed toward the gray, in oklab so the hue stays (oklch turns it). */
-const REST = "color-mix(in oklab, currentColor 55%, var(--muted-foreground))";
-
-/** Class (sets `color`) and paint for a tone: a status color paints `currentColor`, mixed down at rest. */
-function toneStyle(tone: LineTone, lit: boolean): { className: string; paint?: string } {
-   if (tone === "gray") return { className: lit ? "text-foreground" : "text-muted-foreground/70" };
-   if (tone === "parent") return { className: lit ? "text-muted-foreground" : "text-border" };
-   return { className: STATUS_COLOR[tone], paint: lit ? undefined : REST };
-}
 
 /**
  * The container's width, rounded down to 8 px, read once per animation frame while it changes; 0 before the
@@ -344,7 +307,7 @@ export function GraphView({
                      className="pointer-events-none absolute inset-0"
                   >
                      <defs>
-                        {TONES.flatMap((tone) =>
+                        {LINE_TONES.flatMap((tone) =>
                            [false, true].map((on) => {
                               const t = toneStyle(tone, on);
                               return (
@@ -469,36 +432,20 @@ function Card({
    onOpen?: (id: string) => void;
    onHover: (on: boolean) => void;
 }) {
-   const open = isOpen(task.status);
    const waits = task.deps.length > 0 ? openBlockers(all, task.id) : 0;
    const origin = task.origin_session_id;
    const session =
       origin && (showSession || outside)
          ? sessionTitle(origin, task.origin_title, sessions).title
          : null;
-   const meta = [
-      waits > 0 && <WaitsOnChip key="waits" count={waits} />,
-      task.priority !== "none" && (
-         <PriorityIcon key="p" priority={task.priority} className="size-3" />
-      ),
-      task.due && (
-         <span key="due" className={cn("shrink-0", dueTone(task.due, today, open))}>
-            {formatDue(task.due, today)}
-         </span>
-      ),
-      outside && (
-         <span key="out" className="flex shrink-0 items-center gap-0.5">
-            Other session <MoveUpRight className="size-2.5" />
-         </span>
-      ),
-      session && (
-         <span key="s" className="truncate">
-            {session}
-         </span>
-      ),
-   ].filter(Boolean);
    return (
-      <div
+      <TaskCardFace
+         task={task}
+         waitsOn={waits}
+         detail={detail}
+         today={today}
+         outside={outside}
+         session={session}
          data-graph-card={task.id}
          data-outside={outside || undefined}
          data-faded={faded || undefined}
@@ -506,38 +453,27 @@ function Card({
          onPointerEnter={() => onHover(true)}
          onPointerLeave={() => onHover(false)}
          className={cn(
-            "absolute top-0 left-0 flex items-center gap-2 rounded-lg border px-2.5 text-[13px] transition-[border-color,opacity] duration-150 hover:border-foreground/25",
+            "absolute top-0 left-0 transition-[border-color,opacity] duration-150 hover:border-foreground/25",
             glide && "transition-[transform,border-color,opacity] motion-reduce:transition-none",
-            outside ? "border-dashed border-foreground/25 text-muted-foreground" : "bg-card",
             selected && "border-sky-500 ring-1 ring-sky-500 hover:border-sky-500",
             faded && "opacity-40",
          )}
          style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h }}
-      >
-         <StatusIcon status={task.status} />
-         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            {/* The title is the card's button; its ::after covers the card, so a click anywhere opens it. */}
+         renderTitle={(t) => (
+            // The title is the card's button; its ::after covers the card, so a click anywhere opens it.
             <button
                type="button"
                disabled={!onOpen}
                onClick={() => onOpen?.(task.id)}
                title={outside ? "Open in All tasks" : undefined}
                className={cn(
-                  "w-full truncate text-left leading-[18px] outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:underline disabled:cursor-default",
-                  !open && "text-muted-foreground line-through",
+                  t.className,
+                  "outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:underline disabled:cursor-default",
                )}
             >
-               <InlineMarkdown variant="quiet">{task.title}</InlineMarkdown>
+               {t.children}
             </button>
-            {detail && task.excerpt && (
-               <span className="truncate text-[11px] leading-4 text-muted-foreground">
-                  {task.excerpt}
-               </span>
-            )}
-            <span className="flex h-5 w-full items-center gap-1.5 overflow-hidden text-[11px] whitespace-nowrap text-muted-foreground">
-               {meta.length > 0 ? meta : STATUS_LABEL[task.status]}
-            </span>
-         </div>
-      </div>
+         )}
+      />
    );
 }

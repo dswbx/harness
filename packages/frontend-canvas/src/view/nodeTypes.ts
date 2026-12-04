@@ -1,6 +1,7 @@
 import type { EdgeTypes, NodeTypes } from "@xyflow/react";
 import { ArrowEdge } from "../elements/ArrowEdge";
 import { BraceNode } from "../elements/BraceNode";
+import { DepEdge } from "../elements/DepEdge";
 import { FrameNode } from "../elements/FrameNode";
 import { HtmlNode } from "../elements/HtmlNode";
 import { IconNode } from "../elements/IconNode";
@@ -14,6 +15,7 @@ import {
    PointNode,
    TextNode,
 } from "../elements/nodes";
+import { TaskNode } from "../elements/TaskNode";
 import { TerminalNode } from "../elements/TerminalNode";
 
 /** The node components by node type (`board/flow.ts`), for the board and the frame overlay. */
@@ -30,8 +32,9 @@ export const nodeTypes: NodeTypes = {
    brace: BraceNode,
    icon: IconNode,
    frame: FrameNode,
+   task: TaskNode,
    point: PointNode,
    placeholder: PlaceholderNode,
 };
 
-export const edgeTypes: EdgeTypes = { arrow: ArrowEdge };
+export const edgeTypes: EdgeTypes = { arrow: ArrowEdge, dep: DepEdge };

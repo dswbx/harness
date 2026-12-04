@@ -1,6 +1,6 @@
 import { facingOfBox } from "./brace";
 import { FONT, LEADING, type StyleDefaults } from "./look";
-import type { ArrowElement, ArrowEnd, CanvasElement, Facing } from "./schema";
+import type { ArrowElement, ArrowEnd, CanvasElement, Facing, TaskElement } from "./schema";
 
 /** Types the user can draw from the toolbar. */
 export type ShapeType = "rect" | "ellipse" | "text";
@@ -103,6 +103,15 @@ export function makeTerminal(terminalId: number, at: { x: number; y: number }): 
       style: {},
       terminalId,
    };
+}
+
+/** Size of a new task card: the Graph view's detail card (cards made before keep their size). */
+export const TASK_CARD_SIZE: [number, number] = [240, 64];
+
+/** A new card for the task `taskId` with its top left at `x`, `y`. */
+export function makeTaskCard(taskId: string, x: number, y: number): TaskElement {
+   const [w, h] = TASK_CARD_SIZE;
+   return { ...base("task", Math.round(x), Math.round(y), w, h), type: "task", style: {}, taskId };
 }
 
 /** Size of a brace or icon made by a click (no drag). A brace is tall: tip right. */

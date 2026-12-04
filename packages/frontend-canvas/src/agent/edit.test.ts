@@ -3,7 +3,7 @@ import { groupOps } from "../doc/groups";
 import { DEFAULT_STYLE } from "../doc/look";
 import { makeBrace, makeIcon } from "../doc/make";
 import { applyOps } from "../doc/ops";
-import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { type CanvasDoc, type CanvasElement, TASK_CARD_LIMITS } from "../doc/schema";
 import { editSchema } from "../tools";
 import { EditError, editAnswer, planEdit } from "./edit";
 
@@ -27,6 +27,28 @@ const plan = (ops: unknown[], d = doc) => planEdit(d, { ops }, "thread-1", 42);
 const run = (ops: unknown[], d = doc) => applyOps(d, plan(ops, d).ops).doc;
 const find = (d: CanvasDoc, id: string) =>
    d.elements.find((e) => e.id === id) as Record<string, unknown>;
+
+describe("canvas_edit task card size", () => {
+   it("create and update hold w and h to the card limits", () => {
+      const L = TASK_CARD_LIMITS;
+      const p = planEdit(
+         doc,
+         { ops: [{ op: "create", type: "task", x: 0, y: 0, taskId: "t1", w: 900, h: 300 }] },
+         "thread-1",
+         42,
+         undefined,
+         undefined,
+         new Set(["t1"]),
+      );
+      const d = applyOps(doc, p.ops).doc;
+      const id = p.created[0]!.id;
+      expect(find(d, id)).toMatchObject({ w: L.maxW, h: L.maxH });
+      const small = run([{ op: "update", id, set: { w: 10, h: 5 } }], d);
+      expect(find(small, id)).toMatchObject({ w: L.minW, h: L.minH });
+      const onlyW = run([{ op: "update", id, set: { w: 9999 } }], d);
+      expect(find(onlyW, id)).toMatchObject({ w: L.maxW, h: L.maxH });
+   });
+});
 
 describe("canvas_edit", () => {
    it("creates elements with defaults, the Thread as author, and refs later ops can use", () => {

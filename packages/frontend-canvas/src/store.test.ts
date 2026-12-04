@@ -1,4 +1,4 @@
-import { createSessionApi, HarnessClient } from "@harness/api";
+import { createSessionApi, HarnessClient, type Task, type TaskDep } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Op } from "./doc/ops";
@@ -276,5 +276,179 @@ describe("CanvasStore", () => {
       expect(store.getSnapshot().canUndo).toBe(true);
       await vi.waitFor(() => expect(listening).toBe(1));
       again();
+   });
+});
+
+describe("CanvasStore task effects (dependency changes, ADR 0041)", () => {
+   const d1: TaskDep[] = [{ id: "t1", kind: "blocks" }];
+   /** Make t3 wait on t1 (blocks). */
+   const addT1 = { taskId: "t3", dep: "t1", kind: "blocks" as const };
+
+   /**
+    * A store over a task store that holds each task's deps (`deps`), records each deps write, and
+    * refuses while `refuse` is set. While `hold` is set, writes wait until it is called. The next
+    * `failReads` reads fail.
+    */
+   async function withTasks() {
+      const calls: [string, TaskDep[] | null | undefined][] = [];
+      const deps = new Map<string, TaskDep[]>();
+      const state: { refuse: boolean; hold: Promise<void> | null; failReads: number } = {
+         refuse: false,
+         hold: null,
+         failReads: 0,
+      };
+      store = new CanvasStore({
+         ...createSessionApi(mock, sid),
+         readTask: async (id) => {
+            if (state.failReads > 0) {
+               state.failReads--;
+               throw new Error("read failed");
+            }
+            return { id, deps: deps.get(id) ?? [] } as Task;
+         },
+         updateTask: async (id, patch) => {
+            await state.hold;
+            if (state.refuse) throw new Error("the task is gone");
+            calls.push([id, patch.deps]);
+            deps.set(id, patch.deps ?? []);
+            return {} as Task;
+         },
+      });
+      await store.load();
+      const notices: string[] = [];
+      store.onNotice((t) => notices.push(t));
+      return { calls, deps, state, notices };
+   }
+
+   it("a deps change is an undo step: undo takes it out, redo puts it back", async () => {
+      const { calls } = await withTasks();
+      expect(await store.changeDeps([addT1])).toBe(true);
+      expect(calls).toEqual([["t3", d1]]);
+      expect(store.getSnapshot().canUndo).toBe(true);
+      expect(store.undo()).toBe(true);
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t3", []]));
+      expect(store.redo()).toBe(true);
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t3", d1]));
+      // No doc ops: nothing to write.
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(writes()).toBe(0);
+   });
+
+   it("undo and redo keep a dep changed elsewhere since (task panel, Agent)", async () => {
+      const { calls, deps } = await withTasks();
+      await store.changeDeps([addT1]);
+      // The task panel adds t2 and makes t1 follow_up.
+      deps.set("t3", [
+         { id: "t1", kind: "follow_up" },
+         { id: "t2", kind: "blocks" },
+      ]);
+      store.undo();
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t3", [{ id: "t2", kind: "blocks" }]]));
+      store.redo();
+      await vi.waitFor(() =>
+         expect(calls.at(-1)).toEqual([
+            "t3",
+            [
+               { id: "t2", kind: "blocks" },
+               { id: "t1", kind: "blocks" },
+            ],
+         ]),
+      );
+   });
+
+   it("undo of an add whose dep is gone already is no change, not an error", async () => {
+      const { calls, deps, notices } = await withTasks();
+      await store.changeDeps([addT1]);
+      deps.set("t3", []);
+      store.undo();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(calls).toHaveLength(1);
+      expect(notices).toEqual([]);
+      expect(store.getSnapshot().canRedo).toBe(true);
+   });
+
+   it("two quick changes on one task keep both", async () => {
+      const { calls } = await withTasks();
+      const a = store.changeDeps([addT1]);
+      const b = store.changeDeps([{ taskId: "t3", dep: "t2", kind: "follow_up" }]);
+      expect(await Promise.all([a, b])).toEqual([true, true]);
+      expect(calls.at(-1)).toEqual([
+         "t3",
+         [
+            { id: "t1", kind: "blocks" },
+            { id: "t2", kind: "follow_up" },
+         ],
+      ]);
+   });
+
+   it("an undo while the deps write runs undoes that change, not the step before it", async () => {
+      const { calls, state } = await withTasks();
+      store.apply(create("a"));
+      let release = () => {};
+      state.hold = new Promise((r) => {
+         release = r;
+      });
+      const done = store.changeDeps([addT1]);
+      expect(store.undo()).toBe(true);
+      // The doc step before it stays.
+      expect(idsOf(store.getSnapshot().doc)).toEqual(["a"]);
+      release();
+      expect(await done).toBe(true);
+      await vi.waitFor(() =>
+         expect(calls).toEqual([
+            ["t3", d1],
+            ["t3", []],
+         ]),
+      );
+      expect(store.getSnapshot()).toMatchObject({ canUndo: true, canRedo: true });
+   });
+
+   it("cards placed and deps changed in one gesture are one undo step", async () => {
+      const { calls } = await withTasks();
+      store.apply(create("card"), { undoKey: "g" });
+      await store.changeDeps([addT1], "g");
+      store.undo();
+      expect(idsOf(store.getSnapshot().doc)).toEqual([]);
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t3", []]));
+      expect(store.getSnapshot().canUndo).toBe(false);
+   });
+
+   it("a refused change leaves no undo step and shows a notice", async () => {
+      const { state, notices } = await withTasks();
+      state.refuse = true;
+      expect(await store.changeDeps([addT1])).toBe(false);
+      expect(store.getSnapshot().canUndo).toBe(false);
+      expect(notices).toEqual(["The dependency could not be changed: the task is gone"]);
+   });
+
+   it("a change that is no change leaves no undo step", async () => {
+      const { deps, calls } = await withTasks();
+      deps.set("t3", d1);
+      expect(await store.changeDeps([addT1])).toBe(false);
+      expect(calls).toEqual([]);
+      expect(store.getSnapshot().canUndo).toBe(false);
+   });
+
+   it("an undo queued before a write whose read fails leaves the dep as it was", async () => {
+      const { calls, deps, state, notices } = await withTasks();
+      // t3 waits on t1 (blocks); the line is switched to follow-up, then undone at once.
+      deps.set("t3", d1);
+      state.failReads = 1;
+      const done = store.changeDeps([{ taskId: "t3", dep: "t1", kind: "follow_up" }]);
+      expect(store.undo()).toBe(true);
+      expect(await done).toBe(false);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(calls).toEqual([]);
+      expect(deps.get("t3")).toEqual(d1);
+      expect(notices).toEqual(["The dependency could not be changed: read failed"]);
+   });
+
+   it("an undo the task store refuses drops the step and shows a notice", async () => {
+      const { state, notices } = await withTasks();
+      await store.changeDeps([addT1]);
+      state.refuse = true;
+      expect(store.undo()).toBe(true);
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+      expect(store.getSnapshot()).toMatchObject({ canUndo: false, canRedo: false });
    });
 });

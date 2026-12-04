@@ -13,6 +13,7 @@ import {
 } from "@harness/api";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { useStartFromTask } from "../composer/useStartFromTask";
+import { taskDetail } from "./frontends";
 import { registry } from "./registry";
 import { markShown } from "./shownSessions";
 
@@ -99,6 +100,7 @@ export function ViewHost({
             onStartFromTask={startFromTask}
             sessions={sessions}
             reveal={reveal}
+            TaskDetail={taskDetail()}
          />
          {fromTask.dialog}
       </>

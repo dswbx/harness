@@ -159,6 +159,43 @@
    border-color: var(--background);
 }
 
+/* Dependency Lines between task cards (`DepEdge`, colored there): the wide invisible stroke takes clicks. */
+.harness-canvas .cv-dep .cv-dep-hit {
+   stroke: transparent;
+   pointer-events: stroke;
+   cursor: pointer;
+}
+
+/* The connect handle on a task card's right edge (`TaskNode`), shown on hover. */
+.harness-canvas .cv-dep-handle {
+   position: absolute;
+   top: 50%;
+   right: -6px;
+   width: 12px;
+   height: 12px;
+   transform: translateY(-50%);
+   border-radius: 999px;
+   background: var(--background);
+   border: 2px solid var(--cv-sel);
+   pointer-events: all;
+   cursor: crosshair;
+   z-index: 2;
+   transition: opacity 120ms;
+}
+
+/* A task card a dependency drag points at: blue, or red when the dependency would make a loop. */
+.harness-canvas .cv-dep-target {
+   outline: 2px solid var(--cv-sel);
+   outline-offset: 2px;
+   border-radius: 10px;
+}
+
+.harness-canvas .cv-dep-loop {
+   outline: 2px solid var(--cv-red);
+   outline-offset: 2px;
+   border-radius: 10px;
+}
+
 /* Arrow labels and handles sit above all elements (edges get their z-index from the document order). */
 .harness-canvas .react-flow__edgelabel-renderer {
    z-index: 100000;

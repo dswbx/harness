@@ -18,6 +18,9 @@ export const gallery = () => all().find((fe) => fe.Gallery)?.Gallery;
 /** A Frontend's Markdown editor (the prompt box's), if any Frontend lends one. */
 export const markdownEditor = () => all().find((fe) => fe.MarkdownEditor)?.MarkdownEditor;
 
+/** A Frontend's task detail (one task in full), if any Frontend lends one; the host gives it to every View. */
+export const taskDetail = () => all().find((fe) => fe.TaskDetail)?.TaskDetail;
+
 /** The preference switches the Frontends offer for an Appearance `group`. */
 export const frontendToggles = (group: FrontendToggle["group"]): FrontendToggle[] =>
    all().flatMap((fe) => fe.toggles?.filter((t) => t.group === group) ?? []);

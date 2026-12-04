@@ -99,9 +99,9 @@ export function SideChats({
       if (side?.kind === "pin" && (!openPin || hideOpen)) board.closeSide();
    }, [side, openPin, hideOpen, board]);
 
-   // A press outside the card and the pins closes the card.
+   // A press outside the card and the pins closes the card (the task panel closes on its own terms).
    useEffect(() => {
-      if (!side) return;
+      if (!side || side.kind === "task") return;
       const down = (e: PointerEvent) => {
          const t = e.target as Element;
          if (

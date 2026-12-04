@@ -1,3 +1,4 @@
+import type { TaskDepKind } from "@harness/api";
 import type { Edge, Node } from "@xyflow/react";
 import { clipInset, foldedMembers, frameIdOf, isFrame } from "../doc/frames";
 import {
@@ -5,21 +6,26 @@ import {
    boxOf,
    type CanvasDoc,
    type CanvasElement,
+   drawnSize,
    type FrameElement,
    isArrow,
    isBound,
 } from "../doc/schema";
+import type { DepLine } from "./deps";
 
 // Document -> React Flow nodes and edges. React Flow only draws: the document is the truth. A loose
 // arrow end becomes a tiny hidden "point" node, because a React Flow edge needs a node at each end;
 // it is selectable and draggable, so marquee and multi-move carry loose ends along. Pins are not
 // nodes: the side chat layer draws them. Frames are drawn behind every other element; members of a
 // collapsed frame are not drawn (their arrows end at its card), and members of an open frame are
-// clipped to it while not selected.
+// clipped to it while not selected. Dependency Lines (`deps.ts`) are edges of type `dep` between
+// task cards, under all elements; they are not in the document, and a click selects one in the
+// board's ui state (`depLine`), not as an element.
 
 export type ElementData = { el: CanvasElement };
 export type FlowNode = Node<ElementData>;
-export type FlowEdge = Edge<Record<string, never>>;
+/** `kind`: a Dependency Line's kind (arrows have no data). */
+export type FlowEdge = Edge<{ kind?: TaskDepKind }>;
 
 /** Node types per element type; a type this version does not know gets a placeholder. */
 const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
@@ -35,13 +41,18 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    brace: "brace",
    icon: "icon",
    frame: "frame",
+   task: "task",
 };
 
 /**
  * What a mapper draws. `only`: the members of frame `only` (the frame overlay), not clipped, and the
  * arrows between them. `marquee`: a marquee is being dragged, so frames cannot be picked by it.
  */
-export type FlowOpts = { only?: string; marquee?: boolean };
+/**
+ * `only`: the frame overlay's frame (only its members are drawn). `marquee`: a marquee is being
+ * drawn (open frames are not picked). `depLines`: the Dependency Lines between task cards (edges).
+ */
+export type FlowOpts = { only?: string; marquee?: boolean; depLines?: readonly DepLine[] };
 
 // KEEP_HANDLES: a node object without `measured` makes React Flow drop its handle bounds until it
 // measures the node again, and every edge at it renders nothing for a frame: the edge's DOM is made
@@ -84,7 +95,7 @@ export function createFlowMapper() {
       opts: FlowOpts = {},
    ): { nodes: FlowNode[]; edges: FlowEdge[] } {
       const sel = new Set(selection);
-      const { only, marquee = false } = opts;
+      const { only, marquee = false, depLines = [] } = opts;
       const frames = new Map(doc.elements.flatMap((e) => (isFrame(e) ? [[e.id, e] as const] : [])));
       // The board: members of collapsed frames are folded into the card. The overlay: only members.
       const folded = only ? new Map<string, string>() : foldedMembers(doc);
@@ -94,7 +105,17 @@ export function createFlowMapper() {
       // The node an arrow end bound to `id` meets: the element, or the card it is folded into.
       const nodeOf = (id: string) => folded.get(id) ?? id;
       const nodes: FlowNode[] = [];
-      const edges: FlowEdge[] = [];
+      const edges: FlowEdge[] = depLines.map((l) => ({
+         id: l.id,
+         type: "dep",
+         source: l.from,
+         target: l.to,
+         selectable: false,
+         focusable: false,
+         deletable: false,
+         zIndex: -1,
+         data: { kind: l.kind },
+      }));
       const seen = new Set<string>();
       const n = doc.elements.length;
       doc.elements.forEach((el, z) => {
@@ -171,6 +192,8 @@ export function createFlowMapper() {
          const box = boxOf(el);
          const pickable = !(marquee && isFrame(el));
          seen.add(el.id);
+         // A task card saved bigger or smaller than the limits is drawn within them (the document is kept).
+         const { w, h } = drawnSize(el);
          nodes.push(
             cached(el.id, [el, selected, editing, z, n, clip, pickable], () => ({
                id: el.id,
@@ -182,9 +205,12 @@ export function createFlowMapper() {
                      ? { width: el.w }
                      : {}
                   : {
-                       width: box.w,
-                       height: box.h,
-                       measured: { width: box.w, height: box.h },
+                       width: el.type === "task" ? w : box.w,
+                       height: el.type === "task" ? h : box.h,
+                       measured: {
+                          width: el.type === "task" ? w : box.w,
+                          height: el.type === "task" ? h : box.h,
+                       },
                     }),
                selected,
                selectable: pickable,

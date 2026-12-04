@@ -7,6 +7,7 @@ import {
    dueCount,
    followedBy,
    followsOf,
+   inSession,
    isOverdue,
    localDay,
    openBlockers,
@@ -163,5 +164,18 @@ describe("dependencies", () => {
    it("propKeys is sorted and unique", () => {
       expect(propKeys(tasks)).toEqual(["area", "component"]);
       expect(propKeys([])).toEqual([]);
+   });
+});
+
+describe("inSession", () => {
+   const t = (origin: string | null, linked: string[]) => ({
+      origin_session_id: origin,
+      sessions: linked.map((session_id) => ({ session_id, started_ms: 1, title: "x" })),
+   });
+   it("is true for the origin Session or a linked one", () => {
+      expect(inSession(t("s1", []), "s1")).toBe(true);
+      expect(inSession(t("s2", ["s1"]), "s1")).toBe(true);
+      expect(inSession(t("s2", ["s3"]), "s1")).toBe(false);
+      expect(inSession(t(null, []), "s1")).toBe(false);
    });
 });

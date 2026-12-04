@@ -1,6 +1,14 @@
 import { newId } from "./make";
 import { type Op, OpError } from "./ops";
-import { boxOf, type CanvasDoc, type CanvasElement, isArrow, isBound } from "./schema";
+import {
+   boxOf,
+   type CanvasDoc,
+   type CanvasElement,
+   clampTaskSize,
+   drawnSize,
+   isArrow,
+   isBound,
+} from "./schema";
 
 // Groups (GLOSSARY "Group"): `groups?: string[]` on every element, innermost first. Pure functions
 // over the document: the View's shortcuts and the Agent's `group`/`ungroup` ops both build their ops
@@ -67,7 +75,7 @@ export function selectedGroups(
    return [...out];
 }
 
-/** The union of the boxes of `els` (arrows: their bounds), or null for none. */
+/** The union of the boxes of `els` (`boxOf`; arrows: their bounds), or null for none. */
 export function boundsOf(els: readonly CanvasElement[]): Box | null {
    if (!els.length) return null;
    let x0 = Infinity;
@@ -75,11 +83,11 @@ export function boundsOf(els: readonly CanvasElement[]): Box | null {
    let x1 = -Infinity;
    let y1 = -Infinity;
    for (const e of els) {
-      const { w, h } = boxOf(e);
-      x0 = Math.min(x0, e.x);
-      y0 = Math.min(y0, e.y);
-      x1 = Math.max(x1, e.x + w);
-      y1 = Math.max(y1, e.y + h);
+      const b = boxOf(e);
+      x0 = Math.min(x0, b.x);
+      y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w);
+      y1 = Math.max(y1, b.y + b.h);
    }
    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
@@ -164,7 +172,9 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 /**
  * The ops that scale `els` from box `from` to box `to`, proportionally: `x`, `y`, `w`, `h` (a text:
  * `x`, `y`, and `w` when it has one; `h` follows its content), loose arrow ends (bound ends follow
- * their element). Computed from the elements as given, so repeated calls during a drag do not add up.
+ * their element). A task card scales its drawn size and is held to `TASK_CARD_LIMITS`; its top left
+ * scales as any element's. Computed from the elements as given, so repeated calls during a drag do
+ * not add up.
  */
 export function scaleOps(els: readonly CanvasElement[], from: Box, to: Box): Op[] {
    const sx = from.w > 0 ? to.w / from.w : 1;
@@ -184,6 +194,11 @@ export function scaleOps(els: readonly CanvasElement[], from: Box, to: Box): Op[
       }
       if (e.type === "text") {
          if (e.w > 0) patch.w = Math.max(1, Math.round(e.w * sx));
+         return { op: "update", id: e.id, patch };
+      }
+      if (e.type === "task") {
+         const d = drawnSize(e);
+         [patch.w, patch.h] = clampTaskSize(Math.round(d.w * sx), Math.round(d.h * sy));
          return { op: "update", id: e.id, patch };
       }
       patch.w = Math.max(1, Math.round(e.w * sx));

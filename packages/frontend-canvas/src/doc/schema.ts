@@ -191,6 +191,15 @@ const frameElement = s.object({
    name: s.string(),
    collapsed: s.boolean().optional(),
 });
+/**
+ * A Task (ADR 0028) on the board (ADR 0041). The board keeps only the box and the task's id: title,
+ * status and the rest come from the live task list. A task that is gone shows as deleted.
+ */
+const task = s.object({
+   ...base,
+   type: s.literal("task"),
+   taskId: s.string({ pattern: "^t[0-9]+$" }),
+});
 /** A side chat's place on the board. */
 const pin = s.object({
    ...base,
@@ -215,6 +224,7 @@ export const ELEMENT_SCHEMAS = {
    brace,
    icon,
    frame: frameElement,
+   task,
    pin,
 };
 
@@ -244,6 +254,7 @@ export type CanvasElement = {
 export type ArrowElement = Extract<CanvasElement, { type: "arrow" }>;
 export type LinkElement = Extract<CanvasElement, { type: "link" }>;
 export type FrameElement = Extract<CanvasElement, { type: "frame" }>;
+export type TaskElement = Extract<CanvasElement, { type: "task" }>;
 export type LinkPreviewData = NonNullable<LinkElement["preview"]>;
 export type LinkDisplay = LinkElement["display"];
 export type CanvasDoc = { version: 1; elements: CanvasElement[] };
@@ -273,11 +284,35 @@ export function collapsedSize(f: { w: number; h: number }): { w: number; h: numb
 }
 
 /**
- * An element's box: its measured size when the View reported one; a collapsed frame's card. (Its
- * members still have their own boxes: `frames.ts` says which are shown.)
+ * Size limits of a task card, px. minH 48: title + meta line (the Graph view's condensed card, 42 px of
+ * content). maxH 64: the excerpt is shown too (60 px of content), so a taller card shows nothing more.
+ */
+export const TASK_CARD_LIMITS = { minW: 160, maxW: 400, minH: 48, maxH: 64 };
+
+/** `w`, `h` held to `TASK_CARD_LIMITS`. */
+export const clampTaskSize = (w: number, h: number): [number, number] => {
+   const L = TASK_CARD_LIMITS;
+   return [Math.min(L.maxW, Math.max(L.minW, w)), Math.min(L.maxH, Math.max(L.minH, h))];
+};
+
+/**
+ * The size an element (not a text) is drawn at: `w`×`h`. A task card saved bigger or smaller than
+ * `TASK_CARD_LIMITS` is drawn within them (the document keeps its size).
+ */
+export function drawnSize(e: CanvasElement): { w: number; h: number } {
+   if (e.type !== "task") return { w: e.w, h: e.h };
+   const [w, h] = clampTaskSize(e.w, e.h);
+   return { w, h };
+}
+
+/**
+ * An element's box: its measured size when the View reported one; a collapsed frame's card; a task
+ * card's drawn size. (A collapsed frame's members still have their own boxes: `frames.ts` says which
+ * are shown.)
  */
 export function boxOf(e: CanvasElement): { x: number; y: number; w: number; h: number } {
    if (e.type === "frame" && e.collapsed) return { x: e.x, y: e.y, ...collapsedSize(e) };
+   if (e.type === "task") return { x: e.x, y: e.y, ...drawnSize(e) };
    return { x: e.x, y: e.y, w: e.measured?.w ?? e.w, h: e.measured?.h ?? e.h };
 }
 

@@ -242,3 +242,69 @@ describe("planEdit images", () => {
       ).toThrow(/source is for images and files/);
    });
 });
+
+describe("canvas_edit create task", () => {
+   it("makes a card for an existing Task, default size", async () => {
+      const r = JSON.parse(
+         (await edit([{ op: "create", type: "task", ref: "c", x: 10, y: 20, taskId: "t1" }])).text!,
+      );
+      const [el] = els();
+      expect(el).toMatchObject({ type: "task", taskId: "t1", x: 10, y: 20, w: 240, h: 64 });
+      expect(el?.createdBy).toBe(THREAD);
+      expect(r.refs).toEqual({ c: el?.id });
+      expect(r.existing).toBeUndefined();
+      expect(file()?.elements).toHaveLength(1);
+   });
+
+   it("refuses an unknown Task or a missing taskId, and changes nothing", async () => {
+      await expect(
+         edit([{ op: "create", type: "task", x: 0, y: 0, taskId: "t999" }]),
+      ).rejects.toThrow(/no Task t999: make it first with task_add/);
+      await expect(edit([{ op: "create", type: "task", x: 0, y: 0 }])).rejects.toThrow(
+         /needs a taskId/,
+      );
+      await expect(
+         edit([{ op: "create", type: "rect", x: 0, y: 0, taskId: "t1" }]),
+      ).rejects.toThrow(/taskId is for task cards/);
+      await expect(
+         edit([{ op: "create", type: "task", x: 0, y: 0, taskId: "t1", label: "x" }]),
+      ).rejects.toThrow(/label cannot be set on a task/);
+      expect(els()).toEqual([]);
+   });
+
+   it("a Task with a card gets no second one: the answer gives the card it has", async () => {
+      await edit([{ op: "create", type: "task", x: 0, y: 0, taskId: "t2" }]);
+      const [card] = els();
+      const r = JSON.parse(
+         (
+            await edit([
+               { op: "create", type: "task", ref: "again", x: 400, y: 0, taskId: "t2" },
+               { op: "create", type: "arrow", from: { element: "again" }, to: { x: 600, y: 0 } },
+            ])
+         ).text!,
+      );
+      expect(els().filter((e) => e.type === "task")).toHaveLength(1);
+      expect(r.existing).toEqual({ t2: card?.id });
+      expect(r.note).toMatch(/no second card/);
+      expect(r.refs).toEqual({ again: card?.id });
+      // The arrow bound to the card it has.
+      const arrow = els().find((e) => e.type === "arrow");
+      expect(arrow?.type === "arrow" && arrow.from).toEqual({ element: card?.id });
+      // Twice in one call: one card.
+      await edit([
+         { op: "create", type: "task", x: 0, y: 300, taskId: "t3" },
+         { op: "create", type: "task", x: 0, y: 600, taskId: "t3" },
+      ]);
+      expect(els().filter((e) => e.type === "task" && e.taskId === "t3")).toHaveLength(1);
+   });
+
+   it("a task card moves and resizes with update, nothing else", async () => {
+      await edit([{ op: "create", type: "task", ref: "c", x: 0, y: 0, taskId: "t1" }]);
+      const [card] = els();
+      await edit([{ op: "update", id: card!.id, set: { x: 50, w: 300 } }]);
+      expect(els()[0]).toMatchObject({ x: 50, w: 300 });
+      await expect(edit([{ op: "update", id: card!.id, set: { label: "x" } }])).rejects.toThrow(
+         /label cannot be set on a task/,
+      );
+   });
+});

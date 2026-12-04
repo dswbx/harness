@@ -5,6 +5,7 @@ import {
    boxOf,
    type CanvasDoc,
    type CanvasElement,
+   drawnSize,
    isBound,
 } from "./schema";
 
@@ -34,12 +35,12 @@ export const bindable = (e: CanvasElement) => e.type !== "arrow" && e.type !== "
 
 /**
  * The element's box. A text sizes itself: the size the View measured, when there is one. Any other
- * element is drawn at exactly its `w`×`h` (React Flow is told that size, so it reports no change
- * that comes from the document): its box is `w`×`h`.
+ * element is drawn at its `drawnSize` (React Flow is told that size, so it reports no change that
+ * comes from the document): `w`×`h`, a task card's held to `TASK_CARD_LIMITS`.
  */
 export function liveBox(e: CanvasElement, sizes?: Sizes): Box {
    if (e.type === "frame") return boxOf(e);
-   if (e.type !== "text") return { x: e.x, y: e.y, w: e.w, h: e.h };
+   if (e.type !== "text") return { x: e.x, y: e.y, ...drawnSize(e) };
    const b = boxOf(e);
    const m = sizes?.get(e.id);
    return m ? { x: b.x, y: b.y, w: m.w, h: m.h } : b;

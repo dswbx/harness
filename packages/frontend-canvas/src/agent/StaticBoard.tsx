@@ -1,11 +1,14 @@
-import { baseName } from "@harness/api";
+import { baseName, isOpen, openBlockers, type TaskSummary } from "@harness/api";
 import { FillFrame, HtmlFrame } from "@harness/frontend-kit/htmlFrame";
 import { Markdown } from "@harness/frontend-kit/markdown";
+import { lineTone, toneStyle } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
 import { File, FileCode, Frame, Image, StickyNote, Terminal } from "lucide-react";
+import { depEdges, depLineTasks } from "../board/deps";
+import { externalSession } from "../board/tasks";
 import { labelAtOf } from "../doc/brace";
 import { clipInset, foldedMembers, frameMembers, frameOf, isFrame } from "../doc/frames";
-import { arrowGeo, type Fold } from "../doc/geometry";
+import { arrowGeo, arrowGeometry, type Fold, resolveEnd } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
 import {
@@ -13,6 +16,7 @@ import {
    boxOf,
    type CanvasDoc,
    type CanvasElement,
+   drawnSize,
    type FrameElement,
    isBound,
    isUnknownElement,
@@ -23,6 +27,7 @@ import { FileCard } from "../elements/FileCard";
 import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
 import { IconBody } from "../elements/IconNode";
 import { LinkCard } from "../elements/LinkCard";
+import { DETAIL_HEIGHT, TaskCard } from "../elements/TaskCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
 
@@ -304,6 +309,89 @@ function drawn(el: CanvasElement, folded: ReadonlyMap<string, string>): boolean 
    return !a || a !== folded.get(el.to.element);
 }
 
+/** A Dependency Line's width, canvas px (as `DepEdge`). */
+const DEP_WIDTH = 1.5;
+
+/**
+ * The Dependency Lines between the task cards drawn (ADR 0041), as on the board at rest: straight
+ * arrows between the card edges, solid for `blocks`, dashed for `follow_up`, in the muted status
+ * color of the task waited on, under the elements.
+ */
+function DepLines({
+   doc,
+   tasks,
+   shown,
+}: {
+   doc: CanvasDoc;
+   tasks: ReadonlyMap<string, TaskSummary>;
+   shown: ReadonlySet<string>;
+}) {
+   const lines = depEdges(doc, tasks).filter((l) => shown.has(l.from) && shown.has(l.to));
+   if (!lines.length) return null;
+   return (
+      <svg
+         className="absolute top-0 left-0 overflow-visible"
+         width={1}
+         height={1}
+         aria-hidden
+         fill="none"
+         strokeWidth={DEP_WIDTH}
+      >
+         {lines.map((l) => {
+            const geo = arrowGeometry(
+               resolveEnd(doc, { element: l.from }),
+               resolveEnd(doc, { element: l.to }),
+               { bend: 0, heads: "end" },
+               DEP_WIDTH,
+            );
+            const from = depLineTasks(l.id)?.from;
+            const tone = lineTone(l.kind, from ? tasks.get(from) : undefined);
+            const look = toneStyle(tone, false);
+            return (
+               <g
+                  key={l.id}
+                  data-dep={l.kind}
+                  data-tone={tone}
+                  className={look.className}
+                  stroke="currentColor"
+                  style={look.paint ? { stroke: look.paint } : undefined}
+               >
+                  <path d={geo.path} strokeDasharray={l.kind === "follow_up" ? "6 5" : undefined} />
+                  <path d={geo.heads} strokeLinecap="round" strokeLinejoin="round" />
+               </g>
+            );
+         })}
+      </svg>
+   );
+}
+
+/**
+ * A task card as on the board, from the task list (`null`: not read, the card shows loading). A
+ * task not part of Session `sessionId` is external: dashed, with the title its origin stored.
+ */
+function TaskShot({
+   el,
+   tasks,
+   sessionId,
+}: {
+   el: Extract<CanvasElement, { type: "task" }>;
+   tasks: readonly TaskSummary[] | null;
+   sessionId?: string;
+}) {
+   const task = tasks ? (tasks.find((t) => t.id === el.taskId) ?? null) : undefined;
+   const external = task ? externalSession({ sessionId }, task) : null;
+   return (
+      <TaskCard
+         taskId={el.taskId}
+         task={task}
+         detail={drawnSize(el).h >= DETAIL_HEIGHT}
+         outside={!!external}
+         session={external?.title}
+         waitsOn={task && isOpen(task.status) && tasks ? openBlockers(tasks, task.id) : 0}
+      />
+   );
+}
+
 /** A side chat's pin: the marker only, as on the board. */
 function PinMark({ box }: { box: Area }) {
    return (
@@ -319,7 +407,9 @@ function PinMark({ box }: { box: Area }) {
  * data URLs of the images by path, link cards' stored images too (read before; one missing is drawn
  * as a box with its name, a card without its image). `notes`: the text of notes and html elements by
  * path (read before; one missing is drawn as a box with its path). Html elements run in frames with
- * `state` (the Session State); their script errors go to `report`.
+ * `state` (the Session State); their script errors go to `report`. Task cards and their Dependency
+ * Lines come from `tasks` (the task list; null: cards show loading, no lines); a card of a task not
+ * part of Session `sessionId` is drawn external.
  */
 export function StaticBoard({
    doc,
@@ -328,6 +418,8 @@ export function StaticBoard({
    images = new Map(),
    notes = new Map(),
    state = null,
+   tasks = null,
+   sessionId,
    report,
 }: {
    doc: CanvasDoc;
@@ -336,6 +428,8 @@ export function StaticBoard({
    images?: ReadonlyMap<string, string>;
    notes?: ReadonlyMap<string, string | undefined>;
    state?: unknown;
+   tasks?: readonly TaskSummary[] | null;
+   sessionId?: string;
    report?: (message: string) => void;
 }) {
    // Frames behind everything else; members of collapsed frames hidden (their card stands for them).
@@ -349,8 +443,9 @@ export function StaticBoard({
       const f = frameOf(doc, el);
       return (f && !f.collapsed && clipInset(boxOf(f), boxOf(el))) || undefined;
    };
-   /** The size drawn: a collapsed frame's card, else the element's own. */
-   const sizeOf = (el: CanvasElement) => (el.type === "frame" ? boxOf(el) : el);
+   /** The size drawn: a collapsed frame's card, a task card within the card limits, else its own. */
+   const sizeOf = (el: CanvasElement) => (el.type === "frame" ? boxOf(el) : drawnSize(el));
+   const byId = tasks ? new Map(tasks.map((t) => [t.id, t])) : null;
    return (
       <div
          className="harness-canvas relative overflow-hidden bg-background"
@@ -363,6 +458,7 @@ export function StaticBoard({
                transformOrigin: "0 0",
             }}
          >
+            {byId && <DepLines doc={doc} tasks={byId} shown={new Set(shown.map((e) => e.id))} />}
             {shown.map((el) =>
                el.type === "arrow" ? (
                   <Arrow key={el.id} doc={doc} el={el} />
@@ -411,6 +507,8 @@ export function StaticBoard({
                         <HtmlShot el={el} text={notes.get(el.path)} state={state} report={report} />
                      ) : el.type === "terminal" ? (
                         <TerminalShot el={el} />
+                     ) : el.type === "task" ? (
+                        <TaskShot el={el} tasks={tasks} sessionId={sessionId} />
                      ) : el.type === "link" ? (
                         <LinkCard
                            el={el}

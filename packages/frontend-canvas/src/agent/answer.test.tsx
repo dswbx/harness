@@ -1,6 +1,7 @@
 import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import type { Shoot } from "@harness/frontend-kit/artifacts";
+import { lineTone } from "@harness/frontend-kit/tasks";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -224,6 +225,91 @@ describe("canvas tools through the store", () => {
          `data:image/png;base64,${btoa("png")}`,
       );
       expect(drawn!.textContent).toContain("route.pdf");
+   });
+
+   it("task cards: canvas_get gives their Task and deps, canvas_view draws cards and dependency lines", async () => {
+      for (const id of ["t1", "t2"]) mock.tasks.get(id)!.deps = [];
+      mock.tasks.get("t3")!.deps = [
+         { id: "t1", kind: "blocks" },
+         { id: "t2", kind: "follow_up" },
+      ];
+      const made = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: ["t1", "t2", "t3"].map((taskId, i) => ({
+                  op: "create",
+                  type: "task",
+                  ref: taskId,
+                  x: i === 2 ? 600 : 0,
+                  y: i === 1 ? 300 : 0,
+                  taskId,
+               })),
+            })
+         ).text!,
+      );
+      const r = JSON.parse((await ask("canvas_get", {})).text!);
+      const t3 = r.elements.find((e: { taskId?: string }) => e.taskId === "t3");
+      expect(t3).toMatchObject({ title: mock.tasks.get("t3")!.title, waitsOn: ["t1"] });
+      expect(r.deps).toEqual([
+         { from: made.refs.t1, to: made.refs.t3, kind: "blocks" },
+         { from: made.refs.t2, to: made.refs.t3, kind: "follow_up" },
+      ]);
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = draw(content);
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      };
+      await ask("canvas_view", { ids: [made.refs.t1, made.refs.t2, made.refs.t3] }, shoot);
+      expect(drawn!.textContent).toContain(mock.tasks.get("t3")!.title);
+      expect(drawn!.textContent).toContain("waits on 1");
+      const lines = [...drawn!.querySelectorAll("[data-dep]")];
+      expect(lines.map((l) => l.getAttribute("data-dep"))).toEqual(["blocks", "follow_up"]);
+      // The Graph view's colors: the status of the task waited on.
+      expect(lines.map((l) => l.getAttribute("data-tone"))).toEqual([
+         lineTone("blocks", mock.tasks.get("t1")),
+         lineTone("follow_up", mock.tasks.get("t2")),
+      ]);
+      expect(lines[1]!.querySelector("path")?.getAttribute("stroke-dasharray")).toBe("6 5");
+   });
+
+   it("canvas_view draws a card of a Task outside this Session external, as canvas_get says", async () => {
+      Object.assign(mock.tasks.get("t1")!, { origin_session_id: sid, sessions: [] });
+      Object.assign(mock.tasks.get("t2")!, {
+         origin_session_id: "s-other",
+         origin_title: "Packing list",
+         sessions: [],
+      });
+      const made = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: ["t1", "t2"].map((taskId, i) => ({
+                  op: "create",
+                  type: "task",
+                  ref: taskId,
+                  x: i * 400,
+                  y: 0,
+                  taskId,
+               })),
+            })
+         ).text!,
+      );
+      const r = JSON.parse((await ask("canvas_get", {})).text!);
+      const external = (taskId: string) =>
+         r.elements.find((e: { taskId?: string }) => e.taskId === taskId).external;
+      expect([external("t1"), external("t2")]).toEqual([undefined, true]);
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = draw(content);
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      };
+      await ask("canvas_view", { ids: [made.refs.t1, made.refs.t2] }, shoot);
+      const card = (ref: string) => drawn!.querySelector(`[data-element="${made.refs[ref]}"]`)!;
+      expect(card("t1").querySelector("[data-outside]")).toBeNull();
+      expect(card("t2").querySelector("[data-outside]")).not.toBeNull();
+      expect(card("t2").textContent).toContain("Other session");
+      expect(card("t2").textContent).toContain("Packing list");
    });
 
    it("canvas_edit makes a note's file first; canvas_get gives its path; canvas_view draws its text", async () => {
