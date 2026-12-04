@@ -177,7 +177,7 @@ A set of canvas Elements the user selects, moves, resizes, copies and deletes as
 _Avoid_: frame (that is a Frame), container, layer
 
 **Frame**:
-A canvas Element that is a named area holding other Elements: those whose `frameId` is its id. Its members move with it and are clipped to its edge; it is drawn behind every other Element. Membership follows the place: an Element joins the open Frame its center is in when it is made or moved, and a Frame takes what lies wholly inside it when it is made or resized. Frames do not nest. Collapsed, it shows as a small card and hides its members; a double-click opens it over the board, at its own size (ADR 0041). The user draws one with the frame tool (F) or wraps a selection (⌘⌥F); the Agent makes one with `canvas_edit`. Not the `frame` field of a note or html element (its card), and not an Html frame.
+A canvas Element that is a named area holding other Elements: those whose `frameId` is its id. Its members move with it and are clipped to its edge; it is drawn behind every other Element. Membership follows the place: an Element joins the open Frame its center is in when it is made or moved, and a Frame takes what lies wholly inside it when it is made or resized. Frames do not nest. Collapsed, it shows as a small card and hides its members; a double-click opens it over the board, at its own size (ADR 0042). The user draws one with the frame tool (F) or wraps a selection (⌘⌥F); the Agent makes one with `canvas_edit`. Not the `frame` field of a note or html element (its card), and not an Html frame.
 _Avoid_: section, artboard, container, Group
 
 **Icon**:
