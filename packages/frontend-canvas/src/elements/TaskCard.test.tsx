@@ -107,11 +107,4 @@ describe("TaskCard", () => {
       expect(c.querySelector("button")).toBeNull();
       expect(c.querySelector('[aria-label="High priority"]')).not.toBeNull();
    });
-
-   it("the footer goes at the end of the card", () => {
-      const c = render(
-         <TaskCard taskId="t1" task={byId.get("t1")} footer={<span data-footer>+2</span>} />,
-      ).container;
-      expect(c.querySelector("[data-state] > [data-footer]")).not.toBeNull();
-   });
 });

@@ -1,6 +1,5 @@
 import { isOpen, localDay, type TaskPatch, type TaskSummary } from "@harness/api";
 import { StatusMenu, TaskCardFace } from "@harness/frontend-kit/tasks";
-import type { ReactNode } from "react";
 
 /** From this height (canvas px) a task card shows the excerpt: the Graph view's detail card height. */
 export const DETAIL_HEIGHT = 64;
@@ -13,7 +12,7 @@ const EMPTY =
  * A task card's look (ADR 0040): the kit's `TaskCardFace`, as in the Graph view. `task`: the live
  * task; `null` when it is gone (a deleted task: dashed, "Deleted task · t39"); `undefined` while the
  * task list loads. `detail`: the excerpt too. `onChange`: a status pick (absent: shown, not
- * changeable). `waitsOn`: open blockers. `footer`: more at the end of the card.
+ * changeable). `waitsOn`: open blockers.
  */
 export function TaskCard({
    taskId,
@@ -21,14 +20,12 @@ export function TaskCard({
    waitsOn = 0,
    detail = false,
    onChange,
-   footer,
 }: {
    taskId: string;
    task: TaskSummary | null | undefined;
    waitsOn?: number;
    detail?: boolean;
    onChange?: (patch: TaskPatch) => void;
-   footer?: ReactNode;
 }) {
    if (task === null)
       return (
@@ -64,8 +61,6 @@ export function TaskCard({
             )
          }
          className="h-full w-full overflow-hidden text-card-foreground"
-      >
-         {footer}
-      </TaskCardFace>
+      />
    );
 }

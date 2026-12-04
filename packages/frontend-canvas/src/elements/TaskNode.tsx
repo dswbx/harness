@@ -1,5 +1,4 @@
 import { errText, isOpen, openBlockers, type TaskPatch } from "@harness/api";
-import { META_CHIP } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { Plus } from "lucide-react";
@@ -54,27 +53,23 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
             detail={el.h >= DETAIL_HEIGHT}
             waitsOn={task && isOpen(task.status) ? openBlockers(tasks.list, task.id) : 0}
             onChange={onChange}
-            footer={
-               missing > 0 && (
-                  <button
-                     type="button"
-                     title="Add the tasks it waits on to the board"
-                     onClick={(e) => {
-                        e.stopPropagation();
-                        board.placeTaskCards(id, notOnBoard());
-                     }}
-                     onDoubleClick={(e) => e.stopPropagation()}
-                     className={cn(
-                        META_CHIP,
-                        "nodrag nopan ml-auto border border-dashed border-muted-foreground/40 bg-transparent hover:bg-accent hover:text-foreground",
-                     )}
-                  >
-                     <Plus className="size-2.5" />
-                     {missing} not on board
-                  </button>
-               )
-            }
          />
+         {missing > 0 && (
+            // Above the card's top-right corner, outside the card so it never squeezes the meta line.
+            <button
+               type="button"
+               title="Add the tasks it waits on to the board"
+               onClick={(e) => {
+                  e.stopPropagation();
+                  board.placeTaskCards(id, notOnBoard());
+               }}
+               onDoubleClick={(e) => e.stopPropagation()}
+               className="nodrag nopan absolute right-0 bottom-full mb-1 flex items-center gap-0.5 rounded-full border border-dashed border-muted-foreground/40 bg-card px-1.5 py-px text-[11px] leading-4 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+               <Plus className="size-2.5" />
+               {missing} not on board
+            </button>
+         )}
          {task && canConnect && (
             // The connect handle: drag it to another task card to make that task wait on this one
             // (`useBoardGestures`, ADR 0040).
