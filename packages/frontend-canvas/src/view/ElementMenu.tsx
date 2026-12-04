@@ -33,7 +33,7 @@ export function ElementMenu({ board }: { board: Board }) {
                         }
                      >
                         <e.icon />
-                        {e.label}
+                        {e.labelOf?.(board) ?? e.label}
                         {e.shortcut && (
                            <span className="ml-auto pl-4 text-xs text-muted-foreground">
                               {e.shortcut}

@@ -1,3 +1,4 @@
+import { foldedInto } from "./frames";
 import { type Box, bindable, liveBox, type Pt, type Sizes } from "./geometry";
 import { newId } from "./make";
 import type { CanvasDoc, CanvasElement, PinAnchor } from "./schema";
@@ -13,13 +14,14 @@ export const PIN_SIZE = 24;
 export const isPin = (e: CanvasElement): e is PinElement => e.type === "pin";
 
 /**
- * The box of what a pin is pinned to: the element's box, the area, or the point (0 size). Null for an
- * element that is not on the board.
+ * The box of what a pin is pinned to: the element's box (a member of a collapsed frame: the frame's
+ * card), the area, or the point (0 size). Null for an element that is not on the board.
  */
 export function anchorBox(doc: CanvasDoc, anchor: PinAnchor, sizes?: Sizes): Box | null {
    if ("element" in anchor) {
       const el = doc.elements.find((e) => e.id === anchor.element);
-      return el && bindable(el) ? liveBox(el, sizes) : null;
+      if (!el || !bindable(el)) return null;
+      return liveBox(foldedInto(doc, el) ?? el, sizes);
    }
    if ("area" in anchor) return anchor.area;
    return { x: anchor.x, y: anchor.y, w: 0, h: 0 };

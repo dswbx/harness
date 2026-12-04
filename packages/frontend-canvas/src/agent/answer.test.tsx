@@ -317,6 +317,59 @@ describe("canvas tools through the store", () => {
       expect(drawn!.textContent).toContain("a");
    });
 
+   it("canvas_edit makes a frame and its members in one undo step; canvas_view draws open and collapsed frames", async () => {
+      const r = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: [
+                  { op: "create", type: "frame", ref: "open", x: -20, y: -20, w: 300, h: 100 },
+                  { op: "create", type: "frame", ref: "shut", x: 4900, y: 4900, name: "Later" },
+               ],
+            })
+         ).text!,
+      );
+      const { open, shut } = r.refs as Record<string, string>;
+      // "a" lies wholly inside the first; "far" inside the second.
+      const el = (id: string) => store.getSnapshot().doc.elements.find((e) => e.id === id)!;
+      expect(el("a").frameId).toBe(open);
+      expect(el("far").frameId).toBe(shut);
+      await ask("canvas_edit", {
+         ops: [
+            { op: "update", id: shut, set: { collapsed: true } },
+            { op: "create", type: "arrow", from: { element: "a" }, to: { element: "far" } },
+            { op: "update", id: "a", set: { w: 400 } },
+         ],
+      });
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = draw(content);
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      };
+      await ask("canvas_view", {}, shoot);
+      const nodes = [...drawn!.querySelectorAll("[data-element]")].map((n) =>
+         n.getAttribute("data-element"),
+      );
+      // Frames first (behind), the collapsed frame's member hidden.
+      expect(nodes).toEqual([open, shut, "a"]);
+      const card = drawn!.querySelector(`[data-element="${shut}"]`) as HTMLElement;
+      expect(card.textContent).toBe("Later1");
+      expect(card.style.width).toBe("240px");
+      expect(drawn!.querySelector(`[data-element="${open}"]`)!.textContent).toBe("Frame");
+      // "a" now reaches past its frame's right edge: it is cut there.
+      expect((drawn!.querySelector('[data-element="a"]') as HTMLElement).style.clipPath).toBe(
+         "inset(0px 120px 0px 0px)",
+      );
+      // The arrow ends at the card, not at the hidden element.
+      const path = drawn!.querySelector("path")!.getAttribute("d")!;
+      const end = path.match(/(-?[\d.]+)[ ,](-?[\d.]+)\s*$/)!;
+      expect(Number(end[1])).toBeLessThan(5000);
+
+      const [receipt] = receiptsOf(store).list(THREAD, new Map([[TURN, "row-1"]]), null);
+      expect(receiptsOf(store).undo(receipt!)).toBe(true);
+      expect(store.getSnapshot().doc).toEqual(start);
+   });
+
    it("the view area: by ids with a margin, as given, or the whole board; large areas draw smaller", () => {
       expect(viewArea(start, { ids: ["a"] })).toEqual({ x: -40, y: -40, w: 180, h: 130 });
       expect(viewArea(start, { area: { x: 1, y: 2, w: 3, h: 4 } })).toEqual({

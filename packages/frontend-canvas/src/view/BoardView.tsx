@@ -3,8 +3,6 @@ import "./canvas.css";
 import { ContextMenu, ContextMenuTrigger } from "@harness/ui";
 import {
    ConnectionMode,
-   type EdgeTypes,
-   type NodeTypes,
    ReactFlow,
    ReactFlowProvider,
    SelectionMode,
@@ -17,30 +15,18 @@ import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../boar
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
 import { useUi } from "../board/uiState";
-import { ArrowEdge } from "../elements/ArrowEdge";
-import { BraceNode } from "../elements/BraceNode";
-import { HtmlNode } from "../elements/HtmlNode";
-import { IconNode } from "../elements/IconNode";
-import { LinkNode } from "../elements/LinkNode";
-import { NoteNode } from "../elements/NoteNode";
-import {
-   FileNode,
-   GeoNode,
-   ImageNode,
-   PlaceholderNode,
-   PointNode,
-   TextNode,
-} from "../elements/nodes";
-import { TerminalNode } from "../elements/TerminalNode";
+import { boxOf } from "../doc/schema";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
 import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { FrameOverlay } from "./FrameOverlay";
 import { GroupBoxes } from "./GroupBoxes";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
+import { edgeTypes, nodeTypes } from "./nodeTypes";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
 import { useBoardCamera } from "./useBoardCamera";
@@ -48,23 +34,6 @@ import { useBoardDrop } from "./useBoardDrop";
 import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 import { useBoardKeys } from "./useBoardKeys";
 import { ZoomBar } from "./ZoomBar";
-
-const nodeTypes: NodeTypes = {
-   rect: GeoNode,
-   ellipse: GeoNode,
-   text: TextNode,
-   image: ImageNode,
-   file: FileNode,
-   note: NoteNode,
-   html: HtmlNode,
-   terminal: TerminalNode,
-   link: LinkNode,
-   brace: BraceNode,
-   icon: IconNode,
-   point: PointNode,
-   placeholder: PlaceholderNode,
-};
-const edgeTypes: EdgeTypes = { arrow: ArrowEdge };
 
 /**
  * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
@@ -95,6 +64,7 @@ export function BoardView({
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
             <BoardInner board={board} sessionId={sessionId} />
+            <FrameOverlay board={board} />
             {children}
          </ReactFlowProvider>
       </BoardContext.Provider>
@@ -109,13 +79,21 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    const tool = useUi(board.ui, (s) => s.tool);
    const space = useUi(board.ui, (s) => s.space);
    const shift = useUi(board.ui, (s) => s.shift);
+   const marquee = useUi(board.ui, (s) => s.marquee);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId),
-      [toFlow, doc, selection, editingId],
+      () => toFlow(doc, selection, editingId, { marquee }),
+      [toFlow, doc, selection, editingId, marquee],
    );
+   // Where the marquee began (canvas px): frames it holds whole are picked when it ends.
+   const marqueeStart = useRef<{ x: number; y: number } | null>(null);
+   const endDrag = (ids: readonly string[]) => {
+      // Dragged elements join or leave frames by where they landed, in the drag's undo step.
+      board.refit(ids.map(ownerOf), board.ui.get().gesture ?? undefined);
+      board.ui.set({ gesture: null });
+   };
 
    // The document changed (undo, a reload): drop selected ids that are gone.
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs on document change
@@ -164,14 +142,44 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   onEdgesChange={(ch) => applyEdgeChanges(board, ch)}
                   onNodeDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
                   onSelectionDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
-                  onNodeDragStop={() => board.ui.set({ gesture: null })}
-                  onSelectionDragStop={() => board.ui.set({ gesture: null })}
+                  onNodeDragStop={(_e, _n, ns) => endDrag(ns.map((n) => n.id))}
+                  onSelectionDragStop={(_e, ns) => endDrag(ns.map((n) => n.id))}
+                  onSelectionStart={(e) => {
+                     marqueeStart.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                     board.ui.set({ marquee: true });
+                     const done = () => board.ui.get().marquee && board.ui.set({ marquee: false });
+                     window.addEventListener("pointerup", () => setTimeout(done, 0), {
+                        once: true,
+                     });
+                  }}
+                  onSelectionEnd={(e) => {
+                     const a = marqueeStart.current;
+                     marqueeStart.current = null;
+                     board.ui.set({ marquee: false });
+                     if (!a) return;
+                     const b = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                     const x0 = Math.min(a.x, b.x);
+                     const y0 = Math.min(a.y, b.y);
+                     const x1 = Math.max(a.x, b.x);
+                     const y1 = Math.max(a.y, b.y);
+                     const whole = board
+                        .doc()
+                        .elements.filter((el) => {
+                           if (el.type !== "frame") return false;
+                           const r = boxOf(el);
+                           return r.x >= x0 && r.y >= y0 && r.x + r.w <= x1 && r.y + r.h <= y1;
+                        })
+                        .map((el) => el.id);
+                     if (whole.length) board.select([...board.ui.get().selection, ...whole]);
+                  }}
                   onNodeDoubleClick={(e, n) => {
                      if (e.metaKey || e.ctrlKey) return;
                      // In a Group: the first double-click drills in, the next acts on the element.
                      if (board.drillIn(ownerOf(n.id))) return;
-                     if (n.data.el.type === "file") board.openFile(n.id);
-                     else if (n.data.el.type === "link") board.openLink(n.id);
+                     const el = n.data.el;
+                     if (el.type === "frame" && el.collapsed) board.openFrame(n.id);
+                     else if (el.type === "file") board.openFile(n.id);
+                     else if (el.type === "link") board.openLink(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeDoubleClick={(e, edge) => {

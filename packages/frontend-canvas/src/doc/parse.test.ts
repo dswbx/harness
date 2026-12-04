@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import v1 from "./fixtures/v1.json?raw";
+import v1Frames from "./fixtures/v1-frames.json?raw";
 import v1Groups from "./fixtures/v1-groups.json?raw";
 import v1Html from "./fixtures/v1-html.json?raw";
 import v1Links from "./fixtures/v1-links.json?raw";
@@ -45,7 +46,7 @@ describe("parse", () => {
    });
 
    it("the fixtures cover every element type", () => {
-      const types = [v1, v1Html, v1Links, v1Shapes].flatMap((t) => {
+      const types = [v1, v1Html, v1Links, v1Shapes, v1Frames].flatMap((t) => {
          const r = parse(t);
          return r.ok ? r.doc.elements.map((e) => e.type) : [];
       });

@@ -1,6 +1,6 @@
 import { newId } from "./make";
 import { type Op, OpError } from "./ops";
-import { type CanvasDoc, type CanvasElement, isArrow, isBound } from "./schema";
+import { boxOf, type CanvasDoc, type CanvasElement, isArrow, isBound } from "./schema";
 
 // Groups (GLOSSARY "Group"): `groups?: string[]` on every element, innermost first. Pure functions
 // over the document: the View's shortcuts and the Agent's `group`/`ungroup` ops both build their ops
@@ -75,8 +75,7 @@ export function boundsOf(els: readonly CanvasElement[]): Box | null {
    let x1 = -Infinity;
    let y1 = -Infinity;
    for (const e of els) {
-      const w = e.measured?.w ?? e.w;
-      const h = e.measured?.h ?? e.h;
+      const { w, h } = boxOf(e);
       x0 = Math.min(x0, e.x);
       y0 = Math.min(y0, e.y);
       x1 = Math.max(x1, e.x + w);

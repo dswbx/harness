@@ -2,8 +2,20 @@ import { type AttachmentInput, errText, inTauri, openExternalUrl, revealPath } f
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
+import {
+   captureOps,
+   FRAME_PAD,
+   foldedMembers,
+   frameMembers,
+   isFrame,
+   placeCreates,
+   refitOps,
+   withMembers,
+   wrapOps,
+} from "../doc/frames";
 import { arrowBounds, arrowGeo, bindable, type Sizes } from "../doc/geometry";
 import {
+   boundsOf,
    expandSelection,
    groupOps,
    groupsOf,
@@ -41,6 +53,7 @@ const EDITABLE = new Set<CanvasElement["type"]>([
    "terminal",
    "brace",
    "icon",
+   "frame",
 ]);
 /** The tallest an html element grows to with `fit: "height"`, in canvas px. */
 const FIT_MAX = 4000;
@@ -97,12 +110,13 @@ export class Board {
 
    /**
     * Applies ops as one change. An op that no longer applies (the element went away, e.g. the file
-    * changed outside) changes nothing: it is reported in the console, not thrown.
+    * changed outside) changes nothing: it is reported in the console, not thrown. A new element
+    * lands in the frame it is made in (`placeCreates`).
     */
    apply(ops: Op[], opts: { undoKey?: string; undoable?: boolean } = {}): Applied | null {
       if (!ops.length) return null;
       try {
-         return this.store.apply(ops, opts);
+         return this.store.apply(placeCreates(this.doc(), ops), opts);
       } catch (e) {
          if (e instanceof OpError || e instanceof CanvasNotReady) {
             console.warn("canvas: change not applied:", e.message);
@@ -264,7 +278,7 @@ export class Board {
    };
 
    /** Sets an edited text or label (one undo step per edit). */
-   setText(id: string, field: "text" | "label", value: string) {
+   setText(id: string, field: "text" | "label" | "name", value: string) {
       const key = this.ui.get().editing?.key;
       this.apply([{ op: "update", id, patch: { [field]: value } }], { undoKey: key });
    }
@@ -276,8 +290,12 @@ export class Board {
       return this.ui.get().selection.filter((id) => ids.has(id));
    }
 
+   /** The selection and the members of the frames in it (what a delete or a copy takes). */
+   private selectedWithMembers = () => withMembers(this.doc(), this.selected());
+
+   /** Deletes the selection; a frame goes with its members (see `removeFrame` to keep them). */
    deleteSelection = () => {
-      const ids = this.selected();
+      const ids = this.selectedWithMembers();
       if (!ids.length) return;
       this.apply([{ op: "delete", ids }]);
       this.select([]);
@@ -288,9 +306,19 @@ export class Board {
       if (ids.length) this.apply([{ op: "reorder", ids, to }]);
    };
 
-   /** Selects every element but pins (a side chat is not part of a selection's work). */
-   selectAll = () =>
-      this.select(this.doc().elements.flatMap((e) => (e.type === "pin" ? [] : [e.id])));
+   /**
+    * Selects every element on the board but pins (a side chat is not part of a selection's work)
+    * and members of collapsed frames (not on the board); in the frame overlay, its members.
+    */
+   selectAll = () => {
+      const doc = this.doc();
+      const open = this.ui.get().openFrame;
+      if (open) return this.select(frameMembers(doc, open).map((e) => e.id));
+      const folded = foldedMembers(doc);
+      this.select(
+         doc.elements.flatMap((e) => (e.type === "pin" || folded.has(e.id) ? [] : [e.id])),
+      );
+   };
 
    // Side chats
 
@@ -319,7 +347,7 @@ export class Board {
 
    /** The clipboard text of the selection (null: nothing selected). */
    copy = (): string | null => {
-      const text = toClipboard(this.doc(), this.selected(), this.origin());
+      const text = toClipboard(this.doc(), this.selectedWithMembers(), this.origin());
       if (text) this.clip = text;
       return text;
    };
@@ -365,7 +393,7 @@ export class Board {
     */
    private origin(): ClipOrigin {
       const texts: Record<string, string> = {};
-      for (const id of this.selected()) {
+      for (const id of this.selectedWithMembers()) {
          const e = this.find(id);
          if (e?.type !== "note" && e?.type !== "html") continue;
          const t = this.store.notes.text(e.path);
@@ -718,6 +746,107 @@ export class Board {
       this.apply([{ op: "update", id, patch: { h: next } }], { undoable: false });
    }
 
+   // Frames (GLOSSARY "Frame")
+
+   /** The frame selected alone (the menu's frame entries). */
+   selectedFrame(): Extract<CanvasElement, { type: "frame" }> | null {
+      const ids = this.selected();
+      const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
+      return el?.type === "frame" ? el : null;
+   }
+
+   /** Whether the selection has elements a new frame can wrap (no frame among them). */
+   canWrap = () => {
+      const els = this.selected().map(this.find);
+      return (
+         els.length > 0 && els.every((e) => e && !isFrame(e)) && els.some((e) => e?.type !== "pin")
+      );
+   };
+
+   /** Wraps the selection in a new frame around it (one undo step) and selects the frame. */
+   wrapSelection = () => {
+      if (!this.canWrap()) return;
+      const r = wrapOps(this.doc(), this.selected());
+      if (!r) return;
+      this.stopEditing();
+      if (this.apply(r.ops)) this.select([r.frame.id]);
+   };
+
+   /**
+    * Collapses frame `id` to its card, or opens it on the board again. Members leave the selection
+    * while hidden; expanding closes the overlay of that frame.
+    */
+   setCollapsed = (id: string, collapsed: boolean) => {
+      const f = this.find(id);
+      if (f?.type !== "frame" || !!f.collapsed === collapsed) return;
+      this.stopEditing();
+      this.apply([
+         collapsed
+            ? { op: "update", id, patch: { collapsed: true } }
+            : { op: "update", id, patch: {}, unset: ["collapsed"] },
+      ]);
+      if (!collapsed && this.ui.get().openFrame === id) this.ui.set({ openFrame: null });
+      const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
+      this.select(this.ui.get().selection.filter((s) => !members.has(s)));
+   };
+
+   /** Shows collapsed frame `id` over the board (`FrameOverlay`). */
+   openFrame = (id: string) => {
+      const f = this.find(id);
+      if (f?.type !== "frame" || !f.collapsed) return;
+      this.stopEditing();
+      this.ui.set({ openFrame: id, selection: [], drill: null });
+   };
+
+   /** Closes the frame overlay. Its members leave the selection: they are not on the board. */
+   closeFrame = () => {
+      const id = this.ui.get().openFrame;
+      if (!id) return;
+      this.stopEditing();
+      const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
+      this.ui.set({
+         openFrame: null,
+         selection: this.ui.get().selection.filter((s) => !members.has(s)),
+      });
+   };
+
+   /** Deletes frame `id` and keeps its members, in no frame, selected (one undo step). */
+   removeFrame = (id: string) => {
+      if (this.find(id)?.type !== "frame") return;
+      const members = frameMembers(this.doc(), id).map((e) => e.id);
+      this.stopEditing();
+      if (this.ui.get().openFrame === id) this.ui.set({ openFrame: null });
+      if (this.apply([{ op: "delete", ids: [id] }])) this.select(members);
+   };
+
+   /** Fits open frame `id` around its members with some room (members stay where they are). */
+   fitFrame = (id: string) => {
+      const f = this.find(id);
+      if (f?.type !== "frame" || f.collapsed) return;
+      const box = boundsOf(frameMembers(this.doc(), id));
+      if (!box) return;
+      const patch = {
+         x: Math.round(box.x - FRAME_PAD),
+         y: Math.round(box.y - FRAME_PAD),
+         w: Math.round(box.w + FRAME_PAD * 2),
+         h: Math.round(box.h + FRAME_PAD * 2),
+      };
+      const resized = applyOps(this.doc(), [{ op: "update", id, patch }]).doc;
+      this.apply([{ op: "update", id, patch }, ...captureOps(resized, id)]);
+   };
+
+   /** After a drag: the dragged elements join or leave frames by where they are (same undo step). */
+   refit(ids: readonly string[], undoKey?: string) {
+      const ops = refitOps(this.doc(), this.expand(ids));
+      if (ops.length) this.apply(ops, { undoKey });
+   }
+
+   /** After frame `id` was resized: it takes what lies wholly inside it, and lets go of the rest. */
+   capture(id: string, undoKey?: string) {
+      const ops = captureOps(this.doc(), id);
+      if (ops.length) this.apply(ops, { undoKey });
+   }
+
    /** Shows a short message over the board for a few seconds. */
    notify(text: string) {
       this.ui.set({ notice: text });
@@ -729,7 +858,7 @@ export class Board {
    lastCopied = () => this.clip;
 
    duplicate = () => {
-      const text = toClipboard(this.doc(), this.selected());
+      const text = toClipboard(this.doc(), this.selectedWithMembers());
       if (!text) return;
       const els = fromClipboard(text, PASTE_STEP);
       if (els?.length) void this.placeCopies(els);

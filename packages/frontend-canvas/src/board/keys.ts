@@ -15,6 +15,7 @@ export const TOOL_KEYS: Record<string, Tool> = {
    n: "line",
    l: "area",
    b: "brace",
+   f: "frame",
 };
 
 /** What the toolbar inserts (not tools: one press puts one in the middle of the view). */
@@ -37,6 +38,7 @@ export type Shortcut =
            | "selectAll"
            | "group"
            | "ungroup"
+           | "wrapFrame"
            | "front"
            | "back"
            | "edit"
@@ -81,7 +83,8 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
    if (e.key === "Escape") return { kind: "escape" };
    const k = e.key.toLowerCase();
    if (mod) {
-      if (e.altKey) return null;
+      // ⌘⌥F wraps the selection in a frame (by key code: Alt changes the letter).
+      if (e.altKey) return e.code === "KeyF" && !e.shiftKey ? { kind: "wrapFrame" } : null;
       if (k === "z") return { kind: e.shiftKey ? "redo" : "undo" };
       if (k === "g") return { kind: e.shiftKey ? "ungroup" : "group" };
       if (e.shiftKey) return null;

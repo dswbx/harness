@@ -11,6 +11,7 @@ import type { FlowEdge, FlowNode } from "../board/flow";
 import { isTyping } from "../board/keys";
 import type { Tool } from "../board/uiState";
 import { facingOfDrag } from "../doc/brace";
+import { captureOps, FRAME_SIZE, makeFrame } from "../doc/frames";
 import {
    arrowBounds,
    arrowGeo,
@@ -30,10 +31,22 @@ import {
    makeShape,
    type ShapeType,
 } from "../doc/make";
+import { applyOps } from "../doc/ops";
 import type { ArrowEnd, CanvasElement } from "../doc/schema";
 
 /** Tools that draw on a drag (or click) instead of selecting. */
-const GESTURE_TOOLS = new Set<Tool>(["rect", "ellipse", "text", "arrow", "line", "area", "brace"]);
+const GESTURE_TOOLS = new Set<Tool>([
+   "rect",
+   "ellipse",
+   "text",
+   "arrow",
+   "line",
+   "area",
+   "brace",
+   "frame",
+]);
+/** The board's fold: arrows drawn here never bind to members of collapsed frames. */
+const BOARD_FOLD = { open: null };
 /** An area for a side chat smaller than this (canvas px, each side) is a click: nothing happens. */
 const AREA_MIN = 8;
 /** Under this many screen px a press is a click, not a drag. */
@@ -102,10 +115,10 @@ export function useBoardGestures(
          if (!dragged) return;
          // Lines never bind: no hit test, both ends are points.
          const line = g.tool === "line";
-         const fromHit = line ? null : hitTest(doc, a, undefined, board.sizes);
+         const fromHit = line ? null : hitTest(doc, a, undefined, board.sizes, BOARD_FOLD);
          const toHit = line
             ? null
-            : hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes);
+            : hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes, BOARD_FOLD);
          const endOf = (hit: string | null, p: { x: number; y: number }): ArrowEnd =>
             hit ? { element: hit } : { x: round(p.x), y: round(p.y) };
          const arrow = makeArrow(endOf(fromHit, a), endOf(toHit, b), style);
@@ -115,6 +128,20 @@ export function useBoardGestures(
             arrowBounds(arrowGeo(doc, arrow, STROKE[style.strokeWidth], board.sizes)),
          );
          return create(arrow, key);
+      }
+      if (g.tool === "frame") {
+         const [fw, fh] = FRAME_SIZE;
+         const frame = makeFrame(
+            dragged && box.w >= 40 && box.h >= 40
+               ? box
+               : { x: round(a.x - fw / 2), y: round(a.y - fh / 2), w: fw, h: fh },
+         );
+         const create = { op: "create" as const, element: frame };
+         // The new frame takes what lies wholly inside it, in the same undo step.
+         const capture = captureOps(applyOps(doc, [create]).doc, frame.id);
+         board.apply([create, ...capture], { undoKey: key });
+         board.ui.set({ tool: "select" });
+         return board.select([frame.id]);
       }
       if (g.tool === "brace") {
          if (!dragged) {
@@ -177,6 +204,7 @@ export function useBoardGestures(
                   toFlowPt(ev.clientX, ev.clientY),
                   undefined,
                   board.sizes,
+                  BOARD_FOLD,
                ),
             });
          setGesture({ ...g });
@@ -216,7 +244,7 @@ export function useBoardGestures(
       if (e.metaKey || e.ctrlKey) {
          if (!inBoard(e.target)) return;
          const p = toFlowPt(e.clientX, e.clientY);
-         const hit = hitTest(board.doc(), p, undefined, board.sizes);
+         const hit = hitTest(board.doc(), p, undefined, board.sizes, BOARD_FOLD);
          board.select([]);
          return board.startSideChat(hit ? { element: hit } : { x: round(p.x), y: round(p.y) });
       }

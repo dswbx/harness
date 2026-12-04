@@ -12,6 +12,7 @@ import {
    ArrowUpRight,
    Braces,
    Circle,
+   Frame,
    Hand,
    Minus,
    MousePointer2,
@@ -39,6 +40,7 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["arrow", "Arrow", "A", ArrowUpRight],
    ["line", "Line", "N", Minus],
    ["brace", "Curly brace", "B", Braces],
+   ["frame", "Frame", "F", Frame],
    ["area", "Side chat on an area", "L", SquareDashedMousePointer],
 ];
 

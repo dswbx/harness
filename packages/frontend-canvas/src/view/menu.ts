@@ -5,13 +5,20 @@ import {
    Copy,
    ExternalLink,
    FolderSearch,
+   Frame,
    Group,
    Link2,
+   Maximize2,
    MessageCirclePlus,
+   Minimize2,
    PanelTop,
+   Pencil,
    RefreshCw,
    RotateCcw,
+   Scan,
    Square,
+   SquareDashed,
+   SquareX,
    Trash,
    Ungroup,
 } from "lucide-react";
@@ -25,6 +32,8 @@ export type MenuEntry = {
    id: string;
    group: string;
    label: string;
+   /** The label for the selection, when it depends on it (default: `label`). */
+   labelOf?: (board: Board) => string;
    icon: typeof Copy;
    shortcut?: string;
    destructive?: boolean;
@@ -36,6 +45,12 @@ export type MenuEntry = {
 /** Runs `fn` with the link selected alone. */
 const onLink = (fn: (b: Board, id: string) => void) => (b: Board) => {
    const el = b.selectedLink();
+   if (el) fn(b, el.id);
+};
+
+/** Runs `fn` with the frame selected alone. */
+const onFrame = (fn: (b: Board, id: string) => void) => (b: Board) => {
+   const el = b.selectedFrame();
    if (el) fn(b, el.id);
 };
 
@@ -161,6 +176,71 @@ export const ELEMENT_MENU: MenuEntry[] = [
       },
    },
    {
+      id: "open-frame",
+      group: "frame",
+      label: "Open",
+      icon: SquareDashed,
+      shortcut: "double-click",
+      when: (b) => !!b.selectedFrame()?.collapsed,
+      run: onFrame((b, id) => b.openFrame(id)),
+   },
+   {
+      id: "rename-frame",
+      group: "frame",
+      label: "Rename",
+      icon: Pencil,
+      shortcut: "Enter",
+      when: (b) => !!b.selectedFrame(),
+      run: onFrame((b, id) => b.startEditing(id)),
+   },
+   {
+      id: "collapse-frame",
+      group: "frame",
+      label: "Collapse frame",
+      icon: Minimize2,
+      when: (b) => {
+         const f = b.selectedFrame();
+         return !!f && !f.collapsed;
+      },
+      run: onFrame((b, id) => b.setCollapsed(id, true)),
+   },
+   {
+      id: "expand-frame",
+      group: "frame",
+      label: "Expand frame",
+      icon: Maximize2,
+      when: (b) => !!b.selectedFrame()?.collapsed,
+      run: onFrame((b, id) => b.setCollapsed(id, false)),
+   },
+   {
+      id: "fit-frame",
+      group: "frame",
+      label: "Fit frame to content",
+      icon: Scan,
+      when: (b) => {
+         const f = b.selectedFrame();
+         return !!f && !f.collapsed;
+      },
+      run: onFrame((b, id) => b.fitFrame(id)),
+   },
+   {
+      id: "remove-frame",
+      group: "frame",
+      label: "Remove frame (keep content)",
+      icon: SquareX,
+      when: (b) => !!b.selectedFrame(),
+      run: onFrame((b, id) => b.removeFrame(id)),
+   },
+   {
+      id: "wrap-frame",
+      group: "order",
+      label: "Wrap in frame",
+      icon: Frame,
+      shortcut: "⌘⌥F",
+      when: (b) => b.canWrap(),
+      run: (b) => b.wrapSelection(),
+   },
+   {
       id: "group",
       group: "order",
       label: "Group",
@@ -206,6 +286,7 @@ export const ELEMENT_MENU: MenuEntry[] = [
       id: "delete",
       group: "edit",
       label: "Delete",
+      labelOf: (b) => (b.selectedFrame() ? "Delete frame and content" : "Delete"),
       icon: Trash,
       shortcut: "⌫",
       destructive: true,

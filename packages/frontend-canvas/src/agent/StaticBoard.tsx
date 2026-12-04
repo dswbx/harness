@@ -2,15 +2,19 @@ import { baseName } from "@harness/api";
 import { FillFrame, HtmlFrame } from "@harness/frontend-kit/htmlFrame";
 import { Markdown } from "@harness/frontend-kit/markdown";
 import { cn } from "@harness/ui";
-import { File, FileCode, Image, StickyNote, Terminal } from "lucide-react";
+import { File, FileCode, Frame, Image, StickyNote, Terminal } from "lucide-react";
 import { labelAtOf } from "../doc/brace";
-import { arrowGeo } from "../doc/geometry";
+import { clipInset, foldedMembers, frameMembers, frameOf, isFrame } from "../doc/frames";
+import { arrowGeo, type Fold } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
 import {
    type ArrowElement,
+   boxOf,
    type CanvasDoc,
    type CanvasElement,
+   type FrameElement,
+   isBound,
    isUnknownElement,
 } from "../doc/schema";
 import { BoxLabel } from "../elements/BoxLabel";
@@ -97,11 +101,14 @@ function Text({ el }: { el: Extract<CanvasElement, { type: "text" }> }) {
    );
 }
 
+/** As on the board: members of collapsed frames are drawn as their frame's card. */
+const FOLD: Fold = { open: null };
+
 function Arrow({ doc, el }: { doc: CanvasDoc; el: ArrowElement }) {
    const st = styleOf(el);
    const sw = STROKE[st.strokeWidth];
    const color = strokeColor(st.color);
-   const geo = arrowGeo(doc, el, sw);
+   const geo = arrowGeo(doc, el, sw, undefined, FOLD);
    return (
       <>
          <svg className="absolute top-0 left-0 overflow-visible" width={1} height={1} aria-hidden>
@@ -228,6 +235,75 @@ function TerminalShot({ el }: { el: Extract<CanvasElement, { type: "terminal" }>
    );
 }
 
+/** An open frame: its box behind its members, its name above the top-left corner. */
+function FrameBox({ el }: { el: FrameElement }) {
+   return (
+      <>
+         <div className="cv-frame-box absolute inset-0" style={{ borderWidth: 1.5 }} />
+         <div className="absolute bottom-full left-0 max-w-80 truncate px-0.5 pb-1 text-[13px] font-medium whitespace-pre text-muted-foreground">
+            {el.name}
+         </div>
+      </>
+   );
+}
+
+/** A collapsed frame: a card with its name, member count and a small map of its members. */
+function FrameCard({ doc, el }: { doc: CanvasDoc; el: FrameElement }) {
+   const members = frameMembers(doc, el.id);
+   return (
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
+         <div className="flex h-[34px] shrink-0 items-center gap-1.5 border-b px-2.5">
+            <Frame className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold whitespace-pre">
+               {el.name}
+            </span>
+            <span className="rounded bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">
+               {members.length}
+            </span>
+         </div>
+         <svg
+            className="min-h-0 w-full flex-1 bg-muted/40"
+            viewBox={`${el.x} ${el.y} ${Math.max(1, el.w)} ${Math.max(1, el.h)}`}
+            preserveAspectRatio="xMidYMid meet"
+            aria-hidden
+         >
+            {members.map((m) => {
+               if (m.type === "arrow") return null;
+               const b = boxOf(m);
+               const color =
+                  m.type === "rect" || m.type === "ellipse" || m.type === "text"
+                     ? strokeColor(styleOf(m).color)
+                     : "var(--muted-foreground)";
+               return (
+                  <rect
+                     key={m.id}
+                     x={b.x}
+                     y={b.y}
+                     width={Math.max(1, b.w)}
+                     height={Math.max(1, b.h)}
+                     rx={Math.min(8, b.w / 4, b.h / 4)}
+                     fill={color}
+                     fillOpacity={0.18}
+                     stroke={color}
+                     strokeOpacity={0.7}
+                     strokeWidth={2}
+                     vectorEffect="non-scaling-stroke"
+                  />
+               );
+            })}
+         </svg>
+      </div>
+   );
+}
+
+/** Whether the board draws `el`: not a member of a collapsed frame, nor an arrow with both ends in the same one. */
+function drawn(el: CanvasElement, folded: ReadonlyMap<string, string>): boolean {
+   if (folded.has(el.id)) return false;
+   if (el.type !== "arrow" || !isBound(el.from) || !isBound(el.to)) return true;
+   const a = folded.get(el.from.element);
+   return !a || a !== folded.get(el.to.element);
+}
+
 /** A side chat's pin: the marker only, as on the board. */
 function PinMark({ box }: { box: Area }) {
    return (
@@ -262,7 +338,19 @@ export function StaticBoard({
    state?: unknown;
    report?: (message: string) => void;
 }) {
-   const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
+   // Frames behind everything else; members of collapsed frames hidden (their card stands for them).
+   const folded = foldedMembers(doc);
+   const visible = doc.elements.filter((e) => drawn(e, folded));
+   const shown = [...visible.filter(isFrame), ...visible.filter((e) => !isFrame(e))].filter((e) =>
+      touches(boundsOf(doc, e, undefined, FOLD), area),
+   );
+   /** An element in an open frame is cut at the frame's edge (a CSS clip-path), else undefined. */
+   const clipOf = (el: CanvasElement) => {
+      const f = frameOf(doc, el);
+      return (f && !f.collapsed && clipInset(boxOf(f), boxOf(el))) || undefined;
+   };
+   /** The size drawn: a collapsed frame's card, else the element's own. */
+   const sizeOf = (el: CanvasElement) => (el.type === "frame" ? boxOf(el) : el);
    return (
       <div
          className="harness-canvas relative overflow-hidden bg-background"
@@ -288,11 +376,18 @@ export function StaticBoard({
                      style={{
                         left: el.x,
                         top: el.y,
-                        width: el.type === "text" ? undefined : el.w,
-                        height: el.type === "text" ? undefined : el.h,
+                        width: el.type === "text" ? undefined : sizeOf(el).w,
+                        height: el.type === "text" ? undefined : sizeOf(el).h,
+                        clipPath: clipOf(el),
                      }}
                   >
-                     {el.type === "rect" || el.type === "ellipse" ? (
+                     {el.type === "frame" ? (
+                        el.collapsed ? (
+                           <FrameCard doc={doc} el={el} />
+                        ) : (
+                           <FrameBox el={el} />
+                        )
+                     ) : el.type === "rect" || el.type === "ellipse" ? (
                         <Shape el={el} />
                      ) : el.type === "brace" ? (
                         <>

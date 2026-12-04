@@ -51,10 +51,12 @@ function checked<T>(schema: Schema, input: unknown, tool: string): T {
 
 const reply = (text: string): FrontendAnswer => ({ text, image: null, error: null });
 
-/** Whether an op names an icon (`create`'s `name`, or `update`'s `set.name`). */
+/** Whether an op may name an icon (`create`'s `name`, not a frame's, or `update`'s `set.name`). */
 const namesIcon = (o: unknown) => {
-   const op = o as { name?: unknown; set?: { name?: unknown } } | null;
-   return typeof op?.name === "string" || typeof op?.set?.name === "string";
+   const op = o as { type?: unknown; name?: unknown; set?: { name?: unknown } } | null;
+   return (
+      (typeof op?.name === "string" && op.type !== "frame") || typeof op?.set?.name === "string"
+   );
 };
 
 /**

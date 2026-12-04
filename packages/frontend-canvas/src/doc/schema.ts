@@ -48,6 +48,11 @@ const base = {
     * element, z-order stays the array order. Absent: in no Group (older documents).
     */
    groups: s.array(s.string({ minLength: 1 })).optional(),
+   /**
+    * The frame element the element is in. Absent: in no frame (older documents). An id that names
+    * no frame is read as absent. Frames do not nest: a frame has none.
+    */
+   frameId: s.string({ minLength: 1 }).optional(),
 } as const;
 
 /** Where an arrow end or a pin is: bound to an element (follows it) or at a point. */
@@ -174,6 +179,18 @@ const icon = s.object({
    label: s.string(),
    labelAt,
 });
+/**
+ * A named area that holds other elements (those whose `frameId` is its id): they move with it and
+ * are clipped to it. The user's Delete removes them with it; a `delete` op keeps them, in no frame.
+ * Drawn behind every other element. `collapsed`: shown as a
+ * small card (`collapsedSize`) that opens the frame over the board; `w`×`h` stay its open size.
+ */
+const frameElement = s.object({
+   ...base,
+   type: s.literal("frame"),
+   name: s.string(),
+   collapsed: s.boolean().optional(),
+});
 /** A side chat's place on the board. */
 const pin = s.object({
    ...base,
@@ -197,6 +214,7 @@ export const ELEMENT_SCHEMAS = {
    link,
    brace,
    icon,
+   frame: frameElement,
    pin,
 };
 
@@ -225,6 +243,7 @@ export type CanvasElement = {
 }[ElementType];
 export type ArrowElement = Extract<CanvasElement, { type: "arrow" }>;
 export type LinkElement = Extract<CanvasElement, { type: "link" }>;
+export type FrameElement = Extract<CanvasElement, { type: "frame" }>;
 export type LinkPreviewData = NonNullable<LinkElement["preview"]>;
 export type LinkDisplay = LinkElement["display"];
 export type CanvasDoc = { version: 1; elements: CanvasElement[] };
@@ -244,8 +263,21 @@ export const isUnknownElement = (e: { type: string }) => !Object.hasOwn(ELEMENT_
 export const isArrow = (e: CanvasElement): e is ArrowElement => e.type === "arrow";
 export const isBound = (end: ArrowEnd | PinAnchor): end is { element: string } => "element" in end;
 
-/** An element's box: its measured size when the View reported one. */
+/** The width of a collapsed frame's card, in canvas px. */
+export const COLLAPSED_W = 240;
+
+/** The size of a collapsed frame's card: a fixed width, the open frame's ratio (within limits). */
+export function collapsedSize(f: { w: number; h: number }): { w: number; h: number } {
+   const ratio = f.w > 0 ? f.h / f.w : 0.75;
+   return { w: COLLAPSED_W, h: Math.round(Math.min(240, Math.max(96, COLLAPSED_W * ratio))) };
+}
+
+/**
+ * An element's box: its measured size when the View reported one; a collapsed frame's card. (Its
+ * members still have their own boxes: `frames.ts` says which are shown.)
+ */
 export function boxOf(e: CanvasElement): { x: number; y: number; w: number; h: number } {
+   if (e.type === "frame" && e.collapsed) return { x: e.x, y: e.y, ...collapsedSize(e) };
    return { x: e.x, y: e.y, w: e.measured?.w ?? e.w, h: e.measured?.h ?? e.h };
 }
 

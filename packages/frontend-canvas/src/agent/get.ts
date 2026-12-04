@@ -1,7 +1,10 @@
+import { framable, frameIdOf, frameOf, isFrame } from "../doc/frames";
 import { pinBox } from "../doc/pin";
 import {
    type ArrowElement,
    type CanvasDoc,
+   type CanvasElement,
+   collapsedSize,
    isArrow,
    isBound,
    isUnknownElement,
@@ -33,6 +36,27 @@ export type NoteLookup = {
 
 const NO_NOTES: NoteLookup = { abs: () => null, text: () => undefined };
 
+/**
+ * What `canvas_get` says of frames: a frame's member count and, when collapsed, its card's size; an
+ * element's `frameId` only when it names a frame it can be in (else it is read as absent).
+ */
+function frameFields(
+   doc: CanvasDoc,
+   e: CanvasElement,
+   members: ReadonlyMap<string, number>,
+): { drop: boolean; extra: Record<string, unknown> } {
+   if (isFrame(e))
+      return {
+         drop: frameIdOf(e) !== undefined,
+         extra: {
+            members: members.get(e.id) ?? 0,
+            ...(e.collapsed ? { card: collapsedSize(e) } : {}),
+         },
+      };
+   const id = frameIdOf(e);
+   return { drop: id !== undefined && !(framable(e) && frameOf(doc, e)), extra: {} };
+}
+
 /** A file's text for `content`, cut at `CONTENT_MAX_CHARS` (`contentCut` then). */
 function contentOf(text: string | undefined): Record<string, unknown> {
    if (text === undefined) return {};
@@ -45,7 +69,8 @@ function contentOf(text: string | undefined): Record<string, unknown> {
  * `absPath` turns an image's or file's `path` (relative to `frontend/`) into the file's absolute path,
  * given as `absPath` so the Agent can read it. A note or html element gets the absolute path of its
  * file from `notes`; `query` also searches the file's text, and `content: true` gives it (cut when
- * long). An html element whose frame reported script errors gets `errors`.
+ * long). An html element whose frame reported script errors gets `errors`. A frame gets `members`
+ * and, collapsed, `card` (`frameFields`).
  */
 export function canvasGet(
    doc: CanvasDoc,
@@ -81,6 +106,12 @@ export function canvasGet(
             arrowsOf.set(end.element, list);
          }
 
+   const members = new Map<string, number>();
+   for (const e of doc.elements) {
+      const f = framable(e) ? frameOf(doc, e) : null;
+      if (f) members.set(f.id, (members.get(f.id) ?? 0) + 1);
+   }
+
    const out: unknown[] = [];
    let chars = 0;
    for (const e of els) {
@@ -92,8 +123,15 @@ export function canvasGet(
             : e.type === "note" || e.type === "html"
               ? notes.abs(e.path)
               : null;
+      const framed = frameFields(doc, e, members);
+      const { frameId: _, ...unframed } = e;
+      const own = framed.drop ? unframed : e;
       const el =
-         e.type === "pin" ? { ...e, ...pinBox(doc, e) } : abs !== null ? { ...e, absPath: abs } : e;
+         e.type === "pin"
+            ? { ...own, ...pinBox(doc, e) }
+            : abs !== null
+              ? { ...own, absPath: abs }
+              : own;
       const errors = e.type === "html" ? notes.errors?.(e.id) : undefined;
       const item = {
          ...el,
@@ -102,6 +140,7 @@ export function canvasGet(
                  unknown: `Type "${e.type}" is unknown to this build (a newer version wrote it). It can be moved, resized and deleted, nothing else.`,
               }
             : {}),
+         ...framed.extra,
          ...(arrows ? { arrows } : {}),
          ...(input.content && (e.type === "note" || e.type === "html")
             ? contentOf(notes.text(e.path))

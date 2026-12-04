@@ -1,6 +1,16 @@
 import type { AddedFile } from "@harness/api";
 import { countChanges, receiptLabel } from "../doc/changes";
 import { defaultSize, fileElement, isImage } from "../doc/files";
+import {
+   captureOps,
+   FRAME_SIZE,
+   framable,
+   frameIdOf,
+   isFrame,
+   makeFrame,
+   placeCreates,
+   refitOps,
+} from "../doc/frames";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
 import { groupOps, ungroupOps } from "../doc/groups";
 import { linkSize, makeLink, webUrl } from "../doc/link";
@@ -59,7 +69,10 @@ const TYPE_FIELDS: Record<string, string[]> = {
    icon: ["label", "name", "labelAt"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
    image: [],
+   frame: ["name", "collapsed"],
 };
+/** Box fields: a change of one moves an element's center, so its frame may change. */
+const PLACE = ["x", "y", "w", "h"];
 /** Fields that are a file's text, not the element's: written to the file. */
 const CONTENT = ["markdown", "html"];
 /** What a create may carry besides the box, per type (a create names more types than an update changes). */
@@ -147,6 +160,15 @@ export function planEdit(
       if (bad) fail(bad);
       const op = raw as EditOp;
       const step: Op[] = [];
+      /** Ops that follow from the step, on the board after it (frame membership by place). */
+      let after: ((d: CanvasDoc) => Op[]) | undefined;
+      /** The frame a `frameId` names (id or ref); null for "" or null: in none. */
+      const frameTarget = (v: string | null): string | null => {
+         if (v === null || v === "") return null;
+         const f = cur.elements.find((e) => e.id === id(v));
+         if (!f || !isFrame(f)) fail(`frameId ${v} is not a frame`);
+         return f!.id;
+      };
       const iconName = (name: string) => {
          if (icons && !icons.has(name)) {
             const like = similarNames(icons, name);
@@ -159,6 +181,7 @@ export function planEdit(
          const ok = new Set([
             ...(type === "arrow" ? ["style"] : BOX),
             ...(TYPE_FIELDS[type] ?? CREATE_FIELDS[type]!),
+            ...(framable({ type }) ? ["frameId"] : []),
          ]);
          const wrong = keys.filter((k) => o[k] !== undefined && !ok.has(k));
          if (wrong.length) fail(`${wrong.join(", ")} cannot be set on a ${type}`);
@@ -318,6 +341,16 @@ export function planEdit(
                      ...base,
                      ...(op.labelAt ? { labelAt: op.labelAt } : {}),
                   } as CanvasElement;
+               } else if (op.type === "frame") {
+                  // As the frame tool: elements wholly inside join it.
+                  const box = {
+                     x: op.x!,
+                     y: op.y!,
+                     w: op.w ?? FRAME_SIZE[0],
+                     h: op.h ?? FRAME_SIZE[1],
+                  };
+                  el = { ...makeFrame(box, { name: op.name, collapsed: op.collapsed }), ...base };
+                  after = (d) => captureOps(d, newIdOf);
                } else if (op.type === "text") {
                   const text = op.text ?? "";
                   const fontSize = op.fontSize ?? FONT.m;
@@ -347,17 +380,21 @@ export function planEdit(
                   };
                }
             }
+            // In the frame it names, else in the open frame its center is in.
+            const inFrame = op.frameId === undefined ? undefined : frameTarget(op.frameId);
+            if (inFrame) el = { ...el, frameId: inFrame };
             if (op.ref !== undefined) refs.set(op.ref, newIdOf);
             created.push({
                ...(op.ref !== undefined ? { ref: op.ref } : {}),
                id: newIdOf,
                type: op.type,
             });
-            step.push({
+            const create: Op = {
                op: "create",
                element: el,
                ...(op.index !== undefined ? { index: op.index } : {}),
-            });
+            };
+            step.push(...(op.frameId === undefined ? placeCreates(cur, [create]) : [create]));
             break;
          }
          case "update": {
@@ -370,15 +407,32 @@ export function planEdit(
                fail(
                   `${op.id} is of type "${el!.type}", unknown to this build (a newer version wrote it): it can only be moved or deleted`,
                );
-            if (!TYPE_FIELDS[el!.type]) fail(`a ${el!.type} cannot be changed with canvas_edit`);
+            // Links and files keep their box; they can still be put in a frame.
+            if (!TYPE_FIELDS[el!.type] && !(framable(el!) && keys.every((k) => k === "frameId")))
+               fail(`a ${el!.type} cannot be changed with canvas_edit`);
             allowed(el!.type, set, keys);
             for (const k of CONTENT)
                if (typeof set[k] === "string" && "path" in el!)
                   writes.push({ path: el!.path, content: set[k] as string });
             const patch = pick(
                set,
-               keys.filter((k) => !CONTENT.includes(k)),
+               keys.filter((k) => !CONTENT.includes(k) && k !== "frameId"),
             );
+            const unset: string[] = [];
+            if (set.frameId !== undefined) {
+               const to = frameTarget(set.frameId as string | null);
+               if (to && to !== frameIdOf(el!)) patch.frameId = to;
+               if (!to && frameIdOf(el!)) unset.push("frameId");
+            }
+            if (set.collapsed === false) {
+               delete patch.collapsed;
+               if (el!.type === "frame" && el!.collapsed) unset.push("collapsed");
+            }
+            // Membership follows the place: a frame's new box takes what is wholly inside it; an
+            // element moved or resized joins the frame its center is in (unless it names one).
+            const placed = keys.some((k) => PLACE.includes(k));
+            if (placed && isFrame(el!)) after = (d) => captureOps(d, el!.id);
+            else if (placed && set.frameId === undefined) after = (d) => refitOps(d, [el!.id]);
             if (set.style) patch.style = { ...el!.style, ...(set.style as object) };
             if (el!.type === "icon") {
                if (typeof set.name === "string") iconName(set.name);
@@ -397,19 +451,31 @@ export function planEdit(
                const fontSize = (set.fontSize as number | undefined) ?? el!.fontSize;
                if (set.h === undefined) patch.h = textHeight(text, fontSize);
             }
+            if (resized && el!.measured) unset.push("measured");
             // Only the file's text: no change to the element.
-            if (Object.keys(patch).length)
+            if (Object.keys(patch).length || unset.length)
                step.push({
                   op: "update",
                   id: el!.id,
                   patch,
-                  ...(resized && el!.measured ? { unset: ["measured"] } : {}),
+                  ...(unset.length ? { unset } : {}),
                });
             break;
          }
-         case "move":
-            step.push({ op: "move", ids: op.ids.map(id), dx: op.dx, dy: op.dy });
+         case "move": {
+            const ids = op.ids.map(id);
+            step.push({ op: "move", ids, dx: op.dx, dy: op.dy });
+            // Moved elements join the frame they land in; a moved frame's members go with it.
+            const frames = new Set(
+               ids.filter((x) => cur.elements.some((e) => e.id === x && isFrame(e))),
+            );
+            const loose = ids.filter((x) => {
+               const e = cur.elements.find((y) => y.id === x);
+               return e && !frames.has(frameIdOf(e) ?? "");
+            });
+            after = (d) => refitOps(d, loose);
             break;
+         }
          case "connect": {
             if (!op.from && !op.to) fail("give from, to or both");
             for (const end of ["from", "to"] as const) {
@@ -455,15 +521,19 @@ export function planEdit(
             });
             break;
       }
-      for (const o of step) {
-         try {
-            cur = applyOp(cur, o).doc;
-         } catch (e) {
-            if (e instanceof OpError) fail(e.message);
-            throw e;
+      const apply = (list: Op[]) => {
+         for (const o of list) {
+            try {
+               cur = applyOp(cur, o).doc;
+            } catch (e) {
+               if (e instanceof OpError) fail(e.message);
+               throw e;
+            }
          }
-      }
-      ops.push(...step);
+         ops.push(...list);
+      };
+      apply(step);
+      if (after) apply(after(cur));
    }
    const changes = receiptLabel(countChanges(ops))?.replace(/^Canvas: /, "");
    const wrote = writes.length ? `wrote ${writes.length} file${writes.length > 1 ? "s" : ""}` : "";

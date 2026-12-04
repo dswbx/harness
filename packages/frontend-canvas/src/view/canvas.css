@@ -179,3 +179,48 @@
 .harness-canvas .cv-minimap .react-flow__minimap-svg:active {
    cursor: grabbing;
 }
+
+/* Frames (GLOSSARY "Frame"). An open frame lets presses through to the pane (a marquee starts inside
+   it) except on its name and edge; once selected, the whole box takes them (to drag it). */
+.harness-canvas .react-flow__node-frame {
+   pointer-events: none !important;
+}
+
+.harness-canvas .cv-frame-box {
+   border-style: solid;
+   border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+   border-radius: 8px;
+   background: color-mix(in oklab, var(--foreground) 3%, transparent);
+}
+
+.harness-canvas .react-flow__node-frame .cv-frame-label,
+.harness-canvas .react-flow__node-frame .cv-frame-edge,
+.harness-canvas .react-flow__node-frame .cv-frame-card,
+.harness-canvas .react-flow__node-frame .react-flow__resize-control,
+.harness-canvas .react-flow__node-frame.selected .cv-frame-box {
+   pointer-events: auto;
+}
+
+.harness-canvas .react-flow__node-frame .cv-frame-edge,
+.harness-canvas .react-flow__node-frame .cv-frame-label {
+   cursor: default;
+}
+
+.harness-canvas .react-flow__node-frame:hover .cv-frame-box {
+   border-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+}
+
+/* The open frame's own box draws the selection: no outline around the node. */
+.harness-canvas .react-flow__node-frame.selected:not(.is-editing) {
+   outline: none;
+}
+
+.harness-canvas .react-flow__node-frame.selected .cv-frame-box {
+   border-color: var(--cv-sel);
+}
+
+.harness-canvas .react-flow__node-frame.selected:has(.cv-frame-card) {
+   outline: 1.5px solid var(--cv-sel);
+   outline-offset: 0;
+   border-radius: 12px;
+}

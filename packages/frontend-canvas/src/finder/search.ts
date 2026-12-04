@@ -28,6 +28,7 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    link: "Link",
    brace: "Brace",
    icon: "Icon",
+   frame: "Frame",
    pin: "Side chat",
 };
 
@@ -51,6 +52,8 @@ function searchText(el: CanvasElement, noteText?: NoteText): string {
          return `${el.name} ${el.label}`.trim();
       case "text":
          return el.text;
+      case "frame":
+         return el.name;
       case "pin":
          return el.title;
       case "note":
