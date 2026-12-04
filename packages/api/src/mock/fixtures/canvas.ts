@@ -3,9 +3,23 @@ import type { MockTransport } from "../mock";
 /** The terminal element's tab (tab 1 is the Session's first, made on the first list). */
 const TERMINAL_ID = 2;
 
+const taskCard = (id: string, taskId: string, x: number, y: number, w = 280, h = 132) => ({
+   id,
+   type: "task",
+   x,
+   y,
+   w,
+   h,
+   style: {},
+   createdAt: 1764000011000,
+   createdBy: "user",
+   taskId,
+});
+
 /**
  * A made-up board for the canvas Frontend's fixture Session (`frontend/canvas.json`): one element of
- * each type (two html elements: a card and one with no background), and two pins (one resolved).
+ * each type (two html elements: a card and one with no background), two pins (one resolved) and
+ * task cards.
  */
 const BOARD = {
    version: 1,
@@ -215,6 +229,14 @@ const BOARD = {
          anchor: { x: 690, y: 510 },
          title: "Does the list have a stove?",
       },
+      // Task cards (ADR 0040) for the mock's tasks: the chain t13 -> t14 -> t3 -> t4 (t4 also
+      // follows t2, which has no card), a small card and a deleted task.
+      taskCard("tc1", "t13", 80, 900),
+      taskCard("tc2", "t14", 420, 900),
+      taskCard("tc3", "t3", 760, 900),
+      taskCard("tc4", "t4", 1100, 900),
+      taskCard("tc5", "t15", 420, 1080, 170, 48),
+      taskCard("tc6", "t39", 80, 1080, 280, 48),
    ],
 };
 

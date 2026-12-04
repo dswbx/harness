@@ -23,6 +23,7 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    link: "link",
    brace: "brace",
    icon: "icon",
+   task: "task",
 };
 
 // KEEP_HANDLES: a node object without `measured` makes React Flow drop its handle bounds until it

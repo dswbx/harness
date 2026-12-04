@@ -25,7 +25,7 @@ import {
    type PinAnchor,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
-import { fromClipboard, toClipboard } from "./clipboard";
+import { fromClipboard, oneCardPerTask, toClipboard } from "./clipboard";
 import { type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
@@ -344,22 +344,26 @@ export class Board {
    paste = (text: string): boolean => {
       const key = `elements:${text}`;
       const step = this.pasteStep(key, 1);
-      const els = fromClipboard(text, PASTE_STEP * step);
-      if (!els?.length) return false;
+      const pasted = fromClipboard(text, PASTE_STEP * step);
+      if (!pasted?.length) return false;
+      // A task already on the board: its card is selected, not copied.
+      const { els, existing } = oneCardPerTask(this.doc(), pasted);
       this.pasted(key, step, els);
-      void this.placeCopies(els);
+      void this.placeCopies(els, existing);
       return true;
    };
 
    /**
-    * Puts copied elements on the board as one undo step and selects them. A copied note (or html)
-    * gets a new file with a copy of the text first, so each note is edited alone (undo keeps the file).
+    * Puts copied elements on the board as one undo step and selects them, with `also` (cards already
+    * on the board). A copied note (or html) gets a new file with a copy of the text first, so each
+    * note is edited alone (undo keeps the file).
     */
-   private placeCopies(els: CanvasElement[]): Promise<void> {
+   private placeCopies(els: CanvasElement[], also: readonly string[] = []): Promise<void> {
       const place = (copies: CanvasElement[]) => {
-         if (!this.apply(copies.map((element) => ({ op: "create", element })))) return;
+         if (copies.length && !this.apply(copies.map((element) => ({ op: "create", element }))))
+            return;
          this.ui.set({ tool: "select" });
-         this.select(copies.map((e) => e.id));
+         this.select([...copies.map((e) => e.id), ...also]);
       };
       if (!els.some((e) => e.type === "note" || e.type === "html")) {
          place(els);
@@ -635,8 +639,10 @@ export class Board {
    duplicate = () => {
       const text = toClipboard(this.doc(), this.selected());
       if (!text) return;
-      const els = fromClipboard(text, PASTE_STEP);
-      if (els?.length) void this.placeCopies(els);
+      const pasted = fromClipboard(text, PASTE_STEP);
+      if (!pasted?.length) return;
+      const { els, existing } = oneCardPerTask(this.doc(), pasted);
+      void this.placeCopies(els, existing);
    };
 
    // Undo

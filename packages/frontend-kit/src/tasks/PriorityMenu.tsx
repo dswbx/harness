@@ -7,7 +7,7 @@ import {
    DropdownMenuTrigger,
 } from "@harness/ui";
 import { Check } from "lucide-react";
-import { FIELD_CHIP } from "./chips";
+import { FIELD_CHIP, ICON_TRIGGER } from "./chips";
 
 /** In menu order. */
 const PRIORITIES: TaskPriority[] = ["urgent", "high", "medium", "low", "none"];
@@ -87,22 +87,27 @@ export function PriorityIcon({
    );
 }
 
-/** Picks a priority, shown as a chip with the icon and its name. */
+/**
+ * Picks a priority. `chip`: the icon and its name (the task detail); `icon`: the icon alone (a task
+ * card on the canvas).
+ */
 export function PriorityMenu({
    priority,
    onChange,
+   variant = "chip",
 }: {
    priority: TaskPriority;
    onChange: (priority: TaskPriority) => void;
+   variant?: "chip" | "icon";
 }) {
    return (
       <DropdownMenu>
          <DropdownMenuTrigger
-            className={FIELD_CHIP}
+            className={variant === "chip" ? FIELD_CHIP : ICON_TRIGGER}
             aria-label={`Priority: ${PRIORITY_LABEL[priority]}`}
          >
             <PriorityIcon priority={priority} />
-            {PRIORITY_LABEL[priority]}
+            {variant === "chip" && PRIORITY_LABEL[priority]}
          </DropdownMenuTrigger>
          <DropdownMenuContent align="start" className="w-44">
             {PRIORITIES.map((p) => (

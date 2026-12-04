@@ -95,3 +95,37 @@ export function fromClipboard(text: string, offset: number): CanvasElement[] | n
    }
    return out;
 }
+
+/**
+ * One card per task per board (ADR 0040): drops pasted task cards whose task already has a card on
+ * the board (or earlier in the paste). An arrow bound to a dropped card binds to the card that
+ * stays. `existing`: the cards already on the board that the paste named, to select instead.
+ */
+export function oneCardPerTask(
+   doc: CanvasDoc,
+   els: readonly CanvasElement[],
+): { els: CanvasElement[]; existing: string[] } {
+   const cardOf = new Map<string, string>();
+   for (const e of doc.elements)
+      if (e.type === "task" && !cardOf.has(e.taskId)) cardOf.set(e.taskId, e.id);
+   const onBoard = new Set(cardOf.values());
+   const replaced = new Map<string, string>();
+   const existing = new Set<string>();
+   for (const e of els) {
+      if (e.type !== "task") continue;
+      const card = cardOf.get(e.taskId);
+      if (card) {
+         replaced.set(e.id, card);
+         if (onBoard.has(card)) existing.add(card);
+      } else cardOf.set(e.taskId, e.id);
+   }
+   if (!replaced.size) return { els: [...els], existing: [] };
+   const rebind = (end: ArrowEnd): ArrowEnd =>
+      isBound(end) && replaced.has(end.element) ? { element: replaced.get(end.element)! } : end;
+   return {
+      els: els
+         .filter((e) => !replaced.has(e.id))
+         .map((e) => (isArrow(e) ? { ...e, from: rebind(e.from), to: rebind(e.to) } : e)),
+      existing: [...existing],
+   };
+}

@@ -1,6 +1,7 @@
 import type { SessionApi } from "@harness/api";
 import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@harness/ui";
 import { type CSSProperties, type ReactNode, useState } from "react";
+import { BoardTasksContext, useBoardTaskList } from "./board/tasks";
 import { useCanvas } from "./store";
 import { BoardView } from "./view/BoardView";
 import { Chats } from "./view/Chats";
@@ -24,14 +25,18 @@ function Island({ children, style }: { children: ReactNode; style?: CSSPropertie
 /** The canvas Frontend's View: the Session's board, or the state of its file while it is not ready. */
 export function View({ api }: { api: SessionApi }) {
    const { status, error, saveFailed, store } = useCanvas(api);
+   // The task list for task cards and dependency lines (ADR 0040).
+   const tasks = useBoardTaskList(api);
    // The Master Chat's width while it takes the right side: the board's right panels move aside.
    const [chatRight, setChatRight] = useState(0);
    if (status === "ready")
       return (
          <Island style={{ "--cv-chat-right": `${chatRight}px` } as CSSProperties}>
-            <BoardView sessionId={api.sessionId} store={store}>
-               <Chats api={api} onRightInset={setChatRight} />
-            </BoardView>
+            <BoardTasksContext.Provider value={tasks}>
+               <BoardView sessionId={api.sessionId} store={store}>
+                  <Chats api={api} onRightInset={setChatRight} />
+               </BoardView>
+            </BoardTasksContext.Provider>
             {saveFailed && (
                <div
                   role="status"

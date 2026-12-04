@@ -1,5 +1,6 @@
 // The kit's tasks API: `@harness/frontend-kit/tasks` (ADR 0033). Kit files import each other by relative path, never by package name.
 export { FIELD_CHIP, META_CHIP } from "./chips";
+export { dayDate, dueTone, formatDue } from "./due";
 export { OpenTask } from "./openTask";
 export { PRIORITY_LABEL, PriorityIcon, PriorityMenu } from "./PriorityMenu";
 export {
@@ -9,3 +10,4 @@ export {
    StatusIcon,
    StatusMenu,
 } from "./StatusMenu";
+export { WaitsOnChip } from "./WaitsOnChip";

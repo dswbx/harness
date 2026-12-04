@@ -174,6 +174,15 @@ const icon = s.object({
    label: s.string(),
    labelAt,
 });
+/**
+ * A Task (ADR 0028) on the board (ADR 0040). The board keeps only the box and the task's id: title,
+ * status and the rest come from the live task list. A task that is gone shows as deleted.
+ */
+const task = s.object({
+   ...base,
+   type: s.literal("task"),
+   taskId: s.string({ pattern: "^t[0-9]+$" }),
+});
 /** A side chat's place on the board. */
 const pin = s.object({
    ...base,
@@ -197,6 +206,7 @@ export const ELEMENT_SCHEMAS = {
    link,
    brace,
    icon,
+   task,
    pin,
 };
 
@@ -225,6 +235,7 @@ export type CanvasElement = {
 }[ElementType];
 export type ArrowElement = Extract<CanvasElement, { type: "arrow" }>;
 export type LinkElement = Extract<CanvasElement, { type: "link" }>;
+export type TaskElement = Extract<CanvasElement, { type: "task" }>;
 export type LinkPreviewData = NonNullable<LinkElement["preview"]>;
 export type LinkDisplay = LinkElement["display"];
 export type CanvasDoc = { version: 1; elements: CanvasElement[] };

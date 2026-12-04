@@ -9,10 +9,13 @@ import {
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import {
    COLORED_STATUSES,
+   dueTone,
+   formatDue,
    PriorityIcon,
    STATUS_COLOR,
    STATUS_LABEL,
    StatusIcon,
+   WaitsOnChip,
 } from "@harness/frontend-kit/tasks";
 import {
    Button,
@@ -34,7 +37,6 @@ import {
    useRef,
    useState,
 } from "react";
-import { dueTone, formatDue } from "./DuePicker";
 import { PREVIEW_SPACE } from "./FloatingPreview";
 import {
    type GraphGroupBy,
@@ -44,7 +46,6 @@ import {
    MIN_WIDTH,
 } from "./graphLayout";
 import { type Sessions, sessionTitle } from "./sessionTitle";
-import { WaitsOnChip } from "./TaskRow";
 import { underSheet } from "./TaskSheet";
 
 const NONE: readonly TaskSummary[] = [];

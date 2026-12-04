@@ -22,7 +22,13 @@ import {
 import { OpenSession, useNow } from "@harness/frontend-kit/lib";
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
-import { PriorityMenu, STATUS_LABEL, StatusIcon, StatusMenu } from "@harness/frontend-kit/tasks";
+import {
+   PriorityMenu,
+   STATUS_LABEL,
+   StatusIcon,
+   StatusMenu,
+   WaitsOnChip,
+} from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,
@@ -66,7 +72,7 @@ import { ParentPicker } from "./ParentPicker";
 import { PropsField } from "./PropsField";
 import { QuickAdd } from "./QuickAdd";
 import { type Sessions, sessionTitle } from "./sessionTitle";
-import { TaskRow, WaitsOnChip } from "./TaskRow";
+import { TaskRow } from "./TaskRow";
 import type { TaskApi } from "./taskApi";
 import { UpstreamField } from "./UpstreamField";
 import { useAutosavedMarkdown } from "./useAutosavedMarkdown";

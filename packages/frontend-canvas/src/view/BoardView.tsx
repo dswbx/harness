@@ -31,6 +31,7 @@ import {
    PointNode,
    TextNode,
 } from "../elements/nodes";
+import { TaskNode } from "../elements/TaskNode";
 import { TerminalNode } from "../elements/TerminalNode";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
@@ -61,6 +62,7 @@ const nodeTypes: NodeTypes = {
    link: LinkNode,
    brace: BraceNode,
    icon: IconNode,
+   task: TaskNode,
    point: PointNode,
    placeholder: PlaceholderNode,
 };
