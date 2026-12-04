@@ -22,8 +22,10 @@ import { rehypePrRefs } from "../prRefs/rehypePrRefs";
 import { AnsiText } from "./AnsiText";
 import { CodeBlock } from "./CodeBlock";
 import { Expandable } from "./Expandable";
+import { Frontmatter } from "./Frontmatter";
 import { rehypeInlineCode, useGuessInlineCode } from "./inlineCode";
 import { rehypeHighlightBlocks } from "./rehypeHighlight";
+import { splitFrontmatter } from "./splitFrontmatter";
 
 /** mermaid is large: loaded with the first diagram. */
 const Mermaid = lazy(() => import("./Mermaid").then((m) => ({ default: m.Mermaid })));
@@ -267,19 +269,20 @@ export const Markdown = memo(function Markdown({
       ],
       [guess, prCtx, fileRefs, html],
    );
-   const context = useMemo(
-      () => ({ text: children, title, streaming }),
-      [children, title, streaming],
-   );
+   // A leading YAML frontmatter block shows as a closed row of its keys, not as a rule and a heading.
+   const front = useMemo(() => splitFrontmatter(children), [children]);
+   const text = front?.body ?? children;
+   const context = useMemo(() => ({ text, title, streaming }), [text, title, streaming]);
    return (
       <div className={cn("typeset typeset-chat", className)}>
          <MarkdownText.Provider value={context}>
+            {front && <Frontmatter fields={front.fields} />}
             <ReactMarkdown
                remarkPlugins={breaks ? [remarkGfm, remarkBreaks] : [remarkGfm]}
                rehypePlugins={plugins}
                components={plainCode ? plainCodeComponents : components}
             >
-               {children}
+               {text}
             </ReactMarkdown>
          </MarkdownText.Provider>
       </div>
