@@ -1,4 +1,12 @@
-import { type AttachmentInput, errText, inTauri, openExternalUrl, revealPath } from "@harness/api";
+import {
+   type AttachmentInput,
+   errText,
+   inTauri,
+   openExternalUrl,
+   revealPath,
+   type TaskDepKind,
+   wouldLoop,
+} from "@harness/api";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
@@ -13,7 +21,14 @@ import {
 } from "../doc/groups";
 import { LINK_CARD, linkSize, makeLink, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
-import { ICON_SIZE, makeIcon, makeNote, makeTerminal } from "../doc/make";
+import {
+   ICON_SIZE,
+   makeIcon,
+   makeNote,
+   makeTaskCard,
+   makeTerminal,
+   TASK_CARD_SIZE,
+} from "../doc/make";
 import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
 import {
    type ArrowEnd,
@@ -28,7 +43,15 @@ import {
    type PinAnchor,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
-import { type ClipOrigin, clipOrigin, fromClipboard, toClipboard } from "./clipboard";
+import {
+   type ClipOrigin,
+   clipOrigin,
+   fromClipboard,
+   oneCardPerTask,
+   toClipboard,
+} from "./clipboard";
+import { depLineTasks, placeLeftOf } from "./deps";
+import type { BoardTasks } from "./tasks";
 import { type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
@@ -53,6 +76,8 @@ const MEASURE_MS = 400;
 const FLASH_MS = 3000;
 /** How long a notice stays. */
 const NOTICE_MS = 5000;
+/** How long a new task's card waits for the task to show in the task list (else it shows as deleted). */
+const NEW_TASK_MS = 3000;
 
 type Point = { x: number; y: number };
 
@@ -84,11 +109,25 @@ export class Board {
    /** Link elements whose page is being read (`fetchPreview`). */
    private readonly fetching = new Set<string>();
 
+   /** The live task list (ADR 0041), kept current by the View: dependency changes read it. */
+   tasks: Pick<BoardTasks, "list" | "byId"> = { list: [], byId: null };
+
+   /**
+    * Pans the view so elements `ids` are on screen when they are not (set by the View; none off
+    * screen). See `reveal`.
+    */
+   revealer: ((ids: readonly string[]) => void) | null = null;
+
    constructor(readonly store: CanvasStore) {}
 
    /** Outlines what an Agent changes, while the board is on screen; returns the stop. */
    watchAgent(): () => void {
       return this.store.onAgentChange((g) => this.flash(changedIds(countChanges(g.ops))));
+   }
+
+   /** Shows the store's messages (a refused dependency change) over the board; returns the stop. */
+   watchNotices(): () => void {
+      return this.store.onNotice((text) => this.notify(text));
    }
 
    doc = (): CanvasDoc => this.store.getSnapshot().doc;
@@ -123,6 +162,7 @@ export class Board {
     * selection is inside the drilled Group: anything else (or nothing) resets it.
     */
    select = (ids: readonly string[]) => {
+      if (this.ui.get().depLine) this.ui.set({ depLine: null });
       let drill = this.ui.get().drill;
       let sel = expandSelection(this.doc(), ids, drill);
       if (drill) {
@@ -315,6 +355,35 @@ export class Board {
       if (this.ui.get().side) this.ui.set({ side: null });
    };
 
+   // The task panel (ADR 0041)
+
+   /** Opens task `taskId` in the side area (in place of a side chat). */
+   openTask = (taskId: string) => {
+      this.stopEditing();
+      this.ui.set({ side: { kind: "task", id: taskId } });
+   };
+
+   /** Opens the task of element `id` when it is a task card. True when it did. */
+   openTaskCard = (id: string): boolean => {
+      const task = this.taskOf(id);
+      if (task) this.openTask(task);
+      return !!task;
+   };
+
+   /**
+    * A card for task `taskId`, left of the open task's card (the panel's "Add to board"): one undo
+    * step. A task that has a card already gets it selected.
+    */
+   placeTask = (taskId: string) => {
+      const side = this.ui.get().side;
+      const els = this.doc().elements;
+      const had = els.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) return this.showCard(had.id);
+      const from =
+         side?.kind === "task" && els.find((e) => e.type === "task" && e.taskId === side.id);
+      if (from) this.placeTaskCards(from.id, [taskId]);
+   };
+
    // Clipboard
 
    /** The clipboard text of the selection (null: nothing selected). */
@@ -347,14 +416,18 @@ export class Board {
    paste = (text: string): boolean => {
       const key = `elements:${text}`;
       const step = this.pasteStep(key, 1);
-      const els = fromClipboard(text, PASTE_STEP * step);
-      if (!els?.length) return false;
+      const pasted = fromClipboard(text, PASTE_STEP * step);
+      if (!pasted?.length) return false;
+      // A task already on the board: its card is selected, not copied.
+      const { els, existing } = oneCardPerTask(this.doc(), pasted);
       this.pasted(key, step, els);
       const from = clipOrigin(text);
       if (from && from.session !== this.store.sessionId)
          // Elements left out (files not copied) are not part of the cascade's last paste.
-         void this.placeForeign(els, from).then((placed) => this.pasted(key, step, placed));
-      else void this.placeCopies(els);
+         void this.placeForeign(els, from, existing).then((placed) =>
+            this.pasted(key, step, placed),
+         );
+      else void this.placeCopies(els, existing);
       return true;
    };
 
@@ -375,11 +448,12 @@ export class Board {
       return { session: this.store.sessionId, texts };
    }
 
-   /** Puts new elements on the board as one undo step and selects them. */
-   private placeNew(copies: CanvasElement[]) {
-      if (!this.apply(copies.map((element) => ({ op: "create", element })))) return;
+   /** Puts new elements on the board as one undo step and selects them, with `also` (cards already on the board). */
+   private placeNew(copies: CanvasElement[], also: readonly string[] = []) {
+      if (copies.length && !this.apply(copies.map((element) => ({ op: "create", element }))))
+         return;
       this.ui.set({ tool: "select" });
-      this.select(copies.map((e) => e.id));
+      this.select([...copies.map((e) => e.id), ...also]);
    }
 
    /**
@@ -388,7 +462,11 @@ export class Board {
     * images are copied over by the core. When those files cannot be copied (that Session or a file
     * is gone), images and files are left out and links show their web image.
     */
-   private async placeForeign(els: CanvasElement[], from: ClipOrigin): Promise<CanvasElement[]> {
+   private async placeForeign(
+      els: CanvasElement[],
+      from: ClipOrigin,
+      also: readonly string[] = [],
+   ): Promise<CanvasElement[]> {
       const paths = [
          ...new Set(
             els.flatMap((e) =>
@@ -447,16 +525,17 @@ export class Board {
       const placed = copies.map((e) =>
          isArrow(e) ? { ...e, from: loose(e.from), to: loose(e.to) } : e,
       );
-      this.placeNew(placed);
+      this.placeNew(placed, also);
       return placed;
    }
 
    /**
-    * Puts copied elements on the board as one undo step and selects them. A copied note (or html)
-    * gets a new file with a copy of the text first, so each note is edited alone (undo keeps the file).
+    * Puts copied elements on the board as one undo step and selects them, with `also` (cards already
+    * on the board). A copied note (or html) gets a new file with a copy of the text first, so each
+    * note is edited alone (undo keeps the file).
     */
-   private placeCopies(els: CanvasElement[]): Promise<void> {
-      const place = (copies: CanvasElement[]) => this.placeNew(copies);
+   private placeCopies(els: CanvasElement[], also: readonly string[] = []): Promise<void> {
+      const place = (copies: CanvasElement[]) => this.placeNew(copies, also);
       if (!els.some((e) => e.type === "note" || e.type === "html")) {
          place(els);
          return Promise.resolve();
@@ -610,6 +689,160 @@ export class Board {
       this.startEditing(el.id);
    };
 
+   /**
+    * Cards for the tasks `taskIds`, placed left of the card `cardId` ("+N not on board", ADR 0041):
+    * one undo step; the new cards are selected.
+    */
+   placeTaskCards = (cardId: string, taskIds: readonly string[]) => {
+      const cards = placeLeftOf(this.doc(), cardId, taskIds, this.sizes);
+      const ops: Op[] = cards.map((element) => ({ op: "create", element }));
+      if (!this.apply(ops, { undoKey: newGestureKey("tasks") })) return;
+      this.ui.set({ tool: "select" });
+      this.select(cards.map((e) => e.id));
+      // Far left of the card they may be off screen.
+      this.reveal(cards.map((e) => e.id));
+   };
+
+   // The Task tool (ADR 0041)
+
+   /** Selects element `id` alone and brings it on screen. */
+   private showCard(id: string) {
+      this.stopEditing();
+      this.select([id]);
+      this.reveal([id]);
+   }
+
+   /**
+    * A card for task `taskId` centered on `at` (canvas px, the middle of the view), selected: one
+    * undo step. A task that has a card already gets that card selected and shown (one card per task).
+    * Closes the task picker. Returns the card's id.
+    */
+   addTaskCard = (taskId: string, at: Point): string | null => {
+      this.ui.set({ taskPicker: false, tool: "select" });
+      const had = this.doc().elements.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) {
+         this.showCard(had.id);
+         return had.id;
+      }
+      const [w, h] = TASK_CARD_SIZE;
+      // A card added before at the same spot (the view did not move): this one goes a step down right.
+      let x = Math.round(at.x - w / 2);
+      let y = Math.round(at.y - h / 2);
+      const taken = (px: number, py: number) =>
+         this.doc().elements.some((e) => e.type === "task" && e.x === px && e.y === py);
+      for (let i = 0; i < 20 && taken(x, y); i++) {
+         x += PASTE_STEP;
+         y += PASTE_STEP;
+      }
+      const el = makeTaskCard(taskId, x, y);
+      if (!this.apply([{ op: "create", element: el }])) return null;
+      this.stopEditing();
+      this.select([el.id]);
+      return el.id;
+   };
+
+   /**
+    * A new task `title` (this Session is its origin), then its card centered on `at` (`addTaskCard`).
+    * The card waits until the task list has the task, so it does not show as deleted first.
+    */
+   createTaskCard = async (title: string, at: Point): Promise<string | null> => {
+      this.ui.set({ taskPicker: false, tool: "select" });
+      let id: string;
+      try {
+         id = (await this.store.api.createTask({ title })).id;
+      } catch (e) {
+         this.notify(`The task could not be made: ${errText(e)}`);
+         return null;
+      }
+      await this.inTaskList(id);
+      return this.addTaskCard(id, at);
+   };
+
+   /** Resolves once the window's task list has task `id`, or after `NEW_TASK_MS`. */
+   private inTaskList(id: string): Promise<void> {
+      const list = this.store.api.taskStore;
+      const has = () => !!list.peek()?.some((t) => t.id === id);
+      if (has()) return Promise.resolve();
+      return new Promise((resolve) => {
+         let off: (() => void) | undefined;
+         let timer: ReturnType<typeof setTimeout> | undefined;
+         const done = () => {
+            clearTimeout(timer);
+            off?.();
+            resolve();
+         };
+         timer = setTimeout(done, NEW_TASK_MS);
+         off = list.subscribe(() => {
+            if (has()) done();
+         });
+      });
+   }
+
+   // Dependencies between task cards (ADR 0041): changed in the task store, drawn from its deps.
+
+   /** The task of task card `id`, or null. */
+   private taskOf(id: string): string | null {
+      const el = this.find(id);
+      return el?.type === "task" ? el.taskId : null;
+   }
+
+   /**
+    * What a dependency from card `from` to element `to` would be: null unless `to` is another task
+    * card and both tasks exist; `loop` when it would make a loop (the task store refuses it).
+    */
+   depTarget(from: string, to: string | null): { id: string; loop: boolean } | null {
+      const a = this.taskOf(from);
+      const b = to && to !== from ? this.taskOf(to) : null;
+      const byId = this.tasks.byId;
+      if (!a || !b || !byId?.has(a) || !byId.has(b)) return null;
+      return { id: to!, loop: wouldLoop(this.tasks.list, b, a) };
+   }
+
+   /**
+    * Makes the task of card `to` wait on the task of card `from` (`kind`), or changes the kind of
+    * that dependency: one undo step. A loop is refused with a notice. Resolves to whether the task
+    * store took the change.
+    */
+   linkCards = async (from: string, to: string, kind: TaskDepKind): Promise<boolean> => {
+      const t = this.depTarget(from, to);
+      if (!t) return false;
+      if (t.loop) {
+         this.notify("That dependency would make a loop.");
+         return false;
+      }
+      return this.changeDep(this.taskOf(to)!, this.taskOf(from)!, kind);
+   };
+
+   /**
+    * Sets task `taskId`'s dependency on `dep` to `kind` (null: removes it) as one undo step. The
+    * store applies it to the task's current deps, not to the list this board last saw.
+    */
+   private changeDep(taskId: string, dep: string, kind: TaskDepKind | null): Promise<boolean> {
+      return this.store.changeDeps([{ taskId, dep, kind }]);
+   }
+
+   /** Selects the Dependency Line `id` (an edge id) alone, or none. */
+   selectDepLine = (id: string | null) => {
+      const ui = this.ui.get();
+      if (ui.depLine === id && (!id || !ui.selection.length)) return;
+      if (id) this.stopEditing();
+      this.ui.set(id ? { depLine: id, selection: [], drill: null } : { depLine: null });
+   };
+
+   /** Gives the selected Dependency Line kind `kind` (one undo step). */
+   setDepLineKind = (kind: TaskDepKind) => {
+      const line = depLineTasks(this.ui.get().depLine ?? "");
+      if (line) void this.changeDep(line.to, line.from, kind);
+   };
+
+   /** Removes the selected Dependency Line's dependency from the task store (one undo step). */
+   removeDepLine = () => {
+      const line = depLineTasks(this.ui.get().depLine ?? "");
+      if (!line) return;
+      this.ui.set({ depLine: null });
+      void this.changeDep(line.to, line.from, null);
+   };
+
    /** A new terminal at `at` (canvas px): a new Terminal tab of the Session, shown on the board. */
    insertTerminal = async (at: Point): Promise<void> => {
       let id: number;
@@ -718,6 +951,11 @@ export class Board {
       this.apply([{ op: "update", id, patch: { h: next } }], { undoable: false });
    }
 
+   /** Brings elements `ids` on screen: the view pans to them when they are off screen. */
+   reveal = (ids: readonly string[]) => {
+      if (ids.length) this.revealer?.(ids);
+   };
+
    /** Shows a short message over the board for a few seconds. */
    notify(text: string) {
       this.ui.set({ notice: text });
@@ -731,8 +969,41 @@ export class Board {
    duplicate = () => {
       const text = toClipboard(this.doc(), this.selected());
       if (!text) return;
-      const els = fromClipboard(text, PASTE_STEP);
-      if (els?.length) void this.placeCopies(els);
+      const pasted = fromClipboard(text, PASTE_STEP);
+      if (!pasted?.length) return;
+      const { els, existing } = oneCardPerTask(this.doc(), pasted);
+      void this.placeCopies(els, existing);
+   };
+
+   /** Task cards in the selection whose size is not the default size. */
+   private resizedTaskCards() {
+      const [w, h] = TASK_CARD_SIZE;
+      return this.selected()
+         .map((id) => this.find(id))
+         .filter((e) => e?.type === "task" && (e.w !== w || e.h !== h));
+   }
+
+   /** True when the selection has a task card that is not the default size. */
+   canResetSize = () => this.resizedTaskCards().length > 0;
+
+   /** Sets the selected task cards to the default size, top left kept: one undo step. */
+   resetSize = () => {
+      const [w, h] = TASK_CARD_SIZE;
+      const ops: Op[] = this.resizedTaskCards().map((e) => ({
+         op: "update",
+         id: e!.id,
+         patch: { w, h },
+      }));
+      if (ops.length) this.apply(ops);
+   };
+
+   /** True when the selection has a task card. */
+   canHideTaskCards = () => this.selected().some((id) => this.find(id)?.type === "task");
+
+   /** Removes the selected task cards only (never the tasks): one undo step. Other elements stay. */
+   hideTaskCards = () => {
+      const ids = this.selected().filter((id) => this.find(id)?.type === "task");
+      if (ids.length) this.apply([{ op: "delete", ids }]);
    };
 
    // Undo

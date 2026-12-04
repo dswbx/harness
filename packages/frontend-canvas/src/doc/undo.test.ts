@@ -1,8 +1,9 @@
+import type { TaskDep } from "@harness/api";
 import { describe, expect, it } from "vitest";
 import { applyOps, type Op } from "./ops";
 import { emptyDoc } from "./parse";
 import type { CanvasDoc, CanvasElement } from "./schema";
-import { UndoHistory } from "./undo";
+import { changedDeps, type TaskEffect, UndoHistory } from "./undo";
 
 const rect = (id: string): CanvasElement => ({
    id,
@@ -113,5 +114,83 @@ describe("UndoHistory", () => {
       // Undone by key at the top: it can be redone, still with its key.
       const d3 = h.redo(r!.doc)!.doc;
       expect(h.undoKey(d3, "agent:t:1")?.doc).toEqual(emptyDoc());
+   });
+
+   it("undoes task effects with their `before` and redoes them with their `after`", () => {
+      const h = new UndoHistory();
+      const add: TaskEffect = { taskId: "t3", dep: "t2", before: null, after: "follow_up" };
+      h.record([], undefined, [add]);
+      expect(h.canUndo).toBe(true);
+      const u = h.undo(emptyDoc())!;
+      expect(u.ops).toEqual([]);
+      expect(u).toMatchObject({ effects: [add], to: "before" });
+      const r = h.redo(u.doc)!;
+      expect(r).toMatchObject({ effects: [add], to: "after" });
+   });
+
+   it("merges effects by key as a sequence: undo runs them newest first, redo oldest first", () => {
+      const h = new UndoHistory();
+      const doc = apply(h, emptyDoc(), [{ op: "create", element: rect("a") }], "g");
+      const e1: TaskEffect = { taskId: "t3", dep: "t1", before: null, after: "blocks" };
+      const e2: TaskEffect = { taskId: "t3", dep: "t1", before: "blocks", after: "follow_up" };
+      const e3: TaskEffect = { taskId: "t4", dep: "t1", before: null, after: "blocks" };
+      h.record([], "g", [e1]);
+      h.record([], "g", [e2, e3]);
+      const u = h.undo(doc)!;
+      // One step: the card goes and the dep changes are undone, newest first.
+      expect(u.doc).toEqual(emptyDoc());
+      expect(u.effects).toEqual([e3, e2, e1]);
+      expect(h.canUndo).toBe(false);
+      expect(h.redo(u.doc)!.effects).toEqual([e1, e2, e3]);
+   });
+
+   it("forgets a step whose effects the task store refused", () => {
+      const h = new UndoHistory();
+      h.record([], undefined, [{ taskId: "t3", dep: "t1", before: null, after: "blocks" }]);
+      const u = h.undo(emptyDoc())!;
+      expect(h.canRedo).toBe(true);
+      expect(h.forget(u.step!)).toBe(true);
+      expect([h.canUndo, h.canRedo]).toEqual([false, false]);
+   });
+
+   it("forgetEffects takes effects out of their step, and drops a step left empty", () => {
+      const h = new UndoHistory();
+      const doc = apply(h, emptyDoc(), [{ op: "create", element: rect("a") }], "g");
+      const e1: TaskEffect = { taskId: "t3", dep: "t1", before: null, after: "blocks" };
+      h.record([], "g", [e1]);
+      expect(h.forgetEffects([e1])).toBe(true);
+      // The card stays in the step.
+      expect(h.undo(doc)).toMatchObject({ doc: emptyDoc(), effects: [] });
+      const e2: TaskEffect = { taskId: "t3", dep: "t1", before: null, after: "blocks" };
+      h.record([], undefined, [e2]);
+      expect(h.forgetEffects([e2])).toBe(true);
+      expect(h.canUndo).toBe(false);
+   });
+});
+
+describe("changedDeps", () => {
+   it("applies changes in order on the deps given; null when the result is no change", () => {
+      const cur: TaskDep[] = [
+         { id: "t1", kind: "blocks" },
+         { id: "t2", kind: "follow_up" },
+      ];
+      expect(changedDeps(cur, [{ dep: "t3", kind: "blocks" }])).toEqual([
+         ...cur,
+         { id: "t3", kind: "blocks" },
+      ]);
+      expect(changedDeps(cur, [{ dep: "t1", kind: "follow_up" }])).toEqual([
+         { id: "t1", kind: "follow_up" },
+         { id: "t2", kind: "follow_up" },
+      ]);
+      expect(changedDeps(cur, [{ dep: "t2", kind: null }])).toEqual([{ id: "t1", kind: "blocks" }]);
+      // Gone already, or there already: no change.
+      expect(changedDeps(cur, [{ dep: "t9", kind: null }])).toBeNull();
+      expect(changedDeps(cur, [{ dep: "t1", kind: "blocks" }])).toBeNull();
+      expect(
+         changedDeps(cur, [
+            { dep: "t3", kind: "blocks" },
+            { dep: "t3", kind: null },
+         ]),
+      ).toBeNull();
    });
 });

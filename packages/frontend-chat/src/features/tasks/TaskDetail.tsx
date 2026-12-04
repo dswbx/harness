@@ -22,7 +22,13 @@ import {
 import { OpenSession, useNow } from "@harness/frontend-kit/lib";
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
-import { PriorityMenu, STATUS_LABEL, StatusIcon, StatusMenu } from "@harness/frontend-kit/tasks";
+import {
+   PriorityMenu,
+   STATUS_LABEL,
+   StatusIcon,
+   StatusMenu,
+   WaitsOnChip,
+} from "@harness/frontend-kit/tasks";
 import {
    Button,
    cn,
@@ -45,6 +51,7 @@ import {
    MoveUpRight,
    Play,
    Plus,
+   SquarePlus,
    Trash2,
    Upload,
    X,
@@ -66,7 +73,7 @@ import { ParentPicker } from "./ParentPicker";
 import { PropsField } from "./PropsField";
 import { QuickAdd } from "./QuickAdd";
 import { type Sessions, sessionTitle } from "./sessionTitle";
-import { TaskRow, WaitsOnChip } from "./TaskRow";
+import { TaskRow } from "./TaskRow";
 import type { TaskApi } from "./taskApi";
 import { UpstreamField } from "./UpstreamField";
 import { useAutosavedMarkdown } from "./useAutosavedMarkdown";
@@ -143,6 +150,7 @@ export function TaskDetail({
    sessions,
    onOpen,
    onClose,
+   place,
 }: {
    api: TaskApi;
    id: string;
@@ -154,6 +162,8 @@ export function TaskDetail({
    onOpen: (id: string) => void;
    /** The close button on the title row; also called once the task is deleted. */
    onClose: () => void;
+   /** "Add to board" on each dependency whose task is not `placed` (a board's task panel). Absent: none. */
+   place?: Place;
 }) {
    const { task, put, save, missing, error, setError } = useTask(api, id);
    const [confirmDelete, setConfirmDelete] = useState(false);
@@ -370,6 +380,7 @@ export function TaskDetail({
                            tasks={linked}
                            onOpen={onOpen}
                            onChange={(deps) => patch({ deps })}
+                           place={place}
                         />
                         <BodyEditor
                            api={api}
@@ -783,6 +794,7 @@ function Dependencies({
    tasks,
    onOpen,
    onChange,
+   place,
 }: {
    id: string;
    deps: readonly TaskDep[];
@@ -792,6 +804,7 @@ function Dependencies({
    tasks: readonly TaskSummary[];
    onOpen: (id: string) => void;
    onChange: (deps: TaskDep[]) => void;
+   place?: Place;
 }) {
    const waitsOn = blockedBy(tasks, id);
    const follows = followsOf(tasks, id);
@@ -819,6 +832,7 @@ function Dependencies({
                      task={t}
                      onOpen={() => onOpen(t.id)}
                      onRemove={() => remove(t.id)}
+                     onPlace={placeOf(place, t.id)}
                   />
                ))}
                {[...gone].map((other) => (
@@ -841,6 +855,7 @@ function Dependencies({
                tasks={follows}
                onOpen={onOpen}
                onRemove={(t) => remove(t.id)}
+               place={place}
             />
          </section>
          {(waiting.length > 0 || followers.length > 0) && (
@@ -848,27 +863,44 @@ function Dependencies({
                <div className={SECTION}>Blocks{waiting.length > 0 && ` · ${waiting.length}`}</div>
                <div className="flex flex-col gap-1">
                   {waiting.map((t) => (
-                     <DepLine key={t.id} task={t} onOpen={() => onOpen(t.id)} />
+                     <DepLine
+                        key={t.id}
+                        task={t}
+                        onOpen={() => onOpen(t.id)}
+                        onPlace={placeOf(place, t.id)}
+                     />
                   ))}
                </div>
-               <FollowList label="Followed by" tasks={followers} onOpen={onOpen} />
+               <FollowList label="Followed by" tasks={followers} onOpen={onOpen} place={place} />
             </section>
          )}
       </>
    );
 }
 
-/** A linked task: status, title and id; a click opens it. `onRemove`: an × to drop the link. */
+/** Adds a task's card to a board; `placed`: the tasks that have one. */
+type Place = { onPlace: (id: string) => void; placed: ReadonlySet<string> };
+
+/** The "Add to board" action of the linked task `id`, unless it has a card or there is no board. */
+const placeOf = (place: Place | undefined, id: string) =>
+   place && !place.placed.has(id) ? () => place.onPlace(id) : undefined;
+
+/**
+ * A linked task: status, title and id; a click opens it. `onRemove`: an × to drop the link. `onPlace`:
+ * "Add to board".
+ */
 function DepLine({
    task,
    compact,
    onOpen,
    onRemove,
+   onPlace,
 }: {
    task: TaskSummary;
    compact?: boolean;
    onOpen: () => void;
    onRemove?: () => void;
+   onPlace?: () => void;
 }) {
    const open = isOpen(task.status);
    return (
@@ -895,6 +927,18 @@ function DepLine({
             </span>
             <span className="shrink-0 text-[11px] text-muted-foreground">{task.id}</span>
          </button>
+         {onPlace && (
+            <Tooltip content="Add to board">
+               <button
+                  type="button"
+                  aria-label={`Add ${task.id} to board`}
+                  className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/dep:opacity-100"
+                  onClick={onPlace}
+               >
+                  <SquarePlus className="size-3" />
+               </button>
+            </Tooltip>
+         )}
          {onRemove && <RemoveLink name={task.title} onClick={onRemove} />}
       </div>
    );
@@ -922,11 +966,13 @@ function FollowList({
    tasks,
    onOpen,
    onRemove,
+   place,
 }: {
    label: string;
    tasks: readonly TaskSummary[];
    onOpen: (id: string) => void;
    onRemove?: (task: TaskSummary) => void;
+   place?: Place;
 }) {
    if (tasks.length === 0) return null;
    return (
@@ -939,6 +985,7 @@ function FollowList({
                compact
                onOpen={() => onOpen(t.id)}
                onRemove={onRemove && (() => onRemove(t))}
+               onPlace={placeOf(place, t.id)}
             />
          ))}
       </div>

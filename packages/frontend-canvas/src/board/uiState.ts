@@ -17,10 +17,13 @@ export type Tool =
 export type Editing = { id: string; key: string; created: boolean };
 
 /**
- * The side chat open over the board: a new one not started yet (its composer, at `anchor`), or the
- * chat of a pin.
+ * What the side area shows: a new side chat not started yet (its composer, at `anchor`), the chat of
+ * a pin, or the task panel of task `id` (ADR 0041). One at a time.
  */
-export type SideOpen = { kind: "draft"; anchor: PinAnchor } | { kind: "pin"; id: string };
+export type SideOpen =
+   | { kind: "draft"; anchor: PinAnchor }
+   | { kind: "pin"; id: string }
+   | { kind: "task"; id: string };
 
 /** The board's state that is not in the document: tool, selection, edit mode, style defaults. */
 export type UiState = {
@@ -31,9 +34,21 @@ export type UiState = {
    editing: Editing | null;
    /** The element shown as a drop target while an arrow end is dragged. */
    hoverTarget: string | null;
+   /**
+    * The task card a dependency drag points at (ADR 0041): outlined blue, or red when the
+    * dependency would make a loop (`loop`; a drop there does nothing).
+    */
+   depTarget: { id: string; loop: boolean } | null;
+   /**
+    * The selected Dependency Line (its edge id, `depLineId`). Not in `selection`: a line is not an
+    * element. Selecting one clears the element selection, and selecting elements clears it.
+    */
+   depLine: string | null;
    style: StyleDefaults;
    /** The icon picker in the toolbar is open. */
    iconPicker: boolean;
+   /** The task picker in the toolbar is open (the Task tool, ADR 0041). */
+   taskPicker: boolean;
    /** Space is held: drag pans. */
    space: boolean;
    /** Shift is held: gestures constrain (square, 15° steps, one axis, aspect ratio). */
@@ -72,8 +87,11 @@ export class UiStore {
       drill: null,
       editing: null,
       hoverTarget: null,
+      depTarget: null,
+      depLine: null,
       style: DEFAULT_STYLE,
       iconPicker: false,
+      taskPicker: false,
       space: false,
       shift: false,
       measureTick: 0,

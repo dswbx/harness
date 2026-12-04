@@ -49,6 +49,7 @@ export function useBoardKeys(
                } else if (ui.side) board.closeSide();
                else if (ui.finder) board.ui.set({ finder: false });
                else if (ui.tool !== "select") board.setTool("select");
+               else if (ui.depLine) board.selectDepLine(null);
                else board.select([]);
                return;
             case "tool":
@@ -56,11 +57,16 @@ export function useBoardKeys(
             case "iconPicker":
                prevent();
                return board.ui.set({ iconPicker: true });
+            case "taskPicker":
+               prevent();
+               return board.ui.set({ taskPicker: true });
             case "insert":
                prevent();
                return insert(sc.what);
             case "delete":
                prevent();
+               // A selected Dependency Line: its dependency goes (ADR 0041).
+               if (ui.depLine) return board.removeDepLine();
                return board.deleteSelection();
             case "undo":
                prevent();
@@ -104,6 +110,8 @@ export function useBoardKeys(
                const sel = ui.selection;
                if (sel.length !== 1) return;
                prevent();
+               // A task card opens its task panel (ADR 0041); other elements go to edit mode.
+               if (board.openTaskCard(sel[0]!)) return;
                return board.startEditing(sel[0]!);
             }
             case "zoomFit":

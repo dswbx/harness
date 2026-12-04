@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import v1 from "../doc/fixtures/v1.json?raw";
+import v1Tasks from "../doc/fixtures/v1-tasks.json?raw";
 import { applyOps } from "../doc/ops";
 import { parse } from "../doc/parse";
 import { type ArrowElement, type CanvasDoc, NO_TERMINAL } from "../doc/schema";
-import { fromClipboard, toClipboard } from "./clipboard";
+import { fromClipboard, oneCardPerTask, toClipboard } from "./clipboard";
 
 const fixture = (): CanvasDoc => {
    const r = parse(v1);
@@ -99,5 +100,42 @@ describe("clipboard groups", () => {
       // A second paste gets other ids again.
       const again = fromClipboard(toClipboard(doc, ["a", "b", "c"])!, 10)!;
       expect((again[0] as { groups?: string[] }).groups![1]).not.toBe(gs[0]![1]);
+   });
+
+   describe("one card per task", () => {
+      const tasks = (): CanvasDoc => {
+         const r = parse(v1Tasks);
+         if (!r.ok) throw new Error(r.error);
+         return r.doc;
+      };
+
+      it("a task already on the board: its card is selected, not copied; arrows bind to it", () => {
+         const doc = tasks();
+         const els = fromClipboard(toClipboard(doc, ["rect1", "task1", "arrow1"])!, 24)!;
+         const r = oneCardPerTask(doc, els);
+         expect(r.els.map((e) => e.type)).toEqual(["rect", "arrow"]);
+         expect(r.existing).toEqual(["task1"]);
+         // The arrow's copied end (task1) binds to the card on the board; the other end was not copied.
+         const a = r.els[1] as ArrowElement;
+         expect(a.from).toEqual({ element: "task1" });
+         expect(a.to).toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
+      });
+
+      it("two cards for one task on the board: the first card is selected", () => {
+         const doc = tasks();
+         const els = fromClipboard(toClipboard(doc, ["task5"])!, 24)!;
+         expect(oneCardPerTask(doc, els)).toEqual({ els: [], existing: ["task2"] });
+      });
+
+      it("on another board: copied as they are, but one card per task in the paste", () => {
+         const doc = tasks();
+         const els = fromClipboard(toClipboard(doc, ["task2", "task5", "task3"])!, 24)!;
+         const r = oneCardPerTask({ version: 1, elements: [] }, els);
+         expect(r.els.map((e) => (e.type === "task" ? e.taskId : e.type))).toEqual(["t2", "t3"]);
+         expect(r.existing).toEqual([]);
+         // Nothing to drop: the same elements.
+         const plain = fromClipboard(toClipboard(doc, ["rect1", "task1"])!, 24)!;
+         expect(oneCardPerTask({ version: 1, elements: [] }, plain).els).toEqual(plain);
+      });
    });
 });

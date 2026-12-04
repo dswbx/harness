@@ -10,15 +10,27 @@ import {
    SelectionMode,
    useReactFlow,
 } from "@xyflow/react";
-import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+   type ReactNode,
+   useEffect,
+   useLayoutEffect,
+   useMemo,
+   useRef,
+   useSyncExternalStore,
+} from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
-import { viewCenter } from "../board/camera";
+import { panToShow, viewCenter } from "../board/camera";
+import { depEdges, isDepLine } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
+import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
+import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
+import { liveBox } from "../doc/geometry";
 import { ArrowEdge } from "../elements/ArrowEdge";
 import { BraceNode } from "../elements/BraceNode";
+import { DepEdge } from "../elements/DepEdge";
 import { HtmlNode } from "../elements/HtmlNode";
 import { IconNode } from "../elements/IconNode";
 import { LinkNode } from "../elements/LinkNode";
@@ -31,6 +43,7 @@ import {
    PointNode,
    TextNode,
 } from "../elements/nodes";
+import { TaskNode } from "../elements/TaskNode";
 import { TerminalNode } from "../elements/TerminalNode";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
@@ -61,10 +74,14 @@ const nodeTypes: NodeTypes = {
    link: LinkNode,
    brace: BraceNode,
    icon: IconNode,
+   task: TaskNode,
    point: PointNode,
    placeholder: PlaceholderNode,
 };
-const edgeTypes: EdgeTypes = { arrow: ArrowEdge };
+const edgeTypes: EdgeTypes = { arrow: ArrowEdge, dep: DepEdge };
+
+/** Screen px kept between a revealed element and the edge of the free board. */
+const REVEAL_PAD = 48;
 
 /**
  * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
@@ -91,6 +108,7 @@ export function BoardView({
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
    useEffect(() => board.watchAgent(), [board]);
+   useEffect(() => board.watchNotices(), [board]);
    return (
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
@@ -112,9 +130,22 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
+   // Dependency Lines between task cards, from the live task list (ADR 0041).
+   const boardTasks = useBoardTasks();
+   const tasks = boardTasks.byId;
+   // Dependency gestures and the line toolbar read the list from the board.
+   useLayoutEffect(() => {
+      board.tasks = boardTasks;
+   }, [board, boardTasks]);
+   const depLines = useMemo(() => (tasks ? depEdges(doc, tasks) : []), [doc, tasks]);
+   // The selected line is gone (removed, a card deleted, changed elsewhere): nothing is selected.
+   useEffect(() => {
+      const sel = board.ui.get().depLine;
+      if (sel && !depLines.some((l) => l.id === sel)) board.selectDepLine(null);
+   }, [board, depLines]);
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId),
-      [toFlow, doc, selection, editingId],
+      () => toFlow(doc, selection, editingId, depLines),
+      [toFlow, doc, selection, editingId, depLines],
    );
 
    // The document changed (undo, a reload): drop selected ids that are gone.
@@ -129,6 +160,30 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    };
    const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
    const pickIcon = (name: string) => board.pickIcon(name, viewCenter(rf, wrap.current));
+   const addTask = (taskId: string) => board.addTaskCard(taskId, viewCenter(rf, wrap.current));
+   const newTask = (title: string) =>
+      void board.createTaskCard(title, viewCenter(rf, wrap.current));
+
+   // Cards placed off screen ("+N not on board", the task panel's Add to board, a task already on
+   // the board): the view pans to them, in the part of the board the Master Chat leaves free.
+   useLayoutEffect(() => {
+      board.revealer = (ids) => {
+         const r = wrap.current?.getBoundingClientRect();
+         if (!r) return;
+         const boxes = ids.flatMap((id) => {
+            const el = board.find(id);
+            return el ? [liveBox(el, board.sizes)] : [];
+         });
+         const room = { w: r.width, h: r.height };
+         const chat = chatLayoutStore(sessionId).get();
+         const free = freeArea(room, chat.minimized ? null : frameOf(chat, room));
+         const cam = panToShow(rf.getViewport(), boxes, free, REVEAL_PAD);
+         if (cam) void rf.setViewport(cam, { duration: 300 });
+      };
+      return () => {
+         board.revealer = null;
+      };
+   }, [board, rf, sessionId]);
 
    const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
       useBoardGestures(board, wrap, tool, space);
@@ -172,10 +227,20 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      if (board.drillIn(ownerOf(n.id))) return;
                      if (n.data.el.type === "file") board.openFile(n.id);
                      else if (n.data.el.type === "link") board.openLink(n.id);
+                     else if (n.data.el.type === "task") board.openTaskCard(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
+                  onEdgeClick={(_, edge) => {
+                     if (isSelect && isDepLine(edge.id)) board.selectDepLine(edge.id);
+                  }}
+                  onPaneClick={() => {
+                     board.selectDepLine(null);
+                     // A click on the empty board closes the task panel (side chats close on any press outside).
+                     if (board.ui.get().side?.kind === "task") board.closeSide();
+                  }}
                   onEdgeDoubleClick={(e, edge) => {
-                     if (e.metaKey || e.ctrlKey || board.drillIn(edge.id)) return;
+                     if (e.metaKey || e.ctrlKey || isDepLine(edge.id) || board.drillIn(edge.id))
+                        return;
                      board.startEditing(edge.id);
                   }}
                   onInit={onInit}
@@ -224,6 +289,8 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      canRedo={snap.canRedo}
                      onInsert={insert}
                      onPickIcon={pickIcon}
+                     onAddTask={addTask}
+                     onNewTask={newTask}
                   />
                   <StylePanel board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">

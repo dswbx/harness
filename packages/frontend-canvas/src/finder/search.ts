@@ -28,6 +28,7 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    link: "Link",
    brace: "Brace",
    icon: "Icon",
+   task: "Task",
    pin: "Side chat",
 };
 
@@ -57,6 +58,8 @@ function searchText(el: CanvasElement, noteText?: NoteText): string {
          return noteText?.(el.path) ?? "";
       case "link":
          return [el.url, el.preview?.title, el.preview?.siteName].filter(Boolean).join(" ");
+      case "task":
+         return el.taskId;
       default:
          return "";
    }
@@ -120,6 +123,9 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
          break;
       case "link":
          text = el.preview?.title || linkLabel(el.url);
+         break;
+      case "task":
+         text = `Task ${el.taskId}`;
          break;
       default:
          text = searchText(el);
