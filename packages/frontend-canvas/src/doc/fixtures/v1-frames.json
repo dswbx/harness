@@ -1,0 +1,72 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "f_open",
+         "type": "frame",
+         "x": 0,
+         "y": 0,
+         "w": 400,
+         "h": 300,
+         "style": {},
+         "createdAt": 1764000000000,
+         "createdBy": "user",
+         "name": "Ideas"
+      },
+      {
+         "id": "f_shut",
+         "type": "frame",
+         "x": 600,
+         "y": 0,
+         "w": 480,
+         "h": 320,
+         "style": {},
+         "createdAt": 1764000001000,
+         "createdBy": "user",
+         "name": "Later",
+         "collapsed": true
+      },
+      {
+         "id": "m_a",
+         "type": "rect",
+         "x": 40,
+         "y": 40,
+         "w": 100,
+         "h": 60,
+         "style": {},
+         "createdAt": 1764000002000,
+         "createdBy": "user",
+         "label": "Seeds",
+         "frameId": "f_open"
+      },
+      {
+         "id": "m_b",
+         "type": "text",
+         "x": 640,
+         "y": 40,
+         "w": 0,
+         "h": 30,
+         "style": {},
+         "createdAt": 1764000003000,
+         "createdBy": "user",
+         "text": "Soil",
+         "fontSize": 20,
+         "weight": "normal",
+         "align": "start",
+         "frameId": "f_shut"
+      },
+      {
+         "id": "loose",
+         "type": "ellipse",
+         "x": 1200,
+         "y": 0,
+         "w": 100,
+         "h": 60,
+         "style": {},
+         "createdAt": 1764000004000,
+         "createdBy": "user",
+         "label": "Sun",
+         "frameId": "gone"
+      }
+   ]
+}

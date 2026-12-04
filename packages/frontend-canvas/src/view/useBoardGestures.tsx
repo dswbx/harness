@@ -9,12 +9,14 @@ import {
 import { type Board, newGestureKey, round, swallowNextClick } from "../board/board";
 import type { FlowEdge, FlowNode } from "../board/flow";
 import { isTyping } from "../board/keys";
-import type { Tool } from "../board/uiState";
+import { inOverlay, type Tool } from "../board/uiState";
 import { facingOfDrag } from "../doc/brace";
+import { captureOps, FRAME_SIZE, makeFrame } from "../doc/frames";
 import {
    arrowBounds,
    arrowGeo,
    constrainSquare,
+   type Fold,
    hitTest,
    lockAxis,
    type Pt,
@@ -30,10 +32,22 @@ import {
    makeShape,
    type ShapeType,
 } from "../doc/make";
+import { applyOps } from "../doc/ops";
 import type { ArrowEnd, CanvasElement } from "../doc/schema";
 
 /** Tools that draw on a drag (or click) instead of selecting. */
-const GESTURE_TOOLS = new Set<Tool>(["rect", "ellipse", "text", "arrow", "line", "area", "brace"]);
+const GESTURE_TOOLS = new Set<Tool>([
+   "rect",
+   "ellipse",
+   "text",
+   "arrow",
+   "line",
+   "area",
+   "brace",
+   "frame",
+]);
+/** The board's fold: arrows drawn here never bind to members of collapsed frames. */
+const BOARD_FOLD: Fold = { open: null };
 /** An area for a side chat smaller than this (canvas px, each side) is a click: nothing happens. */
 const AREA_MIN = 8;
 /** Under this many screen px a press is a click, not a drag. */
@@ -80,14 +94,15 @@ export function finishArrow(
    board: Board,
    a: Pt,
    b: Pt,
-   opts: { line: boolean; alt: boolean; style: StyleDefaults; key: string },
+   opts: { line: boolean; alt: boolean; style: StyleDefaults; key: string; fold?: Fold },
 ) {
    const doc = board.doc();
+   const fold = opts.fold ?? BOARD_FOLD;
    // Lines never bind: no hit test, both ends are points.
-   const fromHit = opts.line ? null : hitTest(doc, a, undefined, board.sizes);
+   const fromHit = opts.line ? null : hitTest(doc, a, undefined, board.sizes, fold);
    const toHit = opts.line
       ? null
-      : hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes);
+      : hitTest(doc, b, fromHit ? new Set([fromHit]) : undefined, board.sizes, fold);
    if (fromHit && toHit && !opts.alt && board.depTarget(fromHit, toHit)) {
       board.ui.set({ tool: "select" });
       void board.linkCards(fromHit, toHit, "blocks");
@@ -123,13 +138,19 @@ export function constrainGesture(g: Omit<Gesture, "from">, shift: boolean): Pt {
  * Pointer input on the board `wrap`: drawing with the shape, arrow and area tools, a double-click
  * that makes a text or starts a side chat, and leaving edit mode on a press elsewhere. Gives the
  * handlers for the wrap, the cursor, and the gesture to preview (null under a drag).
+ *
+ * The frame overlay uses it too, with `fold` `{ open: frameId }`: arrows bind only to that frame's
+ * members, new elements go in the frame (`Board.apply`), and the frame and area tools do nothing.
  */
 export function useBoardGestures(
    board: Board,
    wrap: RefObject<HTMLDivElement | null>,
    tool: Tool,
    space: boolean,
+   fold: Fold = BOARD_FOLD,
 ) {
+   const overlay = fold.open !== null;
+   const draws = GESTURE_TOOLS.has(tool) && (!overlay || inOverlay(tool));
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const [gesture, setGesture] = useState<Gesture | null>(null);
 
@@ -156,7 +177,21 @@ export function useBoardGestures(
       if (g.tool === "arrow" || g.tool === "line") {
          board.ui.set({ hoverTarget: null });
          if (!dragged) return;
-         return finishArrow(board, a, b, { line: g.tool === "line", alt, style, key });
+         return finishArrow(board, a, b, { line: g.tool === "line", alt, style, key, fold });
+      }
+      if (g.tool === "frame") {
+         const [fw, fh] = FRAME_SIZE;
+         const frame = makeFrame(
+            dragged && box.w >= 40 && box.h >= 40
+               ? box
+               : { x: round(a.x - fw / 2), y: round(a.y - fh / 2), w: fw, h: fh },
+         );
+         const create = { op: "create" as const, element: frame };
+         // The new frame takes what lies wholly inside it, in the same undo step.
+         const capture = captureOps(applyOps(board.doc(), [create]).doc, frame.id);
+         board.apply([create, ...capture], { undoKey: key });
+         board.ui.set({ tool: "select" });
+         return board.select([frame.id]);
       }
       if (g.tool === "brace") {
          if (!dragged) {
@@ -240,7 +275,7 @@ export function useBoardGestures(
       const handle = (e.target as Element).closest?.("[data-dep-from]");
       if (handle && tool === "select" && e.button === 0 && !space)
          return startDep(e, handle.getAttribute("data-dep-from")!);
-      if (!GESTURE_TOOLS.has(tool) || e.button !== 0 || space || !inBoard(e.target)) return;
+      if (!draws || e.button !== 0 || space || !inBoard(e.target)) return;
       e.nativeEvent.stopPropagation();
       e.preventDefault();
       const g: Gesture = { tool, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY };
@@ -257,6 +292,7 @@ export function useBoardGestures(
                   toFlowPt(ev.clientX, ev.clientY),
                   undefined,
                   board.sizes,
+                  fold,
                ),
             });
          setGesture({ ...g });
@@ -274,7 +310,7 @@ export function useBoardGestures(
    const onMouseDownCapture = (e: ReactMouseEvent) => {
       if (e.button !== 0) return;
       // d3-zoom listens to mousedown: stop it too, so the pane does not pan or start a marquee.
-      if (GESTURE_TOOLS.has(tool) && !space && inBoard(e.target)) e.nativeEvent.stopPropagation();
+      if (draws && !space && inBoard(e.target)) e.nativeEvent.stopPropagation();
       // A press on the empty board starts no text selection: a marquee dragged over the Master Chat
       // or a side chat selects elements, not their text. Like a click: a selection made before goes,
       // and the focus moves to the board (the default action, prevented here, did both).
@@ -296,7 +332,11 @@ export function useBoardGestures(
       if (e.metaKey || e.ctrlKey) {
          if (!inBoard(e.target)) return;
          const p = toFlowPt(e.clientX, e.clientY);
-         const hit = hitTest(board.doc(), p, undefined, board.sizes);
+         const hit = hitTest(board.doc(), p, undefined, board.sizes, fold);
+         // In the overlay only on a member: a point there is hidden on the board. The overlay closes,
+         // so the side chat shows where the member is on the board: on its frame's card.
+         if (overlay && !hit) return;
+         if (overlay) board.closeFrame();
          board.select([]);
          return board.startSideChat(hit ? { element: hit } : { x: round(p.x), y: round(p.y) });
       }
@@ -326,8 +366,7 @@ export function useBoardGestures(
       return () => window.removeEventListener("pointerdown", down, true);
    }, [board]);
 
-   const cursor =
-      space || tool === "hand" ? "grab" : GESTURE_TOOLS.has(tool) ? "crosshair" : undefined;
+   const cursor = space || tool === "hand" ? "grab" : draws ? "crosshair" : undefined;
    const preview =
       gesture && Math.hypot(gesture.cx - gesture.sx, gesture.cy - gesture.sy) > DRAG_MIN
          ? gesture

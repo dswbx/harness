@@ -77,9 +77,10 @@ async function taskList(store: CanvasStore, doc: CanvasDoc): Promise<TaskSummary
    }
 }
 
-/** Whether an op names an icon (`create`'s `name`, or `update`'s `set.name`). */
+/** Whether an op may name an icon (`create`'s `name`, not a frame's; `update`'s `set.name`; a link's Lucide `icon`). */
 const namesIcon = (o: unknown) => {
    const op = o as {
+      type?: unknown;
       name?: unknown;
       icon?: unknown;
       set?: { name?: unknown; icon?: unknown };
@@ -87,7 +88,7 @@ const namesIcon = (o: unknown) => {
    const lucide = (v: unknown) =>
       typeof v === "string" && v !== LINK_ICON_FAVICON && v !== LINK_ICON_NONE;
    return (
-      typeof op?.name === "string" ||
+      (typeof op?.name === "string" && op.type !== "frame") ||
       typeof op?.set?.name === "string" ||
       lucide(op?.icon) ||
       lucide(op?.set?.icon)

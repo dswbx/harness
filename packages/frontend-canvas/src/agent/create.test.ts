@@ -207,6 +207,29 @@ describe("canvas_edit create image and file", () => {
    });
 });
 
+describe("canvas_edit create frame", () => {
+   it("makes a frame; links and files made in it join it, by place or by frameId", async () => {
+      await edit([
+         { op: "create", type: "frame", ref: "f", x: 0, y: 0, w: 800, h: 600, name: "Research" },
+         { op: "create", type: "link", x: 40, y: 40, url: "https://example.test/a" },
+         { op: "create", type: "file", x: 2000, y: 0, source: "docs/notes.pdf", frameId: "f" },
+         { op: "create", type: "link", x: 3000, y: 0, url: "https://example.test/b" },
+      ]);
+      const [frame, inside, named, outside] = els();
+      expect(frame).toMatchObject({ type: "frame", name: "Research", createdBy: THREAD });
+      expect(inside).toMatchObject({ type: "link", frameId: frame!.id });
+      expect(named).toMatchObject({ type: "file", frameId: frame!.id });
+      expect(outside).not.toHaveProperty("frameId");
+      await store.flush();
+      expect(file()?.elements.map((e) => e.frameId)).toEqual([
+         undefined,
+         frame!.id,
+         frame!.id,
+         undefined,
+      ]);
+   });
+});
+
 describe("planEdit images", () => {
    const png = {
       path: "canvas/files/p.png",

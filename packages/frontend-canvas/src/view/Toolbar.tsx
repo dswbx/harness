@@ -12,6 +12,7 @@ import {
    ArrowUpRight,
    Braces,
    Circle,
+   Frame,
    Hand,
    Minus,
    MousePointer2,
@@ -30,7 +31,7 @@ import { type Board, useDoc } from "../board/board";
 import { PANEL, TASK_SIDE_W } from "../board/chrome";
 import type { Insertable } from "../board/keys";
 import { useBoardTasks } from "../board/tasks";
-import { type Tool, useUi } from "../board/uiState";
+import { inOverlay, type Tool, useUi } from "../board/uiState";
 import { IconPicker } from "./IconPicker";
 import { TaskPicker } from "./TaskPicker";
 
@@ -43,6 +44,7 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["arrow", "Arrow", "A", ArrowUpRight],
    ["line", "Line", "N", Minus],
    ["brace", "Curly brace", "B", Braces],
+   ["frame", "Frame", "F", Frame],
    ["area", "Side chat on an area", "L", SquareDashedMousePointer],
 ];
 
@@ -78,6 +80,7 @@ export function Toolbar({
 }) {
    const tool = useUi(board.ui, (s) => s.tool);
    const picker = useUi(board.ui, (s) => s.iconPicker);
+   const inFrame = useUi(board.ui, (s) => !!s.openFrame);
    const taskPicker = useUi(board.ui, (s) => s.taskPicker);
    const taskOpen = useUi(board.ui, (s) => s.side?.kind === "task");
    // Centered in the part of the board the Master Chat (docked right) and the task panel leave free.
@@ -85,7 +88,10 @@ export function Toolbar({
    return (
       <div
          data-cv-toolbar
-         className={cn(PANEL, "absolute top-3 flex -translate-x-1/2 items-center gap-0.5 p-1")}
+         className={cn(
+            PANEL,
+            "absolute top-3 z-[12] flex -translate-x-1/2 items-center gap-0.5 p-1",
+         )}
          style={{ left: `calc((100% - (${right})) / 2)` }}
       >
          <ToggleGroup
@@ -99,7 +105,12 @@ export function Toolbar({
          >
             {TOOLS.map(([t, label, key, Icon]) => (
                <Tooltip key={t} content={label} shortcut={[key]} side="bottom">
-                  <ToggleGroupItem value={t} aria-label={label} className={ITEM}>
+                  <ToggleGroupItem
+                     value={t}
+                     aria-label={label}
+                     className={ITEM}
+                     disabled={inFrame && !inOverlay(t)}
+                  >
                      <Icon />
                   </ToggleGroupItem>
                </Tooltip>

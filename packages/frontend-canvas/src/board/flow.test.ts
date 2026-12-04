@@ -43,7 +43,7 @@ describe("toFlow", () => {
       const r = parse(v1Tasks);
       if (!r.ok) throw new Error(r.error);
       const lines = [{ id: "dep:t1>t2", from: "task1", to: "task2", kind: "follow_up" as const }];
-      const { nodes, edges } = createFlowMapper()(r.doc, [], null, lines);
+      const { nodes, edges } = createFlowMapper()(r.doc, [], null, { depLines: lines });
       expect(nodes.find((n) => n.id === "task1")?.type).toBe("task");
       expect(edges[0]).toMatchObject({
          id: "dep:t1>t2",

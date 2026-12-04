@@ -3,8 +3,6 @@ import "./canvas.css";
 import { ContextMenu, ContextMenuTrigger } from "@harness/ui";
 import {
    ConnectionMode,
-   type EdgeTypes,
-   type NodeTypes,
    ReactFlow,
    ReactFlowProvider,
    SelectionMode,
@@ -16,6 +14,7 @@ import {
    useLayoutEffect,
    useMemo,
    useRef,
+   useState,
    useSyncExternalStore,
 } from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
@@ -29,33 +28,19 @@ import { useUi } from "../board/uiState";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
 import { liveBox } from "../doc/geometry";
 import { showsAsChip } from "../doc/link";
-import { ArrowEdge } from "../elements/ArrowEdge";
-import { BraceNode } from "../elements/BraceNode";
-import { DepEdge } from "../elements/DepEdge";
-import { HtmlNode } from "../elements/HtmlNode";
-import { IconNode } from "../elements/IconNode";
-import { LinkNode } from "../elements/LinkNode";
-import { NoteNode } from "../elements/NoteNode";
-import {
-   FileNode,
-   GeoNode,
-   ImageNode,
-   PlaceholderNode,
-   PointNode,
-   TextNode,
-} from "../elements/nodes";
-import { TaskNode } from "../elements/TaskNode";
-import { TerminalNode } from "../elements/TerminalNode";
+import { boxOf } from "../doc/schema";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
 import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { FrameOverlay } from "./FrameOverlay";
 import { GroupBoxes } from "./GroupBoxes";
 import { LinkToolbar } from "./LinkToolbar";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
+import { edgeTypes, nodeTypes } from "./nodeTypes";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
 import { useBoardCamera } from "./useBoardCamera";
@@ -63,24 +48,6 @@ import { useBoardDrop } from "./useBoardDrop";
 import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 import { useBoardKeys } from "./useBoardKeys";
 import { ZoomBar } from "./ZoomBar";
-
-const nodeTypes: NodeTypes = {
-   rect: GeoNode,
-   ellipse: GeoNode,
-   text: TextNode,
-   image: ImageNode,
-   file: FileNode,
-   note: NoteNode,
-   html: HtmlNode,
-   terminal: TerminalNode,
-   link: LinkNode,
-   brace: BraceNode,
-   icon: IconNode,
-   task: TaskNode,
-   point: PointNode,
-   placeholder: PlaceholderNode,
-};
-const edgeTypes: EdgeTypes = { arrow: ArrowEdge, dep: DepEdge };
 
 /** Screen px kept between a revealed element and the edge of the free board. */
 const REVEAL_PAD = 48;
@@ -109,19 +76,30 @@ export function BoardView({
       return b;
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
+   // Where the frame overlay is drawn: in the board, under its toolbar and panels.
+   const [overlaySlot, setOverlaySlot] = useState<HTMLElement | null>(null);
    useEffect(() => board.watchAgent(), [board]);
    useEffect(() => board.watchNotices(), [board]);
    return (
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
-            <BoardInner board={board} sessionId={sessionId} />
+            <BoardInner board={board} sessionId={sessionId} overlaySlot={setOverlaySlot} />
+            <FrameOverlay board={board} slot={overlaySlot} />
             {children}
          </ReactFlowProvider>
       </BoardContext.Provider>
    );
 }
 
-function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
+function BoardInner({
+   board,
+   sessionId,
+   overlaySlot,
+}: {
+   board: Board;
+   sessionId: string;
+   overlaySlot: (el: HTMLElement | null) => void;
+}) {
    const snap = useSyncExternalStore(board.store.subscribe, board.store.getSnapshot);
    const doc = snap.doc;
    const selection = useUi(board.ui, (s) => s.selection);
@@ -129,6 +107,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    const tool = useUi(board.ui, (s) => s.tool);
    const space = useUi(board.ui, (s) => s.space);
    const shift = useUi(board.ui, (s) => s.shift);
+   const marquee = useUi(board.ui, (s) => s.marquee);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
@@ -146,9 +125,16 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
       if (sel && !depLines.some((l) => l.id === sel)) board.selectDepLine(null);
    }, [board, depLines]);
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId, depLines),
-      [toFlow, doc, selection, editingId, depLines],
+      () => toFlow(doc, selection, editingId, { marquee, depLines }),
+      [toFlow, doc, selection, editingId, marquee, depLines],
    );
+   // Where the marquee began (canvas px): frames it holds whole are picked when it ends.
+   const marqueeStart = useRef<{ x: number; y: number } | null>(null);
+   const endDrag = (ids: readonly string[]) => {
+      // Dragged elements join or leave frames by where they landed, in the drag's undo step.
+      board.refit(ids.map(ownerOf), board.ui.get().gesture ?? undefined);
+      board.ui.set({ gesture: null });
+   };
 
    // The document changed (undo, a reload): drop selected ids that are gone.
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs on document change
@@ -221,17 +207,47 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   onEdgesChange={(ch) => applyEdgeChanges(board, ch)}
                   onNodeDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
                   onSelectionDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
-                  onNodeDragStop={() => board.ui.set({ gesture: null })}
-                  onSelectionDragStop={() => board.ui.set({ gesture: null })}
+                  onNodeDragStop={(_e, _n, ns) => endDrag(ns.map((n) => n.id))}
+                  onSelectionDragStop={(_e, ns) => endDrag(ns.map((n) => n.id))}
+                  onSelectionStart={(e) => {
+                     marqueeStart.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                     board.ui.set({ marquee: true });
+                     const done = () => board.ui.get().marquee && board.ui.set({ marquee: false });
+                     window.addEventListener("pointerup", () => setTimeout(done, 0), {
+                        once: true,
+                     });
+                  }}
+                  onSelectionEnd={(e) => {
+                     const a = marqueeStart.current;
+                     marqueeStart.current = null;
+                     board.ui.set({ marquee: false });
+                     if (!a) return;
+                     const b = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                     const x0 = Math.min(a.x, b.x);
+                     const y0 = Math.min(a.y, b.y);
+                     const x1 = Math.max(a.x, b.x);
+                     const y1 = Math.max(a.y, b.y);
+                     const whole = board
+                        .doc()
+                        .elements.filter((el) => {
+                           if (el.type !== "frame") return false;
+                           const r = boxOf(el);
+                           return r.x >= x0 && r.y >= y0 && r.x + r.w <= x1 && r.y + r.h <= y1;
+                        })
+                        .map((el) => el.id);
+                     if (whole.length) board.select([...board.ui.get().selection, ...whole]);
+                  }}
                   onNodeDoubleClick={(e, n) => {
                      if (e.metaKey || e.ctrlKey) return;
                      // In a Group: the first double-click drills in, the next acts on the element.
                      if (board.drillIn(ownerOf(n.id))) return;
-                     if (n.data.el.type === "file") board.openFile(n.id);
+                     const el = n.data.el;
+                     if (el.type === "frame" && el.collapsed) board.openFrame(n.id);
+                     else if (el.type === "file") board.openFile(n.id);
                      // A chip's text is edited in place; a card does nothing (⌘-click opens a link).
-                     else if (n.data.el.type === "link") {
-                        if (showsAsChip(n.data.el)) board.startEditing(n.id);
-                     } else if (n.data.el.type === "task") board.openTaskCard(n.id);
+                     else if (el.type === "link") {
+                        if (showsAsChip(el)) board.startEditing(n.id);
+                     } else if (el.type === "task") board.openTaskCard(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeClick={(_, edge) => {
@@ -287,6 +303,10 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                )}
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
+               {/* The frame overlay (`FrameOverlay`), drawn here. Layers: side chat pins z-10, the
+                   overlay z-11, the toolbar, style panel and zoom row z-12, the Master Chat z-20,
+                   side chat cards and the Finder z-30. */}
+               <div ref={overlaySlot} className="contents" />
                <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar
                      board={board}
@@ -298,7 +318,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      onNewTask={newTask}
                   />
                   <StylePanel board={board} />
-                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">
+                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
                      <MinimapButton board={board} />
                      <FinderButton board={board} />
                      <ZoomBar />

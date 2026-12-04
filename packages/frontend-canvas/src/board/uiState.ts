@@ -11,7 +11,11 @@ export type Tool =
    | "arrow"
    | "line"
    | "area"
-   | "brace";
+   | "brace"
+   | "frame";
+
+/** Whether `tool` works in the frame overlay: all but the frame and area tools. */
+export const inOverlay = (tool: Tool) => tool !== "frame" && tool !== "area";
 
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
@@ -78,6 +82,10 @@ export type UiState = {
    reloads: Readonly<Record<string, number>>;
    /** Link elements whose page is being read (`Board.fetchPreview`). */
    fetching: readonly string[];
+   /** The collapsed frame shown over the board (`FrameOverlay`), or none. */
+   openFrame: string | null;
+   /** A marquee is being dragged: frames are picked only when it holds them whole (`BoardView`). */
+   marquee: boolean;
    /** The selected link's "Edit link" popover is open (its toolbar, or the menu's Edit link…). */
    linkUrlOpen: boolean;
 };
@@ -109,6 +117,8 @@ export class UiStore {
       resolved: [],
       reloads: {},
       fetching: [],
+      openFrame: null,
+      marquee: false,
       linkUrlOpen: false,
    };
    private readonly listeners = new Set<() => void>();

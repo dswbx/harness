@@ -180,6 +180,46 @@ describe("canvas_get", () => {
       );
    });
 
+   it("gives frames their name, member count and card; members their frameId (only a real one)", () => {
+      const frame = (id: string, x: number, collapsed?: boolean): CanvasElement => ({
+         ...base,
+         id,
+         type: "frame",
+         x,
+         y: 0,
+         w: 600,
+         h: 300,
+         name: `Trip ${id}`,
+         ...(collapsed ? { collapsed } : {}),
+      });
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("f1", 0),
+            frame("f2", 1000, true),
+            { ...rect("a", 20, 20, "Lisbon"), frameId: "f1" },
+            { ...rect("b", 120, 20, "Porto"), frameId: "f1" },
+            { ...rect("c", 1020, 20, "Faro"), frameId: "f2" },
+            { ...rect("d", 3000, 0, "Braga"), frameId: "gone" },
+         ],
+      };
+      const r = JSON.parse(canvasGet(d, {}));
+      const by = (id: string) => r.elements.find((e: { id: string }) => e.id === id);
+      expect(by("f1")).toEqual({ ...frame("f1", 0), members: 2 });
+      expect(by("f2")).toEqual({
+         ...frame("f2", 1000, true),
+         members: 1,
+         card: { w: 240, h: 120 },
+      });
+      expect(by("a").frameId).toBe("f1");
+      expect(by("c").frameId).toBe("f2");
+      // An id that names no frame is read as absent.
+      expect(by("d")).not.toHaveProperty("frameId");
+      // Found by name; a collapsed frame's area is its card.
+      expect(ids(JSON.parse(canvasGet(d, { query: "trip f2" })))).toEqual(["f2"]);
+      expect(ids(JSON.parse(canvasGet(d, { area: { x: 1300, y: 0, w: 10, h: 10 } })))).toEqual([]);
+   });
+
    it("a task card gives its Task's title, status and open blockers; deps link the returned cards", () => {
       const task = (id: string, title: string, status: TaskStatus, deps: TaskDep[] = []) =>
          ({ id, title, status, deps }) as TaskSummary;

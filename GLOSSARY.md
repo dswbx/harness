@@ -165,7 +165,7 @@ The board of a canvas Session: one JSON file, `frontend/canvas.json` in the Sess
 _Avoid_: board file, canvas state, scene
 
 **Element**:
-One item on a canvas board: a shape, text, arrow, brace, icon, note, html, terminal, image, file, link, Task Card or Pin (ADR 0033).
+One item on a canvas board: a shape, text, arrow, brace, icon, Frame, note, html, terminal, image, file, link, Task Card or Pin (ADR 0033).
 _Avoid_: shape (for all kinds), node, object, item
 
 **Brace**:
@@ -174,7 +174,11 @@ _Avoid_: bracket, curly, grouping (that is a Group)
 
 **Group**:
 A set of canvas Elements the user selects, moves, resizes, copies and deletes as one: an id in each member's `groups` (innermost first), so Groups nest. No container Element and no change to z-order (the Canvas Document stays version 1). The user makes one with ⌘G and the Agent with `canvas_edit` `group`. Double-click drills in one level.
-_Avoid_: frame, container, layer
+_Avoid_: frame (that is a Frame), container, layer
+
+**Frame**:
+A canvas Element that is a named area holding other Elements: those whose `frameId` is its id. Its members move with it and are clipped to its edge; it is drawn behind every other Element. Membership follows the place: an Element joins the open Frame its center is in when it is made or moved, and a Frame takes what lies wholly inside it when it is made or resized. Frames do not nest. Collapsed, it shows as a small card and hides its members; a double-click opens it over the board, at its own size (ADR 0042). The user draws one with the frame tool (F) or wraps a selection (⌘⌥F); the Agent makes one with `canvas_edit`. Not the `frame` field of a note or html element (its card), and not an Html frame.
+_Avoid_: section, artboard, container, Group
 
 **Icon**:
 A canvas Element showing one Lucide icon by its kebab-case `name`, in a square box, with an optional label placed by `labelAt` (default below). The user picks it from the icon picker (I) and the Agent names it in `canvas_edit`, which fails for a name Lucide does not have. An icon this build cannot find draws as a dashed box with its name.

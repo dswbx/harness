@@ -1,10 +1,13 @@
 import type { TaskDepKind } from "@harness/api";
 import type { Edge, Node } from "@xyflow/react";
+import { clipInset, foldedMembers, frameIdOf, isFrame } from "../doc/frames";
 import {
    type ArrowEnd,
+   boxOf,
    type CanvasDoc,
    type CanvasElement,
    drawnSize,
+   type FrameElement,
    isArrow,
    isBound,
 } from "../doc/schema";
@@ -13,9 +16,11 @@ import type { DepLine } from "./deps";
 // Document -> React Flow nodes and edges. React Flow only draws: the document is the truth. A loose
 // arrow end becomes a tiny hidden "point" node, because a React Flow edge needs a node at each end;
 // it is selectable and draggable, so marquee and multi-move carry loose ends along. Pins are not
-// nodes: the side chat layer draws them. Dependency Lines (`deps.ts`) are edges of type `dep`
-// between task cards, under all elements; they are not in the document, and a click selects one in
-// the board's ui state (`depLine`), not as an element.
+// nodes: the side chat layer draws them. Frames are drawn behind every other element; members of a
+// collapsed frame are not drawn (their arrows end at its card), and members of an open frame are
+// clipped to it while not selected. Dependency Lines (`deps.ts`) are edges of type `dep` between
+// task cards, under all elements; they are not in the document, and a click selects one in the
+// board's ui state (`depLine`), not as an element.
 
 export type ElementData = { el: CanvasElement };
 export type FlowNode = Node<ElementData>;
@@ -35,8 +40,19 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    link: "link",
    brace: "brace",
    icon: "icon",
+   frame: "frame",
    task: "task",
 };
+
+/**
+ * What a mapper draws. `only`: the members of frame `only` (the frame overlay), not clipped, and the
+ * arrows between them. `marquee`: a marquee is being dragged, so frames cannot be picked by it.
+ */
+/**
+ * `only`: the frame overlay's frame (only its members are drawn). `marquee`: a marquee is being
+ * drawn (open frames are not picked). `depLines`: the Dependency Lines between task cards (edges).
+ */
+export type FlowOpts = { only?: string; marquee?: boolean; depLines?: readonly DepLine[] };
 
 // KEEP_HANDLES: a node object without `measured` makes React Flow drop its handle bounds until it
 // measures the node again, and every edge at it renders nothing for a frame: the edge's DOM is made
@@ -76,10 +92,18 @@ export function createFlowMapper() {
       doc: CanvasDoc,
       selection: readonly string[],
       editingId: string | null,
-      depLines: readonly DepLine[] = [],
+      opts: FlowOpts = {},
    ): { nodes: FlowNode[]; edges: FlowEdge[] } {
       const sel = new Set(selection);
-      const ids = new Set(doc.elements.map((e) => e.id));
+      const { only, marquee = false, depLines = [] } = opts;
+      const frames = new Map(doc.elements.flatMap((e) => (isFrame(e) ? [[e.id, e] as const] : [])));
+      // The board: members of collapsed frames are folded into the card. The overlay: only members.
+      const folded = only ? new Map<string, string>() : foldedMembers(doc);
+      const shown = (e: CanvasElement) =>
+         only ? frameIdOf(e) === only && !isFrame(e) && e.type !== "pin" : !folded.has(e.id);
+      const ids = new Set(doc.elements.flatMap((e) => (shown(e) ? [e.id] : [])));
+      // The node an arrow end bound to `id` meets: the element, or the card it is folded into.
+      const nodeOf = (id: string) => folded.get(id) ?? id;
       const nodes: FlowNode[] = [];
       const edges: FlowEdge[] = depLines.map((l) => ({
          id: l.id,
@@ -93,13 +117,30 @@ export function createFlowMapper() {
          data: { kind: l.kind },
       }));
       const seen = new Set<string>();
+      const n = doc.elements.length;
       doc.elements.forEach((el, z) => {
          const selected = sel.has(el.id);
          if (isArrow(el)) {
+            const boundTo = (end: ArrowEnd) => (isBound(end) ? end.element : null);
+            const ends = [boundTo(el.from), boundTo(el.to)];
+            if (only) {
+               // In the overlay: arrows in the frame, or between members, with no end outside it.
+               const between = ends.every((e) => e !== null && ids.has(e));
+               if (!(shown(el) || between) || ends.some((e) => e !== null && !ids.has(e))) return;
+            } else {
+               if (folded.has(el.id)) return;
+               // Both ends folded into the same card: nothing to draw.
+               const [a, b] = ends.map((e) => (e && folded.has(e) ? folded.get(e)! : null));
+               if (a && a === b) return;
+            }
             for (const which of ["from", "to"] as const) {
                const end = el[which];
                // An end bound to a missing element (a hand-edited file) is drawn loose at 0,0.
-               const p = isBound(end) ? (ids.has(end.element) ? null : { x: 0, y: 0 }) : end;
+               const p = isBound(end)
+                  ? ids.has(nodeOf(end.element))
+                     ? null
+                     : { x: 0, y: 0 }
+                  : end;
                if (!p) continue;
                const id = pointId(el.id, which);
                seen.add(id);
@@ -122,13 +163,15 @@ export function createFlowMapper() {
             }
             const bound = (which: "from" | "to") => {
                const end = el[which];
-               return isBound(end) && ids.has(end.element);
+               return isBound(end) && ids.has(nodeOf(end.element));
             };
+            const endOf = (which: "from" | "to") =>
+               bound(which) ? nodeOf(endNode(el.id, which, el[which])) : pointId(el.id, which);
             edges.push({
                id: el.id,
                type: "arrow",
-               source: bound("from") ? endNode(el.id, "from", el.from) : pointId(el.id, "from"),
-               target: bound("to") ? endNode(el.id, "to", el.to) : pointId(el.id, "to"),
+               source: endOf("from"),
+               target: endOf("to"),
                selected,
                zIndex: z,
                interactionWidth: 18,
@@ -137,13 +180,22 @@ export function createFlowMapper() {
             return;
          }
          // Pins float over the board in screen space (`side/PinLayer`), not as nodes.
-         if (el.type === "pin") return;
+         if (el.type === "pin" || !ids.has(el.id)) return;
          const editing = editingId === el.id;
+         // A member of an open frame, on the board, is clipped to it while not selected.
+         const f = frameIdOf(el);
+         const frame: FrameElement | undefined = !only && f ? frames.get(f) : undefined;
+         const clip =
+            frame && !frame.collapsed && !selected && !isFrame(el)
+               ? clipInset(boxOf(frame), boxOf(el))
+               : null;
+         const box = boxOf(el);
+         const pickable = !(marquee && isFrame(el));
          seen.add(el.id);
          // A task card saved bigger or smaller than the limits is drawn within them (the document is kept).
          const { w, h } = drawnSize(el);
          nodes.push(
-            cached(el.id, [el, selected, editing, z], () => ({
+            cached(el.id, [el, selected, editing, z, n, clip, pickable], () => ({
                id: el.id,
                type: (Object.hasOwn(NODE_TYPE, el.type) && NODE_TYPE[el.type]) || "placeholder",
                position: { x: el.x, y: el.y },
@@ -152,11 +204,21 @@ export function createFlowMapper() {
                   ? el.w > 0
                      ? { width: el.w }
                      : {}
-                  : { width: w, height: h, measured: { width: w, height: h } }),
+                  : {
+                       width: el.type === "task" ? w : box.w,
+                       height: el.type === "task" ? h : box.h,
+                       measured: {
+                          width: el.type === "task" ? w : box.w,
+                          height: el.type === "task" ? h : box.h,
+                       },
+                    }),
                selected,
+               selectable: pickable,
                draggable: !editing,
-               zIndex: z,
+               // Open frames behind everything else; a collapsed frame's card is an element.
+               zIndex: isFrame(el) && !el.collapsed ? z - n : z,
                className: editing ? "is-editing" : undefined,
+               ...(clip ? { style: { clipPath: clip } } : {}),
                data: { el },
             })),
          );

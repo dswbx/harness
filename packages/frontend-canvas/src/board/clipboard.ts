@@ -1,3 +1,4 @@
+import { frameIdOf } from "../doc/frames";
 import { groupsOf } from "../doc/groups";
 import { newId } from "../doc/make";
 import { parseValue } from "../doc/parse";
@@ -101,10 +102,19 @@ export function fromClipboard(text: string, offset: number): CanvasElement[] | n
       const to = idMap.get(end.element);
       return to ? { element: to } : end;
    };
+   // Copies of elements in a copied frame are in the copy; the others are in no frame (the board
+   // puts them in the frame they land in).
+   const reframe = (e: CanvasElement) => {
+      const f = frameIdOf(e);
+      const to = f && idMap.get(f);
+      return to ? { frameId: to } : {};
+   };
    const out: CanvasElement[] = [];
-   for (const e of els) {
+   for (const src of els) {
       // A pin is a side chat's place: a copy would point at the same chat. Not copied.
-      if (e.type === "pin") continue;
+      if (src.type === "pin") continue;
+      const { frameId: _, ...rest } = src as CanvasElement & { frameId?: string };
+      const e = rest as CanvasElement;
       const common = {
          id: idMap.get(e.id)!,
          x: e.x + offset,
@@ -112,6 +122,7 @@ export function fromClipboard(text: string, offset: number): CanvasElement[] | n
          createdAt: now,
          createdBy: "user",
          ...regroup(e),
+         ...reframe(src),
       };
       // A terminal copy gets no shell: the original keeps its own ("Start a new shell" on the copy).
       out.push(

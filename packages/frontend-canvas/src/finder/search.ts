@@ -1,4 +1,5 @@
 import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
+import { foldedInto } from "../doc/frames";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
 import { linkName } from "../doc/link";
 import { anchorBox, pinBox } from "../doc/pin";
@@ -28,6 +29,7 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    link: "Link",
    brace: "Brace",
    icon: "Icon",
+   frame: "Frame",
    task: "Task",
    pin: "Side chat",
 };
@@ -52,6 +54,8 @@ function searchText(el: CanvasElement, noteText?: NoteText): string {
          return `${el.name} ${el.label}`.trim();
       case "text":
          return el.text;
+      case "frame":
+         return el.name;
       case "pin":
          return el.title;
       case "note":
@@ -135,7 +139,8 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
 
 /** Where a row's element is on the board now: a pin shows what it is pinned to (or itself). */
 export function finderBox(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes): Box {
-   if (el.type !== "pin") return liveBox(el, sizes);
+   // A member hidden in a collapsed frame: its card.
+   if (el.type !== "pin") return liveBox(foldedInto(doc, el) ?? el, sizes);
    return anchorBox(doc, el.anchor, sizes) ?? pinBox(doc, el, sizes);
 }
 

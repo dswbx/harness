@@ -297,7 +297,7 @@ export function StylePanel({ board }: { board: Board }) {
          ref={clearRef}
          className={cn(
             PANEL,
-            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] flex flex-col gap-3",
+            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] z-[12] flex flex-col gap-3",
             // Below the toolbar's row when beside it would touch; scrolls when the board is short.
             low ? "top-[3.75rem] max-h-[calc(100%-7.5rem)]" : "top-3 max-h-[calc(100%-4.5rem)]",
             collapsed ? "w-auto p-1" : "w-52 p-3 pt-1",

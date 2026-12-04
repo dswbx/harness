@@ -450,3 +450,192 @@ describe("brace and icon through canvas_edit", () => {
       );
    });
 });
+
+describe("frames through canvas_edit", () => {
+   const frame = (id: string, x: number, collapsed?: boolean): CanvasElement => ({
+      id,
+      type: "frame",
+      x,
+      y: -50,
+      w: 400,
+      h: 200,
+      style: {},
+      createdAt: 1,
+      createdBy: "user",
+      name: id,
+      ...(collapsed ? { collapsed } : {}),
+   });
+   // f1 holds a; f2 (collapsed) holds c; b is loose.
+   const framed: CanvasDoc = {
+      version: 1,
+      elements: [
+         frame("f1", -50),
+         frame("f2", 1000, true),
+         { ...rect("a"), frameId: "f1" },
+         rect("b", 600),
+         { ...rect("c", 1050), frameId: "f2" },
+      ],
+   };
+   const frameOf = (d: CanvasDoc, id: string) => find(d, id).frameId;
+
+   it("creates a frame like the frame tool: defaults, and what lies wholly inside joins", () => {
+      const p = plan([{ op: "create", type: "frame", ref: "f", x: -20, y: -20, w: 200, h: 100 }]);
+      const id = p.created[0]!.id;
+      const d = applyOps(doc, p.ops).doc;
+      expect(find(d, id)).toMatchObject({
+         type: "frame",
+         name: "Frame",
+         x: -20,
+         y: -20,
+         w: 200,
+         h: 100,
+         createdBy: "thread-1",
+         createdAt: 42,
+      });
+      expect(find(d, id)).not.toHaveProperty("collapsed");
+      expect(frameOf(d, "a")).toBe(id);
+      expect(frameOf(d, "b")).toBeUndefined();
+      expect(p.summary).toBe("+1 element, edited 1");
+      // One change: its inverse gives the board back.
+      expect(applyOps(d, applyOps(doc, p.ops).inverse).doc).toEqual(doc);
+
+      const big = run([
+         { op: "create", type: "frame", x: 0, y: 0, name: "Ideas", collapsed: true },
+      ]);
+      expect(big.elements[2]).toMatchObject({ w: 480, h: 320, name: "Ideas", collapsed: true });
+   });
+
+   it("puts a new element in the open frame its center is in, unless frameId says otherwise", () => {
+      const p = plan(
+         [
+            { op: "create", type: "rect", ref: "in", x: 0, y: 0, w: 50, h: 50 },
+            { op: "create", type: "rect", ref: "out", x: 0, y: 0, w: 50, h: 50, frameId: "" },
+            { op: "create", type: "rect", ref: "hid", x: 1050, y: 0, w: 50, h: 50 },
+            { op: "create", type: "frame", ref: "nf", x: 2000, y: 0 },
+            { op: "create", type: "text", ref: "t", x: 0, y: 0, text: "x", frameId: "nf" },
+            { op: "create", type: "rect", ref: "z", x: 0, y: 0, frameId: null },
+         ],
+         framed,
+      );
+      const d = applyOps(framed, p.ops).doc;
+      const [inId, outId, hidId, nf, t, z] = p.created.map((c) => c.id);
+      expect(frameOf(d, inId!)).toBe("f1");
+      expect(frameOf(d, outId!)).toBeUndefined();
+      expect(frameOf(d, z!)).toBeUndefined();
+      // A collapsed frame takes nothing by place.
+      expect(frameOf(d, hidId!)).toBeUndefined();
+      expect(frameOf(d, t!)).toBe(nf);
+   });
+
+   it("sets and removes frameId on update; refuses it on frames and for ids that are not frames", () => {
+      const d = run(
+         [
+            { op: "update", id: "b", set: { frameId: "f2" } },
+            { op: "update", id: "a", set: { frameId: null } },
+            { op: "update", id: "c", set: { frameId: "" } },
+         ],
+         framed,
+      );
+      expect(frameOf(d, "b")).toBe("f2");
+      expect(find(d, "a")).not.toHaveProperty("frameId");
+      expect(find(d, "c")).not.toHaveProperty("frameId");
+      // Already there: no change.
+      expect(plan([{ op: "update", id: "a", set: { frameId: "f1" } }], framed).ops).toEqual([]);
+
+      const bad: [unknown[], RegExp][] = [
+         [[{ op: "update", id: "a", set: { frameId: "b" } }], /frameId b is not a frame/],
+         [[{ op: "update", id: "a", set: { frameId: "zz" } }], /frameId zz is not a frame/],
+         [[{ op: "update", id: "f1", set: { frameId: "f2" } }], /frameId cannot be set on a frame/],
+         [
+            [{ op: "create", type: "frame", x: 0, y: 0, frameId: "f1" }],
+            /frameId cannot be set on a frame/,
+         ],
+         [
+            [{ op: "update", id: "a", set: { collapsed: true } }],
+            /collapsed cannot be set on a rect/,
+         ],
+         [[{ op: "create", type: "rect", x: 0, y: 0, name: "x" }], /name cannot be set on a rect/],
+      ];
+      for (const [ops, msg] of bad)
+         expect(() => plan(ops, framed), JSON.stringify(ops)).toThrow(msg);
+   });
+
+   it("renames, collapses and opens a frame; a new box changes who is in it", () => {
+      const d = run(
+         [
+            { op: "update", id: "f1", set: { name: "Week 1", collapsed: true } },
+            { op: "update", id: "f2", set: { collapsed: false } },
+         ],
+         framed,
+      );
+      expect(find(d, "f1")).toMatchObject({ name: "Week 1", collapsed: true });
+      expect(find(d, "f2")).not.toHaveProperty("collapsed");
+
+      // Grown to the right over b: b joins. Then moved off a by update: a leaves (a move would carry it).
+      const grown = run([{ op: "update", id: "f1", set: { w: 800 } }], framed);
+      expect(frameOf(grown, "b")).toBe("f1");
+      const off = run([{ op: "update", id: "f1", set: { x: 500 } }], grown);
+      expect(frameOf(off, "a")).toBeUndefined();
+      expect(frameOf(off, "b")).toBe("f1");
+   });
+
+   it("moved elements join the frame they land in; a moved frame keeps its members", () => {
+      const d = run(
+         [
+            { op: "move", ids: ["b"], dx: -580, dy: 0 },
+            { op: "move", ids: ["a"], dx: 2000, dy: 0 },
+         ],
+         framed,
+      );
+      expect(frameOf(d, "b")).toBe("f1");
+      expect(frameOf(d, "a")).toBeUndefined();
+
+      // update x, y refits too, unless the same op names the frame.
+      expect(frameOf(run([{ op: "update", id: "b", set: { x: 0 } }], framed), "b")).toBe("f1");
+      expect(
+         frameOf(run([{ op: "update", id: "b", set: { x: 0, frameId: "" } }], framed), "b"),
+      ).toBeUndefined();
+
+      // The frame carries a; b, now under it, stays out (only the moved ids are placed).
+      const carried = run([{ op: "move", ids: ["f1", "a"], dx: 600, dy: 0 }], framed);
+      expect(find(carried, "a")).toMatchObject({ x: 600, frameId: "f1" });
+      expect(frameOf(carried, "b")).toBeUndefined();
+      // A member of a collapsed frame stays in it (it is not on the board).
+      expect(frameOf(run([{ op: "move", ids: ["c"], dx: 5000, dy: 0 }], framed), "c")).toBe("f2");
+   });
+
+   it("puts links and files in a frame by update; a file changes nothing else", () => {
+      const link = { ...(rect("l", 600) as object), type: "link" } as unknown as CanvasElement;
+      const file = {
+         ...(rect("fl", 900) as object),
+         type: "file",
+         path: "a.pdf",
+         name: "a.pdf",
+         size: 1,
+         mime: "application/pdf",
+      } as unknown as CanvasElement;
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [
+            ...framed.elements,
+            { ...link, url: "https://example.test", display: "card" } as CanvasElement,
+            file,
+         ],
+      };
+      expect(frameOf(run([{ op: "update", id: "l", set: { frameId: "f1" } }], d), "l")).toBe("f1");
+      expect(frameOf(run([{ op: "update", id: "fl", set: { frameId: "f1" } }], d), "fl")).toBe(
+         "f1",
+      );
+      expect(() => plan([{ op: "update", id: "fl", set: { x: 3 } }], d)).toThrow(
+         /a file cannot be changed/,
+      );
+      // A link is edited like other elements (its box, label and icon).
+      expect(find(run([{ op: "update", id: "l", set: { x: 3 } }], d), "l")).toMatchObject({ x: 3 });
+   });
+
+   it("deleting a frame keeps its members, in no frame", () => {
+      const d = run([{ op: "delete", ids: ["f1"] }], framed);
+      expect(find(d, "a")).not.toHaveProperty("frameId");
+      expect(d.elements.map((e) => e.id)).toEqual(["f2", "a", "b", "c"]);
+   });
+});

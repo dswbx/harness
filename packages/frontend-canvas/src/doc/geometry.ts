@@ -1,3 +1,4 @@
+import { foldedInto, frameIdOf, isFrame } from "./frames";
 import {
    type ArrowElement,
    type ArrowEnd,
@@ -17,6 +18,12 @@ export type Box = { x: number; y: number; w: number; h: number };
 /** Sizes the View measured, by element id: newer than the document's `measured`. */
 export type Sizes = ReadonlyMap<string, { w: number; h: number }>;
 type EndInfo = { kind: "point"; p: Pt } | { kind: "box"; box: Box; ellipse: boolean };
+/**
+ * How the board shows collapsed frames: an element folded into one (see `foldedInto`) is drawn as
+ * its card, so arrows end there and hit tests skip it. `open`: the frame shown over the board, whose
+ * members are drawn as they are. Undefined: the document's own boxes (no folding).
+ */
+export type Fold = { open: string | null };
 
 const sub = (a: Pt, b: Pt) => ({ x: a.x - b.x, y: a.y - b.y });
 const len = (a: Pt) => Math.hypot(a.x, a.y);
@@ -32,6 +39,7 @@ export const bindable = (e: CanvasElement) => e.type !== "arrow" && e.type !== "
  * comes from the document): `w`×`h`, a task card's held to `TASK_CARD_LIMITS`.
  */
 export function liveBox(e: CanvasElement, sizes?: Sizes): Box {
+   if (e.type === "frame") return boxOf(e);
    if (e.type !== "text") return { x: e.x, y: e.y, ...drawnSize(e) };
    const b = boxOf(e);
    const m = sizes?.get(e.id);
@@ -54,19 +62,28 @@ export function hitTest(
    p: Pt,
    exclude?: Set<string>,
    sizes?: Sizes,
+   fold?: Fold,
 ): string | null {
-   for (let i = doc.elements.length - 1; i >= 0; i--) {
-      const e = doc.elements[i]!;
-      if (!bindable(e) || exclude?.has(e.id)) continue;
-      if (inside(p, liveBox(e, sizes), e.type === "ellipse", 4)) return e.id;
+   // Frames are drawn behind everything: they are hit only where no other element is.
+   for (const frames of [false, true]) {
+      for (let i = doc.elements.length - 1; i >= 0; i--) {
+         const e = doc.elements[i]!;
+         if (isFrame(e) !== frames || !bindable(e) || exclude?.has(e.id)) continue;
+         // In the frame overlay only the open frame's members are there.
+         if (fold?.open && frameIdOf(e) !== fold.open) continue;
+         if (fold && foldedInto(doc, e, fold.open)) continue;
+         if (inside(p, liveBox(e, sizes), e.type === "ellipse", 4)) return e.id;
+      }
    }
    return null;
 }
 
-export function resolveEnd(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes): EndInfo {
+export function resolveEnd(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes, fold?: Fold): EndInfo {
    if (!isBound(end)) return { kind: "point", p: end };
    const e = doc.elements.find((x) => x.id === end.element);
    if (!e || !bindable(e)) return { kind: "point", p: { x: 0, y: 0 } };
+   const card = fold && foldedInto(doc, e, fold.open);
+   if (card) return { kind: "box", box: liveBox(card), ellipse: false };
    return { kind: "box", box: liveBox(e, sizes), ellipse: e.type === "ellipse" };
 }
 
@@ -145,10 +162,16 @@ export function arrowGeometry(
 }
 
 /** The geometry of an arrow in a document. */
-export function arrowGeo(doc: CanvasDoc, arrow: ArrowElement, strokeW: number, sizes?: Sizes) {
+export function arrowGeo(
+   doc: CanvasDoc,
+   arrow: ArrowElement,
+   strokeW: number,
+   sizes?: Sizes,
+   fold?: Fold,
+) {
    return arrowGeometry(
-      resolveEnd(doc, arrow.from, sizes),
-      resolveEnd(doc, arrow.to, sizes),
+      resolveEnd(doc, arrow.from, sizes, fold),
+      resolveEnd(doc, arrow.to, sizes, fold),
       arrow,
       strokeW,
    );
@@ -215,8 +238,8 @@ export function lockAxis(start: Pt, p: Pt): Pt {
 }
 
 /** Where an arrow end sits for snapping the other end: the point, or the bound element's center. */
-export function endAnchor(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes): Pt {
-   const info = resolveEnd(doc, end, sizes);
+export function endAnchor(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes, fold?: Fold): Pt {
+   const info = resolveEnd(doc, end, sizes, fold);
    return info.kind === "point" ? info.p : center(info.box);
 }
 

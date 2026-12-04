@@ -17,10 +17,18 @@ export function useBoardKeys(
 ) {
    const rf = useReactFlow<FlowNode, FlowEdge>();
    useEffect(() => {
-      /** The board takes keys while the focus is in it (or nowhere), not in the sidebar or a dialog. */
+      /**
+       * The board takes keys while the focus is in it, in its frame overlay, or nowhere; not in the
+       * sidebar or a dialog.
+       */
       const focused = () => {
          const a = document.activeElement;
-         return !a || a === document.body || !!wrap.current?.contains(a);
+         return (
+            !a ||
+            a === document.body ||
+            !!wrap.current?.contains(a) ||
+            !!a.closest?.(".cv-frame-overlay")
+         );
       };
       let pasteFallback: ReturnType<typeof setTimeout> | undefined;
       const keydown = (e: KeyboardEvent) => {
@@ -48,6 +56,9 @@ export function useBoardKeys(
                   board.stopEditing(e.key !== "Escape");
                   wrap.current?.focus({ preventScroll: true });
                } else if (ui.side) board.closeSide();
+               // In the frame overlay a drawing tool goes first, so it does not carry over to the board.
+               else if (ui.openFrame && ui.tool !== "select") board.setTool("select");
+               else if (ui.openFrame) board.closeFrame();
                else if (ui.finder) board.ui.set({ finder: false });
                else if (ui.tool !== "select") board.setTool("select");
                else if (ui.depLine) board.selectDepLine(null);
@@ -100,6 +111,9 @@ export function useBoardKeys(
             case "ungroup":
                prevent();
                return board.ungroupSelection();
+            case "wrapFrame":
+               prevent();
+               return board.wrapSelection();
             case "selectAll":
                prevent();
                return board.selectAll();

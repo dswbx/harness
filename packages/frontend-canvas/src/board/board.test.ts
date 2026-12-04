@@ -7,6 +7,7 @@ import {
 } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeFrame } from "../doc/frames";
 import { DEFAULT_STYLE } from "../doc/look";
 import { makeArrow, makeBrace, makeIcon, makeNote, makeShape, makeTaskCard } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
@@ -541,5 +542,75 @@ describe("Board groups", () => {
       expect(board.ui.get().editing?.id).toBe(icon.id);
       board.setText(icon.id, "label", "API");
       expect(els().find((e) => e.id === icon.id)).toMatchObject({ label: "API" });
+   });
+});
+
+describe("Board: frame overlay resize", () => {
+   it("stores the new size; the frame keeps its place, members move with the left and top edges; one undo step", () => {
+      const f = makeFrame({ x: 100, y: 100, w: 400, h: 300 }, { collapsed: true });
+      const m = {
+         ...makeShape("rect", { x: 150, y: 150, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(f);
+      add(m as CanvasElement);
+      board.resizeFrame(f.id, { left: 40, top: 0, w: 440, h: 360 });
+      const get = (id: string) => els().find((e) => e.id === id);
+      expect(get(f.id)).toMatchObject({ x: 100, y: 100, w: 440, h: 360, collapsed: true });
+      expect(get(m.id)).toMatchObject({ x: 190, y: 150, frameId: f.id });
+      board.undo();
+      expect(get(f.id)).toMatchObject({ w: 400, h: 300 });
+      expect(get(m.id)).toMatchObject({ x: 150, y: 150 });
+   });
+
+   it("in the overlay, a copy joins the open frame and lands in its box; wrap is off", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      const m = {
+         ...makeShape("rect", { x: 20, y: 20, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(m as CanvasElement);
+      const far = makeShape("rect", { x: 2000, y: 2000, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.openFrame(f.id);
+      board.apply([{ op: "create", element: far }]);
+      expect(els().find((e) => e.id === far.id)).toMatchObject({ frameId: f.id, x: 175, y: 125 });
+      board.select([m.id]);
+      expect(board.canWrap()).toBe(false);
+   });
+
+   it("members hidden by a collapse leave the selection", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 });
+      add(f);
+      const m = {
+         ...makeShape("rect", { x: 20, y: 20, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(m as CanvasElement);
+      board.select([m.id]);
+      board.apply([{ op: "update", id: f.id, patch: { collapsed: true } }]);
+      board.deleteSelection();
+      expect(els().some((e) => e.id === m.id)).toBe(true);
+   });
+
+   it("the overlay has no frame or area tool; opening it leaves them", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.setTool("frame");
+      board.openFrame(f.id);
+      expect(board.ui.get().tool).toBe("select");
+      board.setTool("area");
+      expect(board.ui.get().tool).toBe("select");
+      board.setTool("rect");
+      expect(board.ui.get().tool).toBe("rect");
+   });
+
+   it("a shape drawn in the overlay goes in the frame, where it was drawn", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.openFrame(f.id);
+      const r = makeShape("rect", { x: 100, y: 100, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: r }]);
+      expect(els().find((e) => e.id === r.id)).toMatchObject({ frameId: f.id, x: 100, y: 100 });
    });
 });
