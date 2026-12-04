@@ -99,6 +99,22 @@ const inAddedArea = (rel: string) => {
    );
 };
 
+/** Like the core's `mark_used`: Frontend data (e.g. a canvas drawn on) uses a Quick Session. */
+function markUsed(mock: MockTransport, sid: string) {
+   const s = mock.session(sid);
+   if (!s.unused) return;
+   s.unused = false;
+   mock.emitApp({
+      type: "SessionStatus",
+      session_id: sid,
+      title: s.title,
+      status: s.status,
+      unused: false,
+      unseen: s.unseen,
+      title_explicit: s.title_explicit,
+   });
+}
+
 const addFiles: Handler<"FrontendAddFiles"> = async (mock, cmd) => {
    mock.session(cmd.session_id);
    const dir = cmd.dir.replace(/^\/+|\/+$/g, "");
@@ -146,6 +162,7 @@ const addFiles: Handler<"FrontendAddFiles"> = async (mock, cmd) => {
          natural_h: dims?.[1] ?? null,
       });
    }
+   markUsed(mock, cmd.session_id);
    return { type: "AddedFiles", files };
 };
 
@@ -232,6 +249,7 @@ export const frontendFilesHandlers = {
       }
       // As the core's watcher: the change event follows the write.
       mock.writePanelFile(cmd.session_id, cmd.name, cmd.content);
+      markUsed(mock, cmd.session_id);
       return { type: "FileHash", hash: mockHash(cmd.content) };
    },
    OpenPanelSource: (mock, cmd) => {
@@ -248,6 +266,7 @@ export const frontendFilesHandlers = {
       const next = applyStatePatch(mock.states.get(cmd.session_id) ?? {}, cmd.ops);
       mock.states.set(cmd.session_id, next);
       mock.emit(cmd.session_id, { type: "StateChanged", ops: cmd.ops, by: "user" });
+      markUsed(mock, cmd.session_id);
       return { type: "Ok" };
    },
    FrontendReadImage: (mock, cmd) => {
@@ -278,6 +297,7 @@ export const frontendFilesHandlers = {
             throw new CommandError("conflict", `${cmd.path} changed elsewhere: reload it`);
       }
       mock.writeFrontendFile(cmd.session_id, cmd.path, cmd.content);
+      markUsed(mock, cmd.session_id);
       return { type: "FileHash", hash: mockHash(cmd.content) };
    },
    FrontendAddFiles: addFiles,

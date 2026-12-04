@@ -121,6 +121,11 @@ impl Session {
         }
         log.note_agent_gone()?;
         let session = Self::from_parts(dir, meta, log, shared);
+        // From before Frontend writes marked a Quick Session used (`mark_used`).
+        let unused = session.meta.lock().unused();
+        if unused && session.has_frontend_data() {
+            session.update_meta(|m| m.awaiting_first_prompt = false)?;
+        }
         if !session.meta.lock().title_backfilled {
             let title = session.log.agent_title(&session.meta.lock().main_thread_id.clone())?;
             session.update_meta(|m| {
@@ -494,18 +499,27 @@ impl Session {
         Ok(())
     }
 
-    /// A Quick Session nobody used: no prompt, nothing in its folder, no Frontend data (e.g. a
-    /// canvas drawn on), no panel files and no Session State, not archived.
+    /// A Quick Session nobody used: no prompt, no Frontend data, nothing in its folder, not archived.
     pub fn is_discardable(&self) -> bool {
         let m = self.meta();
-        let empty = |p: &Path| std::fs::read_dir(p).map(|mut d| d.next().is_none()).unwrap_or(true);
-        m.quick
-            && m.awaiting_first_prompt
-            && !m.archived
-            && empty(Path::new(&m.folder))
-            && empty(&self.dir.join("frontend"))
-            && empty(&self.dir.join(crate::panels::DIR))
-            && !self.dir.join("state.json").exists()
+        m.unused() && !m.archived && dir_empty(Path::new(&m.folder)) && !self.has_frontend_data()
+    }
+
+    /// Something in `frontend/` (e.g. a canvas drawn on), in `panels/`, or Session State.
+    fn has_frontend_data(&self) -> bool {
+        !dir_empty(&self.dir.join("frontend")) || !dir_empty(&self.dir.join(crate::panels::DIR)) || self.dir.join("state.json").exists()
+    }
+
+    /// A Quick Session is used once the user writes Frontend data or Session State (e.g. draws on a
+    /// canvas), not only from its first prompt: it then shows in the Session list and stays.
+    pub(crate) fn mark_used(&self) {
+        if !self.meta().unused() {
+            return;
+        }
+        match self.update_meta(|m| m.awaiting_first_prompt = false) {
+            Ok(()) => self.emit_status(self.id(), self.meta().title, self.agent.status()),
+            Err(e) => tracing::warn!("marking quick session {} used: {e:#}", self.id()),
+        }
     }
 
     /// Removes the Session Directory and, for a Quick Session, the folder the Harness made.
@@ -809,4 +823,9 @@ mod auth_script_tests {
         assert!(script.contains(r"export PLAIN='it'\''s'"), "{script}");
         assert!(script.contains("export PATH='/p'") && script.ends_with("exec '/bin/agent' '--x' '--login'\n"), "{script}");
     }
+}
+
+/// True when `p` has no entries or cannot be read (e.g. it is missing).
+fn dir_empty(p: &Path) -> bool {
+    std::fs::read_dir(p).map(|mut d| d.next().is_none()).unwrap_or(true)
 }

@@ -1320,6 +1320,29 @@ async fn quick_session_title_comes_from_the_first_prompt_then_the_agent() {
 }
 
 #[tokio::test]
+async fn quick_session_is_used_once_frontend_data_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let h = harness(&data, &[], Duration::from_secs(900));
+    // Drawn on (e.g. a canvas): used, so the Session list shows it.
+    let drawn = quick_session(&h).await;
+    assert!(summary(&h, &drawn).await.unwrap().unused);
+    h.execute(Command::FrontendWrite { session_id: drawn.clone(), path: "canvas.json".into(), content: "{}".into(), base_hash: None }).await.unwrap();
+    assert!(!summary(&h, &drawn).await.unwrap().unused);
+    // The first prompt still gives the title.
+    turn(&h, &drawn, None, "hello there").await;
+    assert_eq!(summary(&h, &drawn).await.unwrap().title, "hello there");
+
+    // Data written before this rule: the Session is used from the next start on.
+    let old = quick_session(&h).await;
+    std::fs::write(data.join("sessions").join(&old).join("frontend").join("canvas.json"), "{}").unwrap();
+    assert!(summary(&h, &old).await.unwrap().unused);
+    drop(h);
+    let h2 = harness(&data, &[], Duration::from_secs(900));
+    assert!(!summary(&h2, &old).await.unwrap().unused);
+}
+
+#[tokio::test]
 async fn quick_session_is_unused_until_the_first_prompt_whatever_its_title() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");

@@ -1902,7 +1902,7 @@ export type SessionSummary = {
 	archived: boolean,
 	/**  A Quick Session: `folder` is a folder the Harness made for it. */
 	quick: boolean,
-	/**  A Quick Session nobody has prompted yet (the overlay's draft, a fresh one from the +). False once a prompt was sent on any Thread, whatever the title; false for other Sessions. */
+	/**  A Quick Session nobody has prompted yet (the overlay's draft, a fresh one from the +). False once a prompt was sent on any Thread or the user wrote Frontend data (e.g. drew on a canvas), whatever the title; false for other Sessions. */
 	unused: boolean,
 	/**  A Main Thread Turn ended (not cancelled) since the user last viewed the Session. */
 	unseen: boolean,
