@@ -17,6 +17,7 @@ import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../boar
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
 import { useUi } from "../board/uiState";
+import { showsAsChip } from "../doc/link";
 import { ArrowEdge } from "../elements/ArrowEdge";
 import { BraceNode } from "../elements/BraceNode";
 import { HtmlNode } from "../elements/HtmlNode";
@@ -39,6 +40,7 @@ import type { CanvasStore } from "../store";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
 import { GroupBoxes } from "./GroupBoxes";
+import { LinkToolbar } from "./LinkToolbar";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
 import { StylePanel } from "./StylePanel";
@@ -171,8 +173,10 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      // In a Group: the first double-click drills in, the next acts on the element.
                      if (board.drillIn(ownerOf(n.id))) return;
                      if (n.data.el.type === "file") board.openFile(n.id);
-                     else if (n.data.el.type === "link") board.openLink(n.id);
-                     else board.startEditing(ownerOf(n.id));
+                     // A chip's text is edited in place; a card does nothing (⌘-click opens a link).
+                     else if (n.data.el.type === "link") {
+                        if (showsAsChip(n.data.el)) board.startEditing(n.id);
+                     } else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeDoubleClick={(e, edge) => {
                      if (e.metaKey || e.ctrlKey || board.drillIn(edge.id)) return;
@@ -211,6 +215,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   disableKeyboardA11y
                >
                   <GroupBoxes board={board} />
+                  <LinkToolbar board={board} />
                </ReactFlow>
                {preview && rect && (
                   <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />

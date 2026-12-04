@@ -1,6 +1,13 @@
 import { type LinkPreview, shortHost, shortUrl } from "@harness/api";
 import { newId } from "./make";
-import type { LinkDisplay, LinkElement, LinkPreviewData } from "./schema";
+import type { Op } from "./ops";
+import {
+   LINK_ICON_FAVICON,
+   LINK_ICON_NONE,
+   type LinkDisplay,
+   type LinkElement,
+   type LinkPreviewData,
+} from "./schema";
 
 // Link elements (ADR 0036): a web page pasted or dropped on the board, shown as a card with the
 // page's preview or as a one-line chip. Pure, so it is tested alone.
@@ -95,3 +102,76 @@ export const failedPreview = (error: string, now: number): LinkPreviewData => ({
 
 /** Whether the card shows as a chip: a chip by choice, or a page that could not be read. */
 export const showsAsChip = (el: LinkElement) => el.display === "link" || !!el.preview?.error;
+
+/** The chip's text: its `label`, else the short URL. */
+export const chipText = (el: LinkElement): string => el.label?.trim() || linkLabel(el.url);
+
+/** What the chip draws before its text. */
+export type ChipIcon =
+   | { kind: "favicon"; src: string }
+   | { kind: "lucide"; name: string }
+   | { kind: "link" }
+   | { kind: "none" };
+
+/**
+ * The chip's icon. `favicon`: web icons may show (not in `canvas_view`). `isIcon`: whether a name is
+ * a Lucide icon (null while the library loads: the name is drawn when it loads). Auto (no `icon`), a
+ * name Lucide does not have, and `favicon`: the page's icon, else the link icon.
+ */
+export function chipIcon(
+   el: LinkElement,
+   favicon: boolean,
+   isIcon: (name: string) => boolean | null,
+): ChipIcon {
+   const icon = el.icon;
+   if (icon === LINK_ICON_NONE) return { kind: "none" };
+   if (icon && icon !== LINK_ICON_FAVICON && isIcon(icon) !== false)
+      return { kind: "lucide", name: icon };
+   const src = favicon ? el.preview?.favicon : undefined;
+   return src ? { kind: "favicon", src } : { kind: "link" };
+}
+
+/** Which choice of the icon menu the chip has: the page's icon (also auto), a Lucide icon, or none. */
+export function iconChoice(el: LinkElement): "site" | "icon" | "none" {
+   if (el.icon === LINK_ICON_NONE) return "none";
+   return el.icon && el.icon !== LINK_ICON_FAVICON ? "icon" : "site";
+}
+
+/**
+ * The op that sets the chip's text (trimmed): empty or blank text removes `label` (the short URL
+ * shows), and so does the short URL itself. Null: no change.
+ */
+export function labelOp(el: LinkElement, text: string): Op | null {
+   const t = text.trim();
+   if (!t || t === linkLabel(el.url))
+      return el.label === undefined
+         ? null
+         : { op: "update", id: el.id, patch: {}, unset: ["label"] };
+   return t === el.label ? null : { op: "update", id: el.id, patch: { label: t } };
+}
+
+/**
+ * The op that points link `el` at the page `text` (must pass `webUrl`): the old preview goes (the new
+ * page is read after), `label` and `icon` stay unless `freshText` (the text comes from the new page).
+ * "invalid": not a web URL. Null: nothing changes.
+ */
+export function urlOp(el: LinkElement, text: string, freshText: boolean): Op | "invalid" | null {
+   const url = webUrl(text);
+   if (!url) return "invalid";
+   const dropLabel = freshText && el.label !== undefined;
+   if (url === el.url && !dropLabel) return null;
+   const unset = [
+      ...(url !== el.url && el.preview ? ["preview"] : []),
+      ...(dropLabel ? ["label"] : []),
+   ];
+   return {
+      op: "update",
+      id: el.id,
+      patch: url === el.url ? {} : { url },
+      ...(unset.length ? { unset } : {}),
+   };
+}
+
+/** A link's name (selection, search): a chip's own text, else the page's title, else the short URL. */
+export const linkName = (el: LinkElement): string =>
+   (showsAsChip(el) && el.label?.trim()) || el.preview?.title || linkLabel(el.url);

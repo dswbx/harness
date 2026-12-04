@@ -63,6 +63,8 @@ export type UiState = {
    reloads: Readonly<Record<string, number>>;
    /** Link elements whose page is being read (`Board.fetchPreview`). */
    fetching: readonly string[];
+   /** The selected link's "Edit link" popover is open (its toolbar, or the menu's Edit link…). */
+   linkUrlOpen: boolean;
 };
 
 export class UiStore {
@@ -89,6 +91,7 @@ export class UiStore {
       resolved: [],
       reloads: {},
       fetching: [],
+      linkUrlOpen: false,
    };
    private readonly listeners = new Set<() => void>();
 

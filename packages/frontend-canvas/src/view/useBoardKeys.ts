@@ -44,7 +44,8 @@ export function useBoardKeys(
                if (ui.editing) {
                   prevent();
                   e.stopPropagation();
-                  board.stopEditing();
+                  // Escape drops a link chip's text draft; Cmd+Enter keeps it.
+                  board.stopEditing(e.key !== "Escape");
                   wrap.current?.focus({ preventScroll: true });
                } else if (ui.side) board.closeSide();
                else if (ui.finder) board.ui.set({ finder: false });

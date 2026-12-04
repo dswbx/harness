@@ -145,6 +145,73 @@ describe("link actions", () => {
       expect(links()[0]).toMatchObject({ w: 500, h: 400 });
    });
 
+   it("Edit link: a new URL as one undo step, label and icon kept, the new page read", async () => {
+      board.addLinks(["https://example.test/garden-plans"], center);
+      await settled();
+      const id = links()[0]!.id;
+      board.setLinkDisplay(id, "link");
+      board.setLinkLabel(id, "My garden");
+      board.setLinkIcon(id, "sprout");
+      expect(board.setLinkUrl(id, "https://example.test/tool-shed")).toBe(true);
+      expect(links()[0]).toMatchObject({
+         url: "https://example.test/tool-shed",
+         label: "My garden",
+         icon: "sprout",
+      });
+      expect(links()[0]!.preview).toBeUndefined();
+      expect(board.ui.get().fetching).toEqual([id]);
+      await settled();
+      expect(links()[0]!.preview?.title).toBe("Tool shed");
+      // One undo: the old URL and its preview again.
+      board.undo();
+      expect(links()[0]).toMatchObject({
+         url: "https://example.test/garden-plans",
+         label: "My garden",
+         preview: { title: "Garden plans" },
+      });
+   });
+
+   it("Edit link refuses what is not a web URL; 'update text' drops the label", async () => {
+      board.addLinks(["https://example.test/garden-plans"], center);
+      await settled();
+      const id = links()[0]!.id;
+      board.setLinkLabel(id, "My garden");
+      const before = links()[0];
+      for (const bad of ["example.test/x", "ftp://example.test/x", "", "javascript:alert(1)"])
+         expect(board.setLinkUrl(id, bad)).toBe(false);
+      expect(links()[0]).toBe(before);
+      expect(board.setLinkUrl(id, "https://example.test/tool-shed", true)).toBe(true);
+      expect(links()[0]!.label).toBeUndefined();
+      await settled();
+   });
+
+   it("a chip's text: saved when edit mode ends, dropped on Escape; empty text shows the URL again", async () => {
+      board.addLinks(["https://example.test/garden-plans"], center);
+      await settled();
+      const id = links()[0]!.id;
+      // A card is not edited in place.
+      board.startEditing(id);
+      expect(board.ui.get().editing).toBeNull();
+      board.setLinkDisplay(id, "link");
+      let draft = "Seeds";
+      const edit = () => {
+         board.startEditing(id);
+         return board.onLeaveEdit(id, (save) => save && board.setLinkLabel(id, draft));
+      };
+      edit();
+      board.stopEditing(false);
+      expect(links()[0]!.label).toBeUndefined();
+      edit();
+      board.stopEditing();
+      expect(links()[0]!.label).toBe("Seeds");
+      draft = "  ";
+      edit();
+      board.stopEditing();
+      expect(links()[0]!.label).toBeUndefined();
+      board.undo();
+      expect(links()[0]!.label).toBe("Seeds");
+   });
+
    it("selectedLink is the link selected alone", () => {
       board.addLinks(["https://example.test/a", "https://example.test/b"], center);
       expect(board.selectedLink()).toBeNull();

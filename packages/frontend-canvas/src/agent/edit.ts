@@ -17,7 +17,14 @@ import {
    TEXT_PAD,
 } from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
-import { type ArrowEnd, type CanvasDoc, type CanvasElement, isUnknownElement } from "../doc/schema";
+import {
+   type ArrowEnd,
+   type CanvasDoc,
+   type CanvasElement,
+   isUnknownElement,
+   LINK_ICON_FAVICON,
+   LINK_ICON_NONE,
+} from "../doc/schema";
 import { similarNames } from "../elements/iconLib";
 import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";
@@ -57,13 +64,15 @@ const TYPE_FIELDS: Record<string, string[]> = {
    terminal: [],
    brace: ["label", "facing", "labelAt"],
    icon: ["label", "name", "labelAt"],
+   // A link's page is its url (the user edits it); the agent sets its chip's text and icon.
+   link: ["label", "icon"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
    image: [],
 };
 /** Fields that are a file's text, not the element's: written to the file. */
 const CONTENT = ["markdown", "html"];
 /** What a create may carry besides the box, per type (a create names more types than an update changes). */
-const CREATE_FIELDS: Record<string, string[]> = { link: [], file: [] };
+const CREATE_FIELDS: Record<string, string[]> = { file: [] };
 const BOX = ["x", "y", "w", "h", "style"];
 const SET_FIELDS = Object.keys(EDIT_OPS.update.properties.set.properties);
 
@@ -154,6 +163,10 @@ export function planEdit(
                `unknown icon "${name}": use a Lucide icon name in kebab-case, e.g. "database"${like.length ? ` (similar: ${like.join(", ")})` : ""}`,
             );
          }
+      };
+      /** A link chip's icon: favicon, none or a Lucide name. */
+      const linkIcon = (icon: string) => {
+         if (icon !== LINK_ICON_FAVICON && icon !== LINK_ICON_NONE) iconName(icon);
       };
       const allowed = (type: string, o: Record<string, unknown>, keys: string[]) => {
          const ok = new Set([
@@ -249,6 +262,8 @@ export function planEdit(
                   const size = linkSize(display);
                   const w = op.w ?? size.w;
                   const h = op.h ?? size.h;
+                  if (op.icon !== undefined) linkIcon(op.icon);
+                  const label = op.label?.trim();
                   el = {
                      ...makeLink(url!, { x: 0, y: 0 }, display, origin),
                      ...base,
@@ -256,6 +271,8 @@ export function planEdit(
                      y: op.y!,
                      w,
                      h,
+                     ...(label ? { label } : {}),
+                     ...(op.icon !== undefined ? { icon: op.icon } : {}),
                   };
                } else if (op.type === "image" || op.type === "file") {
                   if (op.source === undefined)
@@ -380,6 +397,19 @@ export function planEdit(
                keys.filter((k) => !CONTENT.includes(k)),
             );
             if (set.style) patch.style = { ...el!.style, ...(set.style as object) };
+            // A link's empty label: the chip shows the short URL again.
+            const unset: string[] = [];
+            if (el!.type === "link") {
+               if (typeof set.icon === "string") linkIcon(set.icon);
+               if (typeof set.label === "string") {
+                  const label = set.label.trim();
+                  if (label) patch.label = label;
+                  else {
+                     delete patch.label;
+                     if (el!.label !== undefined) unset.push("label");
+                  }
+               }
+            }
             if (el!.type === "icon") {
                if (typeof set.name === "string") iconName(set.name);
                // Icons are square: one size sets both.
@@ -397,13 +427,14 @@ export function planEdit(
                const fontSize = (set.fontSize as number | undefined) ?? el!.fontSize;
                if (set.h === undefined) patch.h = textHeight(text, fontSize);
             }
+            if (resized && el!.measured) unset.push("measured");
             // Only the file's text: no change to the element.
-            if (Object.keys(patch).length)
+            if (Object.keys(patch).length || unset.length)
                step.push({
                   op: "update",
                   id: el!.id,
                   patch,
-                  ...(resized && el!.measured ? { unset: ["measured"] } : {}),
+                  ...(unset.length ? { unset } : {}),
                });
             break;
          }

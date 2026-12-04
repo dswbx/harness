@@ -424,7 +424,9 @@ export class CanvasStore {
          this.reading.delete(id);
       }
       const now = find();
-      if (now?.type !== "link" || now.url !== el.url || this.snap.status !== "ready") return;
+      if (now?.type !== "link" || this.snap.status !== "ready") return;
+      // The URL changed while the page was read (Edit link): read the new page instead.
+      if (now.url !== el.url) return now.preview ? undefined : this.readLinkPreview(id, fresh);
       const atDefault =
          now.display === "card" &&
          now.w === LINK_CARD.w &&

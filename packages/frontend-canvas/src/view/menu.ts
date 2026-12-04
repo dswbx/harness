@@ -9,13 +9,16 @@ import {
    Link2,
    MessageCirclePlus,
    PanelTop,
+   Pencil,
    RefreshCw,
    RotateCcw,
    Square,
    Trash,
+   Type,
    Ungroup,
 } from "lucide-react";
 import type { Board } from "../board/board";
+import { showsAsChip } from "../doc/link";
 
 /**
  * One entry of the element menu. Entries with the same `group` sit together, groups are split by a
@@ -124,6 +127,25 @@ export const ELEMENT_MENU: MenuEntry[] = [
       icon: ExternalLink,
       when: (b) => !!b.selectedLink(),
       run: onLink((b, id) => b.openLink(id)),
+   },
+   {
+      id: "edit-link-text",
+      group: "link",
+      label: "Edit text",
+      icon: Type,
+      when: (b) => {
+         const el = b.selectedLink();
+         return !!el && showsAsChip(el);
+      },
+      run: onLink((b, id) => b.startEditing(id)),
+   },
+   {
+      id: "edit-link",
+      group: "link",
+      label: "Edit link…",
+      icon: Pencil,
+      when: (b) => !!b.selectedLink(),
+      run: (b) => b.ui.set({ linkUrlOpen: true }),
    },
    {
       id: "show-as-card",
