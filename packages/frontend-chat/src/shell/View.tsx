@@ -84,7 +84,7 @@ import { OverlayDock } from "./overlay/OverlayDock";
 import { useProcessStatus } from "./ProcessStatus";
 import { useJump } from "./useJump";
 import { usePanelHost } from "./usePanelHost";
-import { slotOfPath, useReveal } from "./useReveal";
+import { useOpenPath, useReveal } from "./useReveal";
 import { useShortcuts } from "./useShortcuts";
 import { availablePanels, renderablePanels } from "./viewState";
 
@@ -268,7 +268,8 @@ function ChatBody({
    );
    // The Quick overlay has no Terminal panel.
    const openTerminal = useCallback((id: number) => openPanel(terminalPanel, id), [openPanel]);
-   const { artifacts } = panelHost.models.artifacts as ArtifactsModel;
+   const { artifacts, docked } = panelHost.models.artifacts as ArtifactsModel;
+   const openPath = useOpenPath(artifacts, docked, openPanel, (path) => openFile({ path }));
    const shareBlock = useCallback(
       (markdown: string, title?: string) => {
          const origin = artifacts.find(
@@ -314,11 +315,7 @@ function ChatBody({
       jumpToRow,
       openSideThread,
       openPanel: (id) => openPanel<void>({ id }),
-      openPath: (path) => {
-         const slot = slotOfPath([...ui.slots.left, ...ui.slots.right], path, slotPanels.prefix);
-         if (slot) openPanel<void>({ id: slot });
-         else openFile({ path });
-      },
+      openPath,
    });
 
    // Panels with an icon, and those that can show now. The layout keeps the rest where they are.

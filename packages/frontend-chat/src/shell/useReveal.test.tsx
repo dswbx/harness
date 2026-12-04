@@ -1,7 +1,9 @@
 import type { Reveal } from "@harness/api";
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type RevealTargets, rowOfSeq, slotOfPath, useReveal } from "./useReveal";
+import type { Artifact } from "../features/artifacts/artifacts";
+import { type DockedPanels, NO_DOCKED } from "../features/renderUi/dockedPanels";
+import { artifactOfPath, type RevealTargets, rowOfSeq, useOpenPath, useReveal } from "./useReveal";
 
 afterEach(cleanup);
 
@@ -27,15 +29,78 @@ describe("rowOfSeq", () => {
    });
 });
 
-describe("slotOfPath", () => {
-   it("the slot whose source is the file, with or without panels/", () => {
-      const slots = [
-         { id: "a", source: null },
-         { id: "b", source: "notes.md" },
-      ];
-      expect(slotOfPath(slots, "panels/notes.md", "slot")).toBe("slot:b");
-      expect(slotOfPath(slots, "notes.md", "slot")).toBe("slot:b");
-      expect(slotOfPath(slots, "panels/other.md", "slot")).toBeNull();
+/** A render_ui item with a panel file; made-up values. */
+const panelArtifact = (o: Partial<Artifact>): Artifact => ({
+   key: "ui:notes",
+   kind: "ui",
+   title: "Notes",
+   sub: "Markdown",
+   rowId: null,
+   index: null,
+   placement: "right",
+   slotId: "notes",
+   ts: 10,
+   turn: 1,
+   prompt: "",
+   source: "{}",
+   ui: null,
+   file: "notes.md",
+   ...o,
+});
+
+describe("artifactOfPath", () => {
+   it("the artifact whose file it is, with or without panels/; the latest wins", () => {
+      const old = panelArtifact({ key: "ui:old", slotId: "old" });
+      const a = panelArtifact({});
+      const list = [panelArtifact({ key: "ui:x", file: undefined }), old, a];
+      expect(artifactOfPath(list, "panels/notes.md")).toBe(a);
+      expect(artifactOfPath(list, "notes.md")).toBe(a);
+      expect(artifactOfPath(list, "panels/other.md")).toBeNull();
+      expect(artifactOfPath(list, "src/notes.ts")).toBeNull();
+   });
+});
+
+describe("useOpenPath", () => {
+   const setup = (artifacts: Artifact[], start: DockedPanels) => {
+      let value = start;
+      const open = vi.fn();
+      const openFile = vi.fn();
+      const update = vi.fn((f: (d: DockedPanels) => DockedPanels) => {
+         value = f(value);
+      });
+      const hook = renderHook(() => useOpenPath(artifacts, { value, update }, open, openFile));
+      return { hook, open, openFile, update, docked: () => value };
+   };
+
+   it("a docked panel's file opens that panel at once", () => {
+      const t = setup([panelArtifact({})], NO_DOCKED);
+      act(() => t.hook.result.current("panels/notes.md"));
+      expect(t.open).toHaveBeenCalledWith({ id: "slot:notes" });
+      expect(t.update).not.toHaveBeenCalled();
+      expect(t.openFile).not.toHaveBeenCalled();
+   });
+
+   it("a panel the user closed is docked again, then opened; not the Files panel", () => {
+      const t = setup([panelArtifact({})], { closed: { notes: 10 }, added: [] });
+      act(() => t.hook.result.current("panels/notes.md"));
+      expect(t.docked().closed).toEqual({});
+      expect(t.open).toHaveBeenCalledWith({ id: "slot:notes" });
+      expect(t.openFile).not.toHaveBeenCalled();
+   });
+
+   it("an inline panel (never docked) is added to the dock, then opened", () => {
+      const t = setup([panelArtifact({ placement: "inline", rowId: "e3" })], NO_DOCKED);
+      act(() => t.hook.result.current("notes.md"));
+      expect(t.docked().added).toEqual(["ui:notes"]);
+      expect(t.open).toHaveBeenCalledWith({ id: "slot:notes" });
+      expect(t.openFile).not.toHaveBeenCalled();
+   });
+
+   it("a file no panel shows opens the Files panel", () => {
+      const t = setup([panelArtifact({})], NO_DOCKED);
+      act(() => t.hook.result.current("src/main.ts"));
+      expect(t.openFile).toHaveBeenCalledWith("src/main.ts");
+      expect(t.open).not.toHaveBeenCalled();
    });
 });
 
