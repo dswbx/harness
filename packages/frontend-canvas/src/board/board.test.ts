@@ -1,4 +1,10 @@
-import { createSessionApi, HarnessClient, type Task, type TaskSummary } from "@harness/api";
+import {
+   createSessionApi,
+   HarnessClient,
+   type Task,
+   type TaskDep,
+   type TaskSummary,
+} from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_STYLE } from "../doc/look";
@@ -143,10 +149,13 @@ describe("Board", () => {
 
    it("a selected Dependency Line: kind change and Remove go to the task store, selection is either line or elements", async () => {
       const calls: [string, unknown][] = [];
+      const deps = new Map<string, TaskDep[]>([["t2", [{ id: "t1", kind: "blocks" }]]]);
       const s2 = new CanvasStore({
          ...store.api,
+         readTask: async (id) => ({ id, deps: deps.get(id) ?? [] }) as Task,
          updateTask: async (id, patch) => {
             calls.push([id, patch.deps]);
+            deps.set(id, patch.deps ?? []);
             return {} as Task;
          },
       } as typeof store.api);

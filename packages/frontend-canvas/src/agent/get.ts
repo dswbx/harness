@@ -67,7 +67,7 @@ function taskFields(
  * Answers `canvas_get`: the matching elements as JSON, in z-order (bottom first), cut at `maxChars`.
  * `absPath` turns an image's or file's `path` (relative to `frontend/`) into the file's absolute path,
  * given as `absPath` so the Agent can read it. A note or html element gets the absolute path of its
- * file from `notes`; `query` also searches the file's text, and `content: true` gives it (cut when
+ * file from `notes`; `query` also searches the file's text (a task card's: its Task's title and id), and `content: true` gives it (cut when
  * long). An html element whose frame reported script errors gets `errors`. With `tasks` (the task
  list), a task card gets its Task's title, status and open blockers, and the answer gets `deps`: the
  Dependency Lines between the returned cards (card ids).
@@ -92,11 +92,14 @@ export function canvasGet(
    if (area) els = els.filter((e) => touches(boundsOf(doc, e), area));
    if (input.query) {
       const q = input.query.toLowerCase();
-      els = els.filter((e) =>
-         (e.type === "note" || e.type === "html" ? (notes.text(e.path) ?? "") : textOf(e))
-            .toLowerCase()
-            .includes(q),
-      );
+      // A task card matches its Task's live title and its task id.
+      const text = (e: CanvasElement) =>
+         e.type === "note" || e.type === "html"
+            ? (notes.text(e.path) ?? "")
+            : e.type === "task"
+              ? `${byId?.get(e.taskId)?.title ?? ""}\n${e.taskId}`
+              : textOf(e);
+      els = els.filter((e) => text(e).toLowerCase().includes(q));
    }
 
    const arrowsOf = new Map<string, Pick<ArrowElement, "id" | "from" | "to">[]>();

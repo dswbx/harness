@@ -1,4 +1,4 @@
-import type { TaskDep } from "@harness/api";
+import type { TaskDep, TaskDepKind } from "@harness/api";
 import { applyOps, type Op } from "./ops";
 import type { CanvasDoc } from "./schema";
 
@@ -6,44 +6,61 @@ import type { CanvasDoc } from "./schema";
 const LIMIT = 200;
 
 /**
- * A change of one task's deps made from the board (ADR 0040): undo sets `before` again, redo
- * `after`. The task store holds the deps, not the document.
+ * A change of one dependency made from the board (ADR 0040): task `taskId` (B) waits on `dep` (A)
+ * with kind `before`, then `after`; null is no such dependency (an add has `before` null, a remove
+ * `after` null). Undo sets `before` again and redo `after`, each on the task's deps as they are
+ * then: changes made since to other deps stay. The store sets `before` when its write reads the
+ * task's deps. The task store holds the deps, not the document.
  */
-export type TaskEffect = { taskId: string; before: TaskDep[]; after: TaskDep[] };
+export type TaskEffect = {
+   taskId: string;
+   dep: string;
+   before: TaskDepKind | null;
+   after: TaskDepKind | null;
+};
 
 /** One undo step: inverse doc ops and task effects (in the order they were made). */
 export type Step = { inverse: Op[]; effects?: TaskEffect[]; key?: string };
 
-/** The deps to set on a task, as undo or redo runs a step's effects. */
-export type TaskDepsSet = { taskId: string; deps: TaskDep[] };
-
 /**
- * What an undo or redo did: the new document, the doc ops it applied, the task deps to set (after
- * the doc ops), and the step it made (for `forget` when the task store refuses those deps).
+ * What an undo or redo did: the new document, the doc ops it applied, the task effects to run
+ * (after the doc ops, in this order) and which side of them to set (`to`), and the step it made
+ * (for `forget` when the task store refuses those changes).
  */
-export type Undone = { doc: CanvasDoc; ops: Op[]; effects: TaskDepsSet[]; step: Step | null };
-
-/** `add` merged into `old`: one effect per task, `before` from the first, `after` from the last. */
-function mergeEffects(old: TaskEffect[], add: TaskEffect[]): TaskEffect[] {
-   const out = [...old];
-   for (const e of add) {
-      const i = out.findIndex((o) => o.taskId === e.taskId);
-      if (i < 0) out.push(e);
-      else out[i] = { taskId: e.taskId, before: out[i]!.before, after: e.after };
-   }
-   return out;
-}
+export type Undone = {
+   doc: CanvasDoc;
+   ops: Op[];
+   effects: TaskEffect[];
+   to: "before" | "after";
+   step: Step | null;
+};
 
 const lenient = (doc: CanvasDoc, ops: Op[]) =>
    ops.length ? applyOps(doc, ops, { lenient: true }) : { doc, inverse: [] };
 
-/** The deps an undo sets: each effect's `before`, newest first. */
-const befores = (s: Step): TaskDepsSet[] =>
-   [...(s.effects ?? [])].reverse().map((e) => ({ taskId: e.taskId, deps: e.before }));
+/** The effects an undo runs: newest first. */
+const backwards = (s: Step): TaskEffect[] => [...(s.effects ?? [])].reverse();
 
-/** The deps a redo sets: each effect's `after`, oldest first. */
-const afters = (s: Step): TaskDepsSet[] =>
-   (s.effects ?? []).map((e) => ({ taskId: e.taskId, deps: e.after }));
+/**
+ * `deps` with each change applied in order: dependency `dep` set to `kind` (added at the end, or its
+ * kind changed in place; null: removed). Null when the result is no change.
+ */
+export function changedDeps(
+   deps: readonly TaskDep[],
+   changes: readonly { dep: string; kind: TaskDepKind | null }[],
+): TaskDep[] | null {
+   let next: TaskDep[] = [...deps];
+   for (const { dep, kind } of changes) {
+      const i = next.findIndex((d) => d.id === dep);
+      if (!kind) next = next.filter((d) => d.id !== dep);
+      else if (i < 0) next = [...next, { id: dep, kind }];
+      else next = next.map((d, j) => (j === i ? { id: dep, kind } : d));
+   }
+   const same =
+      next.length === deps.length &&
+      next.every((d, i) => d.id === deps[i]!.id && d.kind === deps[i]!.kind);
+   return same ? null : next;
+}
 
 /**
  * Undo and redo as stacks of inverse op groups, not copies of the document. One step per gesture
@@ -75,7 +92,7 @@ export class UndoHistory {
       const last = this.past.at(-1);
       if (key !== undefined && last?.key === key) {
          last.inverse = [...inverse, ...last.inverse];
-         if (effects?.length) last.effects = mergeEffects(last.effects ?? [], effects);
+         if (effects?.length) last.effects = [...(last.effects ?? []), ...effects];
          return;
       }
       this.past.push({ inverse, key, ...(effects?.length ? { effects } : {}) });
@@ -90,6 +107,25 @@ export class UndoHistory {
       if (this.past.at(-1)?.key !== key) return false;
       this.past.pop();
       return true;
+   }
+
+   /**
+    * Removes `effects` from the steps that hold them (the task store refused them, or they were
+    * no change), and a step left with nothing. Whether a step changed.
+    */
+   forgetEffects(effects: TaskEffect[]): boolean {
+      const gone = new Set(effects);
+      let changed = false;
+      for (const list of [this.past, this.future]) {
+         for (let i = list.length - 1; i >= 0; i--) {
+            const s = list[i]!;
+            if (!s.effects?.some((e) => gone.has(e))) continue;
+            changed = true;
+            s.effects = s.effects.filter((e) => !gone.has(e));
+            if (!s.effects.length && !s.inverse.length) list.splice(i, 1);
+         }
+      }
+      return changed;
    }
 
    /** Removes `step` from undo and redo (the task store refused its effects). */
@@ -111,7 +147,7 @@ export class UndoHistory {
       const r = lenient(doc, step.inverse);
       const next = { ...step, inverse: r.inverse };
       this.future.push(next);
-      return { doc: r.doc, ops: step.inverse, effects: befores(step), step: next };
+      return { doc: r.doc, ops: step.inverse, effects: backwards(step), to: "before", step: next };
    }
 
    /**
@@ -122,7 +158,7 @@ export class UndoHistory {
    undoKey(doc: CanvasDoc, key: string): Undone | null {
       let cur = doc;
       const ops: Op[] = [];
-      const effects: TaskDepsSet[] = [];
+      const effects: TaskEffect[] = [];
       let made: Step | null = null;
       for (let i = this.past.length - 1; i >= 0; i--) {
          const step = this.past[i]!;
@@ -136,9 +172,11 @@ export class UndoHistory {
          }
          cur = r.doc;
          ops.push(...step.inverse);
-         effects.push(...befores(step));
+         effects.push(...backwards(step));
       }
-      return ops.length || effects.length ? { doc: cur, ops, effects, step: made } : null;
+      return ops.length || effects.length
+         ? { doc: cur, ops, effects, to: "before", step: made }
+         : null;
    }
 
    /** Redoes the last undone step, as `undo`. */
@@ -148,6 +186,12 @@ export class UndoHistory {
       const r = lenient(doc, step.inverse);
       const next = { ...step, inverse: r.inverse };
       this.past.push(next);
-      return { doc: r.doc, ops: step.inverse, effects: afters(step), step: next };
+      return {
+         doc: r.doc,
+         ops: step.inverse,
+         effects: step.effects ?? [],
+         to: "after",
+         step: next,
+      };
    }
 }

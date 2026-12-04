@@ -5,6 +5,8 @@ import {
    isCommandError,
    type LinkPreview,
    type SessionApi,
+   type TaskDep,
+   type TaskDepKind,
 } from "@harness/api";
 import { cachedImage, cachedImageNow } from "@harness/frontend-kit/lib";
 import { useEffect, useSyncExternalStore } from "react";
@@ -12,7 +14,7 @@ import { failedPreview, LINK_CARD, LINK_CARD_PLAIN, linkSize, previewOf } from "
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
 import { type CanvasDoc, type LinkPreviewData, NO_TERMINAL } from "./doc/schema";
-import { type TaskEffect, UndoHistory, type Undone } from "./doc/undo";
+import { changedDeps, type TaskEffect, UndoHistory, type Undone } from "./doc/undo";
 import { NoteFiles } from "./notes";
 
 /** The Canvas Document's file, relative to `frontend/`. */
@@ -54,6 +56,7 @@ type CanvasApi = Pick<
    | "terminalResize"
    | "terminalAck"
    | "updateTask"
+   | "readTask"
    | "createTask"
    | "listTasks"
    | "taskStore"
@@ -107,6 +110,13 @@ export class CanvasNotReady extends Error {
    }
 }
 
+/** `effects` by task, each task's in their order. */
+function byTask(effects: TaskEffect[]): Map<string, TaskEffect[]> {
+   const out = new Map<string, TaskEffect[]>();
+   for (const e of effects) out.set(e.taskId, [...(out.get(e.taskId) ?? []), e]);
+   return out;
+}
+
 /**
  * The Canvas Document of one Session in this webview: the View and the canvas tools both use it.
  * Holds the document in memory and writes it to `frontend/canvas.json` ~300 ms after the last change,
@@ -128,6 +138,8 @@ export class CanvasStore {
    };
    private readonly listeners = new Set<() => void>();
    private readonly history = new UndoHistory();
+   /** The last deps write of each task (`writeDeps`): the next one waits for it. */
+   private readonly depWrites = new Map<string, Promise<boolean>>();
    /** Op groups applied in memory and not yet in a written file. */
    private pending: Op[][] = [];
    /** Hash of the file the document is based on: `""` for none. */
@@ -323,23 +335,78 @@ export class CanvasStore {
    }
 
    /**
-    * Changes tasks' deps from the board (ADR 0040) as an undo step: each effect's `after` goes to
-    * the task store (`api.updateTask`, the whole list). Once the store took them, the effects join
-    * the undo step `undoKey` (the step of cards placed in the same gesture), else a step of their
-    * own. A refusal (a loop made elsewhere, a deleted task) shows a notice and records nothing.
-    * Resolves to whether the store took them.
+    * Changes tasks' deps from the board (ADR 0040) as an undo step: each change sets dependency
+    * `dep` of task `taskId` to `kind` (null: removes it). The step is recorded at once, so an undo
+    * right after undoes it; with `undoKey` it joins that step (cards placed in the same gesture).
+    * Each task's write reads its current deps first (see `writeDeps`). A refusal (a loop made
+    * elsewhere, a deleted task) shows a notice and takes the change out of the step again, as does a
+    * change that turns out to be none. Resolves to whether the task store took a change.
     */
-   async changeDeps(effects: TaskEffect[], undoKey?: string): Promise<boolean> {
-      if (!effects.length) return false;
-      try {
-         await Promise.all(effects.map((e) => this.api.updateTask(e.taskId, { deps: e.after })));
-      } catch (e) {
-         this.notice(`The dependency could not be changed: ${errText(e)}`);
-         return false;
-      }
+   async changeDeps(
+      changes: { taskId: string; dep: string; kind: TaskDepKind | null }[],
+      undoKey?: string,
+   ): Promise<boolean> {
+      if (!changes.length) return false;
+      // `before` is set when the write reads the deps; the undo of this step runs after that write.
+      const effects: TaskEffect[] = changes.map((c) => ({
+         taskId: c.taskId,
+         dep: c.dep,
+         before: null,
+         after: c.kind,
+      }));
       this.history.record([], undoKey, effects);
       this.set({});
-      return true;
+      const done = await Promise.all(
+         [...byTask(effects)].map(async ([taskId, mine]) => {
+            try {
+               const took = await this.writeDeps(taskId, (deps) => {
+                  for (const e of mine) e.before = deps.find((d) => d.id === e.dep)?.kind ?? null;
+                  return changedDeps(
+                     deps,
+                     mine.map((e) => ({ dep: e.dep, kind: e.after })),
+                  );
+               });
+               const none = mine.filter((e) => e.before === e.after);
+               if (!took || none.length) this.forgetEffects(took ? none : mine);
+               return took;
+            } catch (e) {
+               this.forgetEffects(mine);
+               this.notice(`The dependency could not be changed: ${errText(e)}`);
+               return false;
+            }
+         }),
+      );
+      return done.some(Boolean);
+   }
+
+   private forgetEffects(effects: TaskEffect[]) {
+      if (this.history.forgetEffects(effects)) this.set({});
+   }
+
+   /**
+    * Writes the deps `change` makes of task `taskId`'s current deps (null: no change; resolves to
+    * whether it wrote). One write per task at a time, each after the one before it, and each reads
+    * the task first: a quick second change keeps the first, and a change made elsewhere since (the
+    * task panel, the Agent) stays.
+    */
+   private writeDeps(
+      taskId: string,
+      change: (deps: readonly TaskDep[]) => TaskDep[] | null,
+   ): Promise<boolean> {
+      const run = (this.depWrites.get(taskId) ?? Promise.resolve())
+         .catch(() => {})
+         .then(async () => {
+            const next = change((await this.api.readTask(taskId)).deps ?? []);
+            if (!next) return false;
+            await this.api.updateTask(taskId, { deps: next });
+            return true;
+         });
+      this.depWrites.set(taskId, run);
+      const end = () => {
+         if (this.depWrites.get(taskId) === run) this.depWrites.delete(taskId);
+      };
+      run.then(end, end);
+      return run;
    }
 
    /** Drops the last undo step when it has `undoKey` (see `UndoHistory.drop`). */
@@ -504,9 +571,19 @@ export class CanvasStore {
       return true;
    }
 
-   private async runEffects({ effects, step }: Undone) {
+   /** Sets each effect's `to` side on its task's current deps (`writeDeps`), in order. */
+   private async runEffects({ effects, to, step }: Undone) {
       try {
-         await Promise.all(effects.map((e) => this.api.updateTask(e.taskId, { deps: e.deps })));
+         await Promise.all(
+            [...byTask(effects)].map(([taskId, mine]) =>
+               this.writeDeps(taskId, (deps) =>
+                  changedDeps(
+                     deps,
+                     mine.map((e) => ({ dep: e.dep, kind: e[to] })),
+                  ),
+               ),
+            ),
+         );
       } catch (e) {
          if (step && this.history.forget(step)) this.set({});
          this.notice(`The dependency could not be changed: ${errText(e)}`);

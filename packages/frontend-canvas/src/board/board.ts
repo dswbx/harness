@@ -4,7 +4,6 @@ import {
    inTauri,
    openExternalUrl,
    revealPath,
-   type TaskDep,
    type TaskDepKind,
    wouldLoop,
 } from "@harness/api";
@@ -42,7 +41,7 @@ import {
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { fromClipboard, oneCardPerTask, toClipboard } from "./clipboard";
-import { depLineTasks, placeLeftOf, withDep, withoutDep } from "./deps";
+import { depLineTasks, placeLeftOf } from "./deps";
 import type { BoardTasks } from "./tasks";
 import { type Tool, UiStore } from "./uiState";
 
@@ -703,19 +702,15 @@ export class Board {
          this.notify("That dependency would make a loop.");
          return false;
       }
-      const a = this.taskOf(from)!;
-      return this.changeDeps(this.taskOf(to)!, (deps) => withDep(deps, a, kind));
+      return this.changeDep(this.taskOf(to)!, this.taskOf(from)!, kind);
    };
 
-   /** Sets the deps of task `taskId` to `change(deps)` (null: no change) as one undo step. */
-   private changeDeps(
-      taskId: string,
-      change: (deps: readonly TaskDep[]) => TaskDep[] | null,
-   ): Promise<boolean> {
-      const before = this.tasks.byId?.get(taskId)?.deps;
-      const after = before && change(before);
-      if (!before || !after) return Promise.resolve(false);
-      return this.store.changeDeps([{ taskId, before: [...before], after }]);
+   /**
+    * Sets task `taskId`'s dependency on `dep` to `kind` (null: removes it) as one undo step. The
+    * store applies it to the task's current deps, not to the list this board last saw.
+    */
+   private changeDep(taskId: string, dep: string, kind: TaskDepKind | null): Promise<boolean> {
+      return this.store.changeDeps([{ taskId, dep, kind }]);
    }
 
    /** Selects the Dependency Line `id` (an edge id) alone, or none. */
@@ -729,7 +724,7 @@ export class Board {
    /** Gives the selected Dependency Line kind `kind` (one undo step). */
    setDepLineKind = (kind: TaskDepKind) => {
       const line = depLineTasks(this.ui.get().depLine ?? "");
-      if (line) void this.changeDeps(line.to, (deps) => withDep(deps, line.from, kind));
+      if (line) void this.changeDep(line.to, line.from, kind);
    };
 
    /** Removes the selected Dependency Line's dependency from the task store (one undo step). */
@@ -737,7 +732,7 @@ export class Board {
       const line = depLineTasks(this.ui.get().depLine ?? "");
       if (!line) return;
       this.ui.set({ depLine: null });
-      void this.changeDeps(line.to, (deps) => withoutDep(deps, line.from));
+      void this.changeDep(line.to, line.from, null);
    };
 
    /** A new terminal at `at` (canvas px): a new Terminal tab of the Session, shown on the board. */

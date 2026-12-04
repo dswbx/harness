@@ -53,10 +53,14 @@ beforeEach(async () => {
    });
    vi.useFakeTimers();
    calls = [];
+   // The task store's deps, as the board's task list starts.
+   const deps = new Map<string, TaskDep[]>([["t2", [{ id: "t1", kind: "blocks" }]]]);
    store = new CanvasStore({
       ...createSessionApi(mock, sid),
+      readTask: async (id) => ({ id, deps: deps.get(id) ?? [] }) as Task,
       updateTask: async (id, patch) => {
          calls.push([id, patch.deps]);
+         deps.set(id, patch.deps ?? []);
          return {} as Task;
       },
    });

@@ -221,6 +221,13 @@ describe("canvas_get", () => {
       expect(
          JSON.parse(canvasGet(d, { ids: ["c3"] }, undefined, undefined, undefined, tasks)).deps,
       ).toBeUndefined();
+      // `query` matches a task card's live title and its task id.
+      const q = (query: string) =>
+         JSON.parse(canvasGet(d, { query }, undefined, undefined, undefined, tasks)).elements.map(
+            (e: { id: string }) => e.id,
+         );
+      expect(q("FERRY")).toEqual(["c3"]);
+      expect(q("t2")).toEqual(["c2"]);
       // Without the task list: the element fields only.
       const bare = JSON.parse(canvasGet(d, { ids: ["c3"] }));
       expect(bare.elements[0].title).toBeUndefined();

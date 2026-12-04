@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { type Board, useDoc } from "../board/board";
-import { PANEL } from "../board/chrome";
+import { PANEL, TASK_SIDE_W } from "../board/chrome";
 import type { Insertable } from "../board/keys";
 import { useBoardTasks } from "../board/tasks";
 import { type Tool, useUi } from "../board/uiState";
@@ -79,13 +79,14 @@ export function Toolbar({
    const tool = useUi(board.ui, (s) => s.tool);
    const picker = useUi(board.ui, (s) => s.iconPicker);
    const taskPicker = useUi(board.ui, (s) => s.taskPicker);
+   const taskOpen = useUi(board.ui, (s) => s.side?.kind === "task");
+   // Centered in the part of the board the Master Chat (docked right) and the task panel leave free.
+   const right = `var(--cv-chat-right, 0px)${taskOpen ? ` + ${TASK_SIDE_W}px + 0.75rem` : ""}`;
    return (
       <div
          data-cv-toolbar
-         className={cn(
-            PANEL,
-            "absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 p-1",
-         )}
+         className={cn(PANEL, "absolute top-3 flex -translate-x-1/2 items-center gap-0.5 p-1")}
+         style={{ left: `calc((100% - (${right})) / 2)` }}
       >
          <ToggleGroup
             type="single"
