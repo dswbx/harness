@@ -19,13 +19,15 @@ import {
    useSyncExternalStore,
 } from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
-import { viewCenter } from "../board/camera";
+import { panToShow, viewCenter } from "../board/camera";
 import { depEdges, isDepLine } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
 import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
+import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
+import { liveBox } from "../doc/geometry";
 import { ArrowEdge } from "../elements/ArrowEdge";
 import { BraceNode } from "../elements/BraceNode";
 import { DepEdge } from "../elements/DepEdge";
@@ -77,6 +79,9 @@ const nodeTypes: NodeTypes = {
    placeholder: PlaceholderNode,
 };
 const edgeTypes: EdgeTypes = { arrow: ArrowEdge, dep: DepEdge };
+
+/** Screen px kept between a revealed element and the edge of the free board. */
+const REVEAL_PAD = 48;
 
 /**
  * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
@@ -155,6 +160,30 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    };
    const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
    const pickIcon = (name: string) => board.pickIcon(name, viewCenter(rf, wrap.current));
+   const addTask = (taskId: string) => board.addTaskCard(taskId, viewCenter(rf, wrap.current));
+   const newTask = (title: string) =>
+      void board.createTaskCard(title, viewCenter(rf, wrap.current));
+
+   // Cards placed off screen ("+N not on board", the task panel's Add to board, a task already on
+   // the board): the view pans to them, in the part of the board the Master Chat leaves free.
+   useLayoutEffect(() => {
+      board.revealer = (ids) => {
+         const r = wrap.current?.getBoundingClientRect();
+         if (!r) return;
+         const boxes = ids.flatMap((id) => {
+            const el = board.find(id);
+            return el ? [liveBox(el, board.sizes)] : [];
+         });
+         const room = { w: r.width, h: r.height };
+         const chat = chatLayoutStore(sessionId).get();
+         const free = freeArea(room, chat.minimized ? null : frameOf(chat, room));
+         const cam = panToShow(rf.getViewport(), boxes, free, REVEAL_PAD);
+         if (cam) void rf.setViewport(cam, { duration: 300 });
+      };
+      return () => {
+         board.revealer = null;
+      };
+   }, [board, rf, sessionId]);
 
    const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
       useBoardGestures(board, wrap, tool, space);
@@ -260,6 +289,8 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      canRedo={snap.canRedo}
                      onInsert={insert}
                      onPickIcon={pickIcon}
+                     onAddTask={addTask}
+                     onNewTask={newTask}
                   />
                   <StylePanel board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">

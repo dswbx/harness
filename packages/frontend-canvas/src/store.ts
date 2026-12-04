@@ -54,6 +54,9 @@ type CanvasApi = Pick<
    | "terminalResize"
    | "terminalAck"
    | "updateTask"
+   | "createTask"
+   | "listTasks"
+   | "taskStore"
 >;
 
 /**

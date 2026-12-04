@@ -18,17 +18,21 @@ import {
    Redo2,
    Shapes,
    Square,
+   SquareCheck,
    SquareDashedMousePointer,
    SquareTerminal,
    StickyNote,
    Type,
    Undo2,
 } from "lucide-react";
-import type { Board } from "../board/board";
+import { useMemo } from "react";
+import { type Board, useDoc } from "../board/board";
 import { PANEL } from "../board/chrome";
 import type { Insertable } from "../board/keys";
+import { useBoardTasks } from "../board/tasks";
 import { type Tool, useUi } from "../board/uiState";
 import { IconPicker } from "./IconPicker";
+import { TaskPicker } from "./TaskPicker";
 
 const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["select", "Select", "V", MousePointer2],
@@ -57,6 +61,8 @@ export function Toolbar({
    canRedo,
    onInsert,
    onPickIcon,
+   onAddTask,
+   onNewTask,
 }: {
    board: Board;
    canUndo: boolean;
@@ -65,9 +71,14 @@ export function Toolbar({
    onInsert: (what: Insertable) => void;
    /** Puts the picked icon in the middle of the view. */
    onPickIcon: (name: string) => void;
+   /** Puts a card for an existing task in the middle of the view (or selects its card). */
+   onAddTask: (taskId: string) => void;
+   /** Makes a task and puts its card in the middle of the view. */
+   onNewTask: (title: string) => void;
 }) {
    const tool = useUi(board.ui, (s) => s.tool);
    const picker = useUi(board.ui, (s) => s.iconPicker);
+   const taskPicker = useUi(board.ui, (s) => s.taskPicker);
    return (
       <div
          data-cv-toolbar
@@ -125,6 +136,24 @@ export function Toolbar({
                <IconPicker onPick={onPickIcon} />
             </PopoverContent>
          </Popover>
+         <Popover open={taskPicker} onOpenChange={(open) => board.ui.set({ taskPicker: open })}>
+            <Tooltip content="Task" shortcut={["X"]} side="bottom">
+               <PopoverTrigger asChild>
+                  <Button
+                     variant="ghost"
+                     size="icon"
+                     aria-label="Task"
+                     data-active={taskPicker}
+                     className="size-8 rounded-lg text-muted-foreground data-[active=true]:bg-[var(--cv-sel)] data-[active=true]:text-white [&_svg]:size-[18px]"
+                  >
+                     <SquareCheck />
+                  </Button>
+               </PopoverTrigger>
+            </Tooltip>
+            <PopoverContent side="bottom" align="center" className="w-auto p-0">
+               {taskPicker && <Picker board={board} onAdd={onAddTask} onCreate={onNewTask} />}
+            </PopoverContent>
+         </Popover>
          <span className="mx-1 h-6 w-px bg-border" />
          <Tooltip content="Undo" shortcut={["⌘", "Z"]} side="bottom">
             <Button
@@ -151,5 +180,31 @@ export function Toolbar({
             </Button>
          </Tooltip>
       </div>
+   );
+}
+
+/** The task picker with the live task list and the tasks that have a card on this board. */
+function Picker({
+   board,
+   onAdd,
+   onCreate,
+}: {
+   board: Board;
+   onAdd: (taskId: string) => void;
+   onCreate: (title: string) => void;
+}) {
+   const tasks = useBoardTasks();
+   const doc = useDoc(board);
+   const onBoard = useMemo(
+      () => new Set(doc.elements.flatMap((e) => (e.type === "task" ? [e.taskId] : []))),
+      [doc],
+   );
+   return (
+      <TaskPicker
+         tasks={tasks.byId ? tasks.list : null}
+         onBoard={onBoard}
+         onAdd={onAdd}
+         onCreate={onCreate}
+      />
    );
 }

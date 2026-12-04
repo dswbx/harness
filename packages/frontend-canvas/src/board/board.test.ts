@@ -47,6 +47,62 @@ describe("Board", () => {
       expect(els().map((e) => e.id)).toEqual([card.id]);
    });
 
+   it("cards placed next to a card are revealed: the view pans to them when off screen", () => {
+      const revealed: string[][] = [];
+      board.revealer = (ids) => revealed.push([...ids]);
+      const card = makeTaskCard("t1", 400, 0);
+      add(card);
+      board.placeTaskCards(card.id, ["t2"]);
+      const added = els().find((e) => e.type === "task" && e.taskId === "t2");
+      expect(revealed).toEqual([[added?.id]]);
+      // The panel's Add to board of a task with a card shows that card.
+      board.openTask("t1");
+      board.placeTask("t2");
+      expect(revealed).toEqual([[added?.id], [added?.id]]);
+   });
+
+   it("Task tool, add existing: a card centered on the point, selected, one undo step; a task on the board selects its card", () => {
+      const revealed: string[][] = [];
+      board.revealer = (ids) => revealed.push([...ids]);
+      board.ui.set({ taskPicker: true, tool: "rect" });
+      const id = board.addTaskCard("t4", { x: 500, y: 300 });
+      const card = els().find((e) => e.id === id);
+      expect(card).toMatchObject({ type: "task", taskId: "t4", x: 360, y: 234, w: 280, h: 132 });
+      expect(board.ui.get()).toMatchObject({ selection: [id], taskPicker: false, tool: "select" });
+      expect(revealed).toEqual([]);
+      // Already on the board: no second card, its card is selected and shown.
+      board.select([]);
+      expect(board.addTaskCard("t4", { x: 0, y: 0 })).toBe(id);
+      expect(els()).toHaveLength(1);
+      expect(board.ui.get().selection).toEqual([id]);
+      expect(revealed).toEqual([[id]]);
+      // Another task at the same point goes a step down right.
+      const nextId = board.addTaskCard("t5", { x: 500, y: 300 });
+      const next = els().find((e) => e.id === nextId);
+      expect(next).toMatchObject({ x: 384, y: 258 });
+      board.undo();
+      board.undo();
+      expect(els()).toHaveLength(0);
+   });
+
+   it("Task tool, new task: makes the task (this Session is its origin), then its card", async () => {
+      vi.useRealTimers();
+      const off = store.api.taskStore.subscribe(() => {});
+      const id = await board.createTaskCard("Pack the stove", { x: 0, y: 0 });
+      const card = els().find((e) => e.id === id);
+      expect(card?.type === "task" && card.taskId).toMatch(/^t\d+$/);
+      const taskId = card?.type === "task" ? card.taskId : "";
+      const task = (await store.api.listTasks()).find((t) => t.id === taskId);
+      expect(task).toMatchObject({
+         title: "Pack the stove",
+         origin_session_id: store.api.sessionId,
+      });
+      // The card waited for the task list: it does not show as deleted.
+      expect(store.api.taskStore.peek()?.some((t) => t.id === taskId)).toBe(true);
+      expect(board.ui.get().selection).toEqual([id]);
+      off();
+   });
+
    it("task panel: a task card opens it, a pin chat replaces it and it replaces a pin chat", () => {
       const card = makeTaskCard("t1", 0, 0);
       const rect = makeShape("rect", box, DEFAULT_STYLE);

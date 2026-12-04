@@ -22,7 +22,14 @@ import {
 } from "../doc/groups";
 import { LINK_CARD, linkSize, makeLink, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
-import { ICON_SIZE, makeIcon, makeNote, makeTerminal } from "../doc/make";
+import {
+   ICON_SIZE,
+   makeIcon,
+   makeNote,
+   makeTaskCard,
+   makeTerminal,
+   TASK_CARD_SIZE,
+} from "../doc/make";
 import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
 import {
    type CanvasDoc,
@@ -61,6 +68,8 @@ const MEASURE_MS = 400;
 const FLASH_MS = 3000;
 /** How long a notice stays. */
 const NOTICE_MS = 5000;
+/** How long a new task's card waits for the task to show in the task list (else it shows as deleted). */
+const NEW_TASK_MS = 3000;
 
 type Point = { x: number; y: number };
 
@@ -94,6 +103,12 @@ export class Board {
 
    /** The live task list (ADR 0040), kept current by the View: dependency changes read it. */
    tasks: Pick<BoardTasks, "list" | "byId"> = { list: [], byId: null };
+
+   /**
+    * Pans the view so elements `ids` are on screen when they are not (set by the View; none off
+    * screen). See `reveal`.
+    */
+   revealer: ((ids: readonly string[]) => void) | null = null;
 
    constructor(readonly store: CanvasStore) {}
 
@@ -355,7 +370,7 @@ export class Board {
       const side = this.ui.get().side;
       const els = this.doc().elements;
       const had = els.find((e) => e.type === "task" && e.taskId === taskId);
-      if (had) return this.select([had.id]);
+      if (had) return this.showCard(had.id);
       const from =
          side?.kind === "task" && els.find((e) => e.type === "task" && e.taskId === side.id);
       if (from) this.placeTaskCards(from.id, [taskId]);
@@ -577,7 +592,84 @@ export class Board {
       if (!this.apply(ops, { undoKey: newGestureKey("tasks") })) return;
       this.ui.set({ tool: "select" });
       this.select(cards.map((e) => e.id));
+      // Far left of the card they may be off screen.
+      this.reveal(cards.map((e) => e.id));
    };
+
+   // The Task tool (ADR 0040)
+
+   /** Selects element `id` alone and brings it on screen. */
+   private showCard(id: string) {
+      this.stopEditing();
+      this.select([id]);
+      this.reveal([id]);
+   }
+
+   /**
+    * A card for task `taskId` centered on `at` (canvas px, the middle of the view), selected: one
+    * undo step. A task that has a card already gets that card selected and shown (one card per task).
+    * Closes the task picker. Returns the card's id.
+    */
+   addTaskCard = (taskId: string, at: Point): string | null => {
+      this.ui.set({ taskPicker: false, tool: "select" });
+      const had = this.doc().elements.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) {
+         this.showCard(had.id);
+         return had.id;
+      }
+      const [w, h] = TASK_CARD_SIZE;
+      // A card added before at the same spot (the view did not move): this one goes a step down right.
+      let x = Math.round(at.x - w / 2);
+      let y = Math.round(at.y - h / 2);
+      const taken = (px: number, py: number) =>
+         this.doc().elements.some((e) => e.type === "task" && e.x === px && e.y === py);
+      for (let i = 0; i < 20 && taken(x, y); i++) {
+         x += PASTE_STEP;
+         y += PASTE_STEP;
+      }
+      const el = makeTaskCard(taskId, x, y);
+      if (!this.apply([{ op: "create", element: el }])) return null;
+      this.stopEditing();
+      this.select([el.id]);
+      return el.id;
+   };
+
+   /**
+    * A new task `title` (this Session is its origin), then its card centered on `at` (`addTaskCard`).
+    * The card waits until the task list has the task, so it does not show as deleted first.
+    */
+   createTaskCard = async (title: string, at: Point): Promise<string | null> => {
+      this.ui.set({ taskPicker: false, tool: "select" });
+      let id: string;
+      try {
+         id = (await this.store.api.createTask({ title })).id;
+      } catch (e) {
+         this.notify(`The task could not be made: ${errText(e)}`);
+         return null;
+      }
+      await this.inTaskList(id);
+      return this.addTaskCard(id, at);
+   };
+
+   /** Resolves once the window's task list has task `id`, or after `NEW_TASK_MS`. */
+   private inTaskList(id: string): Promise<void> {
+      const list = this.store.api.taskStore;
+      const has = () => !!list.peek()?.some((t) => t.id === id);
+      if (has()) return Promise.resolve();
+      return new Promise((resolve) => {
+         let off: (() => void) | undefined;
+         let timer: ReturnType<typeof setTimeout> | undefined;
+         const done = () => {
+            clearTimeout(timer);
+            off?.();
+            resolve();
+         };
+         timer = setTimeout(done, NEW_TASK_MS);
+         off = list.subscribe(() => {
+            if (has()) done();
+         });
+      });
+   }
 
    // Dependencies between task cards (ADR 0040): changed in the task store, drawn from its deps.
 
@@ -755,6 +847,11 @@ export class Board {
       if (Math.abs(el.h - next) < 1) return;
       this.apply([{ op: "update", id, patch: { h: next } }], { undoable: false });
    }
+
+   /** Brings elements `ids` on screen: the view pans to them when they are off screen. */
+   reveal = (ids: readonly string[]) => {
+      if (ids.length) this.revealer?.(ids);
+   };
 
    /** Shows a short message over the board for a few seconds. */
    notify(text: string) {

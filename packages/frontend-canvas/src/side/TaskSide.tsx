@@ -36,6 +36,15 @@ export function TaskSide({ api, host }: { api: SessionApi; host: TaskHost }) {
          aria-label="Task"
          data-side-card
          className="pointer-events-auto absolute top-3 right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-[3.75rem] z-30 flex w-[440px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-overlay"
+         onKeyDown={(e) => {
+            // Menus, popovers and editors in the panel take their own Escape first (and mark it handled).
+            if (e.key !== "Escape" || e.defaultPrevented) return;
+            e.preventDefault();
+            e.stopPropagation();
+            board.closeSide();
+            // Keys go to the board again.
+            (document.activeElement as HTMLElement | null)?.blur();
+         }}
       >
          {host.TaskDetail ? (
             <Lent api={api} id={id} host={host} TaskDetail={host.TaskDetail} />

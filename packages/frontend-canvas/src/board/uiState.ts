@@ -47,6 +47,8 @@ export type UiState = {
    style: StyleDefaults;
    /** The icon picker in the toolbar is open. */
    iconPicker: boolean;
+   /** The task picker in the toolbar is open (the Task tool, ADR 0040). */
+   taskPicker: boolean;
    /** Space is held: drag pans. */
    space: boolean;
    /** Shift is held: gestures constrain (square, 15° steps, one axis, aspect ratio). */
@@ -89,6 +91,7 @@ export class UiStore {
       depLine: null,
       style: DEFAULT_STYLE,
       iconPicker: false,
+      taskPicker: false,
       space: false,
       shift: false,
       measureTick: 0,

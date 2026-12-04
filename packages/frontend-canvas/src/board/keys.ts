@@ -26,6 +26,7 @@ export type Shortcut =
    | { kind: "tool"; tool: Tool }
    | { kind: "insert"; what: Insertable }
    | { kind: "iconPicker" }
+   | { kind: "taskPicker" }
    | {
         kind:
            | "delete"
@@ -104,6 +105,8 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
    if (e.key === "[") return { kind: "back" };
    // I opens the icon picker; picking an icon puts it in the middle of the view.
    if (k === "i") return { kind: "iconPicker" };
+   // X (a checked box) opens the task picker: a new or existing task in the middle of the view.
+   if (k === "x") return { kind: "taskPicker" };
    const tool = TOOL_KEYS[k];
    if (tool) return { kind: "tool", tool };
    const what = INSERT_KEYS[k];

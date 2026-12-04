@@ -57,6 +57,9 @@ export function useBoardKeys(
             case "iconPicker":
                prevent();
                return board.ui.set({ iconPicker: true });
+            case "taskPicker":
+               prevent();
+               return board.ui.set({ taskPicker: true });
             case "insert":
                prevent();
                return insert(sc.what);

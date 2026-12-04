@@ -123,6 +123,28 @@ describe("TaskSide", () => {
       expect(screen.queryByRole("region", { name: "Task" })).toBeNull();
    });
 
+   it("Escape inside the panel closes it, unless a menu or field in it took the Escape", () => {
+      const TaskDetail = () => (
+         <div>
+            <input aria-label="Field" />
+            <input
+               aria-label="Own Escape"
+               onKeyDown={(e) => {
+                  if (e.key === "Escape") e.preventDefault();
+               }}
+            />
+         </div>
+      );
+      board.openTask("t1");
+      show({ TaskDetail });
+      fireEvent.keyDown(screen.getByLabelText("Own Escape"), { key: "Escape" });
+      expect(board.ui.get().side).toEqual({ kind: "task", id: "t1" });
+      fireEvent.keyDown(screen.getByLabelText("Field"), { key: "a" });
+      expect(board.ui.get().side).toEqual({ kind: "task", id: "t1" });
+      fireEvent.keyDown(screen.getByLabelText("Field"), { key: "Escape" });
+      expect(board.ui.get().side).toBeNull();
+   });
+
    it("stays open while the task list loads", () => {
       board.openTask("t1");
       show({}, null);
