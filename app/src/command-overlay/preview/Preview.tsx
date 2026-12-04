@@ -1,3 +1,4 @@
+import { panelPreview } from "../../platform/frontends";
 import { MeaningBadge, type RowContext } from "../HitRow";
 import type { OverlayHit, OverlayItem } from "../types";
 import { MessagePreview } from "./MessagePreview";
@@ -41,6 +42,7 @@ function HitPreview({ hit, ctx }: { hit: OverlayHit; ctx: RowContext }) {
                client={ctx.client}
                query={ctx.query}
                sessionTitle={s?.title ?? null}
+               Rendered={panelPreview(s?.frontend_id)}
             />
          ) : (
             <TextPreview hit={hit} label="Panel" />

@@ -12,6 +12,7 @@ import { ArtifactRequest } from "./features/artifacts/ArtifactRequest";
 import { RenderUiGallery } from "./features/artifacts/Gallery";
 import { SharedArtifactView } from "./features/artifacts/SharedArtifactView";
 import { FolderDiff } from "./features/changes/DiffWindow";
+import { PanelPreview } from "./features/renderUi/PanelPreview";
 import { TasksView } from "./features/tasks/TasksView";
 import { PANELS } from "./shell/panels";
 import { View } from "./shell/Root";
@@ -25,6 +26,7 @@ export const frontend: Frontend = {
    TasksView,
    Gallery: RenderUiGallery,
    MarkdownEditor,
+   PanelPreview,
    panels: PANELS.map((p) => ({ id: p.id, title: p.label })),
    toggles: [
       {

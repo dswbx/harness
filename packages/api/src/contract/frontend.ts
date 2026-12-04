@@ -140,6 +140,12 @@ export type MarkdownEditorProps = {
 };
 
 /**
+ * A file-backed panel (ADR 0023) for a host preview (the ⌘K Command Overlay): `path` is the file's name in the
+ * Session's `panels/` folder, as `SessionApi.panelSourceRead` takes it.
+ */
+export type PanelPreviewProps = { api: SessionApi; path: string };
+
+/**
  * Where the host asks a View to go (the ⌘K Command Overlay, ADR 0037). The View acts each time `nonce`
  * changes. `seq`: scroll to the row that holds this Event of `threadId` (null or absent: the Main Thread)
  * and outline it; a Side Thread opens first. `panel`: open that panel id. `path`: a panel file under
@@ -233,6 +239,12 @@ export interface Frontend {
    Gallery?: ComponentType;
    /** Its static panels (the Command Overlay's `#` list): stable ids and the names the user sees. Absent: none. */
    panels?: readonly { id: string; title: string }[];
+   /**
+    * Renders a file-backed panel as the Session shows it, for the host's previews. Read-only: it changes no Session
+    * State, sends no message and writes no file. It takes the width of its box and grows in height (an HTML panel
+    * gets a fixed height and scrolls itself); no header. Absent: the host shows the file's text only.
+    */
+   PanelPreview?: ComponentType<PanelPreviewProps>;
    /** Its Markdown editor (the prompt box's, Enter makes a new line), for the host's own text fields. Absent: a plain text area. */
    MarkdownEditor?: ComponentType<MarkdownEditorProps>;
 }

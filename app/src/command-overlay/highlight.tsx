@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 export type Range = readonly [number, number];
 export type Segment = { text: string; mark: boolean };
 
@@ -103,12 +103,16 @@ const QUERY_HIGHLIGHT = "overlay-query";
 /**
  * Marks each query word in the text under `box` with a CSS highlight, so rendered Markdown keeps its DOM. Words are
  * found per text node: a word split by markup (`por**t**`) is not marked. Runs again when `deps` change.
+ * `onFirst` gets the first marked word each time.
  */
 export function useQueryHighlight(
    box: React.RefObject<HTMLElement | null>,
    query: string,
    deps: unknown,
+   onFirst?: (first: globalThis.Range) => void,
 ) {
+   const first = useRef(onFirst);
+   first.current = onFirst;
    // biome-ignore lint/correctness/useExhaustiveDependencies: `deps` stands for the rendered content.
    useEffect(() => {
       const root = box.current;
@@ -130,6 +134,7 @@ export function useQueryHighlight(
          }
       }
       if (found.length === 0) return;
+      first.current?.(found[0]!);
       CSS.highlights.set(QUERY_HIGHLIGHT, new Highlight(...found));
       return () => void CSS.highlights.delete(QUERY_HIGHLIGHT);
    }, [box, query, deps]);

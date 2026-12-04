@@ -18,6 +18,10 @@ export const gallery = () => all().find((fe) => fe.Gallery)?.Gallery;
 /** A Frontend's Markdown editor (the prompt box's), if any Frontend lends one. */
 export const markdownEditor = () => all().find((fe) => fe.MarkdownEditor)?.MarkdownEditor;
 
+/** The inert panel preview of a Session's own Frontend (the Command Overlay), if it has one. */
+export const panelPreview = (frontendId: string | undefined) =>
+   frontendId ? registry[frontendId]?.PanelPreview : undefined;
+
 /** The preference switches the Frontends offer for an Appearance `group`. */
 export const frontendToggles = (group: FrontendToggle["group"]): FrontendToggle[] =>
    all().flatMap((fe) => fe.toggles?.filter((t) => t.group === group) ?? []);

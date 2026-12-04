@@ -51,6 +51,8 @@ Each row carries `session_id`, `thread_id` (main or Side Thread), `seq` (for log
 
 **Preview needs no new Command.** A message preview reads a log page around `seq` (`read_log_page`, ADR 0029). A Panel preview reads the panel file. A Terminal preview uses the replay buffer.
 
+- A Panel preview has a switch "Rendered | Source" (Rendered first; the last pick stays while the app runs). Rendered is the Session's Frontend `PanelPreview` (optional in the `Frontend` contract): the panel as the Session shows it, with the query words marked in its text. It is read-only: its env reads the file, images and the Session State, and its patches and messages go nowhere (a press changes only the preview). A Frontend without it gets Source only: the raw lines, the matching ones outlined.
+
 **Overlay** (Frontend, `app/`). ⌘K opens it in the main window, on top of any Frontend. It uses the `Command` primitive (`cmdk`) from `@harness/ui`.
 
 - No query: Sessions that need the user first (permission or question), then running, then recent. Then this Session's Panels and recent Commands.
