@@ -229,7 +229,7 @@ const BOARD = {
          anchor: { x: 690, y: 510 },
          title: "Does the list have a stove?",
       },
-      // Task cards (ADR 0040). The Trip board's own tasks: t22 -> t23 -> t25 (follow-up) and
+      // Task cards (ADR 0041). The Trip board's own tasks: t22 -> t23 -> t25 (follow-up) and
       // t22 -> t24 (t24 also follows t23).
       taskCard("tc7", "t22", 80, 900),
       taskCard("tc8", "t23", 420, 900),

@@ -3,7 +3,7 @@ import { bindable, liveBox, type Sizes } from "../doc/geometry";
 import { makeTaskCard, TASK_CARD_SIZE } from "../doc/make";
 import type { CanvasDoc, TaskElement } from "../doc/schema";
 
-// Dependency Lines (ADR 0040): drawn from the tasks' `deps`, not saved in the board. One line A -> B
+// Dependency Lines (ADR 0041): drawn from the tasks' `deps`, not saved in the board. One line A -> B
 // for each `{ id: A }` in `B.deps` when both tasks have a card: B waits on A. A task with two cards
 // (an old file, an Agent edit) gets its lines at its first card.
 

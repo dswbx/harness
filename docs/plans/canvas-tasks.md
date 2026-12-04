@@ -1,13 +1,13 @@
 # Tasks on the canvas plan
 
-Status: accepted (2026-12-04), option B: dependency lines are made from `task.deps`, not saved in the board. Unresolved questions at the end use the suggested answers until decided. ADR 0040 (Tasks on the canvas) and the glossary entries must exist before step 2 merges.
+Status: accepted (2026-12-04), option B: dependency lines are made from `task.deps`, not saved in the board. Unresolved questions at the end use the suggested answers until decided. ADR 0041 (Tasks on the canvas) and the glossary entries must exist before step 2 merges.
 
 **Directories:**
 - `packages/frontend-canvas`: `doc/` (schema, parse, undo, fixture), `board/` (flow, new `deps.ts`), `elements/` (new `TaskNode.tsx`, `DepEdge.tsx`), `view/` (BoardView, Toolbar, new `TaskPicker.tsx`, gestures, keys), `side/` (new `TaskSide.tsx`), `agent/` (edit, get, StaticBoard), `tools.ts`, `instructions.md`, `manifest.json` (generated).
 - `packages/api`: `contract/frontend.ts` (one new View prop and one Frontend slot), mock data.
 - `packages/frontend-chat`: `index.ts` only (lends `TaskDetail`).
 - `app/src/platform`: `frontends.ts`, `ViewHost.tsx` (pass the lent `TaskDetail` to the View).
-- `docs/`: ADR 0040, GLOSSARY, this plan.
+- `docs/`: ADR 0041, GLOSSARY, this plan.
 
 Design: canvas https://claude.ai/artifact/VmDEo27prCvmLdHfdwSBLj. Its artboards:
 - Board: task cards, solid "blocks" lines, dashed "follow-up" lines, a plain arrow, "+1 not on board", a deleted task.
@@ -64,7 +64,7 @@ Each step is one PR with its tests. Run `bun run check` and the package tests be
 - `board/flow.ts`: add the dep edges to the React Flow edges. Ids are `dep:<A>><B>`, so they never clash with element ids.
 - `elements/DepEdge.tsx`: bound ends at the card edges, auto route, an arrow head, dashed for `follow_up`. Drawn under the cards.
 - `TaskNode`: "+N not on board" button when a task has deps whose tasks have no card. A click adds those cards to the left of the card (one undo step).
-- ADR 0040 and GLOSSARY ("Task Card", "Dependency Line") in this PR.
+- ADR 0041 and GLOSSARY ("Task Card", "Dependency Line") in this PR.
 
 ### 3. Draw and edit dependencies
 

@@ -7,7 +7,7 @@ import { TaskDetail } from "./TaskDetail";
 
 /**
  * `TaskDetail` as chat lends it to the host (`Frontend.TaskDetail`), e.g. for the canvas's task panel
- * (ADR 0040): the task list, the host links and the Session titles come from its props.
+ * (ADR 0041): the task list, the host links and the Session titles come from its props.
  */
 export function LentTaskDetail({
    api,

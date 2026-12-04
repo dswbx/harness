@@ -39,6 +39,7 @@ type CanvasApi = Pick<
    | "frontendReadImage"
    | "frontendAddFiles"
    | "frontendAddSourceFiles"
+   | "frontendCopyFiles"
    | "frontendOpenFile"
    | "frontendLinkPreview"
    | "panelSourceRead"
@@ -335,7 +336,7 @@ export class CanvasStore {
    }
 
    /**
-    * Changes tasks' deps from the board (ADR 0040) as an undo step: each change sets dependency
+    * Changes tasks' deps from the board (ADR 0041) as an undo step: each change sets dependency
     * `dep` of task `taskId` to `kind` (null: removes it). The step is recorded at once, so an undo
     * right after undoes it; with `undoKey` it joins that step (cards placed in the same gesture).
     * Each task's write reads its current deps first (see `writeDeps`). A refusal (a loop made
@@ -456,6 +457,16 @@ export class CanvasStore {
     */
    addSources(sources: string[]): Promise<AddedFile[]> {
       return this.api.frontendAddSourceFiles(FILES_DIR, sources);
+   }
+
+   /** Copies files the Session `from` added (`paths` relative to its `frontend/`) into this one. */
+   copyFilesFrom(from: string, paths: string[]): Promise<AddedFile[]> {
+      return this.api.frontendCopyFiles(FILES_DIR, from, paths);
+   }
+
+   /** The Session this board belongs to. */
+   get sessionId(): string {
+      return this.api.sessionId;
    }
 
    readonly subscribeState = (l: () => void) => {

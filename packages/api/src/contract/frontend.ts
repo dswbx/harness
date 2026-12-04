@@ -150,7 +150,7 @@ export type ViewSessions = readonly {
 
 /**
  * One task in full, a part a Frontend lends the host, which gives it to every View (`TaskDetail`), e.g.
- * the canvas's task panel (ADR 0040). It reads and changes the task through `api` (new subtasks get this
+ * the canvas's task panel (ADR 0041). It reads and changes the task through `api` (new subtasks get this
  * Session as origin). The rest is what the View got from the host, passed on as it came.
  */
 export type TaskDetailProps = {

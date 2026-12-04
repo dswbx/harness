@@ -279,7 +279,7 @@ describe("CanvasStore", () => {
    });
 });
 
-describe("CanvasStore task effects (dependency changes, ADR 0040)", () => {
+describe("CanvasStore task effects (dependency changes, ADR 0041)", () => {
    const d1: TaskDep[] = [{ id: "t1", kind: "blocks" }];
    /** Make t3 wait on t1 (blocks). */
    const addT1 = { taskId: "t3", dep: "t1", kind: "blocks" as const };

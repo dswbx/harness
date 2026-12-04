@@ -130,7 +130,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
-   // Dependency Lines between task cards, from the live task list (ADR 0040).
+   // Dependency Lines between task cards, from the live task list (ADR 0041).
    const boardTasks = useBoardTasks();
    const tasks = boardTasks.byId;
    // Dependency gestures and the line toolbar read the list from the board.

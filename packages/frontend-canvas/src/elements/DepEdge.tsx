@@ -20,7 +20,7 @@ const HIT_WIDTH = 14;
 const LINE = { bend: 0, heads: "end" } as const;
 
 /**
- * A Dependency Line (ADR 0040) from card `source` (the task waited on) to card `target` (the task
+ * A Dependency Line (ADR 0041) from card `source` (the task waited on) to card `target` (the task
  * that waits): a straight arrow between the card edges, solid for `blocks`, dashed for
  * `follow_up`. Drawn from the tasks' deps, not a document element. Its color is the Graph view's:
  * the status color of the task waited on (`lineTone`), muted at rest, full and thicker when lit

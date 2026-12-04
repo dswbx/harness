@@ -68,7 +68,7 @@ const TYPE_FIELDS: Record<string, string[]> = {
    icon: ["label", "name", "labelAt"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
    image: [],
-   // Shows a live Task (ADR 0040): only its box changes; the Task changes with task_update.
+   // Shows a live Task (ADR 0041): only its box changes; the Task changes with task_update.
    task: [],
 };
 /** Fields that are a file's text, not the element's: written to the file. */
@@ -212,7 +212,7 @@ export function planEdit(
                   fail(
                      `no Task ${op.taskId}: make it first with task_add, or find it with task_list`,
                   );
-               // One card per task (ADR 0040): the card it has is the answer.
+               // One card per task (ADR 0041): the card it has is the answer.
                const had = cur.elements.find((e) => e.type === "task" && e.taskId === op.taskId);
                if (had) {
                   if (op.ref !== undefined) refs.set(op.ref, had.id);

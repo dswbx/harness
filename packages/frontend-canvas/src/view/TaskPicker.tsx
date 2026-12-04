@@ -23,7 +23,7 @@ export function pickerOrder(tasks: readonly TaskSummary[]): TaskSummary[] {
 const LABEL = "text-[11px] font-semibold tracking-wider text-muted-foreground uppercase";
 
 /**
- * The Task tool's popover (ADR 0040): "New task" makes a task with this title (Enter or Create),
+ * The Task tool's popover (ADR 0041): "New task" makes a task with this title (Enter or Create),
  * "Add existing" searches the task list by title or id (`t12`). A task that has a card on the board
  * is marked "on board"; picking it selects that card. The caller puts the card in the middle of the view.
  */

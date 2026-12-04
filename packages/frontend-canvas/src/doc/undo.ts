@@ -6,7 +6,7 @@ import type { CanvasDoc } from "./schema";
 const LIMIT = 200;
 
 /**
- * A change of one dependency made from the board (ADR 0040): task `taskId` (B) waits on `dep` (A)
+ * A change of one dependency made from the board (ADR 0041): task `taskId` (B) waits on `dep` (A)
  * with kind `before`, then `after`; null is no such dependency (an add has `before` null, a remove
  * `after` null). Undo sets `before` again and redo `after`, each on the task's deps as they are
  * then: changes made since to other deps stay. The store sets `before` when its write reads the
@@ -73,7 +73,7 @@ export function changedDeps(
  * or per Agent Turn: `record` with the same `key` as the last step merges into it (a drag records a
  * move per frame under one key). Undo and redo apply leniently: an op whose element is gone (changed
  * outside, then reloaded) is skipped. A step can also hold task effects (dependency changes, ADR
- * 0040): the store runs them after the doc ops.
+ * 0041): the store runs them after the doc ops.
  */
 export class UndoHistory {
    private past: Step[] = [];

@@ -8,7 +8,7 @@ import {
 } from "@harness/api";
 import { createContext, useContext, useMemo } from "react";
 
-// The live task list for the board's task cards (ADR 0040): one `useTasks` per board, given to the
+// The live task list for the board's task cards (ADR 0041): one `useTasks` per board, given to the
 // nodes and the dependency lines through a context. Task cards keep only the task id: the rest
 // (title, status, deps) comes from here.
 

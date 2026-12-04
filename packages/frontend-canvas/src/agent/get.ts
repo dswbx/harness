@@ -45,7 +45,7 @@ function contentOf(text: string | undefined): Record<string, unknown> {
 }
 
 /**
- * What a task card shows of its Task (ADR 0040): `title`, `status` and `waitsOn` (the open Tasks it
+ * What a task card shows of its Task (ADR 0041): `title`, `status` and `waitsOn` (the open Tasks it
  * waits on, `blocks` only), `external: true` when the Task is not part of this Session; `deleted` when the Task is gone. Nothing without the task list.
  */
 function taskFields(
@@ -169,7 +169,7 @@ export function canvasGet(
       result.cut = `Showing ${out.length} of ${els.length} elements: the answer is too long. Ask with ids, area or query for the others.`;
    if (missing.length) result.missing = missing;
    result.elements = out;
-   // Dependency Lines between the returned cards: `to` waits on `from` (ADR 0040).
+   // Dependency Lines between the returned cards: `to` waits on `from` (ADR 0041).
    if (byId) {
       const shown = new Set(out.map((e) => (e as { id: string }).id));
       const deps = depEdges(doc, byId)

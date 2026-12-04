@@ -64,7 +64,7 @@ const makesTask = (o: unknown) => {
 };
 
 /**
- * The task list for task cards (ADR 0040), read once per request when the board has a task card;
+ * The task list for task cards (ADR 0041), read once per request when the board has a task card;
  * null when there is none or the list cannot be read (cards then show their `taskId` only).
  */
 async function taskList(store: CanvasStore, doc: CanvasDoc): Promise<TaskSummary[] | null> {

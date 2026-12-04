@@ -6,9 +6,16 @@ import { baseName } from "@harness/api";
 export type SortBy = "recent" | "created";
 export type Display = "condensed" | "detail";
 export type GroupBy = "none" | "folder" | "date";
-export type ViewOptions = { sort: SortBy; display: Display; group: GroupBy };
+/** Days without activity after which an idle, seen Session hides behind its group's "N hidden" toggle. */
+export type HideAfter = "never" | "7" | "14" | "30" | "90";
+export type ViewOptions = { sort: SortBy; display: Display; group: GroupBy; hideAfter: HideAfter };
 
-export const DEFAULT_VIEW: ViewOptions = { sort: "recent", display: "detail", group: "folder" };
+export const DEFAULT_VIEW: ViewOptions = {
+   sort: "recent",
+   display: "detail",
+   group: "folder",
+   hideAfter: "14",
+};
 
 /** How many view options differ from the defaults (highlights the options button). */
 export const viewChanges = (v: ViewOptions) =>
@@ -108,7 +115,12 @@ export type Group = {
    folder?: boolean;
    quick?: boolean;
    sessions: SessionSummary[];
+   /** Inactive Sessions behind the group's "N hidden" toggle (see `splitHidden`). */
+   hidden?: SessionSummary[];
 };
+
+/** All of a group's Sessions, hidden ones included (the header's count). */
+export const groupSize = (g: Group) => g.sessions.length + (g.hidden?.length ?? 0);
 
 const DAY = 86_400_000;
 const DATE_GROUPS: [id: string, label: string, maxAge: number][] = [
@@ -163,6 +175,38 @@ export function groupSessions(
       groups = [{ id: "all", label: "", sessions: sorted }];
    }
    return groups.map((g) => ({ ...g, sessions: attentionFirst(g.sessions, children) }));
+}
+
+/**
+ * Hides when idle, seen (also its Sub Sessions) and without activity for `hideAfter` days. `keep`
+ * (the selected Session) never hides. Hiding is view only: nothing is archived.
+ */
+export function isInactive(
+   s: SessionSummary,
+   hideAfter: HideAfter,
+   now: number,
+   children?: Children,
+   keep?: string | null,
+): boolean {
+   if (hideAfter === "never" || s.id === keep) return false;
+   if (bubbledStatus(s, children) !== "idle" || bubbledUnseen(s, children)) return false;
+   if (children?.get(s.id)?.some((c) => c.id === keep)) return false;
+   return now - timeOf(s, "recent", children) > Number(hideAfter) * DAY;
+}
+
+/** Each group's inactive Sessions moved to its `hidden` list, order kept. */
+export function splitHidden(
+   groups: Group[],
+   hideAfter: HideAfter,
+   now: number,
+   children?: Children,
+   keep?: string | null,
+): Group[] {
+   if (hideAfter === "never") return groups;
+   return groups.map((g) => {
+      const out = (s: SessionSummary) => isInactive(s, hideAfter, now, children, keep);
+      return { ...g, sessions: g.sessions.filter((s) => !out(s)), hidden: g.sessions.filter(out) };
+   });
 }
 
 /**

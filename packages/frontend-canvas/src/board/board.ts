@@ -31,16 +31,25 @@ import {
 } from "../doc/make";
 import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
 import {
+   type ArrowEnd,
    type CanvasDoc,
    type CanvasElement,
+   centerOf,
    isArrow,
+   isBound,
    type LinkDisplay,
    type LinkElement,
    NO_TERMINAL,
    type PinAnchor,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
-import { fromClipboard, oneCardPerTask, toClipboard } from "./clipboard";
+import {
+   type ClipOrigin,
+   clipOrigin,
+   fromClipboard,
+   oneCardPerTask,
+   toClipboard,
+} from "./clipboard";
 import { depLineTasks, placeLeftOf } from "./deps";
 import type { BoardTasks } from "./tasks";
 import { type Tool, UiStore } from "./uiState";
@@ -100,7 +109,7 @@ export class Board {
    /** Link elements whose page is being read (`fetchPreview`). */
    private readonly fetching = new Set<string>();
 
-   /** The live task list (ADR 0040), kept current by the View: dependency changes read it. */
+   /** The live task list (ADR 0041), kept current by the View: dependency changes read it. */
    tasks: Pick<BoardTasks, "list" | "byId"> = { list: [], byId: null };
 
    /**
@@ -346,7 +355,7 @@ export class Board {
       if (this.ui.get().side) this.ui.set({ side: null });
    };
 
-   // The task panel (ADR 0040)
+   // The task panel (ADR 0041)
 
    /** Opens task `taskId` in the side area (in place of a side chat). */
    openTask = (taskId: string) => {
@@ -379,7 +388,7 @@ export class Board {
 
    /** The clipboard text of the selection (null: nothing selected). */
    copy = (): string | null => {
-      const text = toClipboard(this.doc(), this.selected());
+      const text = toClipboard(this.doc(), this.selected(), this.origin());
       if (text) this.clip = text;
       return text;
    };
@@ -412,9 +421,113 @@ export class Board {
       // A task already on the board: its card is selected, not copied.
       const { els, existing } = oneCardPerTask(this.doc(), pasted);
       this.pasted(key, step, els);
-      void this.placeCopies(els, existing);
+      const from = clipOrigin(text);
+      if (from && from.session !== this.store.sessionId)
+         // Elements left out (files not copied) are not part of the cascade's last paste.
+         void this.placeForeign(els, from, existing).then((placed) =>
+            this.pasted(key, step, placed),
+         );
+      else void this.placeCopies(els, existing);
       return true;
    };
+
+   /**
+    * This board's Session and the text of the selected notes and html, for the clipboard: a board of
+    * another Session cannot read this one's files. A note not read yet starts reading (a later copy
+    * has it); pasted elsewhere it is empty.
+    */
+   private origin(): ClipOrigin {
+      const texts: Record<string, string> = {};
+      for (const id of this.selected()) {
+         const e = this.find(id);
+         if (e?.type !== "note" && e?.type !== "html") continue;
+         const t = this.store.notes.text(e.path);
+         if (t === undefined) this.store.notes.get(e.path);
+         else texts[e.path] = t;
+      }
+      return { session: this.store.sessionId, texts };
+   }
+
+   /** Puts new elements on the board as one undo step and selects them, with `also` (cards already on the board). */
+   private placeNew(copies: CanvasElement[], also: readonly string[] = []) {
+      if (copies.length && !this.apply(copies.map((element) => ({ op: "create", element }))))
+         return;
+      this.ui.set({ tool: "select" });
+      this.select([...copies.map((e) => e.id), ...also]);
+   }
+
+   /**
+    * Elements copied on a board of another Session (ADR 0040): their files live there. A note or
+    * html gets a new file made from the text the clipboard carries; images, files and link preview
+    * images are copied over by the core. When those files cannot be copied (that Session or a file
+    * is gone), images and files are left out and links show their web image.
+    */
+   private async placeForeign(
+      els: CanvasElement[],
+      from: ClipOrigin,
+      also: readonly string[] = [],
+   ): Promise<CanvasElement[]> {
+      const paths = [
+         ...new Set(
+            els.flatMap((e) =>
+               e.type === "image" || e.type === "file"
+                  ? [e.path]
+                  : e.type === "link" && e.preview?.imagePath
+                    ? [e.preview.imagePath]
+                    : [],
+            ),
+         ),
+      ];
+      const moved = new Map<string, string>();
+      if (paths.length) {
+         try {
+            const added = await this.store.copyFilesFrom(from.session, paths);
+            paths.forEach((p, i) => added[i] && moved.set(p, added[i]!.path));
+         } catch (e) {
+            this.notify(`The files could not be copied: ${errText(e)}`);
+         }
+      }
+      let copies: CanvasElement[];
+      try {
+         copies = await Promise.all(
+            els.map(async (e): Promise<CanvasElement | null> => {
+               if (e.type === "note" || e.type === "html") {
+                  const kind = e.type === "html" ? "html" : "md";
+                  return {
+                     ...e,
+                     path: await this.store.notes.create(from.texts[e.path] ?? "", undefined, kind),
+                  };
+               }
+               if (e.type === "image" || e.type === "file") {
+                  const path = moved.get(e.path);
+                  return path ? { ...e, path } : null;
+               }
+               if (e.type === "link" && e.preview?.imagePath) {
+                  const { imagePath, ...rest } = e.preview;
+                  const path = moved.get(imagePath);
+                  return { ...e, preview: path ? { ...rest, imagePath: path } : rest };
+               }
+               return e;
+            }),
+         ).then((all) => all.filter((e): e is CanvasElement => e !== null));
+      } catch (e) {
+         this.notify(`The note could not be copied: ${errText(e)}`);
+         return [];
+      }
+      // An arrow bound to an element left out would point at nothing: its end stays where it was.
+      const kept = new Set(copies.map((e) => e.id));
+      const byId = new Map(els.map((e) => [e.id, e]));
+      const loose = (end: ArrowEnd): ArrowEnd => {
+         if (!isBound(end) || kept.has(end.element)) return end;
+         const gone = byId.get(end.element);
+         return gone ? centerOf(gone) : { x: 0, y: 0 };
+      };
+      const placed = copies.map((e) =>
+         isArrow(e) ? { ...e, from: loose(e.from), to: loose(e.to) } : e,
+      );
+      this.placeNew(placed, also);
+      return placed;
+   }
 
    /**
     * Puts copied elements on the board as one undo step and selects them, with `also` (cards already
@@ -422,12 +535,7 @@ export class Board {
     * note is edited alone (undo keeps the file).
     */
    private placeCopies(els: CanvasElement[], also: readonly string[] = []): Promise<void> {
-      const place = (copies: CanvasElement[]) => {
-         if (copies.length && !this.apply(copies.map((element) => ({ op: "create", element }))))
-            return;
-         this.ui.set({ tool: "select" });
-         this.select([...copies.map((e) => e.id), ...also]);
-      };
+      const place = (copies: CanvasElement[]) => this.placeNew(copies, also);
       if (!els.some((e) => e.type === "note" || e.type === "html")) {
          place(els);
          return Promise.resolve();
@@ -582,7 +690,7 @@ export class Board {
    };
 
    /**
-    * Cards for the tasks `taskIds`, placed left of the card `cardId` ("+N not on board", ADR 0040):
+    * Cards for the tasks `taskIds`, placed left of the card `cardId` ("+N not on board", ADR 0041):
     * one undo step; the new cards are selected.
     */
    placeTaskCards = (cardId: string, taskIds: readonly string[]) => {
@@ -595,7 +703,7 @@ export class Board {
       this.reveal(cards.map((e) => e.id));
    };
 
-   // The Task tool (ADR 0040)
+   // The Task tool (ADR 0041)
 
    /** Selects element `id` alone and brings it on screen. */
    private showCard(id: string) {
@@ -670,7 +778,7 @@ export class Board {
       });
    }
 
-   // Dependencies between task cards (ADR 0040): changed in the task store, drawn from its deps.
+   // Dependencies between task cards (ADR 0041): changed in the task store, drawn from its deps.
 
    /** The task of task card `id`, or null. */
    private taskOf(id: string): string | null {

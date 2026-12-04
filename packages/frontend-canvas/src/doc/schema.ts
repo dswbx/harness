@@ -175,7 +175,7 @@ const icon = s.object({
    labelAt,
 });
 /**
- * A Task (ADR 0028) on the board (ADR 0040). The board keeps only the box and the task's id: title,
+ * A Task (ADR 0028) on the board (ADR 0041). The board keeps only the box and the task's id: title,
  * status and the rest come from the live task list. A task that is gone shows as deleted.
  */
 const task = s.object({

@@ -12,7 +12,7 @@ import { WaitsOnChip } from "./WaitsOnChip";
 export type TaskCardTitle = { className: string; children: ReactNode };
 
 /**
- * A task card's look, shared by the Graph view and the canvas board (ADR 0040): the status icon, then the title
+ * A task card's look, shared by the Graph view and the canvas board (ADR 0041): the status icon, then the title
  * (one line, struck when not open), the excerpt when `detail`, and one meta line (waits on, priority, due, other
  * Session, Session title), or the status when there is no meta. `outside`: a task of another Session (dashed).
  * `session`: a Session title for the meta line. `icon` replaces the status icon (a status menu); `renderTitle`

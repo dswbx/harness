@@ -18,7 +18,7 @@ export type Editing = { id: string; key: string; created: boolean };
 
 /**
  * What the side area shows: a new side chat not started yet (its composer, at `anchor`), the chat of
- * a pin, or the task panel of task `id` (ADR 0040). One at a time.
+ * a pin, or the task panel of task `id` (ADR 0041). One at a time.
  */
 export type SideOpen =
    | { kind: "draft"; anchor: PinAnchor }
@@ -35,7 +35,7 @@ export type UiState = {
    /** The element shown as a drop target while an arrow end is dragged. */
    hoverTarget: string | null;
    /**
-    * The task card a dependency drag points at (ADR 0040): outlined blue, or red when the
+    * The task card a dependency drag points at (ADR 0041): outlined blue, or red when the
     * dependency would make a loop (`loop`; a drop there does nothing).
     */
    depTarget: { id: string; loop: boolean } | null;
@@ -47,7 +47,7 @@ export type UiState = {
    style: StyleDefaults;
    /** The icon picker in the toolbar is open. */
    iconPicker: boolean;
-   /** The task picker in the toolbar is open (the Task tool, ADR 0040). */
+   /** The task picker in the toolbar is open (the Task tool, ADR 0041). */
    taskPicker: boolean;
    /** Space is held: drag pans. */
    space: boolean;

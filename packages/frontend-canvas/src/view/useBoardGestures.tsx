@@ -61,7 +61,7 @@ export const depTargetAt = (board: Board, from: string, p: Pt) =>
    board.depTarget(from, hitTest(board.doc(), p, new Set([from]), board.sizes));
 
 /**
- * The drop of a dependency drag from card `from` at canvas point `p` (ADR 0040): on another task
+ * The drop of a dependency drag from card `from` at canvas point `p` (ADR 0041): on another task
  * card, its task waits on the task of `from` (`follow_up` with Alt held, else `blocks`; an existing
  * dependency changes its kind). On a loop target, the empty board or the card itself: nothing.
  */
@@ -74,7 +74,7 @@ export function dropDep(board: Board, from: string, p: Pt, alt: boolean): Promis
 /**
  * The end of an arrow or line drawn from `a` to `b` (canvas px). An arrow binds its ends to the
  * elements under them. An arrow from one task card to another makes a dependency instead (no arrow,
- * ADR 0040), unless Alt is held at release.
+ * ADR 0041), unless Alt is held at release.
  */
 export function finishArrow(
    board: Board,
@@ -192,7 +192,7 @@ export function useBoardGestures(
       create(board, el, key);
    };
 
-   /** A dependency drag from the connect handle of task card `from` (ADR 0040). */
+   /** A dependency drag from the connect handle of task card `from` (ADR 0041). */
    const startDep = (e: ReactPointerEvent, from: string) => {
       e.nativeEvent.stopPropagation();
       e.preventDefault();

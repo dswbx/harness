@@ -16,7 +16,7 @@ export type TaskHost = Pick<
 > & { TaskDetail?: ComponentType<TaskDetailProps> };
 
 /**
- * The task panel (ADR 0040): the open task in full on a card at the board's right, left of the Master
+ * The task panel (ADR 0041): the open task in full on a card at the board's right, left of the Master
  * Chat when that takes the right side. The full panel is the `TaskDetail` a Frontend lends through the
  * host; without one, the title, status, priority and "Open in All tasks". "Add to board" on a
  * dependency places its card left of the open task's card. Closes once the task is deleted. Must

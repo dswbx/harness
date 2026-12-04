@@ -99,6 +99,22 @@ const inAddedArea = (rel: string) => {
    );
 };
 
+/** Like the core's `mark_used`: Frontend data (e.g. a canvas drawn on) uses a Quick Session. */
+function markUsed(mock: MockTransport, sid: string) {
+   const s = mock.session(sid);
+   if (!s.unused) return;
+   s.unused = false;
+   mock.emitApp({
+      type: "SessionStatus",
+      session_id: sid,
+      title: s.title,
+      status: s.status,
+      unused: false,
+      unseen: s.unseen,
+      title_explicit: s.title_explicit,
+   });
+}
+
 const addFiles: Handler<"FrontendAddFiles"> = async (mock, cmd) => {
    mock.session(cmd.session_id);
    const dir = cmd.dir.replace(/^\/+|\/+$/g, "");
@@ -146,6 +162,7 @@ const addFiles: Handler<"FrontendAddFiles"> = async (mock, cmd) => {
          natural_h: dims?.[1] ?? null,
       });
    }
+   markUsed(mock, cmd.session_id);
    return { type: "AddedFiles", files };
 };
 
@@ -167,6 +184,28 @@ const addSourceFiles: Handler<"FrontendAddSourceFiles"> = async (mock, cmd) => {
       session_id: cmd.session_id,
       dir: cmd.dir,
       files: cmd.sources.map((path) => ({ type: "path" as const, path })),
+   });
+};
+
+/** Copies files another Session added (paths relative to its `frontend/`), like `addFiles` with their bytes. */
+const copyFiles: Handler<"FrontendCopyFiles"> = async (mock, cmd) => {
+   mock.session(cmd.session_id);
+   mock.session(cmd.from_session_id);
+   if (cmd.paths.length === 0) throw new CommandError("invalid", "no files");
+   const files = cmd.paths.map((p) => {
+      const rel = p.replace(/^\/+|\/+$/g, "");
+      const f =
+         rel.includes("/") && inAddedArea(rel)
+            ? mock.addedFiles.get(`${cmd.from_session_id}/${rel}`)
+            : undefined;
+      if (!f) throw new CommandError("not_found", `${rel} is not a file the Frontend added`);
+      return { type: "data" as const, name: rel.split("/").pop()!, mime: f.mime, data: f.data };
+   });
+   return addFiles(mock, {
+      type: "FrontendAddFiles",
+      session_id: cmd.session_id,
+      dir: cmd.dir,
+      files,
    });
 };
 
@@ -232,6 +271,7 @@ export const frontendFilesHandlers = {
       }
       // As the core's watcher: the change event follows the write.
       mock.writePanelFile(cmd.session_id, cmd.name, cmd.content);
+      markUsed(mock, cmd.session_id);
       return { type: "FileHash", hash: mockHash(cmd.content) };
    },
    OpenPanelSource: (mock, cmd) => {
@@ -248,6 +288,7 @@ export const frontendFilesHandlers = {
       const next = applyStatePatch(mock.states.get(cmd.session_id) ?? {}, cmd.ops);
       mock.states.set(cmd.session_id, next);
       mock.emit(cmd.session_id, { type: "StateChanged", ops: cmd.ops, by: "user" });
+      markUsed(mock, cmd.session_id);
       return { type: "Ok" };
    },
    FrontendReadImage: (mock, cmd) => {
@@ -278,10 +319,12 @@ export const frontendFilesHandlers = {
             throw new CommandError("conflict", `${cmd.path} changed elsewhere: reload it`);
       }
       mock.writeFrontendFile(cmd.session_id, cmd.path, cmd.content);
+      markUsed(mock, cmd.session_id);
       return { type: "FileHash", hash: mockHash(cmd.content) };
    },
    FrontendAddFiles: addFiles,
    FrontendAddSourceFiles: addSourceFiles,
+   FrontendCopyFiles: copyFiles,
    // Made-up pages: a URL with "fail" in it cannot be read, one with "plain" has no image.
    FrontendLinkPreview: async (mock, cmd) => {
       mock.session(cmd.session_id);

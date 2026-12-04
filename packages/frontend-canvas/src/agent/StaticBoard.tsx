@@ -237,7 +237,7 @@ function TerminalShot({ el }: { el: Extract<CanvasElement, { type: "terminal" }>
 const DEP_WIDTH = 1.5;
 
 /**
- * The Dependency Lines between the task cards drawn (ADR 0040), as on the board at rest: straight
+ * The Dependency Lines between the task cards drawn (ADR 0041), as on the board at rest: straight
  * arrows between the card edges, solid for `blocks`, dashed for `follow_up`, in the muted status
  * color of the task waited on, under the elements.
  */

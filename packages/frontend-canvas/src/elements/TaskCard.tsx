@@ -10,7 +10,7 @@ const EMPTY =
    "flex h-full w-full items-center overflow-hidden rounded-lg border border-dashed border-foreground/25 px-2.5 text-[13px] text-muted-foreground";
 
 /**
- * A task card's look (ADR 0040): the kit's `TaskCardFace`, as in the Graph view. `task`: the live
+ * A task card's look (ADR 0041): the kit's `TaskCardFace`, as in the Graph view. `task`: the live
  * task; `null` when it is gone (a deleted task: dashed, "Deleted task · t39"); `undefined` while the
  * task list loads. `detail`: the excerpt too. `onChange`: a status pick (absent: shown, not
  * changeable). `outside`, `session`: an external card. `waitsOn`: open blockers.
@@ -28,7 +28,7 @@ export function TaskCard({
    task: TaskSummary | null | undefined;
    waitsOn?: number;
    detail?: boolean;
-   /** A task of another Session: dashed, "Other session" (ADR 0040). `session`: its Session title. */
+   /** A task of another Session: dashed, "Other session" (ADR 0041). `session`: its Session title. */
    outside?: boolean;
    session?: string | null;
    onChange?: (patch: TaskPatch) => void;

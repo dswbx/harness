@@ -65,7 +65,7 @@ export function useBoardKeys(
                return insert(sc.what);
             case "delete":
                prevent();
-               // A selected Dependency Line: its dependency goes (ADR 0040).
+               // A selected Dependency Line: its dependency goes (ADR 0041).
                if (ui.depLine) return board.removeDepLine();
                return board.deleteSelection();
             case "undo":
@@ -110,7 +110,7 @@ export function useBoardKeys(
                const sel = ui.selection;
                if (sel.length !== 1) return;
                prevent();
-               // A task card opens its task panel (ADR 0040); other elements go to edit mode.
+               // A task card opens its task panel (ADR 0041); other elements go to edit mode.
                if (board.openTaskCard(sel[0]!)) return;
                return board.startEditing(sel[0]!);
             }

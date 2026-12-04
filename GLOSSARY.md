@@ -185,7 +185,7 @@ What a web page says about itself (title, description, site name, image, icon), 
 _Avoid_: unfurl, embed, OG data
 
 **Task Card**:
-A canvas Element (`type: "task"`) that shows one Task, live from the task list: the board keeps only its box and `taskId`. One card per Task per board; deleting the card does not delete the Task, and a card whose Task is gone shows as deleted (ADR 0040).
+A canvas Element (`type: "task"`) that shows one Task, live from the task list: the board keeps only its box and `taskId`. One card per Task per board; deleting the card does not delete the Task, and a card whose Task is gone shows as deleted (ADR 0041).
 _Avoid_: task node, task shape, sticky
 
 **Pin**:
@@ -217,7 +217,7 @@ A Task's link to another Task it waits on (`blocks`) or comes after (`follow_up`
 _Avoid_: edge, relation, link
 
 **Dependency Line**:
-The line a canvas board draws from one Task Card to another for a Dependency (A → B: B waits on A), solid for `blocks`, dashed for `follow_up`. Derived from the Tasks' `deps`, not saved in the Canvas Document and not an Element (ADR 0040).
+The line a canvas board draws from one Task Card to another for a Dependency (A → B: B waits on A), solid for `blocks`, dashed for `follow_up`. Derived from the Tasks' `deps`, not saved in the Canvas Document and not an Element (ADR 0041).
 _Avoid_: dependency arrow, edge, link (for the line)
 
 **Property**:

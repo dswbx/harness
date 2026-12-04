@@ -13,7 +13,7 @@ import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts"
 import { DETAIL_HEIGHT, TaskCard } from "./TaskCard";
 
 /**
- * A `task` element (ADR 0040): a card for one Task, drawn from the live task list. The board keeps
+ * A `task` element (ADR 0041): a card for one Task, drawn from the live task list. The board keeps
  * only the box and the id. Status and priority changes go to the task store. A task that is gone
  * shows as deleted: it can be moved, resized and deleted, nothing else.
  */
@@ -75,7 +75,7 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
          )}
          {task && canConnect && (
             // The connect handle: drag it to another task card to make that task wait on this one
-            // (`useBoardGestures`, ADR 0040).
+            // (`useBoardGestures`, ADR 0041).
             <div
                data-dep-from={id}
                title="Drag to a task that waits on this one (Alt: follow-up)"

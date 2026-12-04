@@ -36,7 +36,7 @@ export function View({
    sessions,
 }: { api: SessionApi } & TaskHost) {
    const { status, error, saveFailed, store } = useCanvas(api);
-   // The task list for task cards and dependency lines (ADR 0040).
+   // The task list for task cards and dependency lines (ADR 0041).
    const tasks = useBoardTaskList(api, sessions);
    // The Master Chat's width while it takes the right side: the board's right panels move aside.
    const [chatRight, setChatRight] = useState(0);
