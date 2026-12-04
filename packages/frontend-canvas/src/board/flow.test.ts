@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import v1 from "../doc/fixtures/v1.json?raw";
+import v1Tasks from "../doc/fixtures/v1-tasks.json?raw";
 import { parse } from "../doc/parse";
 import type { CanvasDoc } from "../doc/schema";
 import { createFlowMapper, ownerOf, pointEnd, pointId } from "./flow";
@@ -18,6 +19,24 @@ describe("toFlow", () => {
       expect(by("r1").measured).toEqual({ width: by("r1").width, height: by("r1").height });
       // A text measures itself.
       expect(by("t1").measured).toBeUndefined();
+   });
+
+   it("task cards are task nodes; Dependency Lines are dep edges under all elements, not selectable", () => {
+      const r = parse(v1Tasks);
+      if (!r.ok) throw new Error(r.error);
+      const lines = [{ id: "dep:t1>t2", from: "task1", to: "task2", kind: "follow_up" as const }];
+      const { nodes, edges } = createFlowMapper()(r.doc, [], null, lines);
+      expect(nodes.find((n) => n.id === "task1")?.type).toBe("task");
+      expect(edges[0]).toMatchObject({
+         id: "dep:t1>t2",
+         type: "dep",
+         source: "task1",
+         target: "task2",
+         selectable: false,
+         zIndex: -1,
+         data: { kind: "follow_up" },
+      });
+      expect(edges.map((e) => e.type)).toEqual(["dep", "arrow"]);
    });
 
    it("maps elements to nodes in z-order and arrows to edges", () => {

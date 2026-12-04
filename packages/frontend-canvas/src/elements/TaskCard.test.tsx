@@ -79,7 +79,7 @@ describe("TaskCard", () => {
       const c = card("t2");
       expect(state(c)).toBe("done");
       expect(c.querySelector(".line-through")?.textContent).toBe("Pick the lake");
-      expect(c.querySelector(".opacity-60")).not.toBeNull();
+      expect(c.querySelector('[data-state="done"]')?.className).toContain("opacity-60");
    });
 
    it("a small card: the title only", () => {

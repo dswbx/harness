@@ -26,6 +26,7 @@ import {
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { fromClipboard, oneCardPerTask, toClipboard } from "./clipboard";
+import { placeLeftOf } from "./deps";
 import { type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
@@ -516,6 +517,18 @@ export class Board {
       if (!this.apply([{ op: "create", element: el }])) return;
       this.ui.set({ tool: "select" });
       this.startEditing(el.id);
+   };
+
+   /**
+    * Cards for the tasks `taskIds`, placed left of the card `cardId` ("+N not on board", ADR 0040):
+    * one undo step; the new cards are selected.
+    */
+   placeTaskCards = (cardId: string, taskIds: readonly string[]) => {
+      const cards = placeLeftOf(this.doc(), cardId, taskIds, this.sizes);
+      const ops: Op[] = cards.map((element) => ({ op: "create", element }));
+      if (!this.apply(ops, { undoKey: newGestureKey("tasks") })) return;
+      this.ui.set({ tool: "select" });
+      this.select(cards.map((e) => e.id));
    };
 
    /** A new terminal at `at` (canvas px): a new Terminal tab of the Session, shown on the board. */

@@ -165,7 +165,7 @@ The board of a canvas Session: one JSON file, `frontend/canvas.json` in the Sess
 _Avoid_: board file, canvas state, scene
 
 **Element**:
-One item on a canvas board: a shape, text, arrow, brace, icon, note, html, terminal, image, file, link or Pin (ADR 0033).
+One item on a canvas board: a shape, text, arrow, brace, icon, note, html, terminal, image, file, link, Task Card or Pin (ADR 0033).
 _Avoid_: shape (for all kinds), node, object, item
 
 **Brace**:
@@ -183,6 +183,10 @@ _Avoid_: emoji, sticker, symbol
 **Link Preview**:
 What a web page says about itself (title, description, site name, image, icon), read by the core from the page's Open Graph tags (else its `<title>`, meta description and icon) with `FrontendLinkPreview`. A canvas `link` element keeps a copy, so its card shows offline (ADR 0036).
 _Avoid_: unfurl, embed, OG data
+
+**Task Card**:
+A canvas Element (`type: "task"`) that shows one Task, live from the task list: the board keeps only its box and `taskId`. One card per Task per board; deleting the card does not delete the Task, and a card whose Task is gone shows as deleted (ADR 0040).
+_Avoid_: task node, task shape, sticky
 
 **Pin**:
 The place of a Side Thread on a canvas board: an Element tied to another Element, a point or an area, which opens that Side Thread. It is made when the first message starts the Side Thread (ADR 0033).
@@ -211,6 +215,10 @@ _Avoid_: project, epic, folder
 **Dependency**:
 A Task's link to another Task it waits on (`blocks`) or comes after (`follow_up`), stored only on the waiting Task; loops are refused (ADR 0029).
 _Avoid_: edge, relation, link
+
+**Dependency Line**:
+The line a canvas board draws from one Task Card to another for a Dependency (A → B: B waits on A), solid for `blocks`, dashed for `follow_up`. Derived from the Tasks' `deps`, not saved in the Canvas Document and not an Element (ADR 0040).
+_Avoid_: dependency arrow, edge, link (for the line)
 
 **Property**:
 A free key-value pair on a Task, such as `component: spark-platform`; views can group Tasks by any key (ADR 0029).

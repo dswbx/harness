@@ -1,4 +1,5 @@
 import { isOpen, localDay, type TaskPatch, type TaskStatus, type TaskSummary } from "@harness/api";
+import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import {
    dueTone,
    formatDue,
@@ -51,7 +52,8 @@ export function TaskCard({
    const done = task ? !isOpen(task.status) : false;
    const frame = cn(
       "flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-sm",
-      done && "opacity-60",
+      // Dimmed content on an opaque card: what is under it does not show through.
+      done && "[&>*]:opacity-60",
    );
    const title = (
       <div
@@ -62,7 +64,7 @@ export function TaskCard({
             !task && "text-muted-foreground",
          )}
       >
-         {task ? task.title : "Loading…"}
+         {task ? <InlineMarkdown variant="quiet">{task.title}</InlineMarkdown> : "Loading…"}
       </div>
    );
    if (small || !task)

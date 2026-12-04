@@ -1,7 +1,11 @@
-import { errText, openBlockers, type TaskPatch } from "@harness/api";
+import { errText, isOpen, openBlockers, type TaskPatch } from "@harness/api";
+import { META_CHIP } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
+import { Plus } from "lucide-react";
+import { useSyncExternalStore } from "react";
 import { useBoard } from "../board/board";
+import { depsNotOnBoard } from "../board/deps";
 import type { FlowNode } from "../board/flow";
 import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
@@ -23,6 +27,9 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
    const shift = useShift(board);
    const task = tasks.byId ? (tasks.byId.get(el.taskId) ?? null) : undefined;
    const small = el.w < SMALL_CARD.w || el.h < SMALL_CARD.h;
+   // Tasks this one waits on that have no card: "+N not on board" adds them.
+   const notOnBoard = () => (tasks.byId ? depsNotOnBoard(board.doc(), tasks.byId, el.taskId) : []);
+   const missing = useSyncExternalStore(board.store.subscribe, () => notOnBoard().length);
    const onChange = (patch: TaskPatch) =>
       void tasks
          .update(el.taskId, patch)
@@ -34,8 +41,28 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
             taskId={el.taskId}
             task={task}
             small={small}
-            waitsOn={task ? openBlockers(tasks.list, task.id) : 0}
+            waitsOn={task && isOpen(task.status) ? openBlockers(tasks.list, task.id) : 0}
             onChange={onChange}
+            footer={
+               missing > 0 && (
+                  <button
+                     type="button"
+                     title="Add the tasks it waits on to the board"
+                     onClick={(e) => {
+                        e.stopPropagation();
+                        board.placeTaskCards(id, notOnBoard());
+                     }}
+                     onDoubleClick={(e) => e.stopPropagation()}
+                     className={cn(
+                        META_CHIP,
+                        "nodrag nopan ml-auto border border-dashed border-muted-foreground/40 bg-transparent hover:bg-accent hover:text-foreground",
+                     )}
+                  >
+                     <Plus className="size-2.5" />
+                     {missing} not on board
+                  </button>
+               )
+            }
          />
          <NodeResizer
             isVisible={selected && single}

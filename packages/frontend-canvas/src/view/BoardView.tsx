@@ -13,12 +13,15 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
 import { viewCenter } from "../board/camera";
+import { depEdges, isDepLine } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
+import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { ArrowEdge } from "../elements/ArrowEdge";
 import { BraceNode } from "../elements/BraceNode";
+import { DepEdge } from "../elements/DepEdge";
 import { HtmlNode } from "../elements/HtmlNode";
 import { IconNode } from "../elements/IconNode";
 import { LinkNode } from "../elements/LinkNode";
@@ -66,7 +69,7 @@ const nodeTypes: NodeTypes = {
    point: PointNode,
    placeholder: PlaceholderNode,
 };
-const edgeTypes: EdgeTypes = { arrow: ArrowEdge };
+const edgeTypes: EdgeTypes = { arrow: ArrowEdge, dep: DepEdge };
 
 /**
  * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
@@ -114,9 +117,12 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
+   // Dependency Lines between task cards, from the live task list (ADR 0040).
+   const tasks = useBoardTasks().byId;
+   const depLines = useMemo(() => (tasks ? depEdges(doc, tasks) : []), [doc, tasks]);
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId),
-      [toFlow, doc, selection, editingId],
+      () => toFlow(doc, selection, editingId, depLines),
+      [toFlow, doc, selection, editingId, depLines],
    );
 
    // The document changed (undo, a reload): drop selected ids that are gone.
@@ -177,7 +183,8 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeDoubleClick={(e, edge) => {
-                     if (e.metaKey || e.ctrlKey || board.drillIn(edge.id)) return;
+                     if (e.metaKey || e.ctrlKey || isDepLine(edge.id) || board.drillIn(edge.id))
+                        return;
                      board.startEditing(edge.id);
                   }}
                   onInit={onInit}

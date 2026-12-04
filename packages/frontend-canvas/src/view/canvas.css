@@ -159,6 +159,11 @@
    border-color: var(--background);
 }
 
+/* Dependency Lines between task cards (`DepEdge`): quiet, under the cards. */
+.harness-canvas .cv-dep path {
+   stroke: var(--muted-foreground);
+}
+
 /* Arrow labels and handles sit above all elements (edges get their z-index from the document order). */
 .harness-canvas .react-flow__edgelabel-renderer {
    z-index: 100000;

@@ -2,7 +2,7 @@ import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_STYLE } from "../doc/look";
-import { makeArrow, makeBrace, makeIcon, makeNote, makeShape } from "../doc/make";
+import { makeArrow, makeBrace, makeIcon, makeNote, makeShape, makeTaskCard } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { Board, measuredOps, newGestureKey } from "./board";
@@ -34,6 +34,18 @@ const add = (el: CanvasElement) => board.apply([{ op: "create", element: el }]);
 const els = () => store.getSnapshot().doc.elements;
 
 describe("Board", () => {
+   it("+N not on board: the cards are added left of the card as one undo step, and selected", () => {
+      const card = makeTaskCard("t1", 400, 0);
+      add(card);
+      board.placeTaskCards(card.id, ["t2", "t3"]);
+      const added = els().filter((e) => e.id !== card.id);
+      expect(added.map((e) => (e.type === "task" ? e.taskId : null))).toEqual(["t2", "t3"]);
+      expect(added.every((e) => e.x + e.w < card.x)).toBe(true);
+      expect(board.ui.get().selection).toEqual(added.map((e) => e.id));
+      board.undo();
+      expect(els().map((e) => e.id)).toEqual([card.id]);
+   });
+
    it("a new text left empty is removed and leaves no undo step", () => {
       const text = makeShape("text", box, DEFAULT_STYLE);
       const key = newGestureKey("create");
