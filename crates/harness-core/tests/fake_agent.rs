@@ -1431,6 +1431,12 @@ async fn discard_removes_only_an_unused_quick_session() {
     h.execute(discard(with_file.clone())).await.unwrap();
     assert!(summary(&h, &with_file).await.is_some());
 
+    // Frontend data (e.g. a canvas drawn on) in the Session Directory: kept.
+    let drawn = quick_session(&h).await;
+    h.execute(Command::FrontendWrite { session_id: drawn.clone(), path: "canvas.json".into(), content: "{}".into(), base_hash: None }).await.unwrap();
+    h.execute(discard(drawn.clone())).await.unwrap();
+    assert!(summary(&h, &drawn).await.is_some());
+
     // A Session with a folder from the user: kept, and its folder too.
     let (h2, normal, tmp) = setup().await;
     h2.execute(discard(normal.clone())).await.unwrap();

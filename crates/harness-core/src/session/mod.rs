@@ -494,10 +494,18 @@ impl Session {
         Ok(())
     }
 
-    /// A Quick Session nobody used: no prompt, nothing in its folder, not archived.
+    /// A Quick Session nobody used: no prompt, nothing in its folder, no Frontend data (e.g. a
+    /// canvas drawn on), no panel files and no Session State, not archived.
     pub fn is_discardable(&self) -> bool {
         let m = self.meta();
-        m.quick && m.awaiting_first_prompt && !m.archived && std::fs::read_dir(&m.folder).map(|mut d| d.next().is_none()).unwrap_or(true)
+        let empty = |p: &Path| std::fs::read_dir(p).map(|mut d| d.next().is_none()).unwrap_or(true);
+        m.quick
+            && m.awaiting_first_prompt
+            && !m.archived
+            && empty(Path::new(&m.folder))
+            && empty(&self.dir.join("frontend"))
+            && empty(&self.dir.join(crate::panels::DIR))
+            && !self.dir.join("state.json").exists()
     }
 
     /// Removes the Session Directory and, for a Quick Session, the folder the Harness made.
