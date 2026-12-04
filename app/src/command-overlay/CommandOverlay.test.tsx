@@ -14,6 +14,7 @@ function setup(semantic?: string, search?: HarnessClient["search"]) {
    if (semantic) transport.seedSemantic(semantic);
    const client = new HarnessClient(transport);
    if (search) client.search = search;
+   const onAction = vi.fn();
    render(
       <CommandOverlay
          open
@@ -23,10 +24,17 @@ function setup(semantic?: string, search?: HarnessClient["search"]) {
          current={null}
          panels={[]}
          commands={[]}
-         onAction={() => {}}
+         onAction={onAction}
       />,
    );
-   return { input: screen.getByRole("combobox") };
+   const input = screen.getByRole("combobox");
+   /** Enter: the Session the overlay opens (the row it acts on, not only the one cmdk marks). */
+   const opened = () => {
+      onAction.mockClear();
+      fireEvent.keyDown(input, { key: "Enter" });
+      return (onAction.mock.calls[0]?.[0] as { sessionId?: string } | undefined)?.sessionId;
+   };
+   return { input, opened };
 }
 
 const modeButton = (name: string) =>
@@ -97,6 +105,36 @@ describe("CommandOverlay: selection while typing", () => {
       fireEvent.change(input, { target: { value: "ab" } });
       await waitFor(() => expect(document.body.textContent).toContain("New first"));
       expect(selectedTitle()).toContain("New first");
+   });
+
+   it("Ctrl+N moves the selection (cmdk's vim keys), and it stays there", async () => {
+      const search = vi.fn(async () =>
+         reply(["One", "Two", "Three"]),
+      ) as unknown as HarnessClient["search"];
+      const { input, opened } = setup(undefined, search);
+      fireEvent.change(input, { target: { value: "a" } });
+      await waitFor(() => expect(selectedTitle()).toContain("One"));
+      fireEvent.keyDown(input, { key: "n", ctrlKey: true });
+      await waitFor(() => expect(selectedTitle()).toContain("Two"));
+      expect(opened()).toBe("s-Two");
+   });
+
+   it("a new query forgets the row picked before: PageDown or a pointer off the rows keeps row 1", async () => {
+      const search = vi.fn(async ({ query }: { query: string }) =>
+         reply(query === "a" ? ["One", "Two"] : ["New", "Mid", "One", "Two"]),
+      ) as unknown as HarnessClient["search"];
+      const { input, opened } = setup(undefined, search);
+      fireEvent.change(input, { target: { value: "a" } });
+      await waitFor(() => expect(selectedTitle()).toContain("One"));
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      await waitFor(() => expect(selectedTitle()).toContain("Two"));
+      fireEvent.change(input, { target: { value: "ab" } });
+      await waitFor(() => expect(selectedTitle()).toContain("New"));
+      fireEvent.keyDown(input, { key: "PageDown" });
+      const heading = document.querySelector("[cmdk-group-heading]");
+      if (heading) fireEvent.pointerMove(heading);
+      expect(selectedTitle()).toContain("New");
+      expect(opened()).toBe("s-New");
    });
 
    it("after the user moves, the selection stays on that row", async () => {

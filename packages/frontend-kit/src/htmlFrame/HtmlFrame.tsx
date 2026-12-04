@@ -60,6 +60,9 @@ export type HtmlFrameProps = {
  */
 export const FillFrame = createContext(false);
 
+/** Frames inside a read-only preview: a frame's "open" (a link) does nothing, so no page opens by itself. */
+export const NoOpenFrame = createContext(false);
+
 const isOps = (x: unknown): x is StatePatchOp[] =>
    Array.isArray(x) &&
    x.every(
@@ -80,6 +83,9 @@ export function HtmlFrame(p: HtmlFrameProps) {
    const expanded = useContext(InExpanded);
    const inPanel = !!p.inPanel;
    const fill = useContext(FillFrame);
+   const noOpen = useContext(NoOpenFrame);
+   const noOpenRef = useRef(noOpen);
+   noOpenRef.current = noOpen;
    const latest = useRef(p);
    latest.current = p;
    const box = useRef<HTMLDivElement>(null);
@@ -137,6 +143,7 @@ export function HtmlFrame(p: HtmlFrameProps) {
          else if (m?.type === "escape") cur.onEscape?.();
          else if (
             m?.type === "open" &&
+            !noOpenRef.current &&
             typeof m.url === "string" &&
             /^(https?:|mailto:)/i.test(m.url)
          )

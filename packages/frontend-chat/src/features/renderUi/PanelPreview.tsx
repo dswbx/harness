@@ -1,5 +1,5 @@
 import type { PanelPreviewProps, SessionApi } from "@harness/api";
-import { FillFrame } from "@harness/frontend-kit/htmlFrame";
+import { FillFrame, NoOpenFrame } from "@harness/frontend-kit/htmlFrame";
 import { useEffect, useMemo, useState } from "react";
 import { RenderUi, type UiEnv } from "./RenderUi";
 import { withSourceRoot } from "./sources";
@@ -41,14 +41,20 @@ export function PanelPreview({ api, path }: PanelPreviewProps) {
    const env = useMemo(() => previewEnv(api, state?.value ?? null), [api, state]);
    const root = useMemo(() => withSourceRoot({ source: path }).root!, [path]);
    if (!state) return null;
-   // An HTML panel fills a box of its own and scrolls itself, like the docked panel.
+   // An HTML panel fills a box of its own and scrolls itself, like the docked panel. Its frame opens no pages.
    if (path.endsWith(".html"))
       return (
          <div className="relative h-[min(440px,55vh)] overflow-hidden rounded-md border bg-background">
-            <FillFrame.Provider value>
-               <RenderUi root={root} env={env} />
-            </FillFrame.Provider>
+            <NoOpenFrame.Provider value>
+               <FillFrame.Provider value>
+                  <RenderUi root={root} env={env} />
+               </FillFrame.Provider>
+            </NoOpenFrame.Provider>
          </div>
       );
-   return <RenderUi root={root} env={env} />;
+   return (
+      <NoOpenFrame.Provider value>
+         <RenderUi root={root} env={env} />
+      </NoOpenFrame.Provider>
+   );
 }

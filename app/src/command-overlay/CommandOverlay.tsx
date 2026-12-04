@@ -123,8 +123,10 @@ export function SemanticProgress({ state }: { state: SemanticState | null }) {
    );
 }
 
-/** Keys cmdk moves the selection with. */
-const MOVE_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+/** Keys cmdk moves the selection with (cmdk 1.1: arrows, Home, End, and Ctrl+N/J/P/K). */
+const MOVE_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End"]);
+const isMoveKey = (e: { key: string; ctrlKey: boolean }) =>
+   MOVE_KEYS.has(e.key) || (e.ctrlKey && ["n", "j", "p", "k"].includes(e.key));
 
 /**
  * The ⌘K Command Overlay (ADR 0037): one input over Sessions, this Session's panels, Commands and (once the
@@ -196,7 +198,10 @@ export function CommandOverlay({
    const [follow, setFollow] = useState(true);
    const selected = (follow ? undefined : items.find((i) => i.key === value)) ?? items[0];
    // biome-ignore lint/correctness/useExhaustiveDependencies: only a new input moves the selection.
-   useEffect(() => setFollow(true), [input]);
+   useEffect(() => {
+      setFollow(true);
+      setValue("");
+   }, [input]);
    // Fresh each time it opens: no query, the first row.
    useEffect(() => {
       if (!open) return;
@@ -233,7 +238,7 @@ export function CommandOverlay({
    const pointerMod = useRef<Modifier>("none");
 
    const onKeyDown = (e: KeyboardEvent) => {
-      if (MOVE_KEYS.has(e.key)) setFollow(false);
+      if (isMoveKey(e)) setFollow(false);
       // Tab: the next search mode, Shift+Tab the one before; focus stays in the input.
       if (e.key === "Tab") {
          e.preventDefault();
@@ -304,7 +309,9 @@ export function CommandOverlay({
                      pointerMod.current = modifierOf(e);
                   }}
                   // cmdk selects the row under a moving pointer.
-                  onPointerMove={() => setFollow(false)}
+                  onPointerMove={(e) => {
+                     if ((e.target as Element).closest?.("[cmdk-item]")) setFollow(false);
+                  }}
                >
                   <CommandList className="h-full max-h-none [&_[cmdk-list]]:p-2">
                      <CommandEmpty>

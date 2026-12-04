@@ -58,6 +58,12 @@ describe("artifactOfPath", () => {
       expect(artifactOfPath(list, "panels/other.md")).toBeNull();
       expect(artifactOfPath(list, "src/notes.ts")).toBeNull();
    });
+
+   it("a docked one wins over a newer one that is not docked (no second panel for one file)", () => {
+      const placed = panelArtifact({ key: "ui:placed", slotId: "placed" });
+      const inline = panelArtifact({ key: "ui:inline" });
+      expect(artifactOfPath([placed, inline], "notes.md", (a) => a === placed)).toBe(placed);
+   });
 });
 
 describe("useOpenPath", () => {
@@ -140,12 +146,17 @@ describe("useReveal", () => {
       expect(t.jumpToRow).not.toHaveBeenCalled();
    });
 
-   it("a panel or a path opens at once, before the log is whole", () => {
+   it("a panel opens at once; a path waits for the whole log (its panel is in the artifacts then)", () => {
       const t = targets({ ready: false });
       renderHook(() => useReveal({ nonce: 1, panel: "files" }, t));
       expect(t.openPanel).toHaveBeenCalledWith("files");
-      const t2 = targets({ ready: false });
-      renderHook(() => useReveal({ nonce: 1, path: "panels/notes.md" }, t2));
+      const reveal = { nonce: 1, path: "panels/notes.md" };
+      const { rerender } = renderHook(({ t }) => useReveal(reveal, t), {
+         initialProps: { t: targets({ ready: false }) },
+      });
+      const t2 = targets({ ready: true });
+      expect(t2.openPath).not.toHaveBeenCalled();
+      rerender({ t: t2 });
       expect(t2.openPath).toHaveBeenCalledWith("panels/notes.md");
    });
 
