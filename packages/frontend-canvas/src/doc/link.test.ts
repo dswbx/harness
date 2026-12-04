@@ -172,13 +172,13 @@ describe("a chip's text and icon", () => {
       expect(urlOp(el, "https://example.test/bread", false)).toEqual({
          op: "update",
          id: "link1",
-         patch: { url: "https://example.test/bread" },
+         patch: { url: "https://example.test/bread", w: el.w, h: el.h },
          unset: ["preview"],
       });
       expect(urlOp(el, "https://example.test/bread", true)).toEqual({
          op: "update",
          id: "link1",
-         patch: { url: "https://example.test/bread" },
+         patch: { url: "https://example.test/bread", w: el.w, h: el.h },
          unset: ["preview", "label"],
       });
       // The same page with fresh text: only the label goes.

@@ -171,6 +171,18 @@ describe("link actions", () => {
       });
    });
 
+   it("undo of Edit link brings back the card's old size with its old preview", async () => {
+      board.addLinks(["https://example.test/garden-plans"], center);
+      await settled();
+      const id = links()[0]!.id;
+      expect(links()[0]).toMatchObject(LINK_CARD);
+      board.setLinkUrl(id, "https://example.test/plain");
+      await settled();
+      expect(links()[0]).toMatchObject(LINK_CARD_PLAIN);
+      board.undo();
+      expect(links()[0]).toMatchObject({ ...LINK_CARD, preview: { title: "Garden plans" } });
+   });
+
    it("Edit link refuses what is not a web URL; 'update text' drops the label", async () => {
       board.addLinks(["https://example.test/garden-plans"], center);
       await settled();

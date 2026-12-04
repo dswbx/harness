@@ -167,7 +167,9 @@ export function urlOp(el: LinkElement, text: string, freshText: boolean): Op | "
    return {
       op: "update",
       id: el.id,
-      patch: url === el.url ? {} : { url },
+      // A new page may resize a card at its default size (no undo step): the size goes in the
+      // patch, so undo puts it back with the old preview.
+      patch: url === el.url ? {} : { url, w: el.w, h: el.h },
       ...(unset.length ? { unset } : {}),
    };
 }

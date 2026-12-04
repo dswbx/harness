@@ -223,7 +223,8 @@ export function LinkToolbar({ board }: { board: Board }) {
                <Action label="Text" icon={Type} onClick={() => board.startEditing(link.id)} />
             )}
             <EditLink board={board} el={link} />
-            {!chip && (
+            {/* A card whose page could not be read shows as a chip: it can try again. */}
+            {(!chip || link.preview?.error) && (
                <Action
                   label="Refresh preview"
                   icon={RefreshCw}
