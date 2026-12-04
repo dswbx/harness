@@ -273,6 +273,45 @@ describe("canvas tools through the store", () => {
       expect(lines[1]!.querySelector("path")?.getAttribute("stroke-dasharray")).toBe("6 5");
    });
 
+   it("canvas_view draws a card of a Task outside this Session external, as canvas_get says", async () => {
+      Object.assign(mock.tasks.get("t1")!, { origin_session_id: sid, sessions: [] });
+      Object.assign(mock.tasks.get("t2")!, {
+         origin_session_id: "s-other",
+         origin_title: "Packing list",
+         sessions: [],
+      });
+      const made = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: ["t1", "t2"].map((taskId, i) => ({
+                  op: "create",
+                  type: "task",
+                  ref: taskId,
+                  x: i * 400,
+                  y: 0,
+                  taskId,
+               })),
+            })
+         ).text!,
+      );
+      const r = JSON.parse((await ask("canvas_get", {})).text!);
+      const external = (taskId: string) =>
+         r.elements.find((e: { taskId?: string }) => e.taskId === taskId).external;
+      expect([external("t1"), external("t2")]).toEqual([undefined, true]);
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = draw(content);
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      };
+      await ask("canvas_view", { ids: [made.refs.t1, made.refs.t2] }, shoot);
+      const card = (ref: string) => drawn!.querySelector(`[data-element="${made.refs[ref]}"]`)!;
+      expect(card("t1").querySelector("[data-outside]")).toBeNull();
+      expect(card("t2").querySelector("[data-outside]")).not.toBeNull();
+      expect(card("t2").textContent).toContain("Other session");
+      expect(card("t2").textContent).toContain("Packing list");
+   });
+
    it("canvas_edit makes a note's file first; canvas_get gives its path; canvas_view draws its text", async () => {
       const r = JSON.parse(
          (

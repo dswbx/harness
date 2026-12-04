@@ -259,6 +259,14 @@ describe("canvas_get", () => {
       expect(none.elements[1].external).toBeUndefined();
    });
 
+   it("a task card saved outside the card limits gets the size it is drawn at", () => {
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [{ ...makeTaskCard("t1", 0, 0), id: "c1", w: 280, h: 132 }],
+      };
+      expect(JSON.parse(canvasGet(d, {})).elements[0]).toMatchObject({ w: 280, h: 64 });
+   });
+
    it("its schema refuses unknown or wrong arguments", () => {
       expect(getSchema.validate({ ids: ["a"], query: "x" }).valid).toBe(true);
       expect(getSchema.validate({ idz: ["a"] }).valid).toBe(false);

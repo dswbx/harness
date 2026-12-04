@@ -5,6 +5,7 @@ import {
    type ArrowElement,
    type CanvasDoc,
    type CanvasElement,
+   drawnSize,
    isArrow,
    isBound,
    isUnknownElement,
@@ -123,7 +124,8 @@ export function canvasGet(
    let chars = 0;
    for (const e of els) {
       const arrows = arrowsOf.get(e.id);
-      // A pin on an element follows it: its box is where it is now.
+      // A pin on an element follows it: its box is where it is now. A task card: the size it is
+      // drawn at (held to the card limits).
       const abs =
          e.type === "image" || e.type === "file"
             ? absPath(e.path)
@@ -131,7 +133,13 @@ export function canvasGet(
               ? notes.abs(e.path)
               : null;
       const el =
-         e.type === "pin" ? { ...e, ...pinBox(doc, e) } : abs !== null ? { ...e, absPath: abs } : e;
+         e.type === "pin"
+            ? { ...e, ...pinBox(doc, e) }
+            : e.type === "task"
+              ? { ...e, ...drawnSize(e) }
+              : abs !== null
+                ? { ...e, absPath: abs }
+                : e;
       const errors = e.type === "html" ? notes.errors?.(e.id) : undefined;
       const item = {
          ...el,

@@ -286,15 +286,26 @@ describe("CanvasStore task effects (dependency changes, ADR 0040)", () => {
 
    /**
     * A store over a task store that holds each task's deps (`deps`), records each deps write, and
-    * refuses while `refuse` is set. While `hold` is set, writes wait until it is called.
+    * refuses while `refuse` is set. While `hold` is set, writes wait until it is called. The next
+    * `failReads` reads fail.
     */
    async function withTasks() {
       const calls: [string, TaskDep[] | null | undefined][] = [];
       const deps = new Map<string, TaskDep[]>();
-      const state: { refuse: boolean; hold: Promise<void> | null } = { refuse: false, hold: null };
+      const state: { refuse: boolean; hold: Promise<void> | null; failReads: number } = {
+         refuse: false,
+         hold: null,
+         failReads: 0,
+      };
       store = new CanvasStore({
          ...createSessionApi(mock, sid),
-         readTask: async (id) => ({ id, deps: deps.get(id) ?? [] }) as Task,
+         readTask: async (id) => {
+            if (state.failReads > 0) {
+               state.failReads--;
+               throw new Error("read failed");
+            }
+            return { id, deps: deps.get(id) ?? [] } as Task;
+         },
          updateTask: async (id, patch) => {
             await state.hold;
             if (state.refuse) throw new Error("the task is gone");
@@ -416,6 +427,20 @@ describe("CanvasStore task effects (dependency changes, ADR 0040)", () => {
       expect(await store.changeDeps([addT1])).toBe(false);
       expect(calls).toEqual([]);
       expect(store.getSnapshot().canUndo).toBe(false);
+   });
+
+   it("an undo queued before a write whose read fails leaves the dep as it was", async () => {
+      const { calls, deps, state, notices } = await withTasks();
+      // t3 waits on t1 (blocks); the line is switched to follow-up, then undone at once.
+      deps.set("t3", d1);
+      state.failReads = 1;
+      const done = store.changeDeps([{ taskId: "t3", dep: "t1", kind: "follow_up" }]);
+      expect(store.undo()).toBe(true);
+      expect(await done).toBe(false);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(calls).toEqual([]);
+      expect(deps.get("t3")).toEqual(d1);
+      expect(notices).toEqual(["The dependency could not be changed: read failed"]);
    });
 
    it("an undo the task store refuses drops the step and shows a notice", async () => {

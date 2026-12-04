@@ -76,8 +76,9 @@ export function placeLeftOf(
    taskIds: readonly string[],
    sizes?: Sizes,
 ): TaskElement[] {
-   const card = doc.elements.find((e) => e.id === cardId);
-   if (!card || !taskIds.length) return [];
+   const el = doc.elements.find((e) => e.id === cardId);
+   if (!el || !taskIds.length) return [];
+   const card = liveBox(el, sizes);
    const [w, h] = TASK_CARD_SIZE;
    const height = taskIds.length * h + (taskIds.length - 1) * GAP.y;
    const top = card.y + card.h / 2 - height / 2;

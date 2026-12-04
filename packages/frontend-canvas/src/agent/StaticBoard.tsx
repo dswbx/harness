@@ -5,6 +5,7 @@ import { lineTone, toneStyle } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
 import { File, FileCode, Image, StickyNote, Terminal } from "lucide-react";
 import { depEdges, depLineTasks } from "../board/deps";
+import { externalSession } from "../board/tasks";
 import { labelAtOf } from "../doc/brace";
 import { arrowGeo, arrowGeometry, resolveEnd } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
@@ -13,6 +14,7 @@ import {
    type ArrowElement,
    type CanvasDoc,
    type CanvasElement,
+   drawnSize,
    isUnknownElement,
 } from "../doc/schema";
 import { BoxLabel } from "../elements/BoxLabel";
@@ -287,20 +289,28 @@ function DepLines({
    );
 }
 
-/** A task card as on the board, from the task list (`null`: not read, the card shows loading). */
+/**
+ * A task card as on the board, from the task list (`null`: not read, the card shows loading). A
+ * task not part of Session `sessionId` is external: dashed, with the title its origin stored.
+ */
 function TaskShot({
    el,
    tasks,
+   sessionId,
 }: {
    el: Extract<CanvasElement, { type: "task" }>;
    tasks: readonly TaskSummary[] | null;
+   sessionId?: string;
 }) {
    const task = tasks ? (tasks.find((t) => t.id === el.taskId) ?? null) : undefined;
+   const external = task ? externalSession({ sessionId }, task) : null;
    return (
       <TaskCard
          taskId={el.taskId}
          task={task}
-         detail={el.h >= DETAIL_HEIGHT}
+         detail={drawnSize(el).h >= DETAIL_HEIGHT}
+         outside={!!external}
+         session={external?.title}
          waitsOn={task && isOpen(task.status) && tasks ? openBlockers(tasks, task.id) : 0}
       />
    );
@@ -322,7 +332,8 @@ function PinMark({ box }: { box: Area }) {
  * as a box with its name, a card without its image). `notes`: the text of notes and html elements by
  * path (read before; one missing is drawn as a box with its path). Html elements run in frames with
  * `state` (the Session State); their script errors go to `report`. Task cards and their Dependency
- * Lines come from `tasks` (the task list; null: cards show loading, no lines).
+ * Lines come from `tasks` (the task list; null: cards show loading, no lines); a card of a task not
+ * part of Session `sessionId` is drawn external.
  */
 export function StaticBoard({
    doc,
@@ -332,6 +343,7 @@ export function StaticBoard({
    notes = new Map(),
    state = null,
    tasks = null,
+   sessionId,
    report,
 }: {
    doc: CanvasDoc;
@@ -341,6 +353,7 @@ export function StaticBoard({
    notes?: ReadonlyMap<string, string | undefined>;
    state?: unknown;
    tasks?: readonly TaskSummary[] | null;
+   sessionId?: string;
    report?: (message: string) => void;
 }) {
    const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
@@ -371,8 +384,8 @@ export function StaticBoard({
                      style={{
                         left: el.x,
                         top: el.y,
-                        width: el.type === "text" ? undefined : el.w,
-                        height: el.type === "text" ? undefined : el.h,
+                        width: el.type === "text" ? undefined : drawnSize(el).w,
+                        height: el.type === "text" ? undefined : drawnSize(el).h,
                      }}
                   >
                      {el.type === "rect" || el.type === "ellipse" ? (
@@ -400,7 +413,7 @@ export function StaticBoard({
                      ) : el.type === "terminal" ? (
                         <TerminalShot el={el} />
                      ) : el.type === "task" ? (
-                        <TaskShot el={el} tasks={tasks} />
+                        <TaskShot el={el} tasks={tasks} sessionId={sessionId} />
                      ) : el.type === "link" ? (
                         <LinkCard
                            el={el}

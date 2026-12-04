@@ -7,7 +7,6 @@ import { linkSize, makeLink, webUrl } from "../doc/link";
 import { DEFAULT_STYLE, FONT, LEADING, STROKE, styleOf } from "../doc/look";
 import {
    BRACE_SIZE,
-   clampTaskSize,
    DEFAULT_SIZE,
    HTML_SIZE,
    ICON_SIZE,
@@ -19,7 +18,13 @@ import {
    TEXT_PAD,
 } from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
-import { type ArrowEnd, type CanvasDoc, type CanvasElement, isUnknownElement } from "../doc/schema";
+import {
+   type ArrowEnd,
+   type CanvasDoc,
+   type CanvasElement,
+   clampTaskSize,
+   isUnknownElement,
+} from "../doc/schema";
 import { similarNames } from "../elements/iconLib";
 import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";

@@ -10,14 +10,20 @@ const LIMIT = 200;
  * with kind `before`, then `after`; null is no such dependency (an add has `before` null, a remove
  * `after` null). Undo sets `before` again and redo `after`, each on the task's deps as they are
  * then: changes made since to other deps stay. The store sets `before` when its write reads the
- * task's deps. The task store holds the deps, not the document.
+ * task's deps (`undefined` until then: not read). `dead`: taken out of its step (`forgetEffects`).
+ * Undo and redo skip an effect not read or dead: one queued before its write failed changes nothing.
+ * The task store holds the deps, not the document.
  */
 export type TaskEffect = {
    taskId: string;
    dep: string;
-   before: TaskDepKind | null;
+   before: TaskDepKind | null | undefined;
    after: TaskDepKind | null;
+   dead?: true;
 };
+
+/** Whether undo and redo run `e` (see `TaskEffect`). */
+export const liveEffect = (e: TaskEffect) => e.before !== undefined && !e.dead;
 
 /** One undo step: inverse doc ops and task effects (in the order they were made). */
 export type Step = { inverse: Op[]; effects?: TaskEffect[]; key?: string };
@@ -111,9 +117,11 @@ export class UndoHistory {
 
    /**
     * Removes `effects` from the steps that hold them (the task store refused them, or they were
-    * no change), and a step left with nothing. Whether a step changed.
+    * no change), and a step left with nothing; marks them `dead`, so an undo or redo already
+    * running skips them. Whether a step changed.
     */
    forgetEffects(effects: TaskEffect[]): boolean {
+      for (const e of effects) e.dead = true;
       const gone = new Set(effects);
       let changed = false;
       for (const list of [this.past, this.future]) {

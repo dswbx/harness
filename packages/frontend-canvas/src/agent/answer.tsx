@@ -223,6 +223,7 @@ export async function answerCanvas(
                      notes={notes}
                      state={state}
                      tasks={tasks}
+                     sessionId={store.api.sessionId}
                      report={report}
                   />
                ),

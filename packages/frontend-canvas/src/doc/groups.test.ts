@@ -12,9 +12,10 @@ import {
    topGroup,
    ungroupOps,
 } from "./groups";
+import { makeTaskCard } from "./make";
 import { applyOps, OpError } from "./ops";
 import { parse } from "./parse";
-import type { CanvasDoc, CanvasElement } from "./schema";
+import { type CanvasDoc, type CanvasElement, TASK_CARD_LIMITS } from "./schema";
 
 const rect = (id: string, x: number, groups?: string[]): CanvasElement => ({
    id,
@@ -160,5 +161,18 @@ describe("resize", () => {
       expect(out[2]).toMatchObject({ x: 210, w: 0, h: 30 });
       expect(out[3]).toMatchObject({ from: { element: "a" }, to: { x: 410, y: 220 } });
       expect(boundsOf(els)).toMatchObject({ x: 0, y: 0 });
+   });
+
+   it("a task card in a group: its drawn box counts, scaling holds it to the card limits", () => {
+      const L = TASK_CARD_LIMITS;
+      const card = { ...makeTaskCard("t1", 0, 200), id: "c", w: 280, h: 132 };
+      const els = [rect("a", 0), card];
+      const from = boundsOf(els)!;
+      // Drawn 280×64: the group ends at its bottom, not the saved 132.
+      expect(from).toEqual({ x: 0, y: 0, w: 280, h: 264 });
+      const to = { x: 0, y: 0, w: from.w * 2, h: from.h * 2 };
+      const out = applyOps(doc(...els), scaleOps(els, from, to)).doc.elements;
+      // Its top left scales as any element's; the size is held to the limits.
+      expect(out[1]).toMatchObject({ x: 0, y: 400, w: L.maxW, h: L.maxH });
    });
 });

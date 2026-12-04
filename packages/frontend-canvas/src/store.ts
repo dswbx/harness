@@ -14,7 +14,7 @@ import { failedPreview, LINK_CARD, LINK_CARD_PLAIN, linkSize, previewOf } from "
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
 import { type CanvasDoc, type LinkPreviewData, NO_TERMINAL } from "./doc/schema";
-import { changedDeps, type TaskEffect, UndoHistory, type Undone } from "./doc/undo";
+import { changedDeps, liveEffect, type TaskEffect, UndoHistory, type Undone } from "./doc/undo";
 import { NoteFiles } from "./notes";
 
 /** The Canvas Document's file, relative to `frontend/`. */
@@ -347,11 +347,12 @@ export class CanvasStore {
       undoKey?: string,
    ): Promise<boolean> {
       if (!changes.length) return false;
-      // `before` is set when the write reads the deps; the undo of this step runs after that write.
+      // `before` is set when the write reads the deps (undefined: not read, an undo skips it); the
+      // undo of this step runs after that write.
       const effects: TaskEffect[] = changes.map((c) => ({
          taskId: c.taskId,
          dep: c.dep,
-         before: null,
+         before: undefined,
          after: c.kind,
       }));
       this.history.record([], undoKey, effects);
@@ -571,17 +572,22 @@ export class CanvasStore {
       return true;
    }
 
-   /** Sets each effect's `to` side on its task's current deps (`writeDeps`), in order. */
+   /**
+    * Sets each effect's `to` side on its task's current deps (`writeDeps`), in order. An effect not
+    * read or forgotten by then (its first write failed) is skipped (`liveEffect`).
+    */
    private async runEffects({ effects, to, step }: Undone) {
       try {
          await Promise.all(
             [...byTask(effects)].map(([taskId, mine]) =>
-               this.writeDeps(taskId, (deps) =>
-                  changedDeps(
+               this.writeDeps(taskId, (deps) => {
+                  const live = mine.filter(liveEffect);
+                  if (!live.length) return null;
+                  return changedDeps(
                      deps,
-                     mine.map((e) => ({ dep: e.dep, kind: e[to] })),
-                  ),
-               ),
+                     live.map((e) => ({ dep: e.dep, kind: e[to] ?? null })),
+                  );
+               }),
             ),
          );
       } catch (e) {

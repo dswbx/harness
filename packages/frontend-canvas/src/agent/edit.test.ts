@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { groupOps } from "../doc/groups";
 import { DEFAULT_STYLE } from "../doc/look";
-import { makeBrace, makeIcon, TASK_CARD_LIMITS } from "../doc/make";
+import { makeBrace, makeIcon } from "../doc/make";
 import { applyOps } from "../doc/ops";
-import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { type CanvasDoc, type CanvasElement, TASK_CARD_LIMITS } from "../doc/schema";
 import { editSchema } from "../tools";
 import { EditError, editAnswer, planEdit } from "./edit";
 

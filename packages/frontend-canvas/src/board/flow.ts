@@ -1,7 +1,13 @@
 import type { TaskDepKind } from "@harness/api";
 import type { Edge, Node } from "@xyflow/react";
-import { clampTaskSize } from "../doc/make";
-import { type ArrowEnd, type CanvasDoc, type CanvasElement, isArrow, isBound } from "../doc/schema";
+import {
+   type ArrowEnd,
+   type CanvasDoc,
+   type CanvasElement,
+   drawnSize,
+   isArrow,
+   isBound,
+} from "../doc/schema";
 import type { DepLine } from "./deps";
 
 // Document -> React Flow nodes and edges. React Flow only draws: the document is the truth. A loose
@@ -135,7 +141,7 @@ export function createFlowMapper() {
          const editing = editingId === el.id;
          seen.add(el.id);
          // A task card saved bigger or smaller than the limits is drawn within them (the document is kept).
-         const [w, h] = el.type === "task" ? clampTaskSize(el.w, el.h) : [el.w, el.h];
+         const { w, h } = drawnSize(el);
          nodes.push(
             cached(el.id, [el, selected, editing, z], () => ({
                id: el.id,

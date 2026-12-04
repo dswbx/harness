@@ -255,8 +255,31 @@ export const isUnknownElement = (e: { type: string }) => !Object.hasOwn(ELEMENT_
 export const isArrow = (e: CanvasElement): e is ArrowElement => e.type === "arrow";
 export const isBound = (end: ArrowEnd | PinAnchor): end is { element: string } => "element" in end;
 
-/** An element's box: its measured size when the View reported one. */
+/**
+ * Size limits of a task card, px. minH 48: title + meta line (the Graph view's condensed card, 42 px of
+ * content). maxH 64: the excerpt is shown too (60 px of content), so a taller card shows nothing more.
+ */
+export const TASK_CARD_LIMITS = { minW: 160, maxW: 400, minH: 48, maxH: 64 };
+
+/** `w`, `h` held to `TASK_CARD_LIMITS`. */
+export const clampTaskSize = (w: number, h: number): [number, number] => {
+   const L = TASK_CARD_LIMITS;
+   return [Math.min(L.maxW, Math.max(L.minW, w)), Math.min(L.maxH, Math.max(L.minH, h))];
+};
+
+/**
+ * The size an element (not a text) is drawn at: `w`×`h`. A task card saved bigger or smaller than
+ * `TASK_CARD_LIMITS` is drawn within them (the document keeps its size).
+ */
+export function drawnSize(e: CanvasElement): { w: number; h: number } {
+   if (e.type !== "task") return { w: e.w, h: e.h };
+   const [w, h] = clampTaskSize(e.w, e.h);
+   return { w, h };
+}
+
+/** An element's box: its measured size when the View reported one; a task card's drawn size. */
 export function boxOf(e: CanvasElement): { x: number; y: number; w: number; h: number } {
+   if (e.type === "task") return { x: e.x, y: e.y, ...drawnSize(e) };
    return { x: e.x, y: e.y, w: e.measured?.w ?? e.w, h: e.measured?.h ?? e.h };
 }
 

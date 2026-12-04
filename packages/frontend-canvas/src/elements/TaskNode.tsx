@@ -8,8 +8,7 @@ import { depsNotOnBoard } from "../board/deps";
 import type { FlowNode } from "../board/flow";
 import { externalSession, useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
-import { TASK_CARD_LIMITS } from "../doc/make";
-import type { TaskElement } from "../doc/schema";
+import { TASK_CARD_LIMITS, type TaskElement } from "../doc/schema";
 import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
 import { DETAIL_HEIGHT, TaskCard } from "./TaskCard";
 

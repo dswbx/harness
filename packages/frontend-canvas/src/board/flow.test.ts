@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import v1 from "../doc/fixtures/v1.json?raw";
 import v1Tasks from "../doc/fixtures/v1-tasks.json?raw";
-import { makeTaskCard, TASK_CARD_LIMITS } from "../doc/make";
+import { makeTaskCard } from "../doc/make";
 import { parse } from "../doc/parse";
-import type { CanvasDoc } from "../doc/schema";
+import { type CanvasDoc, TASK_CARD_LIMITS } from "../doc/schema";
 import { createFlowMapper, ownerOf, pointEnd, pointId } from "./flow";
 
 const fixture = (): CanvasDoc => {
