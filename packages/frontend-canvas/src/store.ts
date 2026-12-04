@@ -37,6 +37,7 @@ type CanvasApi = Pick<
    | "frontendReadImage"
    | "frontendAddFiles"
    | "frontendAddSourceFiles"
+   | "frontendCopyFiles"
    | "frontendOpenFile"
    | "frontendLinkPreview"
    | "panelSourceRead"
@@ -352,6 +353,16 @@ export class CanvasStore {
     */
    addSources(sources: string[]): Promise<AddedFile[]> {
       return this.api.frontendAddSourceFiles(FILES_DIR, sources);
+   }
+
+   /** Copies files the Session `from` added (`paths` relative to its `frontend/`) into this one. */
+   copyFilesFrom(from: string, paths: string[]): Promise<AddedFile[]> {
+      return this.api.frontendCopyFiles(FILES_DIR, from, paths);
+   }
+
+   /** The Session this board belongs to. */
+   get sessionId(): string {
+      return this.api.sessionId;
    }
 
    readonly subscribeState = (l: () => void) => {

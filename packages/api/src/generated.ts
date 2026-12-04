@@ -706,6 +706,13 @@ account_id?: string | null } | { type: "ListMcpServers" } |
  */
 { type: "FrontendAddSourceFiles"; session_id: string; dir: string; sources: string[] } | 
 /**
+ *  Copies files another Session's Frontend added into this Session's `frontend/<dir>/`, like
+ *  `FrontendAddFiles`: a board element pasted from another Session's board (ADR 0040). Each of
+ *  `paths` is relative to `from_session_id`'s `frontend/` and must be a file a Frontend added
+ *  there (`not_found` else, and when that Session is unknown). Returns `AddedFiles` in order.
+ */
+{ type: "FrontendCopyFiles"; session_id: string; dir: string; from_session_id: string; paths: string[] } | 
+/**
  *  Opens a file a Frontend added (`path` relative to `frontend/`) in its default app: a regular
  *  file in a folder of `frontend/` (never a top-level file, never in `tools/` or `files/`).
  */
