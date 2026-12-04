@@ -1,6 +1,7 @@
 import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeFrame } from "../doc/frames";
 import { DEFAULT_STYLE } from "../doc/look";
 import { makeArrow, makeBrace, makeIcon, makeNote, makeShape } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
@@ -330,5 +331,24 @@ describe("Board groups", () => {
       expect(board.ui.get().editing?.id).toBe(icon.id);
       board.setText(icon.id, "label", "API");
       expect(els().find((e) => e.id === icon.id)).toMatchObject({ label: "API" });
+   });
+});
+
+describe("Board: frame overlay resize", () => {
+   it("stores the new size; the frame keeps its place, members move with the left and top edges; one undo step", () => {
+      const f = makeFrame({ x: 100, y: 100, w: 400, h: 300 }, { collapsed: true });
+      const m = {
+         ...makeShape("rect", { x: 150, y: 150, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(f);
+      add(m as CanvasElement);
+      board.resizeFrame(f.id, { left: 40, top: 0, w: 440, h: 360 });
+      const get = (id: string) => els().find((e) => e.id === id);
+      expect(get(f.id)).toMatchObject({ x: 100, y: 100, w: 440, h: 360, collapsed: true });
+      expect(get(m.id)).toMatchObject({ x: 190, y: 150, frameId: f.id });
+      board.undo();
+      expect(get(f.id)).toMatchObject({ w: 400, h: 300 });
+      expect(get(m.id)).toMatchObject({ x: 150, y: 150 });
    });
 });

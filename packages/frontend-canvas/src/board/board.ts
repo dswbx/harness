@@ -835,6 +835,26 @@ export class Board {
       this.apply([{ op: "update", id, patch }, ...captureOps(resized, id)]);
    };
 
+   /**
+    * Resizes frame `id` in the frame overlay to `w` × `h`. `left` and `top` are how far the left
+    * and top edges moved out (canvas px; less than 0: in). The frame keeps its place on the board
+    * (its card does not jump), so the members move by (`left`, `top`) and stay where they were in
+    * the window. Membership does not change (the frame is collapsed). One undo step.
+    */
+   resizeFrame = (id: string, r: { left: number; top: number; w: number; h: number }) => {
+      const f = this.find(id);
+      if (f?.type !== "frame") return;
+      const w = Math.max(1, Math.round(r.w));
+      const h = Math.max(1, Math.round(r.h));
+      const dx = Math.round(r.left);
+      const dy = Math.round(r.top);
+      if (w === f.w && h === f.h && !dx && !dy) return;
+      const ops: Op[] = [{ op: "update", id, patch: { w, h } }];
+      const members = frameMembers(this.doc(), id).map((e) => e.id);
+      if ((dx || dy) && members.length) ops.push({ op: "move", ids: members, dx, dy });
+      this.apply(ops);
+   };
+
    /** After a drag: the dragged elements join or leave frames by where they are (same undo step). */
    refit(ids: readonly string[], undoKey?: string) {
       const ops = refitOps(this.doc(), this.expand(ids));

@@ -1,14 +1,8 @@
 import { Button, ContextMenu, ContextMenuTrigger, cn } from "@harness/ui";
+import { ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode } from "@xyflow/react";
+import { Frame, Maximize2, X } from "lucide-react";
 import {
-   ConnectionMode,
-   ReactFlow,
-   ReactFlowProvider,
-   SelectionMode,
-   useViewportStore,
-   ViewportPortal,
-} from "@xyflow/react";
-import { Frame, X } from "lucide-react";
-import {
+   type CSSProperties,
    type PointerEvent as ReactPointerEvent,
    useEffect,
    useLayoutEffect,
@@ -25,20 +19,37 @@ import type { FrameElement } from "../doc/schema";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
 import { edgeTypes, nodeTypes } from "./nodeTypes";
 
-/** Room kept around the overlay window inside the board, px. */
+/** Room kept around the frame inside the board when it opens, px. */
 const MARGIN = 32;
-/** Height of the window's header, px. */
-const HEAD = 40;
-/** The smallest the window gets, px. */
-const MIN = { w: 280, h: 180 };
+/** Height of the bar above the frame (name, size, buttons), px. */
+const BAR = 32;
+/** The smallest a frame gets in the overlay, canvas px. */
+const MIN = { w: 80, h: 60 };
 
-type Size = { w: number; h: number };
+/** Where the frame sits over the board: its top-left corner (px in the board) and its zoom. */
+type Place = { x: number; y: number; zoom: number };
+/** A resize in progress, canvas px: how far the left and top edges moved out, and the size. */
+type Draft = { left: number; top: number; w: number; h: number };
+/** A resize handle: the edges it moves (-1 left or top, 1 right or bottom, 0 none). */
+type Dir = { x: -1 | 0 | 1; y: -1 | 0 | 1 };
+
+const HANDLES: { dir: Dir; cursor: string }[] = [
+   { dir: { x: -1, y: -1 }, cursor: "nwse-resize" },
+   { dir: { x: 0, y: -1 }, cursor: "ns-resize" },
+   { dir: { x: 1, y: -1 }, cursor: "nesw-resize" },
+   { dir: { x: 1, y: 0 }, cursor: "ew-resize" },
+   { dir: { x: 1, y: 1 }, cursor: "nwse-resize" },
+   { dir: { x: 0, y: 1 }, cursor: "ns-resize" },
+   { dir: { x: -1, y: 1 }, cursor: "nesw-resize" },
+   { dir: { x: -1, y: 0 }, cursor: "ew-resize" },
+];
 
 /**
- * A collapsed frame shown over the board (`ui.openFrame`): a window at the frame's own size, at
- * 100% (smaller when the board is), with a live board of the frame's members. The same `Board`
- * drives it (selection, style panel, undo, the element menu, keys). The corner resizes the window
- * only. Escape, the close button or a press on the board outside closes it.
+ * A collapsed frame shown over the board (`ui.openFrame`): the frame itself at its own size, at
+ * 100% (smaller when the board is), with a live board of its members. The same `Board` drives it
+ * (selection, style panel, undo, the element menu, keys). Drag the bar to move it; the edges and
+ * corners resize the frame (`board.resizeFrame`). Escape, the close button or a press on the board
+ * outside closes it.
  */
 export function FrameOverlay({ board }: { board: Board }) {
    const openId = useUi(board.ui, (s) => s.openFrame);
@@ -55,31 +66,49 @@ export function FrameOverlay({ board }: { board: Board }) {
    return <OverlayWindow key={live.id} board={board} frame={live} />;
 }
 
+/** A pointer drag: calls `move` with the distance from the press (px), then `end`. */
+function drag(e: ReactPointerEvent, move: (dx: number, dy: number) => void, end?: () => void) {
+   e.preventDefault();
+   e.stopPropagation();
+   const x0 = e.clientX;
+   const y0 = e.clientY;
+   const onMove = (ev: PointerEvent) => move(ev.clientX - x0, ev.clientY - y0);
+   const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      end?.();
+   };
+   window.addEventListener("pointermove", onMove);
+   window.addEventListener("pointerup", onUp);
+}
+
 function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) {
    const host = useRef<HTMLDivElement>(null);
    const root = useRef<HTMLDivElement>(null);
-   const [space, setSpace] = useState<Size | null>(null);
-   const [size, setSize] = useState<Size | null>(null);
+   const [place, setPlace] = useState<Place | null>(null);
+   const [draft, setDraft] = useState<Draft | null>(null);
 
-   // The board's size: the window starts at the frame's size, within it.
+   // It opens centered in the board, at 100% or smaller so it fits. Only when it opens: later
+   // size changes come from the user's resize.
+   // biome-ignore lint/correctness/useExhaustiveDependencies: measured once, when it opens
    useLayoutEffect(() => {
       const el = host.current;
       if (!el) return;
-      const measure = () => setSpace({ w: el.clientWidth, h: el.clientHeight });
-      measure();
-      const ro = new ResizeObserver(measure);
-      ro.observe(el);
-      return () => ro.disconnect();
+      const sw = el.clientWidth;
+      const sh = el.clientHeight;
+      const zoom = Math.min(
+         1,
+         (sw - MARGIN * 2) / Math.max(1, frame.w),
+         (sh - MARGIN * 2 - BAR) / Math.max(1, frame.h),
+      );
+      setPlace({
+         x: Math.round((sw - frame.w * zoom) / 2),
+         y: Math.round((sh - frame.h * zoom + BAR) / 2),
+         zoom: Math.max(0.1, zoom),
+      });
    }, []);
-   const max = space
-      ? {
-           w: Math.max(MIN.w, space.w - MARGIN * 2),
-           h: Math.max(MIN.h, space.h - MARGIN * 2 - HEAD),
-        }
-      : null;
-   const body = size ?? (max && { w: Math.min(frame.w, max.w), h: Math.min(frame.h, max.h) });
 
-   // A press on the board outside the window closes it (not on the toolbar or style panel).
+   // A press on the board outside the frame closes it (not on the toolbar or style panel).
    useEffect(() => {
       const down = (e: PointerEvent) => {
          const t = e.target as Element;
@@ -90,102 +119,182 @@ function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) 
       return () => window.removeEventListener("pointerdown", down, true);
    }, [board]);
 
-   const startResize = (e: ReactPointerEvent) => {
-      if (!body || !max) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const x0 = e.clientX;
-      const y0 = e.clientY;
-      const b0 = body;
-      const move = (ev: PointerEvent) =>
-         setSize({
-            w: Math.min(max.w, Math.max(MIN.w, b0.w + (ev.clientX - x0) * 2)),
-            h: Math.min(max.h, Math.max(MIN.h, b0.h + (ev.clientY - y0) * 2)),
-         });
-      const up = () => {
-         window.removeEventListener("pointermove", move);
-         window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+   if (!place) return <div ref={host} className="pointer-events-none absolute inset-0 z-20" />;
+   const { zoom } = place;
+   const box: Draft = draft ?? { left: 0, top: 0, w: frame.w, h: frame.h };
+
+   const startMove = (e: ReactPointerEvent) => {
+      if ((e.target as Element).closest("button")) return;
+      const p0 = place;
+      drag(e, (dx, dy) => setPlace({ ...p0, x: p0.x + dx, y: p0.y + dy }));
+   };
+
+   const startResize = (dir: Dir) => (e: ReactPointerEvent) => {
+      let last: Draft = { left: 0, top: 0, w: frame.w, h: frame.h };
+      drag(
+         e,
+         (dx, dy) => {
+            // Canvas px, whole numbers; an edge stops at the smallest size.
+            const cx = Math.round(dx / zoom);
+            const cy = Math.round(dy / zoom);
+            const w = Math.max(MIN.w, frame.w + dir.x * cx);
+            const h = Math.max(MIN.h, frame.h + dir.y * cy);
+            last = {
+               w,
+               h,
+               left: dir.x < 0 ? w - frame.w : 0,
+               top: dir.y < 0 ? h - frame.h : 0,
+            };
+            setDraft(last);
+         },
+         () => {
+            setDraft(null);
+            // The window's top-left follows the left and top edges.
+            setPlace((p) => p && { ...p, x: p.x - last.left * zoom, y: p.y - last.top * zoom });
+            board.resizeFrame(frame.id, last);
+         },
+      );
    };
 
    return (
       <div ref={host} className="pointer-events-none absolute inset-0 z-20">
-         <div className="absolute inset-0 bg-black/30" />
-         {body && (
-            <div
-               ref={root}
-               role="dialog"
-               aria-label={`Frame ${frame.name}`}
-               tabIndex={-1}
-               className="cv-frame-overlay harness-canvas pointer-events-auto absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-overlay outline-none"
-               style={{ width: body.w }}
-               onPointerDownCapture={(e) => {
-                  // Keys go to the board (`useBoardKeys`) while the user works in the window.
-                  const r = root.current;
-                  if (r && e.target instanceof Node && !r.contains(document.activeElement))
-                     r.focus({ preventScroll: true });
-               }}
-            >
-               <ReactFlowProvider>
-                  <Header board={board} frame={frame} />
-                  <div className="relative bg-background" style={{ height: body.h }}>
-                     <OverlayFlow board={board} frame={frame} fit={body} />
-                     <button
-                        type="button"
-                        aria-label="Resize window"
-                        className="absolute right-0 bottom-0 z-10 size-4 cursor-nwse-resize text-muted-foreground"
-                        onPointerDown={startResize}
-                     >
-                        <svg viewBox="0 0 16 16" className="size-4" aria-hidden>
-                           <path
-                              d="M14 6L6 14M14 10L10 14"
-                              stroke="currentColor"
-                              strokeWidth={1.5}
-                              strokeLinecap="round"
-                           />
-                        </svg>
-                     </button>
-                  </div>
-               </ReactFlowProvider>
-            </div>
-         )}
+         <div className="absolute inset-0 bg-black/20" />
+         <div
+            ref={root}
+            role="dialog"
+            aria-label={`Frame ${frame.name}`}
+            tabIndex={-1}
+            className="cv-frame-overlay harness-canvas pointer-events-auto absolute outline-none"
+            style={{
+               left: place.x - box.left * zoom,
+               top: place.y - box.top * zoom,
+               width: box.w * zoom,
+               height: box.h * zoom,
+            }}
+            onPointerDownCapture={(e) => {
+               // Keys go to the board (`useBoardKeys`) while the user works in the frame.
+               const r = root.current;
+               if (r && e.target instanceof Node && !r.contains(document.activeElement))
+                  r.focus({ preventScroll: true });
+            }}
+         >
+            <ReactFlowProvider>
+               <Bar board={board} frame={frame} size={box} zoom={zoom} onPointerDown={startMove} />
+               <div className="cv-frame-overlay-box absolute inset-0 overflow-hidden">
+                  <OverlayFlow board={board} frame={frame} zoom={zoom} draft={box} />
+               </div>
+            </ReactFlowProvider>
+            {HANDLES.map(({ dir, cursor }) => (
+               <div
+                  key={`${dir.x},${dir.y}`}
+                  aria-hidden
+                  className={cn("cv-frame-overlay-handle absolute", dir.x && dir.y && "is-corner")}
+                  data-dir={`${dir.x},${dir.y}`}
+                  style={handleStyle(dir, cursor)}
+                  onPointerDown={startResize(dir)}
+               />
+            ))}
+         </div>
       </div>
    );
 }
 
-function Header({ board, frame }: { board: Board; frame: FrameElement }) {
-   const zoom = useViewportStore((s) => s.transform[2]);
+/** Size of a resize handle's hit area across the edge, px. */
+const GRIP = 10;
+
+/** Where a resize handle sits: a strip along an edge, or a square on a corner. */
+function handleStyle(dir: Dir, cursor: string): CSSProperties {
+   const s: CSSProperties = { cursor };
+   const along = (
+      d: number,
+      start: "left" | "top",
+      end: "right" | "bottom",
+      size: "width" | "height",
+   ) => {
+      if (d < 0) s[start] = -GRIP / 2;
+      else if (d > 0) s[end] = -GRIP / 2;
+      else {
+         s[start] = GRIP;
+         s[end] = GRIP;
+      }
+      if (d) s[size] = GRIP;
+   };
+   along(dir.x, "left", "right", "width");
+   along(dir.y, "top", "bottom", "height");
+   return s;
+}
+
+/** The bar above the frame: its name and size, and the buttons. A drag on it moves the frame. */
+function Bar({
+   board,
+   frame,
+   size,
+   zoom,
+   onPointerDown,
+}: {
+   board: Board;
+   frame: FrameElement;
+   size: Draft;
+   zoom: number;
+   onPointerDown: (e: ReactPointerEvent) => void;
+}) {
    return (
       <div
-         className="flex shrink-0 items-center gap-2 border-b pr-2 pl-3.5 select-none"
-         style={{ height: HEAD }}
+         className="absolute bottom-full left-0 flex w-full min-w-max cursor-grab items-end gap-2 pb-1.5 select-none active:cursor-grabbing"
+         style={{ height: BAR }}
+         onPointerDown={onPointerDown}
       >
-         <Frame className="size-4 text-muted-foreground" />
-         <span className="truncate text-[13px] font-semibold select-text">{frame.name}</span>
-         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {frame.w} × {frame.h} · {Math.round(zoom * 100)}%
-         </span>
+         <div className="flex min-w-0 items-center gap-1.5 rounded-md bg-background/90 px-1.5 py-0.5 shadow-sm">
+            <Frame className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="max-w-80 truncate text-[13px] font-medium">{frame.name}</span>
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+               {size.w} × {size.h}
+               {zoom < 1 && ` · ${Math.round(zoom * 100)}%`}
+            </span>
+         </div>
          <span className="flex-1" />
-         <Button size="sm" variant="outline" onClick={() => board.setCollapsed(frame.id, false)}>
-            Expand on board
-         </Button>
-         <Button
-            size="icon"
-            variant="ghost"
-            aria-label="Close"
-            className="size-7"
-            onClick={board.closeFrame}
-         >
-            <X />
-         </Button>
+         <div className="flex items-center gap-0.5 rounded-md bg-background/90 p-0.5 shadow-sm">
+            <Button
+               size="icon"
+               variant="ghost"
+               aria-label="Expand on board"
+               title="Expand on board"
+               className="size-6"
+               onClick={() => board.setCollapsed(frame.id, false)}
+            >
+               <Maximize2 className="size-3.5" />
+            </Button>
+            <Button
+               size="icon"
+               variant="ghost"
+               aria-label="Close"
+               title="Close (Esc)"
+               className="size-6"
+               onClick={board.closeFrame}
+            >
+               <X className="size-3.5" />
+            </Button>
+         </div>
       </div>
    );
 }
 
-/** The frame's members on their own React Flow, the camera on the frame's box. */
-function OverlayFlow({ board, frame, fit }: { board: Board; frame: FrameElement; fit: Size }) {
+/**
+ * The frame's members on their own React Flow. The camera is fixed on the frame's box (no pan or
+ * zoom): the window is the frame. While a resize moves the left or top edge out, the camera starts
+ * that much further left or up, so the members stay where they are on screen.
+ */
+function OverlayFlow({
+   board,
+   frame,
+   zoom,
+   draft,
+}: {
+   board: Board;
+   frame: FrameElement;
+   zoom: number;
+   draft: Draft;
+}) {
    const doc = useDoc(board);
    const selection = useUi(board.ui, (s) => s.selection);
    const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
@@ -195,15 +304,10 @@ function OverlayFlow({ board, frame, fit }: { board: Board; frame: FrameElement;
       [toFlow, doc, selection, editingId, frame.id],
    );
    const fold = useMemo(() => ({ open: frame.id }), [frame.id]);
-   // At 100%, smaller when the window is smaller than the frame; the frame's box centered.
-   const [initial] = useState(() => {
-      const zoom = Math.min(1, fit.w / Math.max(1, frame.w), fit.h / Math.max(1, frame.h));
-      return {
-         x: -frame.x * zoom + (fit.w - frame.w * zoom) / 2,
-         y: -frame.y * zoom + (fit.h - frame.h * zoom) / 2,
-         zoom,
-      };
-   });
+   const viewport = useMemo(
+      () => ({ x: -(frame.x - draft.left) * zoom, y: -(frame.y - draft.top) * zoom, zoom }),
+      [frame.x, frame.y, draft.left, draft.top, zoom],
+   );
    const gesture = () => board.ui.set({ gesture: newGestureKey("drag") });
    const endGesture = () => board.ui.set({ gesture: null });
    return (
@@ -241,14 +345,16 @@ function OverlayFlow({ board, frame, fit }: { board: Board; frame: FrameElement;
                      zIndexMode="manual"
                      minZoom={0.1}
                      maxZoom={8}
-                     defaultViewport={initial}
-                     panOnScroll
+                     viewport={viewport}
+                     panOnScroll={false}
                      zoomOnScroll={false}
-                     zoomOnPinch
-                     zoomActivationKeyCode="Meta"
+                     zoomOnPinch={false}
                      zoomOnDoubleClick={false}
-                     panActivationKeyCode="Space"
-                     panOnDrag={[1]}
+                     panActivationKeyCode={null}
+                     zoomActivationKeyCode={null}
+                     panOnDrag={false}
+                     autoPanOnNodeDrag={false}
+                     autoPanOnSelection={false}
                      selectionOnDrag
                      selectionMode={SelectionMode.Partial}
                      selectionKeyCode={null}
@@ -263,14 +369,7 @@ function OverlayFlow({ board, frame, fit }: { board: Board; frame: FrameElement;
                      nodesFocusable={false}
                      edgesFocusable={false}
                      disableKeyboardA11y
-                  >
-                     <ViewportPortal>
-                        <div
-                           className="pointer-events-none absolute rounded-lg border border-dashed border-muted-foreground/40"
-                           style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }}
-                        />
-                     </ViewportPortal>
-                  </ReactFlow>
+                  />
                </div>
             </ContextMenuTrigger>
             <ElementMenu board={board} />

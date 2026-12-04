@@ -30,10 +30,12 @@ Example: the user draws a frame around three shapes and names it "Login flow". T
 
 ## The frame overlay
 
-- A double-click on a card (or the menu's Open) sets `ui.openFrame`. `FrameOverlay` shows a window over the board at the frame's `w` × `h` at 100% (smaller when the board is), with a second React Flow of the members only (`toFlow` `only`).
-- The same `Board` drives both: selection, the style panel, undo, the element menu and keys work in the window.
-- The corner resizes the window only. Escape, the close button, or a press on the board outside closes it. "Expand on board" opens the frame on the board.
-- Not in this version: drawing tools inside the window, and a resize that also resizes the frame.
+- A double-click on a card (or the menu's Open) sets `ui.openFrame`. `FrameOverlay` shows the frame itself over the board (no window around it) at its `w` × `h` at 100% (smaller when the board is), with a second React Flow of the members only (`toFlow` `only`). The camera is fixed on the frame: no pan or zoom inside.
+- The same `Board` drives both: selection, the style panel, undo, the element menu and keys work in the overlay.
+- A drag on the bar above the frame (name, size, buttons) moves it. Its place is not stored: it opens centered.
+- The 4 edges and 4 corners resize the frame itself (`board.resizeFrame`, one undo step). The frame keeps its place on the board, so its card does not move: a move of the left or top edge moves the members by the same amount, and they stay where they were on screen. Membership does not change.
+- Escape, the close button, or a press on the board outside closes it. "Expand on board" opens the frame on the board.
+- Not in this version: drawing tools inside the overlay.
 
 ## Agent
 
