@@ -123,6 +123,9 @@ export function SemanticProgress({ state }: { state: SemanticState | null }) {
    );
 }
 
+/** Keys cmdk moves the selection with. */
+const MOVE_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
 /**
  * The ⌘K Command Overlay (ADR 0037): one input over Sessions, this Session's panels, Commands and (once the
  * Search Index answers) search hits. The list is left, the preview of the row the keys are on right.
@@ -188,16 +191,18 @@ export function CommandOverlay({
    const firstExpanded = expanded
       ? items.find((i) => i.kind === "hit" && i.hit.sessionId === expanded)?.key
       : undefined;
-   const selected = items.find((i) => i.key === value) ?? items[0];
-   // A new query starts at its first row.
-   const firstKey = items[0]?.key ?? "";
+   // A new query keeps the first row selected until the user moves: its hits come later, and
+   // a row picked from the old list would sit mid-list and scroll the list there.
+   const [follow, setFollow] = useState(true);
+   const selected = (follow ? undefined : items.find((i) => i.key === value)) ?? items[0];
    // biome-ignore lint/correctness/useExhaustiveDependencies: only a new input moves the selection.
-   useEffect(() => setValue(firstKey), [input]);
+   useEffect(() => setFollow(true), [input]);
    // Fresh each time it opens: no query, the first row.
    useEffect(() => {
       if (!open) return;
       setInput("");
       setValue("");
+      setFollow(true);
       setPicked(null);
    }, [open]);
 
@@ -228,6 +233,7 @@ export function CommandOverlay({
    const pointerMod = useRef<Modifier>("none");
 
    const onKeyDown = (e: KeyboardEvent) => {
+      if (MOVE_KEYS.has(e.key)) setFollow(false);
       // Tab: the next search mode, Shift+Tab the one before; focus stays in the input.
       if (e.key === "Tab") {
          e.preventDefault();
@@ -297,6 +303,8 @@ export function CommandOverlay({
                   onPointerDownCapture={(e) => {
                      pointerMod.current = modifierOf(e);
                   }}
+                  // cmdk selects the row under a moving pointer.
+                  onPointerMove={() => setFollow(false)}
                >
                   <CommandList className="h-full max-h-none [&_[cmdk-list]]:p-2">
                      <CommandEmpty>

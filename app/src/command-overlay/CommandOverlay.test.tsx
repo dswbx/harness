@@ -2,17 +2,18 @@ import { HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { Command, CommandList } from "@harness/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandOverlay } from "./CommandOverlay";
 import { HitRow, type RowContext } from "./HitRow";
 import { hit } from "./testData";
 
 afterEach(cleanup);
 
-function setup(semantic?: string) {
+function setup(semantic?: string, search?: HarnessClient["search"]) {
    const transport = new MockTransport([], []);
    if (semantic) transport.seedSemantic(semantic);
    const client = new HarnessClient(transport);
+   if (search) client.search = search;
    render(
       <CommandOverlay
          open
@@ -58,6 +59,55 @@ describe("CommandOverlay: search modes", () => {
    it("shows embed progress in the footer", async () => {
       setup("embedding");
       expect(await screen.findByText("Embedding 1 240 / 8 000")).toBeTruthy();
+   });
+});
+
+describe("CommandOverlay: selection while typing", () => {
+   /** Hits titled `t`, one Session each, as the core sends them. */
+   const reply = (titles: string[]) => ({
+      hits: titles.map((t) => ({
+         kind: "user_message" as const,
+         session_id: `s-${t}`,
+         thread_id: "main",
+         seq: 1,
+         path: null,
+         live: null,
+         title: t,
+         snippet: t,
+         title_ranges: [],
+         snippet_ranges: [],
+         ts_ms: 0,
+         match: "body" as const,
+         more_in_session: 0,
+      })),
+      counts: [],
+      index: { type: "Ready" as const },
+      semantic: { type: "Off" as const },
+   });
+   const selectedTitle = () =>
+      document.querySelector('[cmdk-item][data-selected="true"]')?.textContent ?? "";
+
+   it("a new query selects its own first row, not the old first row further down", async () => {
+      const search = vi.fn(async ({ query }: { query: string }) =>
+         reply(query === "a" ? ["Old first", "Other"] : ["New first", "Middle", "Old first"]),
+      ) as unknown as HarnessClient["search"];
+      const { input } = setup(undefined, search);
+      fireEvent.change(input, { target: { value: "a" } });
+      await waitFor(() => expect(selectedTitle()).toContain("Old first"));
+      fireEvent.change(input, { target: { value: "ab" } });
+      await waitFor(() => expect(document.body.textContent).toContain("New first"));
+      expect(selectedTitle()).toContain("New first");
+   });
+
+   it("after the user moves, the selection stays on that row", async () => {
+      const search = vi.fn(async () =>
+         reply(["One", "Two", "Three"]),
+      ) as unknown as HarnessClient["search"];
+      const { input } = setup(undefined, search);
+      fireEvent.change(input, { target: { value: "a" } });
+      await waitFor(() => expect(selectedTitle()).toContain("One"));
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      await waitFor(() => expect(selectedTitle()).toContain("Two"));
    });
 });
 
