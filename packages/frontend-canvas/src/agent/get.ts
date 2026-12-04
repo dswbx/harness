@@ -1,7 +1,10 @@
+import { blockedBy, isOpen, type TaskSummary } from "@harness/api";
+import { depEdges } from "../board/deps";
 import { pinBox } from "../doc/pin";
 import {
    type ArrowElement,
    type CanvasDoc,
+   type CanvasElement,
    isArrow,
    isBound,
    isUnknownElement,
@@ -41,11 +44,33 @@ function contentOf(text: string | undefined): Record<string, unknown> {
 }
 
 /**
+ * What a task card shows of its Task (ADR 0040): `title`, `status` and `waitsOn` (the open Tasks it
+ * waits on, `blocks` only); `deleted` when the Task is gone. Nothing without the task list.
+ */
+function taskFields(
+   e: CanvasElement,
+   tasks: readonly TaskSummary[] | null,
+   byId: ReadonlyMap<string, TaskSummary> | null,
+): Record<string, unknown> {
+   if (e.type !== "task" || !tasks || !byId) return {};
+   const t = byId.get(e.taskId);
+   if (!t) return { deleted: "The Task is deleted: this card shows nothing." };
+   const waitsOn = isOpen(t.status)
+      ? blockedBy(tasks, t.id)
+           .filter((b) => isOpen(b.status))
+           .map((b) => b.id)
+      : [];
+   return { title: t.title, status: t.status, waitsOn };
+}
+
+/**
  * Answers `canvas_get`: the matching elements as JSON, in z-order (bottom first), cut at `maxChars`.
  * `absPath` turns an image's or file's `path` (relative to `frontend/`) into the file's absolute path,
  * given as `absPath` so the Agent can read it. A note or html element gets the absolute path of its
  * file from `notes`; `query` also searches the file's text, and `content: true` gives it (cut when
- * long). An html element whose frame reported script errors gets `errors`.
+ * long). An html element whose frame reported script errors gets `errors`. With `tasks` (the task
+ list), a task card gets its Task's title, status and open blockers, and the answer gets `deps`: the
+ Dependency Lines between the returned cards (card ids).
  */
 export function canvasGet(
    doc: CanvasDoc,
@@ -53,7 +78,9 @@ export function canvasGet(
    maxChars = GET_MAX_CHARS,
    absPath: (path: string) => string | null = () => null,
    notes: NoteLookup = NO_NOTES,
+   tasks: readonly TaskSummary[] | null = null,
 ): string {
+   const byId = tasks ? new Map(tasks.map((t) => [t.id, t])) : null;
    let els = doc.elements;
    const missing: string[] = [];
    if (input.ids) {
@@ -107,6 +134,7 @@ export function canvasGet(
             ? contentOf(notes.text(e.path))
             : {}),
          ...(errors?.length ? { errors } : {}),
+         ...taskFields(e, tasks, byId),
       };
       const len = JSON.stringify(item).length + 1;
       if (chars + len > maxChars) break;
@@ -122,5 +150,13 @@ export function canvasGet(
       result.cut = `Showing ${out.length} of ${els.length} elements: the answer is too long. Ask with ids, area or query for the others.`;
    if (missing.length) result.missing = missing;
    result.elements = out;
+   // Dependency Lines between the returned cards: `to` waits on `from` (ADR 0040).
+   if (byId) {
+      const shown = new Set(out.map((e) => (e as { id: string }).id));
+      const deps = depEdges(doc, byId)
+         .filter((l) => shown.has(l.from) && shown.has(l.to))
+         .map(({ from, to, kind }) => ({ from, to, kind }));
+      if (deps.length) result.deps = deps;
+   }
    return JSON.stringify(result);
 }

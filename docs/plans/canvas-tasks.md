@@ -96,6 +96,7 @@ Each step is one PR with its tests. Run `bun run check` and the package tests be
 
 - `view/Toolbar.tsx`: a Task tool. `view/TaskPicker.tsx`: a popover with "New task" (title field, Enter creates the task with `api.createTask`, then its card at the view center) and "Add existing" (search by title or `t12`, tasks on the board marked "on board").
 - Tests: create and add, the "on board" case.
+- Done (2026-12-04). Shortcut X. A card on the same spot goes a step down right. A new task's card waits for the task list, so it does not show as deleted. Two fixes with it: cards placed off screen ("+N not on board", the panel's Add to board, an "on board" pick) pan the view to them (`panToShow`, `Board.reveal`); Escape inside the task panel closes it unless a menu or field in it took the Escape.
 
 ### 7. Agent tools
 
@@ -104,6 +105,7 @@ Each step is one PR with its tests. Run `bun run check` and the package tests be
 - `agent/StaticBoard.tsx`: `canvas_view` draws task cards and dep lines.
 - `instructions.md`: tasks go on the board as cards; to link tasks use `task_update` deps; the board draws the lines.
 - `bun run gen-manifests`. Tests in `agent/create.test.ts`, `agent/get.test.ts`.
+- Done (2026-12-04). A create for a task with a card makes nothing: its `ref` names that card and the answer gives `existing` (task id to card id). `waitsOn` is the ids of the open blockers; a card whose task is gone gets `deleted`. The task list is read once per request: in `canvas_edit` only when an op makes a task card, in `canvas_get` and `canvas_view` only when the board has one.
 
 ## Not in v1
 

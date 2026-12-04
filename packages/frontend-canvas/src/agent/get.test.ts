@@ -1,4 +1,6 @@
+import type { TaskDep, TaskStatus, TaskSummary } from "@harness/api";
 import { describe, expect, it } from "vitest";
+import { makeTaskCard } from "../doc/make";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import { getSchema } from "../tools";
 import { CONTENT_MAX_CHARS, canvasGet } from "./get";
@@ -176,6 +178,53 @@ describe("canvas_get", () => {
       expect(JSON.parse(canvasGet(d, { query: "gull" }, 100_000, undefined, notes)).matched).toBe(
          1,
       );
+   });
+
+   it("a task card gives its Task's title, status and open blockers; deps link the returned cards", () => {
+      const task = (id: string, title: string, status: TaskStatus, deps: TaskDep[] = []) =>
+         ({ id, title, status, deps }) as TaskSummary;
+      // Made up: t3 waits on t1 (open) and t2 (done), and follows t4 (no card).
+      const tasks = [
+         task("t1", "Buy a tent", "todo"),
+         task("t2", "Pick the lake", "done"),
+         task("t3", "Book the ferry", "in_progress", [
+            { id: "t1", kind: "blocks" },
+            { id: "t2", kind: "follow_up" },
+            { id: "t4", kind: "blocks" },
+         ]),
+         task("t4", "Pack the stove", "todo"),
+      ];
+      const c1 = { ...makeTaskCard("t1", 0, 0), id: "c1" };
+      const c2 = { ...makeTaskCard("t2", 0, 400), id: "c2" };
+      const c3 = { ...makeTaskCard("t3", 600, 0), id: "c3" };
+      const gone = { ...makeTaskCard("t9", 600, 400), id: "c9" };
+      const d: CanvasDoc = { version: 1, elements: [c1, c2, c3, gone] };
+      const r = JSON.parse(canvasGet(d, {}, undefined, undefined, undefined, tasks));
+      expect(r.elements[2]).toMatchObject({
+         id: "c3",
+         taskId: "t3",
+         title: "Book the ferry",
+         status: "in_progress",
+         waitsOn: ["t1", "t4"],
+      });
+      expect(r.elements[0]).toMatchObject({ title: "Buy a tent", waitsOn: [] });
+      expect(r.elements[3].deleted).toMatch(/deleted/);
+      expect(r.deps).toEqual([
+         { from: "c1", to: "c3", kind: "blocks" },
+         { from: "c2", to: "c3", kind: "follow_up" },
+      ]);
+      // Only lines between returned cards.
+      const some = JSON.parse(
+         canvasGet(d, { ids: ["c1", "c3"] }, undefined, undefined, undefined, tasks),
+      );
+      expect(some.deps).toEqual([{ from: "c1", to: "c3", kind: "blocks" }]);
+      expect(
+         JSON.parse(canvasGet(d, { ids: ["c3"] }, undefined, undefined, undefined, tasks)).deps,
+      ).toBeUndefined();
+      // Without the task list: the element fields only.
+      const bare = JSON.parse(canvasGet(d, { ids: ["c3"] }));
+      expect(bare.elements[0].title).toBeUndefined();
+      expect(bare.deps).toBeUndefined();
    });
 
    it("its schema refuses unknown or wrong arguments", () => {

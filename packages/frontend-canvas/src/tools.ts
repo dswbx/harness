@@ -75,6 +75,7 @@ export const EDIT_OPS = {
             "link",
             "image",
             "file",
+            "task",
          ],
       }),
       ref: id().optional(),
@@ -85,6 +86,8 @@ export const EDIT_OPS = {
       display: s.string({ enum: ["card", "link"] }).optional(),
       /** An image or file: the file to copy into the board (absolute, or relative to the Workspace). */
       source: s.string({ minLength: 1 }).optional(),
+      /** A task card: the id of an existing Task (`t12`). */
+      taskId: s.string({ pattern: "^t[0-9]+$" }).optional(),
       from: end.optional(),
       to: end.optional(),
       index: s.integer({ minimum: 0 }).optional(),
@@ -138,6 +141,7 @@ export const frontendTools: {
          "Read the board as JSON. No arguments: all elements (cut when the board is large; the result says so). " +
          "`ids`: these elements. `area` {x, y, w, h}: elements inside or touching it. `query`: elements whose text, label or title contains it (any case). Given filters all apply. " +
          "Each element has all its fields, `measured` (its size on screen, when known) and `arrows` (arrows bound to it: id, from, to). Pins are side chats: `threadId` is their Thread. " +
+         "A task card has `taskId` and the Task's `title`, `status` and `waitsOn` (open Tasks it waits on); `deps` [{from, to, kind}] lists the dependency lines between the returned cards (card ids; `to` waits on `from`; kind blocks or follow_up). " +
          "Images and files the user dropped on the board have `absPath`: the copied file, read it there. " +
          "A note's Markdown and an html element's HTML are files: `path` (in panels_dir) and `absPath`; read and change them with your file tools. `content: true` also gives each note's and html element's text as `content` (cut when long). An html element whose scripts failed has `errors`. A terminal is one of the user's shells (`terminalId`); its output is not given.",
       schema: getSchema,
@@ -147,7 +151,7 @@ export const frontendTools: {
       name: CANVAS_EDIT,
       description:
          "Change the board: a list of ops, applied in order as one change (all or none). The user can undo it. " +
-         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html"|"brace"|"icon"|"link"|"image"|"file", "ref"?: a name for later ops in this call, ...fields}. ' +
+         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html"|"brace"|"icon"|"link"|"image"|"file"|"task", "ref"?: a name for later ops in this call, ...fields}. ' +
          "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, bend (px off the straight line), heads (default end). " +
          "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path in `files`). " +
          "html: x, y, w (default 400), h (default 300), html (a new .html file, as for a note), fit (none: fixed size, default, the page is the element's size, so height: 100vh fills it; height: h follows the content). It runs in a sandboxed frame like render_ui Html: inline scripts and styles only, no network; window.harness reads and patches the Session State and sends messages. " +
@@ -156,6 +160,7 @@ export const frontendTools: {
          "icon: x, y, name (a Lucide icon name in kebab-case, e.g. database; an unknown name fails), w (default 48; h is the same: icons are square), label, labelAt (default bottom). Icons and braces take style color and strokeWidth; the label is auto width, outside the box. " +
          "link: x, y, url (http or https only), display (card, default, or link: a chip), w, h; the board reads the page's title, description and image like a pasted link. " +
          "image, file: x, y, source (a path: absolute or relative to the Workspace; its real path must be inside the Workspace or the Session Directory, else the op fails), w, h. The file is copied into the board (the original is never used or changed). image: PNG, JPEG, GIF or WebP, shown at its size (at most 480 wide, ratio kept; give w or h to resize, the other follows); a file of another type fails, make it a `file`. file: a card with name and size. Pins and terminals are the user's: you cannot create them. " +
+         "task: x, y, taskId (an existing Task, e.g. t12; make it first with task_add), w (default 280), h (default 132): a card that shows the live Task. One card per Task: when it has one, no second is made and the answer gives that card in `existing`. Task cards take only x, y, w, h in update. Lines between task cards are drawn from the Tasks' deps: change them with task_update, never with arrows. " +
          "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
          COLORS.map((c) => `--cv-${c}`).join(", ") +
          "), so it fits light and dark mode. " +
@@ -175,7 +180,7 @@ export const frontendTools: {
    {
       name: CANVAS_VIEW,
       description:
-         "See part of the board as a PNG image, as the user sees it. Only when the look matters (layout, overlaps, colors): canvas_get is cheaper. " +
+         "See part of the board as a PNG image, as the user sees it (task cards and their dependency lines too). Only when the look matters (layout, overlaps, colors): canvas_get is cheaper. " +
          "`area` {x, y, w, h} in canvas px, or `ids` (those elements with a margin); none: the whole board.",
       schema: viewSchema,
       replies: true,

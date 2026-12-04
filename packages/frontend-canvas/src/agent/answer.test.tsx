@@ -226,6 +226,47 @@ describe("canvas tools through the store", () => {
       expect(drawn!.textContent).toContain("route.pdf");
    });
 
+   it("task cards: canvas_get gives their Task and deps, canvas_view draws cards and dependency lines", async () => {
+      for (const id of ["t1", "t2"]) mock.tasks.get(id)!.deps = [];
+      mock.tasks.get("t3")!.deps = [
+         { id: "t1", kind: "blocks" },
+         { id: "t2", kind: "follow_up" },
+      ];
+      const made = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: ["t1", "t2", "t3"].map((taskId, i) => ({
+                  op: "create",
+                  type: "task",
+                  ref: taskId,
+                  x: i === 2 ? 600 : 0,
+                  y: i === 1 ? 300 : 0,
+                  taskId,
+               })),
+            })
+         ).text!,
+      );
+      const r = JSON.parse((await ask("canvas_get", {})).text!);
+      const t3 = r.elements.find((e: { taskId?: string }) => e.taskId === "t3");
+      expect(t3).toMatchObject({ title: mock.tasks.get("t3")!.title, waitsOn: ["t1"] });
+      expect(r.deps).toEqual([
+         { from: made.refs.t1, to: made.refs.t3, kind: "blocks" },
+         { from: made.refs.t2, to: made.refs.t3, kind: "follow_up" },
+      ]);
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = draw(content);
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      };
+      await ask("canvas_view", { ids: [made.refs.t1, made.refs.t2, made.refs.t3] }, shoot);
+      expect(drawn!.textContent).toContain(mock.tasks.get("t3")!.title);
+      expect(drawn!.textContent).toContain("t3");
+      const lines = [...drawn!.querySelectorAll("[data-dep]")];
+      expect(lines.map((l) => l.getAttribute("data-dep"))).toEqual(["blocks", "follow_up"]);
+      expect(lines[1]!.querySelector("path")?.getAttribute("stroke-dasharray")).toBe("6 5");
+   });
+
    it("canvas_edit makes a note's file first; canvas_get gives its path; canvas_view draws its text", async () => {
       const r = JSON.parse(
          (
