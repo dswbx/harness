@@ -55,6 +55,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "Toggle sidebar",
          icon: PanelLeft,
          keywords: ["hide", "show"],
+         shortcut: "⌘B",
          run: d.toggleSidebar,
       },
       {

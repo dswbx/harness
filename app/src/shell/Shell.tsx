@@ -175,7 +175,7 @@ export function Shell({ transport }: { transport: Transport }) {
    const TasksView = tasksView();
    const update = useUpdate();
 
-   // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog. Capture phase, so the terminal or an editor never eats it.
+   // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog, Cmd+B toggles the sidebar. Capture phase, so the terminal or an editor never eats it.
    useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
          if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
@@ -188,11 +188,15 @@ export function Shell({ transport }: { transport: Transport }) {
             e.preventDefault();
             e.stopPropagation();
             setComposer(true);
+         } else if (e.key.toLowerCase() === "b") {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleSidebar();
          }
       };
       window.addEventListener("keydown", onKey, true);
       return () => window.removeEventListener("keydown", onKey, true);
-   }, [setComposer]);
+   }, [setComposer, toggleSidebar]);
 
    const { back, forward } = nav;
    // Back/forward from the app menu (View > Back / Forward, Opt+Cmd+Left / Right).

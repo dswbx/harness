@@ -51,7 +51,7 @@ export function WindowControls({
                <ChevronRight />
             </Button>
          </Tooltip>
-         <Tooltip content={sidebarOpen ? "Hide sidebar" : "Show sidebar"} side="left">
+         <Tooltip content={sidebarOpen ? "Hide sidebar (⌘B)" : "Show sidebar (⌘B)"} side="left">
             <Button
                size="icon"
                variant="ghost"
