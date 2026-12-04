@@ -1,0 +1,97 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "rect1",
+         "type": "rect",
+         "x": 0,
+         "y": 0,
+         "w": 160,
+         "h": 110,
+         "style": {},
+         "createdAt": 1765000000000,
+         "createdBy": "user",
+         "label": "Trip prep"
+      },
+      {
+         "id": "task1",
+         "type": "task",
+         "x": 200,
+         "y": 0,
+         "w": 280,
+         "h": 132,
+         "style": {},
+         "createdAt": 1765000001000,
+         "createdBy": "user",
+         "taskId": "t1"
+      },
+      {
+         "id": "task2",
+         "type": "task",
+         "x": 540,
+         "y": 0,
+         "w": 280,
+         "h": 132,
+         "style": {},
+         "createdAt": 1765000002000,
+         "createdBy": "user",
+         "taskId": "t2"
+      },
+      {
+         "id": "task3",
+         "type": "task",
+         "x": 540,
+         "y": 180,
+         "w": 160,
+         "h": 48,
+         "style": {},
+         "createdAt": 1765000003000,
+         "createdBy": "user",
+         "taskId": "t3"
+      },
+      {
+         "id": "task4",
+         "type": "task",
+         "x": 200,
+         "y": 180,
+         "w": 280,
+         "h": 132,
+         "style": {},
+         "createdAt": 1765000004000,
+         "createdBy": "user",
+         "taskId": "t39"
+      },
+      {
+         "id": "task5",
+         "type": "task",
+         "x": 880,
+         "y": 0,
+         "w": 280,
+         "h": 132,
+         "style": {},
+         "createdAt": 1765000005000,
+         "createdBy": "user",
+         "taskId": "t2"
+      },
+      {
+         "id": "arrow1",
+         "type": "arrow",
+         "x": 480,
+         "y": 60,
+         "w": 60,
+         "h": 10,
+         "style": {},
+         "createdAt": 1765000006000,
+         "createdBy": "user",
+         "from": {
+            "element": "task1"
+         },
+         "to": {
+            "element": "task2"
+         },
+         "bend": 0,
+         "heads": "end",
+         "label": ""
+      }
+   ]
+}

@@ -14,6 +14,7 @@ import {
    ArrowUpRight,
    Braces,
    Circle,
+   CircleCheck,
    File,
    FileCode,
    FileText,
@@ -67,6 +68,7 @@ const ICON: Record<CanvasElement["type"], typeof Square> = {
    link: Link2,
    brace: Braces,
    icon: Shapes,
+   task: CircleCheck,
    pin: MessageCircle,
 };
 

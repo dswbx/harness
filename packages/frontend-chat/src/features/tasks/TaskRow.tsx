@@ -1,9 +1,15 @@
 import { isOpen, type TaskStatus, type TaskSummary } from "@harness/api";
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
-import { META_CHIP, PriorityIcon, StatusMenu } from "@harness/frontend-kit/tasks";
+import {
+   dueTone,
+   formatDue,
+   META_CHIP,
+   PriorityIcon,
+   StatusMenu,
+   WaitsOnChip,
+} from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
-import { CalendarDays, CornerDownRight, Hourglass } from "lucide-react";
-import { dueTone, formatDue } from "./DuePicker";
+import { CalendarDays, CornerDownRight } from "lucide-react";
 import { type Sessions, sessionTitle } from "./sessionTitle";
 import { upstreamText } from "./UpstreamField";
 
@@ -152,36 +158,5 @@ export function TaskRow({
             )}
          </button>
       </div>
-   );
-}
-
-/**
- * "waits on N": the task has N open blockers (ADR 0029). `narrow`: in a narrow container (`@container` below md),
- * only the mark and N.
- */
-export function WaitsOnChip({
-   count,
-   narrow,
-   className,
-}: {
-   count: number;
-   narrow?: boolean;
-   className?: string;
-}) {
-   return (
-      <span
-         className={cn(META_CHIP, "text-amber-600 dark:text-amber-400", className)}
-         title={`Waits on ${count} open ${count === 1 ? "task" : "tasks"}`}
-      >
-         <Hourglass className="size-2.5" />
-         {narrow ? (
-            <span>
-               <span className="@max-md:hidden">waits on </span>
-               {count}
-            </span>
-         ) : (
-            `waits on ${count}`
-         )}
-      </span>
    );
 }

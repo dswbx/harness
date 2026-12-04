@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import v1Tasks from "./fixtures/v1-tasks.json?raw";
 import {
    arrowBounds,
    arrowGeo,
@@ -11,7 +12,8 @@ import {
    resolveEnd,
    snapAngle,
 } from "./geometry";
-import type { ArrowElement, CanvasDoc, CanvasElement } from "./schema";
+import { parse } from "./parse";
+import { type ArrowElement, type CanvasDoc, type CanvasElement, TASK_CARD_LIMITS } from "./schema";
 
 const shape = (
    id: string,
@@ -207,5 +209,41 @@ describe("shift constraints", () => {
    it("lockAxis pins to the dominant axis", () => {
       expect(lockAxis({ x: 0, y: 0 }, { x: 30, y: 10 })).toEqual({ x: 30, y: 0 });
       expect(lockAxis({ x: 0, y: 0 }, { x: -5, y: 40 })).toEqual({ x: 0, y: 40 });
+   });
+});
+
+describe("task cards saved outside the limits (v1-tasks fixture: 280×132)", () => {
+   const r = parse(v1Tasks);
+   if (!r.ok) throw new Error(r.error);
+   const doc = r.doc;
+   const H = TASK_CARD_LIMITS.maxH;
+
+   it("their box is the drawn (clamped) box, the document keeps its size", () => {
+      const task1 = doc.elements.find((e) => e.id === "task1")!;
+      expect(task1).toMatchObject({ w: 280, h: 132 });
+      expect(liveBox(task1)).toEqual({ x: 200, y: 0, w: 280, h: H });
+      expect(resolveEnd(doc, { element: "task1" })).toEqual({
+         kind: "box",
+         box: { x: 200, y: 0, w: 280, h: H },
+         ellipse: false,
+      });
+   });
+
+   it("a dependency line ends at the drawn card edges", () => {
+      // task1 (200..480) and task2 (540..820), both drawn 64 high: a level line at y 32.
+      const geo = arrowGeometry(
+         resolveEnd(doc, { element: "task1" }),
+         resolveEnd(doc, { element: "task2" }),
+         { bend: 0, heads: "end" },
+         2,
+      );
+      expect(geo.a).toEqual({ x: 486, y: H / 2 });
+      expect(geo.b).toEqual({ x: 534, y: H / 2 });
+   });
+
+   it("hitTest finds a card only inside its drawn box", () => {
+      expect(hitTest(doc, { x: 300, y: 30 })).toBe("task1");
+      // Inside the saved 280×132 box, below the drawn card.
+      expect(hitTest(doc, { x: 300, y: 110 })).toBeNull();
    });
 });

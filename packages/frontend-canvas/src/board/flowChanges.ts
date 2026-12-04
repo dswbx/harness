@@ -3,6 +3,7 @@ import { endAnchor, lockAxis, snapAngle } from "../doc/geometry";
 import type { Op } from "../doc/ops";
 import { type CanvasDoc, isArrow } from "../doc/schema";
 import { type Board, newGestureKey, round } from "./board";
+import { isDepLine } from "./deps";
 import { type FlowEdge, type FlowNode, ownerOf, pointEnd } from "./flow";
 
 // React Flow -> document
@@ -105,7 +106,8 @@ export function applyNodeChanges(board: Board, changes: NodeChangeset<FlowNode>)
 export function applyEdgeChanges(board: Board, changes: EdgeChangeset<FlowEdge>) {
    const on = new Set<string>();
    const off = new Set<string>();
-   for (const ch of changes) if (ch.type === "select") (ch.selected ? on : off).add(ch.id);
+   for (const ch of changes)
+      if (ch.type === "select" && !isDepLine(ch.id)) (ch.selected ? on : off).add(ch.id);
    if (!on.size && !off.size) return;
    changeSelection(board, on, off);
 }

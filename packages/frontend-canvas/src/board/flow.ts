@@ -1,14 +1,26 @@
+import type { TaskDepKind } from "@harness/api";
 import type { Edge, Node } from "@xyflow/react";
-import { type ArrowEnd, type CanvasDoc, type CanvasElement, isArrow, isBound } from "../doc/schema";
+import {
+   type ArrowEnd,
+   type CanvasDoc,
+   type CanvasElement,
+   drawnSize,
+   isArrow,
+   isBound,
+} from "../doc/schema";
+import type { DepLine } from "./deps";
 
 // Document -> React Flow nodes and edges. React Flow only draws: the document is the truth. A loose
 // arrow end becomes a tiny hidden "point" node, because a React Flow edge needs a node at each end;
 // it is selectable and draggable, so marquee and multi-move carry loose ends along. Pins are not
-// nodes: the side chat layer draws them.
+// nodes: the side chat layer draws them. Dependency Lines (`deps.ts`) are edges of type `dep`
+// between task cards, under all elements; they are not in the document, and a click selects one in
+// the board's ui state (`depLine`), not as an element.
 
 export type ElementData = { el: CanvasElement };
 export type FlowNode = Node<ElementData>;
-export type FlowEdge = Edge<Record<string, never>>;
+/** `kind`: a Dependency Line's kind (arrows have no data). */
+export type FlowEdge = Edge<{ kind?: TaskDepKind }>;
 
 /** Node types per element type; a type this version does not know gets a placeholder. */
 const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
@@ -23,6 +35,7 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    link: "link",
    brace: "brace",
    icon: "icon",
+   task: "task",
 };
 
 // KEEP_HANDLES: a node object without `measured` makes React Flow drop its handle bounds until it
@@ -63,11 +76,22 @@ export function createFlowMapper() {
       doc: CanvasDoc,
       selection: readonly string[],
       editingId: string | null,
+      depLines: readonly DepLine[] = [],
    ): { nodes: FlowNode[]; edges: FlowEdge[] } {
       const sel = new Set(selection);
       const ids = new Set(doc.elements.map((e) => e.id));
       const nodes: FlowNode[] = [];
-      const edges: FlowEdge[] = [];
+      const edges: FlowEdge[] = depLines.map((l) => ({
+         id: l.id,
+         type: "dep",
+         source: l.from,
+         target: l.to,
+         selectable: false,
+         focusable: false,
+         deletable: false,
+         zIndex: -1,
+         data: { kind: l.kind },
+      }));
       const seen = new Set<string>();
       doc.elements.forEach((el, z) => {
          const selected = sel.has(el.id);
@@ -116,6 +140,8 @@ export function createFlowMapper() {
          if (el.type === "pin") return;
          const editing = editingId === el.id;
          seen.add(el.id);
+         // A task card saved bigger or smaller than the limits is drawn within them (the document is kept).
+         const { w, h } = drawnSize(el);
          nodes.push(
             cached(el.id, [el, selected, editing, z], () => ({
                id: el.id,
@@ -126,7 +152,7 @@ export function createFlowMapper() {
                   ? el.w > 0
                      ? { width: el.w }
                      : {}
-                  : { width: el.w, height: el.h, measured: { width: el.w, height: el.h } }),
+                  : { width: w, height: h, measured: { width: w, height: h } }),
                selected,
                draggable: !editing,
                zIndex: z,

@@ -45,7 +45,7 @@ function Tooltip({
    align?: "start" | "center" | "end";
    sideOffset?: number;
    /** Keys shown after the content, e.g. `["⌥", "↓"]`. */
-   shortcut?: string[];
+   shortcut?: readonly string[];
    /** Controlled: shown while true (e.g. the keyboard-highlighted item of a list), no hover handling. */
    open?: boolean;
    /** Wait before showing, in ms, instead of the app's default (a hover card over a list row: shorter). */

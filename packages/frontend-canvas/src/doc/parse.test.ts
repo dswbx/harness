@@ -4,8 +4,9 @@ import v1Groups from "./fixtures/v1-groups.json?raw";
 import v1Html from "./fixtures/v1-html.json?raw";
 import v1Links from "./fixtures/v1-links.json?raw";
 import v1Shapes from "./fixtures/v1-shapes.json?raw";
+import v1Tasks from "./fixtures/v1-tasks.json?raw";
 import { emptyDoc, parse, serialize } from "./parse";
-import { ELEMENT_SCHEMAS } from "./schema";
+import { type CanvasDoc, ELEMENT_SCHEMAS } from "./schema";
 
 const doc = (elements: unknown[], version: unknown = 1) => JSON.stringify({ version, elements });
 const rect = {
@@ -45,7 +46,7 @@ describe("parse", () => {
    });
 
    it("the fixtures cover every element type", () => {
-      const types = [v1, v1Html, v1Links, v1Shapes].flatMap((t) => {
+      const types = [v1, v1Html, v1Links, v1Shapes, v1Tasks].flatMap((t) => {
          const r = parse(t);
          return r.ok ? r.doc.elements.map((e) => e.type) : [];
       });
@@ -112,6 +113,30 @@ describe("parse", () => {
          label: "Page two",
          icon: "not-a-lucide-icon",
       });
+   });
+
+   it("loads task cards (additive: no version bump), two cards for one task too", () => {
+      const r = parse(v1Tasks);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.doc.version).toBe(1);
+      expect(r.doc.elements.flatMap((e) => (e.type === "task" ? [[e.id, e.taskId]] : []))).toEqual([
+         ["task1", "t1"],
+         ["task2", "t2"],
+         ["task3", "t3"],
+         ["task4", "t39"],
+         ["task5", "t2"],
+      ]);
+      expect(parse(serialize(r.doc))).toEqual(r);
+      // A file with no task cards reads and writes as before.
+      expect(serialize((parse(v1) as { doc: CanvasDoc }).doc)).toBe(
+         serialize(JSON.parse(v1) as CanvasDoc),
+      );
+      // A task card needs a task id (`t<n>`).
+      for (const taskId of [undefined, "", "task-1", 12]) {
+         const bad = JSON.parse(v1Tasks);
+         bad.elements[1].taskId = taskId;
+         expect(parse(JSON.stringify(bad)).ok).toBe(false);
+      }
    });
 
    it("loads documents without groups (written before Groups) and with them, unknown types too", () => {

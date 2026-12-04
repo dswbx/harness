@@ -43,6 +43,7 @@ describe("shortcutFor", () => {
       expect(shortcutFor(key("V"), false)).toEqual({ kind: "tool", tool: "select" });
       expect(shortcutFor(key("b"), false)).toEqual({ kind: "tool", tool: "brace" });
       expect(shortcutFor(key("i"), false)).toEqual({ kind: "iconPicker" });
+      expect(shortcutFor(key("x"), false)).toEqual({ kind: "taskPicker" });
       expect(shortcutFor(key("Backspace"), false)).toEqual({ kind: "delete" });
       expect(shortcutFor(key("z", { metaKey: true }), false)).toEqual({ kind: "undo" });
       expect(shortcutFor(key("z", { metaKey: true, shiftKey: true }), false)).toEqual({

@@ -14,6 +14,7 @@ import {
    makeIcon,
    NOTE_SIZE,
    newId,
+   TASK_CARD_SIZE,
    TEXT_PAD,
 } from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
@@ -21,6 +22,7 @@ import {
    type ArrowEnd,
    type CanvasDoc,
    type CanvasElement,
+   clampTaskSize,
    isUnknownElement,
    LINK_ICON_FAVICON,
    LINK_ICON_NONE,
@@ -44,6 +46,8 @@ export type EditPlan = {
    created: { ref?: string; id: string; type: string }[];
    /** New Groups in order: their ref (when given) and id. */
    groups: { ref?: string; id: string }[];
+   /** Task card creates that made nothing: the task has a card already (one card per task). */
+   existing: { ref?: string; id: string; taskId: string }[];
    /** What changed, e.g. "+2 elements, moved 1". */
    summary: string;
    /** Files of new notes and html elements to make (in `panels/`) before the ops apply. */
@@ -68,6 +72,8 @@ const TYPE_FIELDS: Record<string, string[]> = {
    link: ["label", "icon"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
    image: [],
+   // Shows a live Task (ADR 0041): only its box changes; the Task changes with task_update.
+   task: [],
 };
 /** Fields that are a file's text, not the element's: written to the file. */
 const CONTENT = ["markdown", "html"];
@@ -77,6 +83,12 @@ const BOX = ["x", "y", "w", "h", "style"];
 const SET_FIELDS = Object.keys(EDIT_OPS.update.properties.set.properties);
 
 /** Why `op` does not match its op's schema; null when it does. */
+/** A task card's `w`, `h` held to the card limits. */
+const sizeOf = (w: number, h: number) => {
+   const [cw, ch] = clampTaskSize(w, h);
+   return { w: cw, h: ch };
+};
+
 function schemaError(op: unknown): string | null {
    const name = (op as { op?: unknown } | null)?.op;
    if (typeof name !== "string" || !Object.hasOwn(EDIT_OPS, name))
@@ -133,10 +145,13 @@ export function planEdit(
     * yet, check everything else (the caller copies after this passes, then plans again).
     */
    added: ReadonlyMap<number, AddedFile> | "dry" = new Map(),
+   /** The ids of all Tasks, to check a task card's `taskId` (the caller loads them when an op makes one). */
+   tasks?: ReadonlySet<string>,
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
    const groups: EditPlan["groups"] = [];
+   const existing: EditPlan["existing"] = [];
    const files: EditPlan["files"] = [];
    const writes: EditPlan["writes"] = [];
    const ops: Op[] = [];
@@ -189,11 +204,33 @@ export function planEdit(
                fail(`display is for links, not a ${op.type}`);
             if (op.source !== undefined && op.type !== "image" && op.type !== "file")
                fail(`source is for images and files, not a ${op.type}`);
+            if (op.taskId !== undefined && op.type !== "task")
+               fail(`taskId is for task cards, not a ${op.type}`);
             allowed(op.type, o, SET_FIELDS);
             if (op.ref !== undefined) {
                if (refs.has(op.ref)) fail(`ref ${op.ref} is used twice`);
                if (cur.elements.some((e) => e.id === op.ref))
                   fail(`ref ${op.ref} is the id of an element; pick another name`);
+            }
+            if (op.type === "task") {
+               if (op.taskId === undefined)
+                  fail("a task card needs a taskId (make the Task first with task_add)");
+               if (!tasks) fail("the task list could not be read");
+               if (!tasks!.has(op.taskId!))
+                  fail(
+                     `no Task ${op.taskId}: make it first with task_add, or find it with task_list`,
+                  );
+               // One card per task (ADR 0041): the card it has is the answer.
+               const had = cur.elements.find((e) => e.type === "task" && e.taskId === op.taskId);
+               if (had) {
+                  if (op.ref !== undefined) refs.set(op.ref, had.id);
+                  existing.push({
+                     ...(op.ref !== undefined ? { ref: op.ref } : {}),
+                     id: had.id,
+                     taskId: op.taskId!,
+                  });
+                  break;
+               }
             }
             const newIdOf = newId(op.type);
             const base = {
@@ -335,6 +372,15 @@ export function planEdit(
                      ...base,
                      ...(op.labelAt ? { labelAt: op.labelAt } : {}),
                   } as CanvasElement;
+               } else if (op.type === "task") {
+                  el = {
+                     ...base,
+                     type: "task",
+                     x: op.x!,
+                     y: op.y!,
+                     ...sizeOf(op.w ?? TASK_CARD_SIZE[0], op.h ?? TASK_CARD_SIZE[1]),
+                     taskId: op.taskId!,
+                  };
                } else if (op.type === "text") {
                   const text = op.text ?? "";
                   const fontSize = op.fontSize ?? FONT.m;
@@ -396,6 +442,14 @@ export function planEdit(
                set,
                keys.filter((k) => !CONTENT.includes(k)),
             );
+            if (el!.type === "task" && (set.w !== undefined || set.h !== undefined))
+               Object.assign(
+                  patch,
+                  sizeOf(
+                     (set.w as number | undefined) ?? el!.w,
+                     (set.h as number | undefined) ?? el!.h,
+                  ),
+               );
             if (set.style) patch.style = { ...el!.style, ...(set.style as object) };
             // A link's empty label: the chip shows the short URL again.
             const unset: string[] = [];
@@ -499,7 +553,7 @@ export function planEdit(
    const changes = receiptLabel(countChanges(ops))?.replace(/^Canvas: /, "");
    const wrote = writes.length ? `wrote ${writes.length} file${writes.length > 1 ? "s" : ""}` : "";
    const summary = [changes, wrote].filter(Boolean).join(", ") || "no change";
-   return { ops, created, groups, summary, files, writes };
+   return { ops, created, groups, existing, summary, files, writes };
 }
 
 /**
@@ -511,7 +565,9 @@ export function editAnswer(
    absNote: (path: string) => string | null = () => null,
 ): string {
    const refs = Object.fromEntries(
-      [...plan.created, ...plan.groups].filter((c) => c.ref).map((c) => [c.ref, c.id]),
+      [...plan.created, ...plan.groups, ...plan.existing]
+         .filter((c) => c.ref)
+         .map((c) => [c.ref, c.id]),
    );
    const fileIds = plan.ops.flatMap((o) =>
       o.op === "create" && (o.element.type === "note" || o.element.type === "html")
@@ -521,10 +577,17 @@ export function editAnswer(
    const files = Object.fromEntries(
       fileIds.map(([id, path]) => [id, { path, absPath: absNote(path!) ?? undefined }]),
    );
+   const existing = Object.fromEntries(plan.existing.map((e) => [e.taskId, e.id]));
    return JSON.stringify({
       summary: plan.summary,
       ...(Object.keys(refs).length ? { refs } : {}),
       created: plan.created.map((c) => c.id),
+      ...(plan.existing.length
+         ? {
+              existing,
+              note: "These Tasks have a card on the board already (one card per Task): no second card was made; `existing` gives their cards by Task id.",
+           }
+         : {}),
       ...(plan.groups.length ? { groups: plan.groups.map((g) => g.id) } : {}),
       ...(fileIds.length ? { files } : {}),
    });

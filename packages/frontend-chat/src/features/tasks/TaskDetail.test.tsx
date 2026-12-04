@@ -33,6 +33,7 @@ async function setup(
       session?: string;
       sessions?: ReadonlyMap<string, SessionInfo>;
       edit?: (mock: MockTransport) => void;
+      place?: { onPlace: (id: string) => void; placed: ReadonlySet<string> };
    } = {},
 ) {
    const mock = new MockTransport([], []);
@@ -51,6 +52,7 @@ async function setup(
             sessions={o.sessions}
             onClose={onClose}
             onOpen={onOpen}
+            place={o.place}
          />
       </TooltipProvider>,
    );
@@ -219,6 +221,17 @@ describe("Dependencies", () => {
       expect(onOpen).toHaveBeenCalledWith("t3");
       // t13 is done: nothing open to wait on.
       expect(screen.queryByText(/waits on/)).toBeNull();
+   });
+
+   it("offers Add to board on linked tasks with no card, only on a board", async () => {
+      const onPlace = vi.fn();
+      await setup("t14", { place: { onPlace, placed: new Set(["t14", "t13"]) } });
+      expect(screen.queryByRole("button", { name: "Add t13 to board" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Add t3 to board" }));
+      expect(onPlace).toHaveBeenCalledWith("t3");
+      cleanup();
+      await setup("t14");
+      expect(screen.queryByRole("button", { name: /to board$/ })).toBeNull();
    });
 
    it("shows waits on N and the follow-ups of a task", async () => {
