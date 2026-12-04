@@ -1320,6 +1320,44 @@ async fn quick_session_title_comes_from_the_first_prompt_then_the_agent() {
 }
 
 #[tokio::test]
+async fn quick_session_is_used_once_frontend_data_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let h = harness(&data, &[], Duration::from_secs(900));
+    // Drawn on (e.g. a canvas): used, so the Session list shows it.
+    let drawn = quick_session(&h).await;
+    assert!(summary(&h, &drawn).await.unwrap().unused);
+    h.execute(Command::FrontendWrite { session_id: drawn.clone(), path: "canvas.json".into(), content: "{}".into(), base_hash: None }).await.unwrap();
+    assert!(!summary(&h, &drawn).await.unwrap().unused);
+    // The first prompt still gives the title.
+    turn(&h, &drawn, None, "hello there").await;
+    assert_eq!(summary(&h, &drawn).await.unwrap().title, "hello there");
+
+    // A file pasted from another board (FrontendCopyFiles) uses it too.
+    let pasted = quick_session(&h).await;
+    let files = data.join("sessions").join(&drawn).join("frontend/canvas/files");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("map.txt"), "map").unwrap();
+    h.execute(Command::FrontendCopyFiles {
+        session_id: pasted.clone(),
+        dir: "canvas/files".into(),
+        from_session_id: drawn.clone(),
+        paths: vec!["canvas/files/map.txt".into()],
+    })
+    .await
+    .unwrap();
+    assert!(!summary(&h, &pasted).await.unwrap().unused);
+
+    // Data written before this rule: the Session is used from the next start on.
+    let old = quick_session(&h).await;
+    std::fs::write(data.join("sessions").join(&old).join("frontend").join("canvas.json"), "{}").unwrap();
+    assert!(summary(&h, &old).await.unwrap().unused);
+    drop(h);
+    let h2 = harness(&data, &[], Duration::from_secs(900));
+    assert!(!summary(&h2, &old).await.unwrap().unused);
+}
+
+#[tokio::test]
 async fn quick_session_is_unused_until_the_first_prompt_whatever_its_title() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -1430,6 +1468,12 @@ async fn discard_removes_only_an_unused_quick_session() {
     std::fs::write(std::path::Path::new(&folder).join("notes.txt"), "x").unwrap();
     h.execute(discard(with_file.clone())).await.unwrap();
     assert!(summary(&h, &with_file).await.is_some());
+
+    // Frontend data (e.g. a canvas drawn on) in the Session Directory: kept.
+    let drawn = quick_session(&h).await;
+    h.execute(Command::FrontendWrite { session_id: drawn.clone(), path: "canvas.json".into(), content: "{}".into(), base_hash: None }).await.unwrap();
+    h.execute(discard(drawn.clone())).await.unwrap();
+    assert!(summary(&h, &drawn).await.is_some());
 
     // A Session with a folder from the user: kept, and its folder too.
     let (h2, normal, tmp) = setup().await;

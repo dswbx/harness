@@ -100,7 +100,7 @@ pub struct SessionSummary {
     pub archived: bool,
     /// A Quick Session: `folder` is a folder the Harness made for it.
     pub quick: bool,
-    /// A Quick Session nobody has prompted yet (the overlay's draft, a fresh one from the +). False once a prompt was sent on any Thread, whatever the title; false for other Sessions.
+    /// A Quick Session nobody has prompted yet (the overlay's draft, a fresh one from the +). False once a prompt was sent on any Thread or the user wrote Frontend data (e.g. drew on a canvas), whatever the title; false for other Sessions.
     pub unused: bool,
     /// A Main Thread Turn ended (not cancelled) since the user last viewed the Session.
     pub unseen: bool,

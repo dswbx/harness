@@ -53,7 +53,8 @@ pub struct SessionMeta {
     /// A Quick Session: the Harness made `folder` for it and deletes it with the Session.
     #[serde(default)]
     pub quick: bool,
-    /// Quick Session with no prompt yet on any Thread. It can be discarded (`is_discardable`).
+    /// Quick Session with no prompt yet on any Thread and no Frontend data written (`mark_used`).
+    /// It can be discarded (`is_discardable`).
     #[serde(default)]
     pub awaiting_first_prompt: bool,
     /// The title is a placeholder: the first Main Thread prompt replaces it.
@@ -143,7 +144,7 @@ pub struct BranchPrMeta {
 }
 
 impl SessionMeta {
-    /// A Quick Session with no prompt yet (`SessionSummary::unused`).
+    /// A Quick Session with no prompt and no Frontend data yet (`SessionSummary::unused`).
     pub fn unused(&self) -> bool {
         self.quick && self.awaiting_first_prompt
     }

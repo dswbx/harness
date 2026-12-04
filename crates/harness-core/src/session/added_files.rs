@@ -36,8 +36,12 @@ impl Session {
     /// folder the core writes (`tools`, `files`).
     pub fn frontend_add_files(&self, dir: &str, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<AddedFile>> {
         let (root, dir) = self.added_dir(dir)?;
-        let _guard = self.frontend_write_lock.lock();
-        add(&root, dir, files)
+        let added = {
+            let _guard = self.frontend_write_lock.lock();
+            add(&root, dir, files)?
+        };
+        self.mark_used();
+        Ok(added)
     }
 
     /// Copies files the Frontend's Agent named by path into `frontend/<dir>/`, like `frontend_add_files`
@@ -48,8 +52,12 @@ impl Session {
         let folder = PathBuf::from(self.meta().folder);
         let files = sources.iter().map(|s| AttachmentInput::Path { path: source_path(&folder, s).display().to_string() }).collect();
         let allowed = Allowed::new(vec![("the Workspace", folder), ("the Session Directory", self.dir.clone())]);
-        let _guard = self.frontend_write_lock.lock();
-        add_in(&root, dir, files, Some(&allowed))
+        let added = {
+            let _guard = self.frontend_write_lock.lock();
+            add_in(&root, dir, files, Some(&allowed))?
+        };
+        self.mark_used();
+        Ok(added)
     }
 
     /// Copies files `from` (another Session) added to its `frontend/` into this Session's
@@ -74,8 +82,12 @@ impl Session {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let allowed = Allowed::new(vec![("the other Session's Frontend directory", from.frontend_root()?)]);
-        let _guard = self.frontend_write_lock.lock();
-        add_in(&root, dir, files, Some(&allowed))
+        let added = {
+            let _guard = self.frontend_write_lock.lock();
+            add_in(&root, dir, files, Some(&allowed))?
+        };
+        self.mark_used();
+        Ok(added)
     }
 
     /// Stores an image the core fetched (a Link Preview's) in `frontend/<dir>/`, named by its
