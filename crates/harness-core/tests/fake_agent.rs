@@ -1333,6 +1333,21 @@ async fn quick_session_is_used_once_frontend_data_is_written() {
     turn(&h, &drawn, None, "hello there").await;
     assert_eq!(summary(&h, &drawn).await.unwrap().title, "hello there");
 
+    // A file pasted from another board (FrontendCopyFiles) uses it too.
+    let pasted = quick_session(&h).await;
+    let files = data.join("sessions").join(&drawn).join("frontend/canvas/files");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("map.txt"), "map").unwrap();
+    h.execute(Command::FrontendCopyFiles {
+        session_id: pasted.clone(),
+        dir: "canvas/files".into(),
+        from_session_id: drawn.clone(),
+        paths: vec!["canvas/files/map.txt".into()],
+    })
+    .await
+    .unwrap();
+    assert!(!summary(&h, &pasted).await.unwrap().unused);
+
     // Data written before this rule: the Session is used from the next start on.
     let old = quick_session(&h).await;
     std::fs::write(data.join("sessions").join(&old).join("frontend").join("canvas.json"), "{}").unwrap();

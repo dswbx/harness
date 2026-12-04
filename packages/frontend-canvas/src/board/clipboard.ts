@@ -11,16 +11,28 @@ import {
    NO_TERMINAL,
 } from "../doc/schema";
 
-// Copy and paste inside a board: the copied elements as JSON text on the clipboard. Arrows between
-// copied elements stay bound to the copies; an end bound to an element that was not copied becomes
-// a loose end where that element's center was. A note copy still names the original's file and a
-// terminal copy has no shell: `Board` gives the note a copy of its file before placing it.
+// Copy and paste of board elements (ADR 0040): the copied elements as JSON text on the clipboard.
+// Arrows between copied elements stay bound to the copies; an end bound to an element that was not
+// copied becomes a loose end where that element's center was. A note copy still names the original's
+// file and a terminal copy has no shell: `Board` gives the note a copy of its file before placing it.
+// The text also names the Session copied from and carries the text of copied notes and html, so a
+// board of another Session can make its own files (`Board.placeCopies`).
 
 /** Marks the clipboard text as elements of a board. */
 const MARK = "harness-canvas";
 
-/** The clipboard text for the elements `ids` (kept in z-order); null when none of them exist. */
-export function toClipboard(doc: CanvasDoc, ids: readonly string[]): string | null {
+/** Where copied elements came from: the Session, and the text of copied notes and html by path. */
+export type ClipOrigin = { session: string; texts: Record<string, string> };
+
+/**
+ * The clipboard text for the elements `ids` (kept in z-order); null when none of them exist.
+ * `origin`: the copying board's Session and its notes' text (left out in tests of elements alone).
+ */
+export function toClipboard(
+   doc: CanvasDoc,
+   ids: readonly string[],
+   origin?: ClipOrigin,
+): string | null {
    const picked = new Set(ids);
    const byId = new Map(doc.elements.map((e) => [e.id, e]));
    const loose = (end: ArrowEnd): ArrowEnd => {
@@ -32,7 +44,24 @@ export function toClipboard(doc: CanvasDoc, ids: readonly string[]): string | nu
       .filter((e) => picked.has(e.id))
       .map((e) => (isArrow(e) ? { ...e, from: loose(e.from), to: loose(e.to) } : e));
    if (!elements.length) return null;
-   return JSON.stringify({ [MARK]: 1, elements });
+   return JSON.stringify({ [MARK]: 1, ...origin, elements });
+}
+
+/** The origin clipboard text names; null for text of an older build (or not elements of a board). */
+export function clipOrigin(text: string): ClipOrigin | null {
+   let v: unknown;
+   try {
+      v = JSON.parse(text);
+   } catch {
+      return null;
+   }
+   const o = v as { [MARK]?: unknown; session?: unknown; texts?: unknown } | null;
+   if (typeof o !== "object" || o === null || o[MARK] !== 1 || typeof o.session !== "string")
+      return null;
+   const texts: Record<string, string> = {};
+   if (typeof o.texts === "object" && o.texts !== null)
+      for (const [k, t] of Object.entries(o.texts)) if (typeof t === "string") texts[k] = t;
+   return { session: o.session, texts };
 }
 
 /**

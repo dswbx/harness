@@ -9,7 +9,7 @@ import {
 } from "@harness/ui";
 import { ChevronRight, Folder, Plus, Zap } from "lucide-react";
 import { frontendIcon } from "../composer/FrontendField";
-import type { Group } from "./sessionGroups";
+import { type Group, groupSize } from "./sessionGroups";
 
 /**
  * A group's header: its folded caret and count, with the + that starts a Session in it. The Quick
@@ -37,6 +37,8 @@ export function GroupHeader({
    /** The Frontends the Quick group's + offers; with one or none, the + starts the default at once. */
    frontends?: FrontendManifest[];
 }) {
+   // A folder whose Sessions are all hidden still starts new ones there.
+   const first = g.sessions[0] ?? g.hidden?.[0];
    const newQuick = (frontendId?: string) => {
       if (!open) onToggle();
       onNewQuick?.(frontendId);
@@ -62,17 +64,15 @@ export function GroupHeader({
             <span className="min-w-0 truncate text-foreground/75 group-hover/hdr:text-foreground">
                {g.label}
             </span>
-            <span className="shrink-0 tabular-nums">{g.sessions.length}</span>
+            <span className="shrink-0 tabular-nums">{groupSize(g)}</span>
             <ChevronRight
                className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")}
             />
          </button>
-         {g.folder && onNewInFolder && g.sessions[0] && (
+         {g.folder && onNewInFolder && first && (
             <button
                aria-label={`New Session in ${g.label}`}
-               onClick={() =>
-                  onNewInFolder(g.sessions[0]!.workspace.source_folder || g.sessions[0]!.folder)
-               }
+               onClick={() => onNewInFolder(first.workspace.source_folder || first.folder)}
                className="absolute right-1 grid size-5 place-items-center rounded text-muted-foreground opacity-0 transition hover:bg-accent hover:text-accent-foreground group-hover/hdr:opacity-100 group-has-focus-visible/hdr:opacity-100 focus-visible:opacity-100"
             >
                <Plus className="size-3.5" />
