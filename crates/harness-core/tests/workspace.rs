@@ -780,3 +780,50 @@ async fn unarchive_restarts_the_frontend_watch() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!*seen.lock().unwrap(), "no watch without a read");
 }
+
+#[tokio::test]
+async fn frontend_copy_files_copies_added_files_from_another_session() {
+    use harness_core::api::ErrorCode;
+    let (dir, repo, data) = repo();
+    let h = harness(&data);
+    let a = create(&h, &repo, None, false).await.unwrap();
+    let b = create(&h, &repo, None, false).await.unwrap();
+    let fe = |sid: &str| data.join("sessions").join(sid).join("frontend");
+    std::fs::create_dir_all(fe(&a).join("canvas/files")).unwrap();
+    std::fs::write(fe(&a).join("canvas/files/map.txt"), "map").unwrap();
+    std::fs::write(fe(&a).join("canvas.json"), "{}").unwrap();
+    std::fs::create_dir_all(fe(&b).join("canvas/files")).unwrap();
+    std::fs::write(fe(&b).join("canvas/files/map.txt"), "mine").unwrap();
+    let outside = dir.path().join("secret.txt");
+    std::fs::write(&outside, "no").unwrap();
+    std::os::unix::fs::symlink(&outside, fe(&a).join("canvas/files/leak.txt")).unwrap();
+
+    let copy = |paths: &[&str]| {
+        h.execute(Command::FrontendCopyFiles {
+            session_id: b.clone(),
+            dir: "canvas/files".into(),
+            from_session_id: a.clone(),
+            paths: paths.iter().map(|p| (*p).into()).collect(),
+        })
+    };
+    let CommandResult::AddedFiles { files } = copy(&["canvas/files/map.txt"]).await.unwrap() else { panic!() };
+    // A clashing name gets a suffix: the target's own file stays.
+    assert_eq!(files[0].path, "canvas/files/map-2.txt");
+    assert_eq!(std::fs::read_to_string(fe(&b).join("canvas/files/map-2.txt")).unwrap(), "map");
+    assert_eq!(std::fs::read_to_string(fe(&b).join("canvas/files/map.txt")).unwrap(), "mine");
+
+    // Only files a Frontend added, inside the other Session's frontend/.
+    for bad in ["canvas.json", "../session.json", "canvas/files/missing.txt", "canvas/files/leak.txt"] {
+        assert!(copy(&[bad]).await.is_err(), "{bad}");
+    }
+    let e = h
+        .execute(Command::FrontendCopyFiles {
+            session_id: b.clone(),
+            dir: "canvas/files".into(),
+            from_session_id: "gone".into(),
+            paths: vec!["canvas/files/map.txt".into()],
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+}

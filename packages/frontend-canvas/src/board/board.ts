@@ -16,16 +16,19 @@ import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
 import { ICON_SIZE, makeIcon, makeNote, makeTerminal } from "../doc/make";
 import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
 import {
+   type ArrowEnd,
    type CanvasDoc,
    type CanvasElement,
+   centerOf,
    isArrow,
+   isBound,
    type LinkDisplay,
    type LinkElement,
    NO_TERMINAL,
    type PinAnchor,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
-import { fromClipboard, toClipboard } from "./clipboard";
+import { type ClipOrigin, clipOrigin, fromClipboard, toClipboard } from "./clipboard";
 import { type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
@@ -316,7 +319,7 @@ export class Board {
 
    /** The clipboard text of the selection (null: nothing selected). */
    copy = (): string | null => {
-      const text = toClipboard(this.doc(), this.selected());
+      const text = toClipboard(this.doc(), this.selected(), this.origin());
       if (text) this.clip = text;
       return text;
    };
@@ -347,20 +350,109 @@ export class Board {
       const els = fromClipboard(text, PASTE_STEP * step);
       if (!els?.length) return false;
       this.pasted(key, step, els);
-      void this.placeCopies(els);
+      const from = clipOrigin(text);
+      void (from && from.session !== this.store.sessionId
+         ? this.placeForeign(els, from)
+         : this.placeCopies(els));
       return true;
    };
+
+   /**
+    * This board's Session and the text of the selected notes and html, for the clipboard: a board of
+    * another Session cannot read this one's files. A note not read yet starts reading (a later copy
+    * has it); pasted elsewhere it is empty.
+    */
+   private origin(): ClipOrigin {
+      const texts: Record<string, string> = {};
+      for (const id of this.selected()) {
+         const e = this.find(id);
+         if (e?.type !== "note" && e?.type !== "html") continue;
+         const t = this.store.notes.text(e.path);
+         if (t === undefined) this.store.notes.get(e.path);
+         else texts[e.path] = t;
+      }
+      return { session: this.store.sessionId, texts };
+   }
+
+   /** Puts new elements on the board as one undo step and selects them. */
+   private placeNew(copies: CanvasElement[]) {
+      if (!this.apply(copies.map((element) => ({ op: "create", element })))) return;
+      this.ui.set({ tool: "select" });
+      this.select(copies.map((e) => e.id));
+   }
+
+   /**
+    * Elements copied on a board of another Session (ADR 0040): their files live there. A note or
+    * html gets a new file made from the text the clipboard carries; images, files and link preview
+    * images are copied over by the core. When those files cannot be copied (that Session or a file
+    * is gone), images and files are left out and links show their web image.
+    */
+   private async placeForeign(els: CanvasElement[], from: ClipOrigin): Promise<void> {
+      const paths = [
+         ...new Set(
+            els.flatMap((e) =>
+               e.type === "image" || e.type === "file"
+                  ? [e.path]
+                  : e.type === "link" && e.preview?.imagePath
+                    ? [e.preview.imagePath]
+                    : [],
+            ),
+         ),
+      ];
+      const moved = new Map<string, string>();
+      if (paths.length) {
+         try {
+            const added = await this.store.copyFilesFrom(from.session, paths);
+            paths.forEach((p, i) => added[i] && moved.set(p, added[i]!.path));
+         } catch (e) {
+            this.notify(`The files could not be copied: ${errText(e)}`);
+         }
+      }
+      let copies: CanvasElement[];
+      try {
+         copies = await Promise.all(
+            els.map(async (e): Promise<CanvasElement | null> => {
+               if (e.type === "note" || e.type === "html") {
+                  const kind = e.type === "html" ? "html" : "md";
+                  return {
+                     ...e,
+                     path: await this.store.notes.create(from.texts[e.path] ?? "", undefined, kind),
+                  };
+               }
+               if (e.type === "image" || e.type === "file") {
+                  const path = moved.get(e.path);
+                  return path ? { ...e, path } : null;
+               }
+               if (e.type === "link" && e.preview?.imagePath) {
+                  const { imagePath, ...rest } = e.preview;
+                  const path = moved.get(imagePath);
+                  return { ...e, preview: path ? { ...rest, imagePath: path } : rest };
+               }
+               return e;
+            }),
+         ).then((all) => all.filter((e): e is CanvasElement => e !== null));
+      } catch (e) {
+         return this.notify(`The note could not be copied: ${errText(e)}`);
+      }
+      // An arrow bound to an element left out would point at nothing: its end stays where it was.
+      const kept = new Set(copies.map((e) => e.id));
+      const byId = new Map(els.map((e) => [e.id, e]));
+      const loose = (end: ArrowEnd): ArrowEnd => {
+         if (!isBound(end) || kept.has(end.element)) return end;
+         const gone = byId.get(end.element);
+         return gone ? centerOf(gone) : { x: 0, y: 0 };
+      };
+      this.placeNew(
+         copies.map((e) => (isArrow(e) ? { ...e, from: loose(e.from), to: loose(e.to) } : e)),
+      );
+   }
 
    /**
     * Puts copied elements on the board as one undo step and selects them. A copied note (or html)
     * gets a new file with a copy of the text first, so each note is edited alone (undo keeps the file).
     */
    private placeCopies(els: CanvasElement[]): Promise<void> {
-      const place = (copies: CanvasElement[]) => {
-         if (!this.apply(copies.map((element) => ({ op: "create", element })))) return;
-         this.ui.set({ tool: "select" });
-         this.select(copies.map((e) => e.id));
-      };
+      const place = (copies: CanvasElement[]) => this.placeNew(copies);
       if (!els.some((e) => e.type === "note" || e.type === "html")) {
          place(els);
          return Promise.resolve();

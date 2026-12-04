@@ -170,6 +170,28 @@ const addSourceFiles: Handler<"FrontendAddSourceFiles"> = async (mock, cmd) => {
    });
 };
 
+/** Copies files another Session added (paths relative to its `frontend/`), like `addFiles` with their bytes. */
+const copyFiles: Handler<"FrontendCopyFiles"> = async (mock, cmd) => {
+   mock.session(cmd.session_id);
+   mock.session(cmd.from_session_id);
+   if (cmd.paths.length === 0) throw new CommandError("invalid", "no files");
+   const files = cmd.paths.map((p) => {
+      const rel = p.replace(/^\/+|\/+$/g, "");
+      const f =
+         rel.includes("/") && inAddedArea(rel)
+            ? mock.addedFiles.get(`${cmd.from_session_id}/${rel}`)
+            : undefined;
+      if (!f) throw new CommandError("not_found", `${rel} is not a file the Frontend added`);
+      return { type: "data" as const, name: rel.split("/").pop()!, mime: f.mime, data: f.data };
+   });
+   return addFiles(mock, {
+      type: "FrontendAddFiles",
+      session_id: cmd.session_id,
+      dir: cmd.dir,
+      files,
+   });
+};
+
 export const frontendFilesHandlers = {
    EditPanel: (mock, cmd) => {
       mock.session(cmd.session_id);
@@ -282,6 +304,7 @@ export const frontendFilesHandlers = {
    },
    FrontendAddFiles: addFiles,
    FrontendAddSourceFiles: addSourceFiles,
+   FrontendCopyFiles: copyFiles,
    // Made-up pages: a URL with "fail" in it cannot be read, one with "plain" has no image.
    FrontendLinkPreview: async (mock, cmd) => {
       mock.session(cmd.session_id);

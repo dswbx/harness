@@ -47,7 +47,29 @@ impl Session {
         let (root, dir) = self.added_dir(dir)?;
         let folder = PathBuf::from(self.meta().folder);
         let files = sources.iter().map(|s| AttachmentInput::Path { path: source_path(&folder, s).display().to_string() }).collect();
-        let allowed = Allowed { workspace: folder, session_dir: self.dir.clone() };
+        let allowed = Allowed::new(vec![("the Workspace", folder), ("the Session Directory", self.dir.clone())]);
+        let _guard = self.frontend_write_lock.lock();
+        add_in(&root, dir, files, Some(&allowed))
+    }
+
+    /// Copies files `from` (another Session) added to its `frontend/` into this Session's
+    /// `frontend/<dir>/`, like `frontend_add_files` with path inputs: a board element pasted from
+    /// another board (ADR 0040). Each of `paths` is relative to `from`'s `frontend/` and must be a file
+    /// a Frontend added there (a folder a Frontend adds to, see `in_added_area`); its real path must
+    /// stay inside that `frontend/`. Never overwrites: a clashing name gets a suffix.
+    pub fn frontend_add_from(&self, dir: &str, from: &Session, paths: &[String]) -> anyhow::Result<Vec<AddedFile>> {
+        let (root, dir) = self.added_dir(dir)?;
+        let files = paths
+            .iter()
+            .map(|p| {
+                let rel = p.trim_matches('/');
+                if Path::new(rel).components().count() < 2 || !in_added_area(rel) {
+                    return Err(crate::error::not_found(format!("{rel} is not a file the Frontend added")));
+                }
+                Ok(AttachmentInput::Path { path: from.frontend_path(rel)?.display().to_string() })
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let allowed = Allowed::new(vec![("the other Session's Frontend directory", from.frontend_root()?)]);
         let _guard = self.frontend_write_lock.lock();
         add_in(&root, dir, files, Some(&allowed))
     }
@@ -89,20 +111,23 @@ impl Session {
     }
 }
 
-/// The folders an Agent-named source may lie in.
+/// The folders a path source may lie in, each with its name for messages.
 struct Allowed {
-    workspace: PathBuf,
-    session_dir: PathBuf,
+    dirs: Vec<(&'static str, PathBuf)>,
 }
 
 impl Allowed {
+    fn new(dirs: Vec<(&'static str, PathBuf)>) -> Self {
+        Self { dirs }
+    }
+
     fn describe(&self) -> String {
-        format!("the Workspace ({}) or the Session Directory ({})", self.workspace.display(), self.session_dir.display())
+        self.dirs.iter().map(|(name, d)| format!("{name} ({})", d.display())).collect::<Vec<_>>().join(" or ")
     }
 
     /// Whether `real` (a resolved path) is inside one of the folders.
     fn contains(&self, real: &Path) -> bool {
-        [&self.workspace, &self.session_dir].iter().any(|d| std::fs::canonicalize(d).is_ok_and(|d| real.starts_with(d)))
+        self.dirs.iter().any(|(_, d)| std::fs::canonicalize(d).is_ok_and(|d| real.starts_with(d)))
     }
 }
 
@@ -461,7 +486,7 @@ mod tests {
         std::fs::write(out.path().join("secret.txt"), b"no").unwrap();
         // A directory link in the middle of the path, as an Agent could swap in after a name check.
         std::os::unix::fs::symlink(out.path(), ws.path().join("dir")).unwrap();
-        let allowed = Allowed { workspace: ws.path().to_path_buf(), session_dir: sess.path().to_path_buf() };
+        let allowed = Allowed::new(vec![("the Workspace", ws.path().to_path_buf()), ("the Session Directory", sess.path().to_path_buf())]);
         let path = |p: PathBuf| vec![AttachmentInput::Path { path: p.display().to_string() }];
         let got = add_in(root.path(), DIR, path(ws.path().join("ok.txt")), Some(&allowed)).unwrap();
         assert_eq!(std::fs::read(root.path().join(&got[0].path)).unwrap(), b"ok");
@@ -586,7 +611,7 @@ mod tests {
         let secret = base.path().join("secret.txt");
         std::fs::write(&secret, b"z").unwrap();
         std::os::unix::fs::symlink(&secret, ws.join("docs/link.txt")).unwrap();
-        let allowed = Allowed { workspace: ws.clone(), session_dir: sd.path().to_path_buf() };
+        let allowed = Allowed::new(vec![("the Workspace", ws.clone()), ("the Session Directory", sd.path().to_path_buf())]);
         let ok = |s: &str| {
             let root = tempfile::tempdir().unwrap();
             let input = AttachmentInput::Path { path: source_path(&ws, s).display().to_string() };
