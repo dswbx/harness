@@ -889,6 +889,15 @@ export class Board {
       if (ops.length) this.apply(ops);
    };
 
+   /** True when the selection has a task card. */
+   canHideTaskCards = () => this.selected().some((id) => this.find(id)?.type === "task");
+
+   /** Removes the selected task cards only (never the tasks): one undo step. Other elements stay. */
+   hideTaskCards = () => {
+      const ids = this.selected().filter((id) => this.find(id)?.type === "task");
+      if (ids.length) this.apply([{ op: "delete", ids }]);
+   };
+
    // Undo
 
    undo = () => {

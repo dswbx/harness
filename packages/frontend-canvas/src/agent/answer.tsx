@@ -118,6 +118,7 @@ export async function answerCanvas(
                   errors: store.frameErrorsOf,
                },
                tasks,
+               store.api.sessionId,
             ),
          );
       }

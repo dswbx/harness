@@ -1,4 +1,4 @@
-import { blockedBy, isOpen, type TaskSummary } from "@harness/api";
+import { blockedBy, inSession, isOpen, type TaskSummary } from "@harness/api";
 import { depEdges } from "../board/deps";
 import { pinBox } from "../doc/pin";
 import {
@@ -45,12 +45,13 @@ function contentOf(text: string | undefined): Record<string, unknown> {
 
 /**
  * What a task card shows of its Task (ADR 0040): `title`, `status` and `waitsOn` (the open Tasks it
- * waits on, `blocks` only); `deleted` when the Task is gone. Nothing without the task list.
+ * waits on, `blocks` only), `external: true` when the Task is not part of this Session; `deleted` when the Task is gone. Nothing without the task list.
  */
 function taskFields(
    e: CanvasElement,
    tasks: readonly TaskSummary[] | null,
    byId: ReadonlyMap<string, TaskSummary> | null,
+   sessionId: string | null,
 ): Record<string, unknown> {
    if (e.type !== "task" || !tasks || !byId) return {};
    const t = byId.get(e.taskId);
@@ -60,7 +61,13 @@ function taskFields(
            .filter((b) => isOpen(b.status))
            .map((b) => b.id)
       : [];
-   return { title: t.title, status: t.status, waitsOn };
+   // `external`: the Task is not part of this board's Session (its card is dashed).
+   return {
+      title: t.title,
+      status: t.status,
+      waitsOn,
+      ...(sessionId && !inSession(t, sessionId) ? { external: true } : {}),
+   };
 }
 
 /**
@@ -79,6 +86,7 @@ export function canvasGet(
    absPath: (path: string) => string | null = () => null,
    notes: NoteLookup = NO_NOTES,
    tasks: readonly TaskSummary[] | null = null,
+   sessionId: string | null = null,
 ): string {
    const byId = tasks ? new Map(tasks.map((t) => [t.id, t])) : null;
    let els = doc.elements;
@@ -137,7 +145,7 @@ export function canvasGet(
             ? contentOf(notes.text(e.path))
             : {}),
          ...(errors?.length ? { errors } : {}),
-         ...taskFields(e, tasks, byId),
+         ...taskFields(e, tasks, byId, sessionId),
       };
       const len = JSON.stringify(item).length + 1;
       if (chars + len > maxChars) break;

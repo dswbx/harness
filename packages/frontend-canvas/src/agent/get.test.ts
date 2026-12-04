@@ -234,6 +234,31 @@ describe("canvas_get", () => {
       expect(bare.deps).toBeUndefined();
    });
 
+   it("a task card of a Task outside this Session gets external: true", () => {
+      const t = (id: string, origin: string) =>
+         ({
+            id,
+            title: id,
+            status: "todo",
+            deps: [],
+            origin_session_id: origin,
+            sessions: [],
+         }) as unknown as TaskSummary;
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [
+            { ...makeTaskCard("t1", 0, 0), id: "c1" },
+            { ...makeTaskCard("t2", 300, 0), id: "c2" },
+         ],
+      };
+      const tasks = [t("t1", "s1"), t("t2", "s2")];
+      const r = JSON.parse(canvasGet(d, {}, undefined, undefined, undefined, tasks, "s1"));
+      expect(r.elements[0].external).toBeUndefined();
+      expect(r.elements[1].external).toBe(true);
+      const none = JSON.parse(canvasGet(d, {}, undefined, undefined, undefined, tasks));
+      expect(none.elements[1].external).toBeUndefined();
+   });
+
    it("its schema refuses unknown or wrong arguments", () => {
       expect(getSchema.validate({ ids: ["a"], query: "x" }).valid).toBe(true);
       expect(getSchema.validate({ idz: ["a"] }).valid).toBe(false);

@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 import { useBoard } from "../board/board";
 import { depsNotOnBoard } from "../board/deps";
 import type { FlowNode } from "../board/flow";
-import { useBoardTasks } from "../board/tasks";
+import { externalSession, useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { TASK_CARD_LIMITS } from "../doc/make";
 import type { TaskElement } from "../doc/schema";
@@ -34,6 +34,7 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
    // Tasks this one waits on that have no card: "+N not on board" adds them.
    const notOnBoard = () => (tasks.byId ? depsNotOnBoard(board.doc(), tasks.byId, el.taskId) : []);
    const missing = useSyncExternalStore(board.store.subscribe, () => notOnBoard().length);
+   const external = task ? externalSession(tasks, task) : null;
    const onChange = (patch: TaskPatch) =>
       void tasks
          .update(el.taskId, patch)
@@ -52,6 +53,8 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
             taskId={el.taskId}
             task={task}
             detail={el.h >= DETAIL_HEIGHT}
+            outside={!!external}
+            session={external?.title}
             waitsOn={task && isOpen(task.status) ? openBlockers(tasks.list, task.id) : 0}
             onChange={onChange}
          />

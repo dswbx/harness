@@ -13,6 +13,7 @@ import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { ELEMENT_MENU } from "../view/menu";
 import { Board, measuredOps, newGestureKey } from "./board";
+import { depsNotOnBoard } from "./deps";
 import { boardTasks } from "./tasks";
 
 let store: CanvasStore;
@@ -40,6 +41,35 @@ afterEach(() => {
 const box = { x: 0, y: 0, w: 100, h: 80 };
 const add = (el: CanvasElement) => board.apply([{ op: "create", element: el }]);
 const els = () => store.getSnapshot().doc.elements;
+
+describe("Hide from board", () => {
+   const entry = ELEMENT_MENU.find((e) => e.id === "hide-from-board")!;
+   it("shown for a selection with a task card; removes task cards only, one undo step; badge returns", () => {
+      const t = (id: string, deps: TaskDep[] = []) => ({ id, deps }) as unknown as TaskSummary;
+      board.tasks = boardTasks([t("t1"), t("t2", [{ id: "t1", kind: "blocks" }])], async () => {});
+      const a = makeTaskCard("t1", 0, 0);
+      const b = makeTaskCard("t2", 400, 0);
+      const note = makeNote("n.md", { x: 0, y: 300 });
+      add(a);
+      add(b);
+      add(note);
+      board.select([note.id]);
+      expect(entry.when!(board)).toBe(false);
+      board.select([a.id, note.id]);
+      expect(entry.when!(board)).toBe(true);
+      expect(depsNotOnBoard(board.doc(), board.tasks.byId!, "t2")).toEqual([]);
+      entry.run(board);
+      expect(
+         els()
+            .map((e) => e.id)
+            .sort(),
+      ).toEqual([b.id, note.id].sort());
+      expect(depsNotOnBoard(board.doc(), board.tasks.byId!, "t2")).toEqual(["t1"]);
+      board.undo();
+      expect(els().map((e) => e.id)).toContain(a.id);
+      expect(depsNotOnBoard(board.doc(), board.tasks.byId!, "t2")).toEqual([]);
+   });
+});
 
 describe("Reset size", () => {
    const entry = ELEMENT_MENU.find((e) => e.id === "reset-size")!;

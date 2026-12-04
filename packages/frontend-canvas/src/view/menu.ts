@@ -4,6 +4,7 @@ import {
    Code,
    Copy,
    ExternalLink,
+   EyeOff,
    FolderSearch,
    Group,
    Link2,
@@ -168,6 +169,14 @@ export const ELEMENT_MENU: MenuEntry[] = [
       icon: Scaling,
       when: (b) => b.canResetSize(),
       run: (b) => b.resetSize(),
+   },
+   {
+      id: "hide-from-board",
+      group: "order",
+      label: "Hide from board",
+      icon: EyeOff,
+      when: (b) => b.canHideTaskCards(),
+      run: (b) => b.hideTaskCards(),
    },
    {
       id: "group",

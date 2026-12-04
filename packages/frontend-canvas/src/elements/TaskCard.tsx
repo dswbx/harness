@@ -13,19 +13,24 @@ const EMPTY =
  * A task card's look (ADR 0040): the kit's `TaskCardFace`, as in the Graph view. `task`: the live
  * task; `null` when it is gone (a deleted task: dashed, "Deleted task · t39"); `undefined` while the
  * task list loads. `detail`: the excerpt too. `onChange`: a status pick (absent: shown, not
- * changeable). `waitsOn`: open blockers.
+ * changeable). `outside`, `session`: an external card. `waitsOn`: open blockers.
  */
 export function TaskCard({
    taskId,
    task,
    waitsOn = 0,
    detail = false,
+   outside = false,
+   session,
    onChange,
 }: {
    taskId: string;
    task: TaskSummary | null | undefined;
    waitsOn?: number;
    detail?: boolean;
+   /** A task of another Session: dashed, "Other session" (ADR 0040). `session`: its Session title. */
+   outside?: boolean;
+   session?: string | null;
    onChange?: (patch: TaskPatch) => void;
 }) {
    if (task === null)
@@ -48,6 +53,9 @@ export function TaskCard({
          task={task}
          waitsOn={waitsOn}
          detail={detail}
+         outside={outside}
+         session={session}
+         data-outside={outside || undefined}
          today={localDay()}
          icon={
             onChange && (

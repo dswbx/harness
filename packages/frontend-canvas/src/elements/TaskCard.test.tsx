@@ -108,3 +108,17 @@ describe("TaskCard", () => {
       expect(c.querySelector('[aria-label="High priority"]')).not.toBeNull();
    });
 });
+
+describe("TaskCard external", () => {
+   it("outside: dashed, muted, Other session and the origin title; own: normal", () => {
+      const t = byId.get("t1")!;
+      const out = render(<TaskCard taskId="t1" task={t} outside session="Trip" />).container;
+      const face = out.querySelector("[data-outside]")!;
+      expect(face.className).toContain("border-dashed");
+      expect(out.textContent).toContain("Other session");
+      expect(out.textContent).toContain("Trip");
+      const own = render(<TaskCard taskId="t1" task={t} />).container;
+      expect(own.querySelector("[data-outside]")).toBeNull();
+      expect(own.textContent).not.toContain("Other session");
+   });
+});
