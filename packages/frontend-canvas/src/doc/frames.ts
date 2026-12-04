@@ -47,11 +47,25 @@ export function foldedMembers(doc: CanvasDoc, open: string | null = null): Map<s
    );
    const out = new Map<string, string>();
    if (!collapsed.size) return out;
+   const byId = new Map(doc.elements.map((e) => [e.id, e]));
    for (const e of doc.elements) {
       const f = frameIdOf(e);
-      if (f && collapsed.has(f) && framable(e)) out.set(e.id, f);
+      if (f && collapsed.has(f) && framable(e) && staysIn(byId, e, f)) out.set(e.id, f);
    }
    return out;
+}
+
+/**
+ * Whether member `e` of frame `f` folds into it with the rest: all but an arrow with an end bound
+ * to an element outside `f`. Such an arrow is still drawn, to the card.
+ */
+function staysIn(byId: ReadonlyMap<string, CanvasElement>, e: CanvasElement, f: string): boolean {
+   if (e.type !== "arrow") return true;
+   return [e.from, e.to].every((end) => {
+      if (!("element" in end) || end.element === f) return true;
+      const to = byId.get(end.element);
+      return !to || frameIdOf(to) === f;
+   });
 }
 
 /** The collapsed frame `e` is folded into (see `foldedMembers`), or null. */
@@ -62,7 +76,8 @@ export function foldedInto(
 ): FrameElement | null {
    if (!framable(e)) return null;
    const f = frameOf(doc, e);
-   return f?.collapsed && f.id !== open ? f : null;
+   if (!f?.collapsed || f.id === open) return null;
+   return staysIn(new Map(doc.elements.map((x) => [x.id, x])), e, f.id) ? f : null;
 }
 
 const center = (b: Box): Pt => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });

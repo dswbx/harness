@@ -1,4 +1,4 @@
-import { foldedInto } from "./frames";
+import { foldedInto, frameIdOf, isFrame } from "./frames";
 import {
    type ArrowElement,
    type ArrowEnd,
@@ -63,11 +63,16 @@ export function hitTest(
    sizes?: Sizes,
    fold?: Fold,
 ): string | null {
-   for (let i = doc.elements.length - 1; i >= 0; i--) {
-      const e = doc.elements[i]!;
-      if (!bindable(e) || exclude?.has(e.id)) continue;
-      if (fold && foldedInto(doc, e, fold.open)) continue;
-      if (inside(p, liveBox(e, sizes), e.type === "ellipse", 4)) return e.id;
+   // Frames are drawn behind everything: they are hit only where no other element is.
+   for (const frames of [false, true]) {
+      for (let i = doc.elements.length - 1; i >= 0; i--) {
+         const e = doc.elements[i]!;
+         if (isFrame(e) !== frames || !bindable(e) || exclude?.has(e.id)) continue;
+         // In the frame overlay only the open frame's members are there.
+         if (fold?.open && frameIdOf(e) !== fold.open) continue;
+         if (fold && foldedInto(doc, e, fold.open)) continue;
+         if (inside(p, liveBox(e, sizes), e.type === "ellipse", 4)) return e.id;
+      }
    }
    return null;
 }

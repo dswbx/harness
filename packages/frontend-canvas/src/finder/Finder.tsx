@@ -42,6 +42,7 @@ import { PANEL } from "../board/chrome";
 import { isFinderKey } from "../board/keys";
 import { useUi } from "../board/uiState";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
+import { foldedInto } from "../doc/frames";
 import type { CanvasElement } from "../doc/schema";
 import {
    FINDER_FILTERS,
@@ -213,7 +214,12 @@ function FinderPanel({
          { pad: GO_PAD, maxZoom: Math.max(1, rf.getViewport().zoom) },
       );
       if (cam) void rf.setViewport(cam, { duration: 300 });
-      if (el.type !== "pin") return board.select([el.id]);
+      if (el.type !== "pin") {
+         // A member hidden in a collapsed frame: show it in the frame overlay.
+         const card = foldedInto(board.doc(), el);
+         if (card) board.openFrame(card.id);
+         return board.select([el.id]);
+      }
       board.select([]);
       // A resolved chat shows only with "Show resolved".
       if (resolved.has(el.id)) board.ui.set({ showResolved: true });

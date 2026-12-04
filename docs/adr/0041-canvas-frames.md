@@ -26,12 +26,13 @@ Example: the user draws a frame around three shapes and names it "Login flow". T
 - Frames draw behind every other element (a z-index offset in `flow.ts`, no reorder). A collapsed frame's card is drawn in its normal place.
 - Members of an open frame are clipped to it (`clip-path`), except while selected, so their handles stay visible.
 - Only the name and the edge of an open frame take the pointer: a press inside starts a marquee. A marquee picks a frame only when it holds the whole frame.
-- Members of a collapsed frame are not drawn. Arrows to them end at the card, and pins on them sit on the card (`Fold` in `geometry.ts`, `anchorBox`). An arrow between two hidden members of the same frame is not drawn.
+- Members of a collapsed frame are not drawn. Arrows to them end at the card, and pins on them sit on the card (`Fold` in `geometry.ts`, `anchorBox`). An arrow between two hidden members of the same frame is not drawn. An arrow member with an end bound to an element outside the frame stays drawn, to the card.
+- Hit tests (arrow ends, side chats) try every other element before frames, as frames are drawn behind. Hidden members leave the selection.
 
 ## The frame overlay
 
 - A double-click on a card (or the menu's Open) sets `ui.openFrame`. `FrameOverlay` shows the frame itself over the board (no window around it) at its `w` × `h` at 100% (smaller when the board is), with a second React Flow of the members only (`toFlow` `only`). The camera is fixed on the frame: no pan or zoom inside.
-- The same `Board` drives both: selection, the style panel, undo, the element menu and keys work in the overlay.
+- The same `Board` drives both: selection, the style panel, undo, the element menu and keys work in the overlay. New elements made while it is open (a copy, a paste, an insert) go in the frame, moved into its box when they would land outside it. Arrow ends bind only to its members. Wrap in frame is off.
 - A drag on the bar above the frame (name, size, buttons) moves it. Its place is not stored: it opens centered.
 - The 4 edges and 4 corners resize the frame itself (`board.resizeFrame`, one undo step). The frame keeps its place on the board, so its card does not move: a move of the left or top edge moves the members by the same amount, and they stay where they were on screen. Membership does not change.
 - Escape, the close button, or a press on the board outside closes it. "Expand on board" opens the frame on the board.

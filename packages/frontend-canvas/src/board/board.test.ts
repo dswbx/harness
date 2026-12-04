@@ -351,4 +351,34 @@ describe("Board: frame overlay resize", () => {
       expect(get(f.id)).toMatchObject({ w: 400, h: 300 });
       expect(get(m.id)).toMatchObject({ x: 150, y: 150 });
    });
+
+   it("in the overlay, a copy joins the open frame and lands in its box; wrap is off", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      const m = {
+         ...makeShape("rect", { x: 20, y: 20, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(m as CanvasElement);
+      const far = makeShape("rect", { x: 2000, y: 2000, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.openFrame(f.id);
+      board.apply([{ op: "create", element: far }]);
+      expect(els().find((e) => e.id === far.id)).toMatchObject({ frameId: f.id, x: 175, y: 125 });
+      board.select([m.id]);
+      expect(board.canWrap()).toBe(false);
+   });
+
+   it("members hidden by a collapse leave the selection", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 });
+      add(f);
+      const m = {
+         ...makeShape("rect", { x: 20, y: 20, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(m as CanvasElement);
+      board.select([m.id]);
+      board.apply([{ op: "update", id: f.id, patch: { collapsed: true } }]);
+      board.deleteSelection();
+      expect(els().some((e) => e.id === m.id)).toBe(true);
+   });
 });

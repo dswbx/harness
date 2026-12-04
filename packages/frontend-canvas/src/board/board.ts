@@ -6,6 +6,7 @@ import {
    captureOps,
    FRAME_PAD,
    foldedMembers,
+   framable,
    frameMembers,
    isFrame,
    placeCreates,
@@ -116,7 +117,7 @@ export class Board {
    apply(ops: Op[], opts: { undoKey?: string; undoable?: boolean } = {}): Applied | null {
       if (!ops.length) return null;
       try {
-         return this.store.apply(placeCreates(this.doc(), ops), opts);
+         return this.store.apply(this.placeOps(ops), opts);
       } catch (e) {
          if (e instanceof OpError || e instanceof CanvasNotReady) {
             console.warn("canvas: change not applied:", e.message);
@@ -283,11 +284,44 @@ export class Board {
       this.apply([{ op: "update", id, patch: { [field]: value } }], { undoKey: key });
    }
 
+   /**
+    * Create ops with `frameId` by place (`placeCreates`). While the frame overlay is open, new
+    * elements (a copy, a paste, an insert) go in the open frame, moved into its box when they would
+    * land outside it, so they show in the overlay.
+    */
+   private placeOps(ops: Op[]): Op[] {
+      const doc = this.doc();
+      const f = doc.elements.find((e) => e.id === this.ui.get().openFrame);
+      if (f?.type !== "frame" || !f.collapsed) return placeCreates(doc, ops);
+      const made: CanvasElement[] = [];
+      const out = ops.map((op) => {
+         if (op.op !== "create" || !framable(op.element)) return op;
+         const element = { ...op.element, frameId: f.id } as CanvasElement;
+         made.push(element);
+         return { ...op, element };
+      });
+      const box = boundsOf(made);
+      if (!box) return out;
+      const cx = box.x + box.w / 2;
+      const cy = box.y + box.h / 2;
+      const inBox = cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
+      if (inBox) return out;
+      const dx = Math.round(f.x + f.w / 2 - cx);
+      const dy = Math.round(f.y + f.h / 2 - cy);
+      return [...out, { op: "move", ids: made.map((e) => e.id), dx, dy }];
+   }
+
    // Selection actions
 
+   /**
+    * The selected ids still in the document and on view: not members hidden in a collapsed frame
+    * (an undo, the Agent or a search can hide them while selected).
+    */
    private selected(): string[] {
-      const ids = new Set(this.doc().elements.map((e) => e.id));
-      return this.ui.get().selection.filter((id) => ids.has(id));
+      const doc = this.doc();
+      const ids = new Set(doc.elements.map((e) => e.id));
+      const hidden = foldedMembers(doc, this.ui.get().openFrame);
+      return this.ui.get().selection.filter((id) => ids.has(id) && !hidden.has(id));
    }
 
    /** The selection and the members of the frames in it (what a delete or a copy takes). */
@@ -757,6 +791,8 @@ export class Board {
 
    /** Whether the selection has elements a new frame can wrap (no frame among them). */
    canWrap = () => {
+      // Not in the frame overlay: frames do not nest.
+      if (this.ui.get().openFrame) return false;
       const els = this.selected().map(this.find);
       return (
          els.length > 0 && els.every((e) => e && !isFrame(e)) && els.some((e) => e?.type !== "pin")
@@ -898,7 +934,7 @@ export class Board {
       this.dropGone();
    };
 
-   /** Removes ids that are no longer in the document from the selection. */
+   /** Removes ids that are no longer in the document, or now hidden in a frame, from the selection. */
    dropGone() {
       const ids = this.selected();
       if (ids.length !== this.ui.get().selection.length) this.select(ids);

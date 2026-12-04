@@ -172,7 +172,7 @@ export function createFlowMapper() {
          const pickable = !(marquee && isFrame(el));
          seen.add(el.id);
          nodes.push(
-            cached(el.id, [el, selected, editing, z, clip, pickable], () => ({
+            cached(el.id, [el, selected, editing, z, n, clip, pickable], () => ({
                id: el.id,
                type: (Object.hasOwn(NODE_TYPE, el.type) && NODE_TYPE[el.type]) || "placeholder",
                position: { x: el.x, y: el.y },

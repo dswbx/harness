@@ -244,3 +244,56 @@ describe("clipInset", () => {
       expect(clipInset(f, { x: 90, y: -5, w: 20, h: 20 })).toBe("inset(5px 10px 0px 0px)");
    });
 });
+
+describe("frames: review fixes", () => {
+   const arrow = (id: string, from: string, to: string, frameId?: string): CanvasElement => ({
+      id,
+      type: "arrow",
+      x: 0,
+      y: 0,
+      w: 0,
+      h: 0,
+      style: {},
+      createdAt: 1,
+      createdBy: "user",
+      from: { element: from },
+      to: { element: to },
+      bend: 0,
+      heads: "end",
+      label: "",
+      ...(frameId ? { frameId } : {}),
+   });
+
+   it("an arrow member bound to an element outside is not hidden: it ends at the card", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("f", 0, 0, true),
+            rect("m", 20, 20, "f"),
+            rect("n", 200, 20, "f"),
+            rect("x", 900, 0),
+            arrow("out", "m", "x", "f"),
+            arrow("in", "m", "n", "f"),
+         ],
+      };
+      const folded = foldedMembers(doc);
+      expect(folded.has("out")).toBe(false);
+      expect(folded.has("in")).toBe(true);
+   });
+
+   it("hit tests pick an element over the frame behind it, even when the frame is later", () => {
+      const doc: CanvasDoc = { version: 1, elements: [rect("r", 50, 50), frame("f", 0, 0)] };
+      expect(hitTest(doc, { x: 60, y: 60 })).toBe("r");
+      expect(hitTest(doc, { x: 300, y: 250 })).toBe("f");
+   });
+
+   it("in the overlay, hit tests see only the open frame's members", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [frame("f", 0, 0, true), rect("m", 200, 200, "f"), rect("x", 10, 10)],
+      };
+      const open = { open: "f" };
+      expect(hitTest(doc, { x: 20, y: 20 }, undefined, undefined, open)).toBeNull();
+      expect(hitTest(doc, { x: 210, y: 210 }, undefined, undefined, open)).toBe("m");
+   });
+});
