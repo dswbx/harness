@@ -1,9 +1,10 @@
 import { baseName, isOpen, openBlockers, type TaskSummary } from "@harness/api";
 import { FillFrame, HtmlFrame } from "@harness/frontend-kit/htmlFrame";
 import { Markdown } from "@harness/frontend-kit/markdown";
+import { lineTone, toneStyle } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
 import { File, FileCode, Image, StickyNote, Terminal } from "lucide-react";
-import { depEdges } from "../board/deps";
+import { depEdges, depLineTasks } from "../board/deps";
 import { labelAtOf } from "../doc/brace";
 import { arrowGeo, arrowGeometry, resolveEnd } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
@@ -20,7 +21,7 @@ import { FileCard } from "../elements/FileCard";
 import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
 import { IconBody } from "../elements/IconNode";
 import { LinkCard } from "../elements/LinkCard";
-import { SMALL_CARD, TaskCard } from "../elements/TaskCard";
+import { DETAIL_HEIGHT, TaskCard } from "../elements/TaskCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
 
@@ -234,8 +235,9 @@ function TerminalShot({ el }: { el: Extract<CanvasElement, { type: "terminal" }>
 const DEP_WIDTH = 1.5;
 
 /**
- * The Dependency Lines between the task cards drawn (ADR 0040), as on the board: straight arrows
- * between the card edges, solid for `blocks`, dashed for `follow_up`, under the elements.
+ * The Dependency Lines between the task cards drawn (ADR 0040), as on the board at rest: straight
+ * arrows between the card edges, solid for `blocks`, dashed for `follow_up`, in the muted status
+ * color of the task waited on, under the elements.
  */
 function DepLines({
    doc,
@@ -254,7 +256,6 @@ function DepLines({
          width={1}
          height={1}
          aria-hidden
-         stroke="var(--muted-foreground)"
          fill="none"
          strokeWidth={DEP_WIDTH}
       >
@@ -265,8 +266,18 @@ function DepLines({
                { bend: 0, heads: "end" },
                DEP_WIDTH,
             );
+            const from = depLineTasks(l.id)?.from;
+            const tone = lineTone(l.kind, from ? tasks.get(from) : undefined);
+            const look = toneStyle(tone, false);
             return (
-               <g key={l.id} data-dep={l.kind}>
+               <g
+                  key={l.id}
+                  data-dep={l.kind}
+                  data-tone={tone}
+                  className={look.className}
+                  stroke="currentColor"
+                  style={look.paint ? { stroke: look.paint } : undefined}
+               >
                   <path d={geo.path} strokeDasharray={l.kind === "follow_up" ? "6 5" : undefined} />
                   <path d={geo.heads} strokeLinecap="round" strokeLinejoin="round" />
                </g>
@@ -289,7 +300,7 @@ function TaskShot({
       <TaskCard
          taskId={el.taskId}
          task={task}
-         small={el.w < SMALL_CARD.w || el.h < SMALL_CARD.h}
+         detail={el.h >= DETAIL_HEIGHT}
          waitsOn={task && isOpen(task.status) && tasks ? openBlockers(tasks, task.id) : 0}
       />
    );

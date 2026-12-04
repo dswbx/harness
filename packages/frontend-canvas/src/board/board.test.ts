@@ -73,7 +73,7 @@ describe("Board", () => {
       board.ui.set({ taskPicker: true, tool: "rect" });
       const id = board.addTaskCard("t4", { x: 500, y: 300 });
       const card = els().find((e) => e.id === id);
-      expect(card).toMatchObject({ type: "task", taskId: "t4", x: 360, y: 234, w: 280, h: 132 });
+      expect(card).toMatchObject({ type: "task", taskId: "t4", x: 380, y: 268, w: 240, h: 64 });
       expect(board.ui.get()).toMatchObject({ selection: [id], taskPicker: false, tool: "select" });
       expect(revealed).toEqual([]);
       // Already on the board: no second card, its card is selected and shown.
@@ -85,7 +85,7 @@ describe("Board", () => {
       // Another task at the same point goes a step down right.
       const nextId = board.addTaskCard("t5", { x: 500, y: 300 });
       const next = els().find((e) => e.id === nextId);
-      expect(next).toMatchObject({ x: 384, y: 258 });
+      expect(next).toMatchObject({ x: 404, y: 292 });
       board.undo();
       board.undo();
       expect(els()).toHaveLength(0);

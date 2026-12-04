@@ -159,15 +159,7 @@
    border-color: var(--background);
 }
 
-/* Dependency Lines between task cards (`DepEdge`): quiet, under the cards; the selected one blue. */
-.harness-canvas .cv-dep path {
-   stroke: var(--muted-foreground);
-}
-
-.harness-canvas .cv-dep.is-selected path {
-   stroke: var(--cv-sel);
-}
-
+/* Dependency Lines between task cards (`DepEdge`, colored there): the wide invisible stroke takes clicks. */
 .harness-canvas .cv-dep .cv-dep-hit {
    stroke: transparent;
    pointer-events: stroke;
@@ -195,13 +187,13 @@
 .harness-canvas .cv-dep-target {
    outline: 2px solid var(--cv-sel);
    outline-offset: 2px;
-   border-radius: 14px;
+   border-radius: 10px;
 }
 
 .harness-canvas .cv-dep-loop {
    outline: 2px solid var(--cv-red);
    outline-offset: 2px;
-   border-radius: 14px;
+   border-radius: 10px;
 }
 
 /* Arrow labels and handles sit above all elements (edges get their z-index from the document order). */

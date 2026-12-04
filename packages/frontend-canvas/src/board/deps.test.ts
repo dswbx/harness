@@ -70,8 +70,8 @@ describe("+N not on board", () => {
       const card = makeTaskCard("t1", 1000, 0);
       const d: CanvasDoc = { version: 1, elements: [card] };
       const cards = placeLeftOf(d, card.id, ["t7", "t8"]);
-      // Centered on the card's middle (66), 80 px left of it.
-      const top = Math.round(66 - (2 * h + 24) / 2);
+      // Centered on the card's middle, 80 px left of it.
+      const top = Math.round(h / 2 - (2 * h + 24) / 2);
       expect(cards.map((c) => [c.type, c.taskId, c.x, c.y, c.w, c.h])).toEqual([
          ["task", "t7", 1000 - 80 - w, top, w, h],
          ["task", "t8", 1000 - 80 - w, top + h + 24, w, h],

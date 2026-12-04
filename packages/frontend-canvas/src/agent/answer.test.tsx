@@ -1,6 +1,7 @@
 import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import type { Shoot } from "@harness/frontend-kit/artifacts";
+import { lineTone } from "@harness/frontend-kit/tasks";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -261,9 +262,14 @@ describe("canvas tools through the store", () => {
       };
       await ask("canvas_view", { ids: [made.refs.t1, made.refs.t2, made.refs.t3] }, shoot);
       expect(drawn!.textContent).toContain(mock.tasks.get("t3")!.title);
-      expect(drawn!.textContent).toContain("t3");
+      expect(drawn!.textContent).toContain("waits on 1");
       const lines = [...drawn!.querySelectorAll("[data-dep]")];
       expect(lines.map((l) => l.getAttribute("data-dep"))).toEqual(["blocks", "follow_up"]);
+      // The Graph view's colors: the status of the task waited on.
+      expect(lines.map((l) => l.getAttribute("data-tone"))).toEqual([
+         lineTone("blocks", mock.tasks.get("t1")),
+         lineTone("follow_up", mock.tasks.get("t2")),
+      ]);
       expect(lines[1]!.querySelector("path")?.getAttribute("stroke-dasharray")).toBe("6 5");
    });
 

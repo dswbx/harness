@@ -11,7 +11,7 @@ import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import type { TaskElement } from "../doc/schema";
 import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
-import { SMALL_CARD, TaskCard } from "./TaskCard";
+import { DETAIL_HEIGHT, TaskCard } from "./TaskCard";
 
 /**
  * A `task` element (ADR 0040): a card for one Task, drawn from the live task list. The board keeps
@@ -31,7 +31,6 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
    const canConnect = useUi(board.ui, (s) => s.tool === "select" && !s.space);
    const shift = useShift(board);
    const task = tasks.byId ? (tasks.byId.get(el.taskId) ?? null) : undefined;
-   const small = el.w < SMALL_CARD.w || el.h < SMALL_CARD.h;
    // Tasks this one waits on that have no card: "+N not on board" adds them.
    const notOnBoard = () => (tasks.byId ? depsNotOnBoard(board.doc(), tasks.byId, el.taskId) : []);
    const missing = useSyncExternalStore(board.store.subscribe, () => notOnBoard().length);
@@ -52,7 +51,7 @@ export function TaskNode({ id, data, selected }: NodeProps<FlowNode>) {
          <TaskCard
             taskId={el.taskId}
             task={task}
-            small={small}
+            detail={el.h >= DETAIL_HEIGHT}
             waitsOn={task && isOpen(task.status) ? openBlockers(tasks.list, task.id) : 0}
             onChange={onChange}
             footer={

@@ -105,8 +105,8 @@ export function makeTerminal(terminalId: number, at: { x: number; y: number }): 
    };
 }
 
-/** Size of a new task card. */
-export const TASK_CARD_SIZE: [number, number] = [280, 132];
+/** Size of a new task card: the Graph view's detail card (cards made before keep their size). */
+export const TASK_CARD_SIZE: [number, number] = [240, 64];
 
 /** A new card for the task `taskId` with its top left at `x`, `y`. */
 export function makeTaskCard(taskId: string, x: number, y: number): TaskElement {

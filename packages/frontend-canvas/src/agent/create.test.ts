@@ -226,7 +226,7 @@ describe("canvas_edit create task", () => {
          (await edit([{ op: "create", type: "task", ref: "c", x: 10, y: 20, taskId: "t1" }])).text!,
       );
       const [el] = els();
-      expect(el).toMatchObject({ type: "task", taskId: "t1", x: 10, y: 20, w: 280, h: 132 });
+      expect(el).toMatchObject({ type: "task", taskId: "t1", x: 10, y: 20, w: 240, h: 64 });
       expect(el?.createdBy).toBe(THREAD);
       expect(r.refs).toEqual({ c: el?.id });
       expect(r.existing).toBeUndefined();
