@@ -91,6 +91,28 @@ describe("parse", () => {
          ["link3", "card", "could not read the page: HTTP 404"],
       ]);
       expect(parse(serialize(r.doc))).toEqual(r);
+      // Written before a chip had its own text and icon: no label and no icon (the short URL, auto icon).
+      for (const e of links) {
+         expect(e.label).toBeUndefined();
+         expect(e.icon).toBeUndefined();
+      }
+   });
+
+   it("keeps a link chip's label and icon, and any icon name (an unknown one draws the auto icon)", () => {
+      const r = parse(v1Links);
+      if (!r.ok) throw new Error(r.error);
+      const doc = {
+         ...r.doc,
+         elements: r.doc.elements.map((e) =>
+            e.id === "link2" ? { ...e, label: "Page two", icon: "not-a-lucide-icon" } : e,
+         ),
+      };
+      const again = parse(serialize(doc));
+      if (!again.ok) throw new Error(again.error);
+      expect(again.doc.elements.find((e) => e.id === "link2")).toMatchObject({
+         label: "Page two",
+         icon: "not-a-lucide-icon",
+      });
    });
 
    it("loads task cards (additive: no version bump), two cards for one task too", () => {

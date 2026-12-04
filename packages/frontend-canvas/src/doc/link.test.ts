@@ -1,17 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+   chipIcon,
+   chipText,
    failedPreview,
+   iconChoice,
    LINK_CARD,
    LINK_CARD_PLAIN,
    LINK_CHIP,
+   labelOp,
    linkLabel,
    linkSize,
    makeLink,
    previewOf,
+   urlOp,
    webUrl,
    webUrls,
 } from "./link";
 import { elementError } from "./parse";
+import type { LinkElement } from "./schema";
 
 describe("webUrl and webUrls", () => {
    it.each([
@@ -95,5 +101,92 @@ describe("link elements", () => {
       expect(linkSize("card", { fetchedAt: 1, title: "t" })).toEqual(LINK_CARD_PLAIN);
       expect(linkSize("card", failedPreview("HTTP 404", 1))).toEqual(LINK_CARD_PLAIN);
       expect(linkSize("link", { fetchedAt: 1, image: "x" })).toEqual(LINK_CHIP);
+   });
+});
+
+describe("a chip's text and icon", () => {
+   const chip = (extra: Partial<LinkElement> = {}): LinkElement => ({
+      ...makeLink("https://example.test/recipes/soup", { x: 0, y: 0 }, "link"),
+      id: "link1",
+      ...extra,
+   });
+   const lucide = (n: string) => n === "carrot";
+
+   it("shows its label, else the short URL", () => {
+      expect(chipText(chip())).toBe("example.test/recipes/soup");
+      expect(chipText(chip({ label: "Soup" }))).toBe("Soup");
+      expect(chipText(chip({ label: "  " }))).toBe("example.test/recipes/soup");
+   });
+
+   it("auto icon: the page's icon when it has one, else the link icon", () => {
+      expect(chipIcon(chip(), true, lucide)).toEqual({ kind: "link" });
+      const withIcon = chip({ preview: { favicon: "https://example.test/f.ico", fetchedAt: 1 } });
+      expect(chipIcon(withIcon, true, lucide)).toEqual({
+         kind: "favicon",
+         src: "https://example.test/f.ico",
+      });
+      // canvas_view draws no web images.
+      expect(chipIcon(withIcon, false, lucide)).toEqual({ kind: "link" });
+      expect(chipIcon({ ...withIcon, icon: "favicon" }, true, lucide).kind).toBe("favicon");
+      expect(iconChoice(withIcon)).toBe("site");
+   });
+
+   it("a Lucide name, none, and a name Lucide does not have (auto)", () => {
+      expect(chipIcon(chip({ icon: "carrot" }), true, lucide)).toEqual({
+         kind: "lucide",
+         name: "carrot",
+      });
+      expect(chipIcon(chip({ icon: "none" }), true, lucide)).toEqual({ kind: "none" });
+      expect(chipIcon(chip({ icon: "no-such-icon" }), true, lucide)).toEqual({ kind: "link" });
+      // While the library loads the name is kept: it shows once loaded.
+      expect(chipIcon(chip({ icon: "carrot" }), true, () => null).kind).toBe("lucide");
+      expect(iconChoice(chip({ icon: "carrot" }))).toBe("icon");
+      expect(iconChoice(chip({ icon: "none" }))).toBe("none");
+   });
+
+   it("saving empty, blank or the short URL as text removes the label", () => {
+      const el = chip({ label: "Soup" });
+      expect(labelOp(el, "")).toEqual({ op: "update", id: "link1", patch: {}, unset: ["label"] });
+      expect(labelOp(el, "   ")).toEqual({
+         op: "update",
+         id: "link1",
+         patch: {},
+         unset: ["label"],
+      });
+      expect(labelOp(el, "example.test/recipes/soup")?.op).toBe("update");
+      expect(labelOp(chip(), "")).toBeNull();
+      expect(labelOp(chip(), "example.test/recipes/soup")).toBeNull();
+      expect(labelOp(el, " Soup ")).toBeNull();
+      expect(labelOp(el, " Soup for winter ")).toEqual({
+         op: "update",
+         id: "link1",
+         patch: { label: "Soup for winter" },
+      });
+   });
+
+   it("a new URL drops the old preview and keeps label and icon, unless the text comes from the new page", () => {
+      const el = chip({ label: "Soup", icon: "carrot", preview: { title: "Soup", fetchedAt: 1 } });
+      expect(urlOp(el, "ftp://example.test/", false)).toBe("invalid");
+      expect(urlOp(el, "example.test/bread", false)).toBe("invalid");
+      expect(urlOp(el, " https://example.test/recipes/soup ", false)).toBeNull();
+      expect(urlOp(el, "https://example.test/bread", false)).toEqual({
+         op: "update",
+         id: "link1",
+         patch: { url: "https://example.test/bread", w: el.w, h: el.h },
+         unset: ["preview"],
+      });
+      expect(urlOp(el, "https://example.test/bread", true)).toEqual({
+         op: "update",
+         id: "link1",
+         patch: { url: "https://example.test/bread", w: el.w, h: el.h },
+         unset: ["preview", "label"],
+      });
+      // The same page with fresh text: only the label goes.
+      expect(urlOp(el, "https://example.test/recipes/soup", true)).toEqual({
+         op: "update",
+         id: "link1",
+         patch: {},
+         unset: ["label"],
+      });
    });
 });

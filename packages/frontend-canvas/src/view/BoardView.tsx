@@ -28,6 +28,7 @@ import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
 import { liveBox } from "../doc/geometry";
+import { showsAsChip } from "../doc/link";
 import { ArrowEdge } from "../elements/ArrowEdge";
 import { BraceNode } from "../elements/BraceNode";
 import { DepEdge } from "../elements/DepEdge";
@@ -52,6 +53,7 @@ import type { CanvasStore } from "../store";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
 import { GroupBoxes } from "./GroupBoxes";
+import { LinkToolbar } from "./LinkToolbar";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
 import { StylePanel } from "./StylePanel";
@@ -226,8 +228,10 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      // In a Group: the first double-click drills in, the next acts on the element.
                      if (board.drillIn(ownerOf(n.id))) return;
                      if (n.data.el.type === "file") board.openFile(n.id);
-                     else if (n.data.el.type === "link") board.openLink(n.id);
-                     else if (n.data.el.type === "task") board.openTaskCard(n.id);
+                     // A chip's text is edited in place; a card does nothing (⌘-click opens a link).
+                     else if (n.data.el.type === "link") {
+                        if (showsAsChip(n.data.el)) board.startEditing(n.id);
+                     } else if (n.data.el.type === "task") board.openTaskCard(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeClick={(_, edge) => {
@@ -276,6 +280,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   disableKeyboardA11y
                >
                   <GroupBoxes board={board} />
+                  <LinkToolbar board={board} />
                </ReactFlow>
                {preview && rect && (
                   <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />

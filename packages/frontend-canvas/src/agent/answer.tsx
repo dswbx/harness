@@ -6,8 +6,8 @@ import {
    type TaskSummary,
 } from "@harness/api";
 import { dataUrl, type Shoot } from "@harness/frontend-kit/artifacts";
-import type { CanvasDoc } from "../doc/schema";
-import { iconNameSet } from "../elements/iconLib";
+import { type CanvasDoc, LINK_ICON_FAVICON, LINK_ICON_NONE } from "../doc/schema";
+import { iconNameSet, loadIconLib } from "../elements/iconLib";
 import type { CanvasStore } from "../store";
 import {
    type Area,
@@ -79,8 +79,19 @@ async function taskList(store: CanvasStore, doc: CanvasDoc): Promise<TaskSummary
 
 /** Whether an op names an icon (`create`'s `name`, or `update`'s `set.name`). */
 const namesIcon = (o: unknown) => {
-   const op = o as { name?: unknown; set?: { name?: unknown } } | null;
-   return typeof op?.name === "string" || typeof op?.set?.name === "string";
+   const op = o as {
+      name?: unknown;
+      icon?: unknown;
+      set?: { name?: unknown; icon?: unknown };
+   } | null;
+   const lucide = (v: unknown) =>
+      typeof v === "string" && v !== LINK_ICON_FAVICON && v !== LINK_ICON_NONE;
+   return (
+      typeof op?.name === "string" ||
+      typeof op?.set?.name === "string" ||
+      lucide(op?.icon) ||
+      lucide(op?.set?.icon)
+   );
 };
 
 /**
@@ -196,6 +207,18 @@ export async function answerCanvas(
                       : [],
             ),
          );
+         // A link chip's Lucide icon is drawn from the lazy icon library: load it first.
+         if (
+            doc.elements.some(
+               (e) =>
+                  e.type === "link" &&
+                  e.icon &&
+                  e.icon !== LINK_ICON_FAVICON &&
+                  e.icon !== LINK_ICON_NONE &&
+                  touches(boundsOf(doc, e), area),
+            )
+         )
+            await loadIconLib().catch(() => {});
          const images = new Map<string, string>();
          // And the text of notes and html elements.
          const textPaths = panelPaths(doc, area);

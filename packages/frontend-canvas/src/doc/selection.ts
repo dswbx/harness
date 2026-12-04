@@ -1,5 +1,5 @@
 import { type AttachmentInput, baseName } from "@harness/api";
-import { linkLabel } from "./link";
+import { linkName } from "./link";
 import {
    type ArrowEnd,
    boxOf,
@@ -49,7 +49,7 @@ export function elementText(el: CanvasElement): string {
       case "terminal":
          return `Terminal ${el.terminalId}`;
       case "link":
-         return el.preview?.title || linkLabel(el.url);
+         return linkName(el);
       default:
          // An element of an unknown type (a newer build wrote it).
          return "";

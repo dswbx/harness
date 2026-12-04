@@ -53,6 +53,8 @@ const fields = {
    labelAt: s.string({ enum: LABEL_AT }).optional(),
    /** An icon: its Lucide name (kebab-case). */
    name: s.string({ minLength: 1 }).optional(),
+   /** A link chip's icon: favicon (the page's icon), none, or a Lucide name. */
+   icon: s.string({ minLength: 1 }).optional(),
    /** A note's Markdown or an html element's HTML: written to its file. */
    markdown: s.string().optional(),
    html: s.string().optional(),
@@ -158,7 +160,7 @@ export const frontendTools: {
          "Note and html: frame card (default) or none (no background: the board shows through; for a label, badge or diagram that should look drawn on the board). " +
          "brace: x, y, w (default 28), h (default 140), facing (left|right|up|down: where the tip points; default from the box: taller than wide right, else down), label, labelAt (left|right|top|bottom|center; default: the tip's side). " +
          "icon: x, y, name (a Lucide icon name in kebab-case, e.g. database; an unknown name fails), w (default 48; h is the same: icons are square), label, labelAt (default bottom). Icons and braces take style color and strokeWidth; the label is auto width, outside the box. " +
-         "link: x, y, url (http or https only), display (card, default, or link: a chip), w, h; the board reads the page's title, description and image like a pasted link. " +
+         "link: x, y, url (http or https only), display (card, default, or link: a chip), w, h; the board reads the page's title, description and image like a pasted link. A chip also takes label (its text; empty or none: the short URL) and icon (favicon, none, or a Lucide name; none set: the page's icon); a card keeps them for when it shows as a chip. Links take label and icon in update too. " +
          "image, file: x, y, source (a path: absolute or relative to the Workspace; its real path must be inside the Workspace or the Session Directory, else the op fails), w, h. The file is copied into the board (the original is never used or changed). image: PNG, JPEG, GIF or WebP, shown at its size (at most 480 wide, ratio kept; give w or h to resize, the other follows); a file of another type fails, make it a `file`. file: a card with name and size. Pins and terminals are the user's: you cannot create them. " +
          "task: x, y, taskId (an existing Task, e.g. t12; make it first with task_add), w (default 240, 160 to 400), h (default 64, 48 to 64; clamped): a card that shows the live Task. One card per Task: when it has one, no second is made and the answer gives that card in `existing`. Task cards take only x, y, w, h in update. Lines between task cards are drawn from the Tasks' deps: change them with task_update, never with arrows. " +
          "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
