@@ -245,7 +245,7 @@ function Bar({
                {zoom < 1 && ` · ${Math.round(zoom * 100)}%`}
             </span>
          </div>
-         <span className="flex-1" />
+         {/* Next to the name, not at the right end: the style panel sits over the board's right side. */}
          <div className="flex items-center gap-0.5 rounded-md bg-background/90 p-0.5 shadow-sm">
             <Button
                size="icon"

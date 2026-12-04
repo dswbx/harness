@@ -225,7 +225,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                )}
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
-               <div className="cv-ui pointer-events-none absolute inset-0">
+               <div className="cv-ui pointer-events-none absolute inset-0 z-30">
                   <Toolbar
                      board={board}
                      canUndo={snap.canUndo}
