@@ -229,14 +229,20 @@ const BOARD = {
          anchor: { x: 690, y: 510 },
          title: "Does the list have a stove?",
       },
-      // Task cards (ADR 0040) for the mock's tasks: the chain t13 -> t14 -> t3 -> t4 (t4 also
+      // Task cards (ADR 0040). The Trip board's own tasks: t22 -> t23 -> t25 (follow-up) and
+      // t22 -> t24 (t24 also follows t23).
+      taskCard("tc7", "t22", 80, 900),
+      taskCard("tc8", "t23", 420, 900),
+      taskCard("tc9", "t25", 760, 900),
+      taskCard("tc10", "t24", 760, 1020),
+      // External cards (tasks of other Sessions): the chain t13 -> t14 -> t3 -> t4 (t4 also
       // follows t2, which has no card), a small card and a deleted task.
-      taskCard("tc1", "t13", 80, 900),
-      taskCard("tc2", "t14", 420, 900),
-      taskCard("tc3", "t3", 760, 900),
-      taskCard("tc4", "t4", 1100, 900),
-      taskCard("tc5", "t15", 420, 1080, 170, 48),
-      taskCard("tc6", "t39", 80, 1080),
+      taskCard("tc1", "t13", 80, 1200),
+      taskCard("tc2", "t14", 420, 1200),
+      taskCard("tc3", "t3", 760, 1200),
+      taskCard("tc4", "t4", 1100, 1200),
+      taskCard("tc5", "t15", 420, 1340, 170, 48),
+      taskCard("tc6", "t39", 80, 1340),
    ],
 };
 
