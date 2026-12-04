@@ -17,10 +17,13 @@ export type Tool =
 export type Editing = { id: string; key: string; created: boolean };
 
 /**
- * The side chat open over the board: a new one not started yet (its composer, at `anchor`), or the
- * chat of a pin.
+ * What the side area shows: a new side chat not started yet (its composer, at `anchor`), the chat of
+ * a pin, or the task panel of task `id` (ADR 0040). One at a time.
  */
-export type SideOpen = { kind: "draft"; anchor: PinAnchor } | { kind: "pin"; id: string };
+export type SideOpen =
+   | { kind: "draft"; anchor: PinAnchor }
+   | { kind: "pin"; id: string }
+   | { kind: "task"; id: string };
 
 /** The board's state that is not in the document: tool, selection, edit mode, style defaults. */
 export type UiState = {

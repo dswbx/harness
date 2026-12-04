@@ -49,3 +49,41 @@ describe("useBoardKeys with a selected Dependency Line", () => {
       expect(board.removeDepLine).not.toHaveBeenCalled();
    });
 });
+
+describe("useBoardKeys and the task panel", () => {
+   function setupTask(isTask: boolean) {
+      const ui = new UiStore();
+      ui.set({ selection: ["a"] });
+      const board = {
+         ui,
+         find: () => undefined,
+         openTaskCard: vi.fn(() => isTask),
+         startEditing: vi.fn(),
+         closeSide: vi.fn(),
+         select: vi.fn(),
+      };
+      renderHook(() => useBoardKeys(board as unknown as Board, { current: null }, () => {}));
+      return board;
+   }
+
+   it("Enter on a selected task card opens its task panel, not edit mode", () => {
+      const board = setupTask(true);
+      press("Enter");
+      expect(board.openTaskCard).toHaveBeenCalledWith("a");
+      expect(board.startEditing).not.toHaveBeenCalled();
+   });
+
+   it("Enter on another element goes to edit mode", () => {
+      const board = setupTask(false);
+      press("Enter");
+      expect(board.startEditing).toHaveBeenCalledWith("a");
+   });
+
+   it("Escape closes the open task panel first", () => {
+      const board = setupTask(true);
+      board.ui.set({ side: { kind: "task", id: "t1" } });
+      press("Escape");
+      expect(board.closeSide).toHaveBeenCalledTimes(1);
+      expect(board.select).not.toHaveBeenCalled();
+   });
+});

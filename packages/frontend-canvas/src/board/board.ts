@@ -332,6 +332,35 @@ export class Board {
       if (this.ui.get().side) this.ui.set({ side: null });
    };
 
+   // The task panel (ADR 0040)
+
+   /** Opens task `taskId` in the side area (in place of a side chat). */
+   openTask = (taskId: string) => {
+      this.stopEditing();
+      this.ui.set({ side: { kind: "task", id: taskId } });
+   };
+
+   /** Opens the task of element `id` when it is a task card. True when it did. */
+   openTaskCard = (id: string): boolean => {
+      const task = this.taskOf(id);
+      if (task) this.openTask(task);
+      return !!task;
+   };
+
+   /**
+    * A card for task `taskId`, left of the open task's card (the panel's "Add to board"): one undo
+    * step. A task that has a card already gets it selected.
+    */
+   placeTask = (taskId: string) => {
+      const side = this.ui.get().side;
+      const els = this.doc().elements;
+      const had = els.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) return this.select([had.id]);
+      const from =
+         side?.kind === "task" && els.find((e) => e.type === "task" && e.taskId === side.id);
+      if (from) this.placeTaskCards(from.id, [taskId]);
+   };
+
    // Clipboard
 
    /** The clipboard text of the selection (null: nothing selected). */

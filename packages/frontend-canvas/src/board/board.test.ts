@@ -47,6 +47,44 @@ describe("Board", () => {
       expect(els().map((e) => e.id)).toEqual([card.id]);
    });
 
+   it("task panel: a task card opens it, a pin chat replaces it and it replaces a pin chat", () => {
+      const card = makeTaskCard("t1", 0, 0);
+      const rect = makeShape("rect", box, DEFAULT_STYLE);
+      add(card);
+      add(rect);
+      expect(board.openTaskCard(rect.id)).toBe(false);
+      expect(board.ui.get().side).toBeNull();
+      expect(board.openTaskCard(card.id)).toBe(true);
+      expect(board.ui.get().side).toEqual({ kind: "task", id: "t1" });
+      board.openPin("p1");
+      expect(board.ui.get().side).toEqual({ kind: "pin", id: "p1" });
+      board.openTask("t2");
+      expect(board.ui.get().side).toEqual({ kind: "task", id: "t2" });
+      board.closeSide();
+      expect(board.ui.get().side).toBeNull();
+   });
+
+   it("task panel Add to board: a card left of the open task's card (one undo step); a placed task is selected", () => {
+      const card = makeTaskCard("t1", 400, 0);
+      const other = makeTaskCard("t5", 800, 0);
+      add(card);
+      add(other);
+      board.openTask("t1");
+      board.placeTask("t2");
+      const added = els().find((e) => e.type === "task" && e.taskId === "t2");
+      expect(added && added.x + added.w < card.x).toBe(true);
+      expect(board.ui.get().selection).toEqual([added?.id]);
+      board.placeTask("t5");
+      expect(board.ui.get().selection).toEqual([other.id]);
+      expect(els()).toHaveLength(3);
+      board.undo();
+      expect(els().map((e) => e.id)).toEqual([card.id, other.id]);
+      // The open task has no card: nothing to place next to.
+      board.openTask("t9");
+      board.placeTask("t3");
+      expect(els()).toHaveLength(2);
+   });
+
    it("a selected Dependency Line: kind change and Remove go to the task store, selection is either line or elements", async () => {
       const calls: [string, unknown][] = [];
       const s2 = new CanvasStore({

@@ -198,12 +198,17 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      if (board.drillIn(ownerOf(n.id))) return;
                      if (n.data.el.type === "file") board.openFile(n.id);
                      else if (n.data.el.type === "link") board.openLink(n.id);
+                     else if (n.data.el.type === "task") board.openTaskCard(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
                   onEdgeClick={(_, edge) => {
                      if (isSelect && isDepLine(edge.id)) board.selectDepLine(edge.id);
                   }}
-                  onPaneClick={() => board.selectDepLine(null)}
+                  onPaneClick={() => {
+                     board.selectDepLine(null);
+                     // A click on the empty board closes the task panel (side chats close on any press outside).
+                     if (board.ui.get().side?.kind === "task") board.closeSide();
+                  }}
                   onEdgeDoubleClick={(e, edge) => {
                      if (e.metaKey || e.ctrlKey || isDepLine(edge.id) || board.drillIn(edge.id))
                         return;

@@ -107,6 +107,8 @@ export function useBoardKeys(
                const sel = ui.selection;
                if (sel.length !== 1) return;
                prevent();
+               // A task card opens its task panel (ADR 0040); other elements go to edit mode.
+               if (board.openTaskCard(sel[0]!)) return;
                return board.startEditing(sel[0]!);
             }
             case "zoomFit":

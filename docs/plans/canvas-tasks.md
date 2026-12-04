@@ -84,12 +84,13 @@ Each step is one PR with its tests. Run `bun run check` and the package tests be
 
 ### 5. Task panel
 
-- `packages/api/src/contract/frontend.ts`: Frontend slot `TaskDetail?: ComponentType<TaskDetailProps>` and View prop `TaskDetail?` with the same props. `TaskDetailProps = { id, onClose }`; the lending Frontend brings its own api, host and sessions.
-- `packages/frontend-chat/src/index.ts`: lend a wrapper around `TaskDetail` that builds `TaskApi` and `host` from the app.
-- `app/src/platform/frontends.ts`: `taskDetail()`. `ViewHost.tsx`: pass it, and `onOpenTasks`, to every View.
+- `packages/api/src/contract/frontend.ts`: Frontend slot `TaskDetail?: ComponentType<TaskDetailProps>` and View prop `TaskDetail?` with the same props. `TaskDetailProps = { api, id, onOpen, onClose, onOpenTasks?, onStartFromTask?, onOpenSession?, sessions?, onPlaceTask?, placed? }`: the View passes on its `api` and the host links it got (a Frontend's export has no app client to build them from).
+- `packages/frontend-chat/src/index.ts`: lend `features/tasks/LentTaskDetail.tsx`, a wrapper around `TaskDetail` that builds the task list (`useTasks`), `host` and the Session map from the props, inside `OpenSession`.
+- `app/src/platform/frontends.ts`: `taskDetail()`. `ViewHost.tsx`: pass it to every View (it already passed `onOpenTasks`, `onStartFromTask`, `sessions`, `onOpenSession`).
 - `board/uiState.ts`: `SideOpen` gains `{ kind: "task"; id: string }`. `side/TaskSide.tsx` shows the lent `TaskDetail` in the side area (440 px). Without it: status, priority and "Open in All tasks" (`onOpenTasks`).
 - Double-click or Enter on a task card opens it. Escape or a click on the board closes it. Opening a pin chat replaces it.
-- "Add to board" next to a dependency in the panel needs the board: the wrapper takes an optional `onPlaceTask(id)`. The canvas passes it; chat does not.
+- "Add to board" next to a dependency in the panel needs the board: the wrapper takes an optional `onPlaceTask(id)` and `placed` (tasks with a card). The canvas passes them while the open task has a card; chat does not.
+- Done (2026-12-04). The browser mock already had every task command the panel calls.
 
 ### 6. Add tasks to the board
 
