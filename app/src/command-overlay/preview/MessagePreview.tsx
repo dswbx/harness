@@ -1,7 +1,8 @@
 import type { Event, HarnessClient } from "@harness/api";
+import { Markdown } from "@harness/frontend-kit/markdown";
 import { cn } from "@harness/ui";
 import { useEffect, useRef, useState } from "react";
-import { Highlighted, termRanges } from "../highlight";
+import { Highlighted, useQueryHighlight } from "../highlight";
 import type { OverlayHit } from "../types";
 import { type PreviewTurn, turnsAround } from "./turns";
 
@@ -62,33 +63,40 @@ export function TurnList({
    hitSeq?: number | null;
    hitRef?: React.Ref<HTMLDivElement>;
 }) {
-   return turns.map((t) => (
-      <div key={t.seq} className="flex flex-col gap-2 border-b pb-3 last:border-b-0">
-         {t.messages.map((m) => {
-            const isHit = m.seq === hitSeq;
-            const text = !isHit && m.text.length > CLIP ? `${m.text.slice(0, CLIP)}…` : m.text;
-            return (
-               <div
-                  key={m.seq}
-                  ref={isHit ? hitRef : undefined}
-                  data-hit={isHit || undefined}
-                  className={cn(
-                     "whitespace-pre-wrap break-words rounded-md p-2.5 text-sm leading-relaxed",
-                     m.role === "user" ? "bg-muted" : "bg-background",
-                     isHit && "ring-2 ring-sky-500/70",
-                  )}
-               >
-                  <div className="mb-1 text-[11px] font-medium text-muted-foreground">
-                     {m.role === "user" ? "You" : "Agent"}
-                  </div>
-                  <div className="select-text">
-                     <Highlighted text={text} ranges={termRanges(text, query)} />
-                  </div>
-               </div>
-            );
-         })}
+   const box = useRef<HTMLDivElement>(null);
+   useQueryHighlight(box, query, turns);
+   return (
+      <div ref={box} className="flex flex-col gap-3">
+         {turns.map((t) => (
+            <div key={t.seq} className="flex flex-col gap-2 border-b pb-3 last:border-b-0">
+               {t.messages.map((m) => {
+                  const isHit = m.seq === hitSeq;
+                  const text =
+                     !isHit && m.text.length > CLIP ? `${m.text.slice(0, CLIP)}…` : m.text;
+                  return (
+                     <div
+                        key={m.seq}
+                        ref={isHit ? hitRef : undefined}
+                        data-hit={isHit || undefined}
+                        className={cn(
+                           "break-words rounded-md p-2.5 text-sm leading-relaxed",
+                           m.role === "user" ? "bg-muted" : "bg-background",
+                           isHit && "ring-2 ring-sky-500/70",
+                        )}
+                     >
+                        <div className="mb-1 text-[11px] font-medium text-muted-foreground">
+                           {m.role === "user" ? "You" : "Agent"}
+                        </div>
+                        <Markdown className="select-text" breaks={m.role === "user"} plainCode>
+                           {text}
+                        </Markdown>
+                     </div>
+                  );
+               })}
+            </div>
+         ))}
       </div>
-   ));
+   );
 }
 
 type State = { turns: PreviewTurn[] } | { error: string } | null;

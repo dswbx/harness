@@ -54,6 +54,7 @@ pub fn types() -> specta::Types {
         .register::<SessionMessage>()
         .register::<LogPage>()
         .register::<OverlaySettings>()
+        .register::<SearchSettings>()
         .register::<QuickAgent>()
 }
 

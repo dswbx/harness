@@ -64,6 +64,10 @@ pub trait Sources: Send + Sync {
     fn shared_doc(&self, id: &str) -> Option<FileDoc>;
     fn tasks(&self) -> Option<Vec<FileSource>>;
     fn task_doc(&self, id: &str) -> Option<FileDoc>;
+    /// Whether the Session runs a Turn now: its documents are embedded later (semantic search).
+    fn busy(&self, _session_id: &str) -> bool {
+        false
+    }
 }
 
 #[derive(Default)]
@@ -146,6 +150,8 @@ pub(super) fn run(inner: Arc<Inner>, rx: Receiver<Signal>, sources: Arc<dyn Sour
             Err(RecvTimeoutError::Disconnected) => break,
         }
         ix.step();
+        // New or changed documents may be pending for vectors now.
+        ix.inner.semantic.wake();
     }
 }
 
@@ -184,6 +190,7 @@ impl Indexer {
             Signal::Wake => {}
             Signal::Flush(reply) => {
                 self.flush();
+                self.inner.semantic.wake();
                 let _ = reply.send(());
             }
         }

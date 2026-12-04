@@ -1,15 +1,15 @@
 import { Layers } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { flash } from "../../lib/flash";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
 import { usePanelTargetState } from "../../panels/usePanelTarget";
 import {
    closePanel,
    type DockedPanels,
-   openAsPanel,
    panelIdOf,
    placedPanelId,
    useDockedPanels,
+   useOpenAsPanel,
 } from "../renderUi/dockedPanels";
 import { useEnv } from "../renderUi/runtime";
 import { slotRef } from "../renderUi/slots";
@@ -74,23 +74,14 @@ export const artifactsPanel = definePanel<ArtifactsModel, string>({
       const target = usePanelTargetState(self, (key) => ({ key }));
       // A click on an artifact: its panel (`slot:<id>`) when it has one, else the message block, flashed.
       const { docked } = model;
-      // A panel made here gets its place in the dock on the next render: open it then.
-      const [toOpen, setToOpen] = useState<string | null>(null);
-      useEffect(() => {
-         if (!toOpen) return;
-         ctx.open(slotRef(toOpen));
-         setToOpen(null);
-      }, [toOpen, ctx]);
+      // A panel made here gets its place in the dock on the next render: it opens then.
+      const openPanel = useOpenAsPanel(docked, ctx.open);
       const panels = useMemo<PanelActions>(() => {
          // A Shared Artifact's `ts` is its last update; its panel's is `panelTs`.
          const idOf = (a: Artifact) => panelIdOf({ ...a, ts: a.panelTs ?? a.ts }, docked.value);
          return {
             idOf,
-            open: (a) => {
-               const { next, id } = openAsPanel(docked.value, a.key, placedPanelId(a));
-               docked.update(() => next);
-               setToOpen(id);
-            },
+            open: openPanel,
             show: (a) => {
                const id = idOf(a);
                if (id) ctx.open(slotRef(id));
@@ -102,7 +93,7 @@ export const artifactsPanel = definePanel<ArtifactsModel, string>({
                docked.update((d) => closePanel(d, id, a.panelTs ?? a.ts));
             },
          };
-      }, [docked, ctx]);
+      }, [docked, ctx, openPanel]);
       const jump = (a: Artifact) => {
          if (panels.idOf(a)) {
             panels.show(a);

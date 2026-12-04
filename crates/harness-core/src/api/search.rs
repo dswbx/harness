@@ -60,6 +60,8 @@ pub enum SearchMatch {
     Body,
     /// In a Terminal or App buffer: gone when that shell or App ends.
     Live,
+    /// Found only by meaning (semantic search, v2): no query word needs to be in the text.
+    Semantic,
 }
 
 /// The in-memory buffer a live hit is in.
@@ -115,4 +117,46 @@ pub enum IndexState {
         done: u32,
         total: u32,
     },
+}
+
+/// Semantic search (v2): whether vectors can be used, and how far embedding is. `Off`: turned off
+/// or no embedder yet. `Downloading` and `Loading` come from the host (the helper and model
+/// install); `Embedding`: `done` of `total` documents have vectors (search uses what is there).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(tag = "type")]
+pub enum SemanticState {
+    #[default]
+    Off,
+    /// Bytes of the helper and model downloaded so far.
+    Downloading {
+        #[specta(type = specta_typescript::Number)]
+        done: u64,
+        #[specta(type = specta_typescript::Number)]
+        total: u64,
+    },
+    /// The model is being loaded.
+    Loading,
+    Embedding {
+        done: u32,
+        total: u32,
+    },
+    Ready,
+    Failed {
+        error: String,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_json_of_older_builds_still_reads() {
+        let c: Command = serde_json::from_str(r#"{"type":"Search","query":"port"}"#).unwrap();
+        assert!(matches!(c, Command::Search { semantic: false, .. }));
+        let r: CommandResult = serde_json::from_str(r#"{"type":"SearchResults","hits":[],"counts":[],"index":{"type":"Ready"}}"#).unwrap();
+        assert!(matches!(r, CommandResult::SearchResults { semantic: SemanticState::Off, .. }));
+        let s = serde_json::to_value(SemanticState::Embedding { done: 1, total: 2 }).unwrap();
+        assert_eq!(s, serde_json::json!({"type": "Embedding", "done": 1, "total": 2}));
+    }
 }

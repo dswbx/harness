@@ -10,10 +10,15 @@ use std::time::{Duration, Instant};
 
 use harness_core::Harness;
 use harness_core::api::{
-    AgentInfo, Command, CommandResult, EventKind, FrontendManifest, IndexState, SearchFilters, SearchHit, SearchKind, SearchMatch, SearchScope, ThreadStart,
+    AgentInfo, AppSettingKey, Command, CommandResult, EventKind, FrontendManifest, IndexState, SearchFilters, SearchHit, SearchKind, SearchMatch, SearchScope,
+    SemanticState, ThreadStart,
 };
 
 fn harness(data: &Path) -> Arc<Harness> {
+    harness_with(data, None)
+}
+
+fn harness_with(data: &Path, embedder: Option<Arc<dyn harness_core::search::Embedder>>) -> Arc<Harness> {
     let agent = AgentInfo {
         id: "fake".into(),
         name: "Fake".into(),
@@ -25,7 +30,7 @@ fn harness(data: &Path) -> Arc<Harness> {
         icon: None,
         install: Default::default(),
     };
-    let options = harness_core::host::Options { restore_retries: vec![Duration::from_millis(1); 3], ..Default::default() };
+    let options = harness_core::host::Options { restore_retries: vec![Duration::from_millis(1); 3], embedder, ..Default::default() };
     let h = Harness::with_options(data.to_owned(), vec![agent], options).unwrap();
     h.register_frontend(FrontendManifest { id: "inspector".into(), name: "I".into(), version: "0".into(), instructions: None, frontend_tools: vec![] });
     h
@@ -65,7 +70,8 @@ async fn turn(h: &Harness, sid: &str, thread_id: Option<String>, text: &str) {
 }
 
 async fn search_with(h: &Harness, query: &str, scopes: Vec<SearchScope>, filters: SearchFilters) -> (Vec<SearchHit>, IndexState) {
-    let CommandResult::SearchResults { hits, index, .. } = h.execute(Command::Search { query: query.into(), scopes, filters, limit: None }).await.unwrap()
+    let CommandResult::SearchResults { hits, index, .. } =
+        h.execute(Command::Search { query: query.into(), scopes, filters, limit: None, semantic: false }).await.unwrap()
     else {
         panic!()
     };
@@ -265,5 +271,136 @@ async fn user_input_never_reaches_fts5_as_syntax() {
         let _ = search(&h, q).await;
     }
     assert!(!search(&h, "alpha NEAR").await.is_empty());
+    h.shutdown().await;
+}
+
+async fn set_semantic(h: &Harness, on: bool) {
+    let value = serde_json::json!({ "semantic": on });
+    h.execute(Command::SetAppSetting { key: AppSettingKey::Search, value: Some(value) }).await.unwrap();
+}
+
+fn semantic_harness(data: &Path) -> Arc<Harness> {
+    let embedder = Arc::new(harness_core::search::FakeEmbedder::new("fake@1"));
+    let options = harness_core::host::Options { embedder: Some(embedder), ..Default::default() };
+    Harness::with_options(data.to_owned(), vec![], options).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_search_setting_turns_semantic_search_on_and_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let h = semantic_harness(&data);
+    assert_eq!(h.semantic_state(), SemanticState::Off);
+    set_semantic(&h, true).await;
+    wait_until("semantic on", Duration::from_secs(10), || matches!(h.semantic_state(), SemanticState::Embedding { .. } | SemanticState::Ready)).await;
+    // Downloads stay while it is on.
+    let err = h.execute(Command::RemoveSemanticDownloads).await.unwrap_err();
+    assert!(err.to_string().contains("turn semantic search off"), "{err}");
+    set_semantic(&h, false).await;
+    wait_until("semantic off", Duration::from_secs(10), || h.semantic_state() == SemanticState::Off).await;
+    assert!(matches!(h.execute(Command::RemoveSemanticDownloads).await.unwrap(), CommandResult::Ok));
+    // A cleared setting is off too.
+    h.execute(Command::SetAppSetting { key: AppSettingKey::Search, value: None }).await.unwrap();
+    assert_eq!(h.semantic_state(), SemanticState::Off);
+    set_semantic(&h, true).await;
+    h.shutdown().await;
+    drop(h);
+
+    // The saved setting turns it on at start.
+    let h = semantic_harness(&data);
+    wait_until("semantic on at start", Duration::from_secs(10), || matches!(h.semantic_state(), SemanticState::Embedding { .. } | SemanticState::Ready)).await;
+    let started = Instant::now();
+    h.shutdown().await;
+    assert!(started.elapsed() <= h.shutdown_timeout() + Duration::from_secs(1));
+}
+
+/// The Settings line polls only while the state is busy: right after a save that turns it on (or
+/// Retry), the state must already be busy, never the `Off` or `Failed` from before.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_on_and_retry_show_a_busy_state_before_the_save_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let embedder = Arc::new(harness_core::search::FakeEmbedder::new("fake@1"));
+    embedder.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let h = harness_with(&dir.path().join("data"), Some(embedder.clone()));
+    let sid = create(&h, dir.path(), "Made-up").await;
+    turn(&h, &sid, None, "a made-up question about the dev server port").await;
+    assert!(h.search_flush().await);
+    let busy = |s: &SemanticState| !matches!(s, SemanticState::Off | SemanticState::Failed { .. });
+    set_semantic(&h, true).await;
+    assert!(busy(&h.semantic_state()), "{:?}", h.semantic_state());
+    wait_until("failed", Duration::from_secs(10), || matches!(h.semantic_state(), SemanticState::Failed { .. })).await;
+    // Retry: the same save again.
+    embedder.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    set_semantic(&h, true).await;
+    assert!(busy(&h.semantic_state()), "{:?}", h.semantic_state());
+    wait_until("ready after retry", Duration::from_secs(10), || h.semantic_state() == SemanticState::Ready).await;
+    // A save that keeps it on changes nothing.
+    set_semantic(&h, true).await;
+    assert_eq!(h.semantic_state(), SemanticState::Ready);
+    h.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_build_without_a_helper_fails_with_a_clear_message_and_a_save_retries() {
+    if std::env::var_os(harness_core::search::install::HELPER_ENV).is_some() || harness_core::search::install::Pins::current().helper_is_pinned() {
+        return; // A local or release helper would really be installed.
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::with_options(dir.path().join("data"), vec![], Default::default()).unwrap();
+    set_semantic(&h, true).await;
+    let failed = SemanticState::Failed { error: harness_core::search::install::NO_HELPER.into() };
+    wait_until("failed", Duration::from_secs(10), || h.semantic_state() == failed).await;
+    set_semantic(&h, false).await;
+    wait_until("off", Duration::from_secs(10), || h.semantic_state() == SemanticState::Off).await;
+    set_semantic(&h, true).await;
+    wait_until("failed again", Duration::from_secs(10), || h.semantic_state() == failed).await;
+    h.shutdown().await;
+}
+
+/// End to end with the real helper and model: `cargo build --release -p harness-embed`, then
+/// `HARNESS_EMBED_HELPER=$PWD/target/release/harness-embed HARNESS_EMBED_MODEL=<dir with the
+/// bge-small-en-v1.5 files> cargo test -p harness-core --test search real_semantic -- --ignored --nocapture`.
+/// The model is copied into the data dir first, so nothing is downloaded.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real helper and model"]
+async fn real_semantic_search_end_to_end() {
+    let model = std::path::PathBuf::from(std::env::var_os("HARNESS_EMBED_MODEL").expect("HARNESS_EMBED_MODEL"));
+    assert!(std::env::var_os("HARNESS_EMBED_HELPER").is_some(), "HARNESS_EMBED_HELPER");
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let seeded = harness_core::search::install::model_dir(&data, harness_core::search::install::MODEL_ID);
+    std::fs::create_dir_all(&seeded).unwrap();
+    for f in ["model.safetensors", "tokenizer.json", "config.json"] {
+        std::fs::copy(model.join(f), seeded.join(f)).unwrap();
+    }
+    let h = harness(&data);
+    let docs = [
+        ("Dev setup", "The dev server listens on port 5173 unless you set PORT in .env.local."),
+        ("Release", "Run the release workflow from main; it tags the commit and uploads the universal build."),
+        ("Parser", "Add a unit test for the markdown parser that splits headings into sections."),
+        ("Lunch", "The bakery around the corner sells good sourdough bread on Fridays."),
+        ("Keys", "Rotate the API keys in the vault every ninety days and update the CI secrets."),
+    ];
+    for (title, text) in docs {
+        let sid = create(&h, dir.path(), title).await;
+        turn(&h, &sid, None, text).await;
+    }
+    assert!(h.search_flush().await);
+    let started = Instant::now();
+    set_semantic(&h, true).await;
+    wait_until("embedded", Duration::from_secs(60), || h.semantic_state() == harness_core::api::SemanticState::Ready).await;
+    println!("on and embedded in {:?}", started.elapsed());
+    for q in ["which port does the dev server use", "rotate credentials", "bread"] {
+        let t = Instant::now();
+        let CommandResult::SearchResults { hits, semantic, .. } =
+            h.execute(Command::Search { query: q.into(), scopes: vec![], filters: SearchFilters::default(), limit: None, semantic: true }).await.unwrap()
+        else {
+            panic!()
+        };
+        println!("{q:?} in {:?} ({semantic:?}):", t.elapsed());
+        for hit in hits {
+            println!("  {:?} {:?} {:?}: {}", hit.r#match, hit.kind, hit.title, hit.snippet);
+        }
+    }
     h.shutdown().await;
 }

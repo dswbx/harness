@@ -1,6 +1,9 @@
 import type { Reveal } from "@harness/api";
 import { useEffect, useRef } from "react";
+import type { Artifact } from "../features/artifacts/artifacts";
+import { type DockedPanels, panelIdOf, useOpenAsPanel } from "../features/renderUi/dockedPanels";
 import { flash } from "../lib/flash";
+import type { PanelRef } from "../panels/contract";
 
 const SEQ_ID = /^e(\d+)$/;
 
@@ -23,15 +26,41 @@ export function rowOfSeq(rowIds: readonly string[], seq: number): string | null 
    return best;
 }
 
-/** The slot panel id whose source file is `path` (`panels/<file>` or the bare file name), else null. */
-export function slotOfPath(
-   slots: readonly { id: string; source: string | null }[],
+/**
+ * The artifact whose panel shows file `path` (`panels/<file>` or the bare file name), else null. The latest
+ * docked one wins (no second panel for the same file), else the latest one: the caller docks it.
+ */
+export function artifactOfPath<A extends { file?: string }>(
+   artifacts: readonly A[],
    path: string,
-   prefix: string,
-): string | null {
+   isDocked: (a: A) => boolean = () => false,
+): A | null {
    const file = path.replace(/^panels\//, "");
-   const slot = slots.find((s) => s.source !== null && (s.source === file || s.source === path));
-   return slot ? `${prefix}:${slot.id}` : null;
+   const all = artifacts.filter((a) => a.file === file || a.file === path);
+   const docked = all.filter(isDocked);
+   return docked.at(-1) ?? all.at(-1) ?? null;
+}
+
+/**
+ * Opens what shows file `path`: the panel whose source it is (docked first when the user closed it or it
+ * is inline), else the Files panel at it (a project file).
+ */
+export function useOpenPath(
+   artifacts: readonly Artifact[],
+   docked: { value: DockedPanels; update: (f: (d: DockedPanels) => DockedPanels) => void },
+   open: (ref: PanelRef<void>) => void,
+   openFile: (path: string) => void,
+) {
+   const openAsPanel = useOpenAsPanel(docked, open);
+   return (path: string) => {
+      const a = artifactOfPath(
+         artifacts,
+         path,
+         (x) => panelIdOf({ ...x, ts: x.panelTs ?? x.ts }, docked.value) !== null,
+      );
+      if (a) openAsPanel(a);
+      else openFile(path);
+   };
 }
 
 export type RevealTargets = {
@@ -48,7 +77,7 @@ export type RevealTargets = {
    jumpToRow: (rowId: string, pick: (row: Element) => Element | null | undefined) => void;
    openSideThread: (threadId: string) => void;
    openPanel: (id: string) => void;
-   /** The panel that shows a file: a slot panel for a `panels/` file, else the Files panel at it. */
+   /** The panel that shows a file: the panel whose source it is (docked first), else the Files panel at it. */
    openPath: (path: string) => void;
 };
 
@@ -78,14 +107,18 @@ export function useReveal(reveal: Reveal | undefined, t: RevealTargets) {
    useEffect(() => {
       if (!reveal || done.current === reveal.nonce) return;
       const t = targets.current;
-      if (reveal.seq === undefined && (reveal.panel || reveal.path)) {
+      if (reveal.seq === undefined && reveal.panel) {
          done.current = reveal.nonce;
-         if (reveal.panel) t.openPanel(reveal.panel);
-         else if (reveal.path) t.openPath(reveal.path);
+         t.openPanel(reveal.panel);
          return;
       }
-      // A Thread or a `seq`: known once the log is folded whole.
+      // A file, a Thread or a `seq`: known once the log is folded whole (a file's panel is in its artifacts).
       if (!ready) return;
+      if (reveal.seq === undefined && reveal.path) {
+         done.current = reveal.nonce;
+         t.openPath(reveal.path);
+         return;
+      }
       done.current = reveal.nonce;
       const seq = reveal.seq;
       const side = reveal.threadId && reveal.threadId !== t.mainThreadId ? reveal.threadId : null;

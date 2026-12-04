@@ -18,6 +18,10 @@ export const gallery = () => all().find((fe) => fe.Gallery)?.Gallery;
 /** A Frontend's Markdown editor (the prompt box's), if any Frontend lends one. */
 export const markdownEditor = () => all().find((fe) => fe.MarkdownEditor)?.MarkdownEditor;
 
+/** The inert panel preview of a Session's own Frontend (the Command Overlay), if it has one. */
+export const panelPreview = (frontendId: string | undefined) =>
+   frontendId ? registry[frontendId]?.PanelPreview : undefined;
+
 /** A Frontend's task detail (one task in full), if any Frontend lends one; the host gives it to every View. */
 export const taskDetail = () => all().find((fe) => fe.TaskDetail)?.TaskDetail;
 

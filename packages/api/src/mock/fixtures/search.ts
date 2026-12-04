@@ -113,4 +113,15 @@ export function seedSearch(mock: MockTransport): void {
          "$ ",
       ].join("\n"),
    );
+   // An HTML panel, so the overlay's preview shows a rendered frame too.
+   mock.panelFiles.set(
+      "mock-port-2",
+      new Map([
+         [
+            "dev-ports.html",
+            "<h2>Dev ports</h2>\n<ul>\n  <li><b>5173</b>: taken by an old Vite process</li>\n  <li><b>5174</b>: free, use <code>--port 5174</code></li>\n</ul>\n",
+         ],
+      ]),
+   );
+   mock.panelMtimes.set("mock-port-2/dev-ports.html", Date.now() - 1 * h);
 }

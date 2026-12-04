@@ -259,6 +259,9 @@ pub enum CommandResult {
         hits: Vec<SearchHit>,
         counts: Vec<SearchCount>,
         index: IndexState,
+        /// Semantic search state (v2), also when the query did not ask for it.
+        #[serde(default)]
+        semantic: SemanticState,
     },
 }
 

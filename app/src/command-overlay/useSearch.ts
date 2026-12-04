@@ -1,11 +1,16 @@
-import type { HarnessClient, SearchHit, SearchScope } from "@harness/api";
+import type { HarnessClient, SearchHit, SearchScope, SemanticState } from "@harness/api";
 import { useEffect, useRef, useState } from "react";
+import { semanticBusy } from "./semantic";
 import type { HitKind, OverlayHit, Scope } from "./types";
 
-/** Search hits for the overlay's query, and the Search Index's progress while it builds (null: ready). */
+/**
+ * Search hits for the overlay's query, the Search Index's progress while it builds (null: ready), and semantic
+ * search's state from the last reply (null: no reply yet).
+ */
 export type SearchResult = {
    hits: readonly OverlayHit[];
    indexing: { done: number; total: number } | null;
+   semantic: SemanticState | null;
 };
 
 export type SearchOptions = {
@@ -13,14 +18,19 @@ export type SearchOptions = {
    currentFolder?: string | null;
    /** Only this Session's hits, not collapsed (a row's "+N more" expanded). */
    sessionId?: string | null;
+   /** Also find by meaning (Smart mode). */
+   semantic?: boolean;
 };
 
 /** Wait after the last keystroke before asking the core. */
 export const DEBOUNCE_MS = 80;
-/** While the index builds, ask again this often. */
+/**
+ * While the index builds, ask again this often. While semantic search downloads, loads or embeds, read only its
+ * state this often (an empty query), never the whole query.
+ */
 export const INDEXING_POLL_MS = 1000;
 
-const NONE: SearchResult = { hits: [], indexing: null };
+const NONE: SearchResult = { hits: [], indexing: null, semantic: null };
 
 /** The core scopes a prefix searches; null: no search (Commands are matched in the Frontend). */
 export function scopesOf(scope: Scope): SearchScope[] | null {
@@ -85,7 +95,9 @@ export function mergeExpanded(
 /**
  * The Search Index's hits for `query` in `scope` (ADR 0037): asks 80 ms after the last change, keeps only the
  * reply to the latest request (an older one that comes back late is dropped), and asks again every second
- * while the index builds. No query, or a scope the index does not answer: no hits.
+ * while the index builds. While semantic search downloads, loads or embeds, it reads only that state every
+ * second (an empty query: cheap, no hits), and asks the query once more when that ends. No query, or a scope the
+ * index does not answer: no hits.
  */
 export function useSearch(
    client: Pick<HarnessClient, "search">,
@@ -95,7 +107,7 @@ export function useSearch(
 ): SearchResult {
    const [result, setResult] = useState<SearchResult>(NONE);
    const latest = useRef(0);
-   const { currentFolder = null, sessionId = null } = opts;
+   const { currentFolder = null, sessionId = null, semantic = false } = opts;
    useEffect(() => {
       const id = ++latest.current;
       const scopes = scopesOf(scope);
@@ -110,6 +122,7 @@ export function useSearch(
                query,
                scopes,
                filters: { current_folder: currentFolder, session_id: sessionId },
+               semantic,
             })
             .then(
                (r) => {
@@ -118,11 +131,26 @@ export function useSearch(
                      r.index.type === "Indexing"
                         ? { done: r.index.done, total: r.index.total }
                         : null;
-                  setResult({ hits: r.hits.map(toOverlayHit), indexing });
+                  const sem = r.semantic ?? null;
+                  setResult({ hits: r.hits.map(toOverlayHit), indexing, semantic: sem });
                   if (indexing) timer = setTimeout(ask, INDEXING_POLL_MS);
+                  else if (semanticBusy(sem)) timer = setTimeout(watch, INDEXING_POLL_MS);
                },
                () => {},
             );
+      };
+      // Semantic search's state only; the query again once it is not busy anymore.
+      const watch = () => {
+         client.search({ query: "" }).then(
+            (r) => {
+               if (latest.current !== id) return;
+               const sem = r.semantic ?? null;
+               if (!semanticBusy(sem)) return ask();
+               setResult((prev) => ({ ...prev, semantic: sem }));
+               timer = setTimeout(watch, INDEXING_POLL_MS);
+            },
+            () => {},
+         );
       };
       timer = setTimeout(ask, DEBOUNCE_MS);
       return () => {
@@ -130,6 +158,6 @@ export function useSearch(
          // A reply still on its way belongs to this request: drop it.
          if (latest.current === id) latest.current++;
       };
-   }, [client, query, scope, currentFolder, sessionId]);
+   }, [client, query, scope, currentFolder, sessionId, semantic]);
    return result;
 }

@@ -3,6 +3,7 @@
 mod boot;
 mod create;
 mod dispatch;
+mod semantic;
 mod task_start;
 
 use parking_lot::RwLock;
@@ -51,6 +52,9 @@ pub struct Options {
     pub app_ready_timeout: std::time::Duration,
     /// How often an Agent update that waits for working Sessions looks again.
     pub agent_update_poll: std::time::Duration,
+    /// Semantic search uses this embedder instead of downloading and starting the `harness-embed`
+    /// helper (tests).
+    pub embedder: Option<Arc<dyn crate::search::Embedder>>,
 }
 
 impl Default for Options {
@@ -67,6 +71,7 @@ impl Default for Options {
             app_runner: None,
             app_ready_timeout: APP_READY_TIMEOUT,
             agent_update_poll: crate::agent_updates::WAIT_POLL,
+            embedder: None,
         }
     }
 }
@@ -78,6 +83,8 @@ pub struct Harness {
     terminals: crate::terminal::Terminals,
     /// The Sessions' running Apps (ADR 0035).
     apps: crate::apps::Apps,
+    /// Semantic search: the helper install and process, following the Search setting.
+    semantic: Arc<semantic::SemanticControl>,
     /// When the PR states of the Session list were last refreshed.
     prs_refreshed: parking_lot::Mutex<Option<std::time::Instant>>,
     /// Background fetches that refresh a Worktree's base; stopped by `shutdown`.
@@ -199,12 +206,18 @@ impl Harness {
             move |e| app_events.app_events.emit(e),
         );
         let shutdown_timeout = options.shutdown_timeout;
+        let backend = match options.embedder {
+            Some(e) => semantic::SemanticBackend::Fixed(e),
+            None => semantic::SemanticBackend::Helper,
+        };
+        let semantic = Arc::new(semantic::SemanticControl::start(Arc::downgrade(&shared), &data_dir, backend, semantic::setting_on(&data_dir)));
         let host = Arc::new(Self {
             data_dir,
             shared,
             sessions: RwLock::new(sessions),
             terminals,
             apps,
+            semantic,
             prs_refreshed: Default::default(),
             base_fetches: Default::default(),
             shut_down: Default::default(),
@@ -304,10 +317,16 @@ impl Harness {
         sessions.sort_by_key(|s| !s.log().is_dirty());
         self.terminals.kill_everything();
         self.shared.mcp.stop();
-        // The indexer ends after its current batch; joined off the runtime.
-        let shared = self.shared.clone();
+        // The helper first (it is killed, so a batch in flight fails at once), then the indexer
+        // and embed worker (they end after their current batch); joined off the runtime. Both
+        // share one deadline.
+        let (shared, semantic) = (self.shared.clone(), self.semantic.clone());
         let stop_timeout = self.shutdown_timeout / 5;
-        let search = tokio::task::spawn_blocking(move || shared.search.shutdown(stop_timeout));
+        let search = tokio::task::spawn_blocking(move || {
+            let until = std::time::Instant::now() + stop_timeout;
+            semantic.shutdown(stop_timeout);
+            shared.search.shutdown(until.saturating_duration_since(std::time::Instant::now()));
+        });
         self.base_fetches.abort_all().await;
         // The Agent's process group goes with its connection (the ACP crate kills it on drop).
         let grace = self.shutdown_timeout * 3 / 5;
@@ -613,8 +632,9 @@ impl Harness {
             Command::WriteNote { session_id, content, base_hash } => self.cmd_write_note(session_id, content, base_hash),
             Command::AddNoteImages { session_id, files } => self.cmd_add_note_images(session_id, files).await,
             Command::RemoveNoteImage { session_id, path } => self.cmd_remove_note_image(session_id, path),
-            Command::Search { query, scopes, filters, limit } => self.cmd_search(query, scopes, filters, limit).await,
+            Command::Search { query, scopes, filters, limit, semantic } => self.cmd_search(query, scopes, filters, limit, semantic).await,
             Command::RebuildSearchIndex => self.cmd_rebuild_search_index(),
+            Command::RemoveSemanticDownloads => self.cmd_remove_semantic_downloads().await,
         }
     }
 

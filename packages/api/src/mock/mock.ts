@@ -13,6 +13,7 @@ import type {
    LogPage,
    McpServerDef,
    PermissionRule,
+   SemanticState,
    SessionSummary,
    StartupNotice,
    WorkspaceInfo,
@@ -123,6 +124,13 @@ export class MockTransport implements Transport {
       typeof location !== "undefined" && new URLSearchParams(location.search).has("searchIndexing")
          ? 1
          : 0;
+   /** Semantic search (v2): a state `?semantic=` holds fixed (null: none). @internal */
+   semanticForced: SemanticState | null = null;
+   /**
+    * When semantic search was turned on: Search walks Downloading → Loading → Embedding → Ready from
+    * then. Null: on from the start (Ready) or off. @internal
+    */
+   semanticSince: number | null = null;
    /** The number of the next new Task. @internal */
    taskN = this.tasks.size + 1;
    /** Task asset bytes by `<task id>/<name>`. @internal */
@@ -204,6 +212,26 @@ export class MockTransport implements Transport {
          };
       }
       seedSessions(this);
+   }
+
+   /**
+    * Semantic search on, in one state, for previews (`?semantic=downloading|loading|embedding|ready|failed`).
+    * Turning it off or on in Settings drops the forced state.
+    */
+   seedSemantic(kind: string) {
+      const forced: Record<string, SemanticState | null> = {
+         downloading: { type: "Downloading", done: 62_000_000, total: 140_000_000 },
+         loading: { type: "Loading" },
+         embedding: { type: "Embedding", done: 1240, total: 8000 },
+         ready: null,
+         failed: {
+            type: "Failed",
+            error: "Download failed: the file does not match its checksum. Nothing was installed.",
+         },
+      };
+      if (!(kind in forced)) return;
+      this.appSettings.search = { semantic: true };
+      this.semanticForced = forced[kind] ?? null;
    }
 
    /**

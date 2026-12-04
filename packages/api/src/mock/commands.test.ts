@@ -317,6 +317,7 @@ const table: Record<Command["type"], () => Command> = {
    }),
    Search: () => ({ type: "Search", query: "port" }),
    RebuildSearchIndex: () => ({ type: "RebuildSearchIndex" }),
+   RemoveSemanticDownloads: () => ({ type: "RemoveSemanticDownloads" }),
 };
 
 describe("MockTransport handles every Command", () => {

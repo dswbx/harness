@@ -5,7 +5,7 @@
 # Jobs, so "Re-run failed jobs" only repeats what failed:
 #   version -> number computed once, reused by build and publish
 #   check-ts, check-rust -> the checks (parallel to build; publish waits for all)
-#   build -> universal app + updater bundle, uploaded as a workflow artifact (the only job with the signing key)
+#   build -> embed helper per arch, universal app + updater bundle, uploaded as a workflow artifact (the only job with the signing key)
 #   publish -> draft release, assets, latest.json, then flips the draft to published (creates the tag)
 name: Release
 
@@ -90,6 +90,7 @@ jobs:
       runs-on: macos-latest
       env:
          VERSION: ${{ needs.version.outputs.version }}
+         TAG: ${{ needs.version.outputs.tag }}
       steps:
          - uses: actions/checkout@v5
 
@@ -111,6 +112,23 @@ jobs:
 
          - name: Release config
            run: echo "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}" > "$RUNNER_TEMP/release.conf.json"
+
+         # Semantic search's embed helper (ADR 0037 v2): not in the app, a pinned download per arch.
+         # The app build below bakes in each asset's URL and sha256 (`search/install.rs`).
+         - name: Build embed helper
+           run: |
+              mkdir -p dist-release
+              for arch in aarch64 x86_64; do
+                 cargo build --release -p harness-embed --target "$arch-apple-darwin"
+                 asset="harness-embed-$VERSION-$arch"
+                 cp "target/$arch-apple-darwin/release/harness-embed" "dist-release/$asset"
+                 sha="$(shasum -a 256 "dist-release/$asset" | cut -d' ' -f1)"
+                 key="$(echo "$arch" | tr '[:lower:]' '[:upper:]')"
+                 echo "HARNESS_EMBED_URL_$key=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset" >> "$GITHUB_ENV"
+                 echo "HARNESS_EMBED_SHA256_$key=$sha" >> "$GITHUB_ENV"
+              done
+              echo "HARNESS_EMBED_VERSION=$VERSION" >> "$GITHUB_ENV"
+              ls -l dist-release
 
          - name: Build
            env:

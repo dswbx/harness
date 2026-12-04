@@ -45,7 +45,7 @@ export type OverlayHit = {
    titleRanges: readonly (readonly [number, number])[];
    snippetRanges: readonly (readonly [number, number])[];
    tsMs: number;
-   match: "title" | "body" | "live";
+   match: "title" | "body" | "live" | "semantic";
    moreInSession: number;
 };
 

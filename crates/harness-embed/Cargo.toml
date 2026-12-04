@@ -1,0 +1,26 @@
+[package]
+name = "harness-embed"
+edition.workspace = true
+version.workspace = true
+publish = false
+description = "Embedding helper: a child process that turns text into vectors for semantic search."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+candle-transformers = "0.11.1"
+# No default features: no onig C build, no progress bar, no HTTP. `fancy-regex` is the
+# pure-Rust regex backend for the pre-tokenizer.
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+
+# Accelerate (Apple BLAS) for the matmuls on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+candle-core = { version = "0.11.1", features = ["accelerate"] }
+candle-nn = { version = "0.11.1", features = ["accelerate"] }
+candle-transformers = { version = "0.11.1", features = ["accelerate"] }
+
+[lints]
+workspace = true

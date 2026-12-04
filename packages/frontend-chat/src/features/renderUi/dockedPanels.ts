@@ -1,5 +1,7 @@
 import { codec, storedValue } from "@harness/api";
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { PanelRef } from "../../panels/contract";
+import { slotRef } from "./slots";
 
 /**
  * Which artifacts are panels, as the user changed it (per Session, in storage, followed across windows).
@@ -108,5 +110,35 @@ export function useDockedPanels(sessionId: string) {
          },
       }),
       [store, value],
+   );
+}
+
+/**
+ * Opens an artifact as a panel. When it is in the dock, it opens at once. Else it goes into the dock (as
+ * `openAsPanel`), and it opens on the next render, when the dock has its panel.
+ */
+export function useOpenAsPanel(
+   docked: { value: DockedPanels; update: (f: (d: DockedPanels) => DockedPanels) => void },
+   open: (ref: PanelRef<void>) => void,
+) {
+   const [toOpen, setToOpen] = useState<string | null>(null);
+   useEffect(() => {
+      if (!toOpen) return;
+      open(slotRef(toOpen));
+      setToOpen(null);
+   }, [toOpen, open]);
+   return useCallback(
+      (a: ArtifactRef & { panelTs?: number }) => {
+         // A Shared Artifact's `ts` is its last update; its panel's is `panelTs`.
+         const now = panelIdOf({ ...a, ts: a.panelTs ?? a.ts }, docked.value);
+         if (now) {
+            open(slotRef(now));
+            return;
+         }
+         const { next, id } = openAsPanel(docked.value, a.key, placedPanelId(a));
+         docked.update(() => next);
+         setToOpen(id);
+      },
+      [docked, open],
    );
 }

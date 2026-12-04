@@ -1,16 +1,20 @@
 //! The index database: schema, open (with rebuild on a version change and move-aside when
 //! broken) and the writes the indexer makes.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use super::chunk::{self, Chunk};
 use super::extract::{self, Kind};
 
 /// A different value in `meta` (newer or older build) drops and rebuilds the index. No migrations:
 /// the index is a cache.
 /// 3: U+0001 and U+0002 (the query's hit markers) are removed from stored text.
-pub const SCHEMA_VERSION: &str = "3";
+/// 4: `chunks` and `embed_pending` (semantic search, v2).
+/// 5: `embed_pending.ts_ms` and its index (the embed worker's order).
+pub const SCHEMA_VERSION: &str = "5";
 /// Larger pages than the 4 KiB default: message rows (about 1 KB of text each) waste less space.
 const PAGE_SIZE: i64 = 8192;
 pub const FILE: &str = "index.sqlite";
@@ -41,11 +45,40 @@ CREATE TRIGGER docs_au AFTER UPDATE OF title, body ON docs WHEN NOT EXISTS (SELE
   INSERT INTO docs_fts(docs_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
   INSERT INTO fts_pending(id) VALUES (new.id);
 END;
+-- Semantic search (v2). A chunk is `docs.body[start..end]` (bytes) and its vector (`model`'s
+-- little-endian f32 values). Old chunks of a changed document stay until its new ones are stored.
+CREATE TABLE chunks(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL, ord INTEGER NOT NULL,
+  start INTEGER NOT NULL, "end" INTEGER NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL, UNIQUE(doc_id, ord));
+-- Documents to embed (again). `version` goes up with each change: the embed worker stores its
+-- vectors only if the version is still the one it read. `ts_ms` is the document's (kept in step
+-- by a trigger): the worker takes the newest first through `embed_pending_order`.
+CREATE TABLE embed_pending(doc_id INTEGER PRIMARY KEY, version INTEGER NOT NULL, changed_ms INTEGER NOT NULL, ts_ms INTEGER);
+CREATE INDEX embed_pending_order ON embed_pending(ts_ms, doc_id);
+CREATE TRIGGER docs_embed_ai AFTER INSERT ON docs WHEN new.kind IN (EMBEDDABLE) BEGIN
+  INSERT INTO embed_pending(doc_id, version, changed_ms, ts_ms) VALUES (new.id, 1, NOW_MS, new.ts_ms)
+    ON CONFLICT(doc_id) DO UPDATE SET version = version + 1, changed_ms = excluded.changed_ms, ts_ms = excluded.ts_ms;
+END;
+CREATE TRIGGER docs_embed_au AFTER UPDATE OF title, body ON docs
+  WHEN new.kind IN (EMBEDDABLE) AND (old.title IS NOT new.title OR old.body IS NOT new.body) BEGIN
+  INSERT INTO embed_pending(doc_id, version, changed_ms, ts_ms) VALUES (new.id, 1, NOW_MS, new.ts_ms)
+    ON CONFLICT(doc_id) DO UPDATE SET version = version + 1, changed_ms = excluded.changed_ms, ts_ms = excluded.ts_ms;
+END;
+CREATE TRIGGER docs_embed_ts AFTER UPDATE OF ts_ms ON docs WHEN old.ts_ms IS NOT new.ts_ms BEGIN
+  UPDATE embed_pending SET ts_ms = new.ts_ms WHERE doc_id = new.id;
+END;
+CREATE TRIGGER docs_embed_ad AFTER DELETE ON docs BEGIN
+  DELETE FROM chunks WHERE doc_id = old.id;
+  DELETE FROM embed_pending WHERE doc_id = old.id;
+END;
 "#;
+
+/// The current time in ms, in SQL.
+const NOW_MS: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
 const DROP: &str = r#"
 DROP TRIGGER IF EXISTS docs_ai; DROP TRIGGER IF EXISTS docs_ad; DROP TRIGGER IF EXISTS docs_au;
-DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS fts_pending; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS files;
+DROP TRIGGER IF EXISTS docs_embed_ai; DROP TRIGGER IF EXISTS docs_embed_au; DROP TRIGGER IF EXISTS docs_embed_ad; DROP TRIGGER IF EXISTS docs_embed_ts;
+DROP TABLE IF EXISTS chunks; DROP TABLE IF EXISTS embed_pending; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS fts_pending; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS files;
 DROP TABLE IF EXISTS sources; DROP TABLE IF EXISTS meta;
 "#;
 
@@ -142,7 +175,8 @@ pub fn open_reader(dir: &Path) -> anyhow::Result<Connection> {
 
 /// Drops every table and makes the schema again, in one transaction.
 pub fn recreate(conn: &Connection) -> anyhow::Result<()> {
-    conn.execute_batch(&format!("BEGIN; {DROP} {SCHEMA} INSERT INTO meta(key, value) VALUES ('schema_version', '{SCHEMA_VERSION}'); COMMIT;"))?;
+    let schema = SCHEMA.replace("EMBEDDABLE", &super::chunk::embeddable_sql()).replace("NOW_MS", NOW_MS);
+    conn.execute_batch(&format!("BEGIN; {DROP} {schema} INSERT INTO meta(key, value) VALUES ('schema_version', '{SCHEMA_VERSION}'); COMMIT;"))?;
     Ok(())
 }
 
@@ -291,6 +325,112 @@ pub fn delete_file(tx: &Transaction, key: &str) -> rusqlite::Result<()> {
     delete_doc(tx, key)
 }
 
+/// A document waiting for vectors, with its chunks.
+pub struct Pending {
+    pub doc_id: i64,
+    pub version: i64,
+    pub chunks: Vec<Chunk>,
+}
+
+/// Most documents in one embed batch (documents with no chunks count too).
+const PENDING_DOCS: usize = 256;
+
+/// The next documents to embed, newest first: changed at `cutoff_ms` or before, not in a Session
+/// in `busy`, until about `max_texts` chunks (at least one document, even a larger one). Read in
+/// the order of `embed_pending_order`, filtered in SQL, at most `PENDING_DOCS` rows.
+pub fn pending_batch(conn: &Connection, cutoff_ms: i64, busy: &HashSet<String>, max_texts: usize) -> rusqlite::Result<Vec<Pending>> {
+    let mut rows = conn.prepare_cached(
+        "SELECT p.doc_id, p.version FROM embed_pending p JOIN docs d ON d.id = p.doc_id \
+         WHERE p.changed_ms <= ?1 AND (d.session_id IS NULL OR d.session_id NOT IN (SELECT value FROM json_each(?2))) \
+         ORDER BY p.ts_ms DESC, p.doc_id DESC LIMIT ?3",
+    )?;
+    let mut doc = conn.prepare_cached("SELECT kind, title, path, body FROM docs WHERE id = ?1")?;
+    let (mut out, mut texts) = (Vec::new(), 0usize);
+    let mut it = rows.query(params![cutoff_ms, busy_json(busy), PENDING_DOCS as i64])?;
+    while let Some(r) = it.next()? {
+        let (doc_id, version): (i64, i64) = (r.get(0)?, r.get(1)?);
+        let (kind, title, path, body): (String, String, Option<String>, String) =
+            doc.query_row([doc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let chunks = Kind::parse(&kind).map(|k| chunk::chunks(k, &title, path.as_deref(), &body)).unwrap_or_default();
+        if texts > 0 && texts + chunks.len() > max_texts {
+            break;
+        }
+        texts += chunks.len();
+        out.push(Pending { doc_id, version, chunks });
+        if texts >= max_texts {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Session ids as a JSON array, for `json_each`.
+fn busy_json(busy: &HashSet<String>) -> String {
+    serde_json::to_string(busy).unwrap_or_else(|_| "[]".into())
+}
+
+/// The earliest `changed_ms` after `cutoff_ms` (a change still settling), if any.
+pub fn next_settled(conn: &Connection, cutoff_ms: i64) -> rusqlite::Result<Option<i64>> {
+    conn.prepare_cached("SELECT min(changed_ms) FROM embed_pending WHERE changed_ms > ?1")?.query_row([cutoff_ms], |r| r.get(0))
+}
+
+/// Replaces a document's chunks with `chunks` and their `vectors`, if it is still pending at
+/// `version` (not changed or removed since it was read). Returns whether it stored them.
+pub fn store_chunks(tx: &Transaction, doc_id: i64, version: i64, model: &str, chunks: &[Chunk], vectors: &[Vec<f32>]) -> rusqlite::Result<bool> {
+    let now: Option<i64> = tx.prepare_cached("SELECT version FROM embed_pending WHERE doc_id = ?1")?.query_row([doc_id], |r| r.get(0)).optional()?;
+    if now != Some(version) {
+        return Ok(false);
+    }
+    tx.prepare_cached("DELETE FROM chunks WHERE doc_id = ?1")?.execute([doc_id])?;
+    let mut insert = tx.prepare_cached("INSERT INTO chunks(doc_id, ord, start, \"end\", model, vec) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+    for (ord, (c, v)) in chunks.iter().zip(vectors).enumerate() {
+        insert.execute(params![doc_id, ord as i64, c.start as i64, c.end as i64, model, super::embed::encode(v)])?;
+    }
+    tx.prepare_cached("DELETE FROM embed_pending WHERE doc_id = ?1")?.execute([doc_id])?;
+    Ok(true)
+}
+
+/// `(done, total)` of the work the embed worker can do now: embeddable documents with their
+/// vectors stored, out of those plus the pending ones it may embed. Pending documents still
+/// settling (changed after `cutoff_ms`) or in a `busy` Session are left out of both, so a running
+/// Turn does not keep the state at `Embedding`; they count once they can be embedded.
+pub fn embed_counts(conn: &Connection, cutoff_ms: i64, busy: &HashSet<String>) -> rusqlite::Result<(u32, u32)> {
+    let all: i64 = conn.prepare_cached(&format!("SELECT count(*) FROM docs WHERE kind IN ({})", chunk::embeddable_sql()))?.query_row([], |r| r.get(0))?;
+    let pending: i64 = conn.prepare_cached("SELECT count(*) FROM embed_pending")?.query_row([], |r| r.get(0))?;
+    let ready: i64 = conn
+        .prepare_cached(
+            "SELECT count(*) FROM embed_pending p JOIN docs d ON d.id = p.doc_id \
+             WHERE p.changed_ms <= ?1 AND (d.session_id IS NULL OR d.session_id NOT IN (SELECT value FROM json_each(?2)))",
+        )?
+        .query_row(params![cutoff_ms, busy_json(busy)], |r| r.get(0))?;
+    let n = |v: i64| u32::try_from(v.max(0)).unwrap_or(u32::MAX);
+    let done = n(all - pending);
+    Ok((done, done.saturating_add(n(ready))))
+}
+
+/// Makes `model` the model of the stored vectors: when another one (or none) was, every vector
+/// is removed and every embeddable document queued (at once, no settle time). Returns whether it
+/// changed.
+pub fn set_embed_model(conn: &mut Connection, model: &str) -> rusqlite::Result<bool> {
+    let stored: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'embed_model'", [], |r| r.get(0)).optional()?;
+    if stored.as_deref() == Some(model) {
+        return Ok(false);
+    }
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM chunks", [])?;
+    tx.execute(
+        &format!(
+            "INSERT INTO embed_pending(doc_id, version, changed_ms, ts_ms) SELECT id, 1, 0, ts_ms FROM docs WHERE kind IN ({}) \
+             ON CONFLICT(doc_id) DO UPDATE SET version = version + 1, changed_ms = 0",
+            chunk::embeddable_sql()
+        ),
+        [],
+    )?;
+    tx.execute("INSERT INTO meta(key, value) VALUES ('embed_model', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [model])?;
+    commit(tx)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -373,5 +513,126 @@ mod tests {
         assert!(check.is_ok(), "{check:?}");
         let pending: i64 = conn.query_row("SELECT count(*) FROM fts_pending", [], |r| r.get(0)).unwrap();
         assert_eq!(pending, 0);
+    }
+
+    fn doc<'a>(key: &'a str, kind: Kind, body: &'a str) -> Doc<'a> {
+        Doc { key, kind, session_id: Some("s"), thread_id: None, seq: None, path: None, ts_ms: 0, folder: None, archived: false, title: "", body }
+    }
+
+    fn pending(conn: &Connection) -> Vec<(String, i64)> {
+        let mut stmt = conn.prepare("SELECT d.key, p.version FROM embed_pending p JOIN docs d ON d.id = p.doc_id ORDER BY d.key").unwrap();
+        stmt.query_map([], |r| Ok((r.get(0).unwrap(), r.get(1).unwrap()))).unwrap().map(Result::unwrap).collect()
+    }
+
+    fn write(conn: &mut Connection, f: impl FnOnce(&Transaction)) {
+        let tx = conn.transaction().unwrap();
+        f(&tx);
+        commit(tx).unwrap();
+    }
+
+    #[test]
+    fn changes_to_embeddable_documents_queue_them_with_a_new_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(dir.path()).unwrap();
+        write(&mut conn, |tx| {
+            upsert(tx, &doc("s:s", Kind::Session, "folder branch")).unwrap();
+            upsert(tx, &doc("m:s:1", Kind::AgentMessage, "binds to ")).unwrap();
+            upsert(tx, &doc("t:x", Kind::Task, "a made-up task body")).unwrap();
+        });
+        assert_eq!(pending(&conn), [("m:s:1".to_owned(), 1), ("t:x".to_owned(), 1)], "not the Session row");
+        write(&mut conn, |tx| append_body(tx, "m:s:1", "port 8787").unwrap());
+        // The same text again, and a change of other columns: no new version.
+        write(&mut conn, |tx| upsert(tx, &doc("t:x", Kind::Task, "a made-up task body")).unwrap());
+        conn.execute("UPDATE docs SET archived = 1", []).unwrap();
+        assert_eq!(pending(&conn), [("m:s:1".to_owned(), 2), ("t:x".to_owned(), 1)]);
+        // Stored only at the version read.
+        let id: i64 = conn.query_row("SELECT id FROM docs WHERE key = 'm:s:1'", [], |r| r.get(0)).unwrap();
+        let c = chunk::chunks(Kind::AgentMessage, "", None, "binds to port 8787 on loopback");
+        let tx = conn.transaction().unwrap();
+        assert!(!store_chunks(&tx, id, 1, "m", &c, &[vec![1.0]]).unwrap());
+        assert!(store_chunks(&tx, id, 2, "m", &c, &[vec![1.0]]).unwrap());
+        commit(tx).unwrap();
+        assert_eq!(pending(&conn), [("t:x".to_owned(), 1)]);
+        let all_settled = crate::log::now_ms() + 1000;
+        assert_eq!(embed_counts(&conn, all_settled, &HashSet::new()).unwrap(), (1, 2));
+        // Still settling, or in a busy Session: not counted as work to do.
+        assert_eq!(embed_counts(&conn, 0, &HashSet::new()).unwrap(), (1, 1));
+        assert_eq!(embed_counts(&conn, all_settled, &HashSet::from(["s".to_owned()])).unwrap(), (1, 1));
+        // A delete removes chunks and the pending row.
+        write(&mut conn, |tx| {
+            delete_doc(tx, "m:s:1").unwrap();
+            delete_doc(tx, "t:x").unwrap();
+        });
+        let n: i64 = conn.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)).unwrap();
+        assert_eq!((n, pending(&conn).len()), (0, 0));
+    }
+
+    #[test]
+    fn another_model_drops_the_vectors_and_queues_everything() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(dir.path()).unwrap();
+        write(&mut conn, |tx| upsert(tx, &doc("m:s:1", Kind::UserMessage, "a made-up question about ports")).unwrap());
+        assert!(set_embed_model(&mut conn, "a").unwrap());
+        let id: i64 = conn.query_row("SELECT id FROM docs", [], |r| r.get(0)).unwrap();
+        let c = chunk::chunks(Kind::UserMessage, "", None, "a made-up question about ports");
+        let tx = conn.transaction().unwrap();
+        let version = pending(&tx)[0].1;
+        assert!(store_chunks(&tx, id, version, "a", &c, &[vec![0.5, 0.5]]).unwrap());
+        commit(tx).unwrap();
+        assert!(!set_embed_model(&mut conn, "a").unwrap());
+        assert_eq!(pending(&conn).len(), 0);
+        assert!(set_embed_model(&mut conn, "b").unwrap());
+        let n: i64 = conn.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)).unwrap();
+        assert_eq!((n, pending(&conn).len()), (0, 1));
+        let changed: i64 = conn.query_row("SELECT changed_ms FROM embed_pending", [], |r| r.get(0)).unwrap();
+        assert_eq!(changed, 0, "no settle time");
+    }
+
+    #[test]
+    fn pending_batches_take_the_newest_settled_documents_of_idle_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(dir.path()).unwrap();
+        let long = "word ".repeat(1000);
+        write(&mut conn, |tx| {
+            upsert(tx, &Doc { ts_ms: 1, ..doc("m:s:1", Kind::UserMessage, "an older made-up question") }).unwrap();
+            upsert(tx, &Doc { ts_ms: 2, ..doc("m:s:2", Kind::AgentMessage, &long) }).unwrap();
+            upsert(tx, &Doc { ts_ms: 3, session_id: Some("busy"), ..doc("m:b:1", Kind::UserMessage, "a question in a busy session") }).unwrap();
+            upsert(tx, &Doc { ts_ms: 4, ..doc("m:s:3", Kind::UserMessage, "ok") }).unwrap();
+        });
+        let busy = HashSet::from(["busy".to_owned()]);
+        let keys = |b: &[Pending]| -> Vec<i64> { b.iter().map(|p| p.doc_id).collect() };
+        // Not settled yet.
+        assert!(pending_batch(&conn, 0, &busy, 16).unwrap().is_empty());
+        let later = crate::log::now_ms() + 1000;
+        assert!(next_settled(&conn, 0).unwrap().is_some());
+        let b = pending_batch(&conn, later, &busy, 16).unwrap();
+        // Newest first: the short one (no chunks), then the long one (4 chunks) and the older one.
+        assert_eq!(b.iter().map(|p| p.chunks.len()).collect::<Vec<_>>(), [0, 4, 1]);
+        // A small budget still takes one document.
+        let b2 = pending_batch(&conn, later, &busy, 2).unwrap();
+        assert_eq!(keys(&b2), keys(&b[..2]));
+        // A newer ts_ms moves a document to the front.
+        conn.execute("UPDATE docs SET ts_ms = 9 WHERE key = 'm:s:1'", []).unwrap();
+        let b3 = pending_batch(&conn, later, &busy, 16).unwrap();
+        assert_eq!(keys(&b3), [b[2].doc_id, b[0].doc_id, b[1].doc_id]);
+    }
+
+    #[test]
+    fn the_pending_order_comes_from_an_index_not_a_sort() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(dir.path()).unwrap();
+        let plan: Vec<String> = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT p.doc_id, p.version FROM embed_pending p JOIN docs d ON d.id = p.doc_id \
+                 WHERE p.changed_ms <= ?1 AND (d.session_id IS NULL OR d.session_id NOT IN (SELECT value FROM json_each(?2))) \
+                 ORDER BY p.ts_ms DESC, p.doc_id DESC LIMIT ?3",
+            )
+            .unwrap()
+            .query_map(params![0, "[]", 10], |r| r.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(plan.iter().any(|l| l.contains("embed_pending_order")), "{plan:?}");
+        assert!(!plan.iter().any(|l| l.contains("TEMP B-TREE")), "{plan:?}");
     }
 }

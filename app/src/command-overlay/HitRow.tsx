@@ -218,6 +218,19 @@ export function HitRow({
    );
 }
 
+/** Says a hit was found by meaning (semantic search): no query word needs to be in it. */
+export function MeaningBadge() {
+   return (
+      <Badge
+         variant="secondary"
+         className="shrink-0 px-1.5 py-0 text-[10px] font-normal text-muted-foreground"
+         title="Found by meaning"
+      >
+         Meaning
+      </Badge>
+   );
+}
+
 /** The badge that says where a hit matched. */
 export function matchLabel(hit: OverlayHit): string {
    if (hit.match === "live") return "Live";
@@ -289,11 +302,14 @@ function SearchHitRow({
          />
          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate text-[11px] text-muted-foreground">{crumb}</span>
-            <Highlighted
-               className="truncate font-medium"
-               text={hit.title}
-               ranges={hit.titleRanges}
-            />
+            <span className="flex min-w-0 items-center gap-1.5">
+               <Highlighted
+                  className="min-w-0 truncate font-medium"
+                  text={hit.title}
+                  ranges={hit.titleRanges}
+               />
+               {hit.match === "semantic" && <MeaningBadge />}
+            </span>
             {line.text && (
                <Highlighted
                   className={cn(
