@@ -1,5 +1,6 @@
 import { Badge, Button, Tooltip } from "@harness/ui";
 import { ChevronLeft, ChevronRight, PanelLeft, Plus } from "lucide-react";
+import { SHORTCUTS } from "./shortcuts";
 
 /** Marks a window served by the Vite dev server, to tell it from the installed app. */
 export const DevBadge = () =>
@@ -27,7 +28,7 @@ export function WindowControls({
    const btn = "size-7 text-muted-foreground hover:text-foreground";
    return (
       <div className="flex items-center gap-0.5">
-         <Tooltip content="Back (⌥⌘←)" side="bottom">
+         <Tooltip content="Back" shortcut={SHORTCUTS.back} side="bottom">
             <Button
                size="icon"
                variant="ghost"
@@ -39,7 +40,7 @@ export function WindowControls({
                <ChevronLeft />
             </Button>
          </Tooltip>
-         <Tooltip content="Forward (⌥⌘→)" side="bottom">
+         <Tooltip content="Forward" shortcut={SHORTCUTS.forward} side="bottom">
             <Button
                size="icon"
                variant="ghost"
@@ -51,7 +52,11 @@ export function WindowControls({
                <ChevronRight />
             </Button>
          </Tooltip>
-         <Tooltip content={sidebarOpen ? "Hide sidebar (⌘B)" : "Show sidebar (⌘B)"} side="left">
+         <Tooltip
+            content={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            shortcut={SHORTCUTS.toggleSidebar}
+            side="left"
+         >
             <Button
                size="icon"
                variant="ghost"
@@ -62,7 +67,7 @@ export function WindowControls({
                <PanelLeft />
             </Button>
          </Tooltip>
-         <Tooltip content="New Session" side="right">
+         <Tooltip content="New Session" shortcut={SHORTCUTS.newSession} side="right">
             <Button
                size="icon"
                variant="ghost"

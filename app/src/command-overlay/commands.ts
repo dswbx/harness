@@ -7,6 +7,7 @@ import {
    Plus,
    Settings,
 } from "lucide-react";
+import { shortcutLabel } from "../shell/shortcuts";
 import type { OverlayCommand } from "./types";
 
 /** What the Commands do; the Shell owns all of it. An absent one leaves its Command out. */
@@ -30,7 +31,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "New Session",
          icon: Plus,
          keywords: ["create", "start"],
-         shortcut: "⌘N",
+         shortcut: shortcutLabel("newSession"),
          run: d.newSession,
       },
       {
@@ -38,7 +39,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "Settings",
          icon: Settings,
          keywords: ["preferences"],
-         shortcut: "⌘,",
+         shortcut: shortcutLabel("settings"),
          run: d.openSettings,
       },
       d.openTasks
@@ -55,7 +56,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "Toggle sidebar",
          icon: PanelLeft,
          keywords: ["hide", "show"],
-         shortcut: "⌘B",
+         shortcut: shortcutLabel("toggleSidebar"),
          run: d.toggleSidebar,
       },
       {
@@ -63,7 +64,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "Back",
          icon: ArrowLeft,
          keywords: ["previous"],
-         shortcut: "⌥⌘←",
+         shortcut: shortcutLabel("back"),
          run: d.back,
       },
       {
@@ -71,7 +72,7 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          title: "Forward",
          icon: ArrowRight,
          keywords: ["next"],
-         shortcut: "⌥⌘→",
+         shortcut: shortcutLabel("forward"),
          run: d.forward,
       },
       d.rebuildSearchIndex
