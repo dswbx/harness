@@ -816,6 +816,7 @@ async fn frontend_copy_files_copies_added_files_from_another_session() {
     for bad in ["canvas.json", "../session.json", "canvas/files/missing.txt", "canvas/files/leak.txt"] {
         assert!(copy(&[bad]).await.is_err(), "{bad}");
     }
+    assert_eq!(copy(&["canvas/files/missing.txt"]).await.unwrap_err().code, ErrorCode::NotFound);
     let e = h
         .execute(Command::FrontendCopyFiles {
             session_id: b.clone(),

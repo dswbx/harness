@@ -66,7 +66,11 @@ impl Session {
                 if Path::new(rel).components().count() < 2 || !in_added_area(rel) {
                     return Err(crate::error::not_found(format!("{rel} is not a file the Frontend added")));
                 }
-                Ok(AttachmentInput::Path { path: from.frontend_path(rel)?.display().to_string() })
+                let path = from.frontend_path(rel)?;
+                if std::fs::symlink_metadata(&path).is_err() {
+                    return Err(crate::error::not_found(format!("{rel} is not a file the Frontend added")));
+                }
+                Ok(AttachmentInput::Path { path: path.display().to_string() })
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let allowed = Allowed::new(vec![("the other Session's Frontend directory", from.frontend_root()?)]);

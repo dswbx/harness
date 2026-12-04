@@ -108,3 +108,23 @@ describe("paste on another Session's board", () => {
       expect(spy).not.toHaveBeenCalled();
    });
 });
+
+describe("paste cascade across Sessions", () => {
+   it("a second paste after files were left out moves one step further", async () => {
+      const mock = new MockTransport([], []);
+      const a = await open(mock, "/tmp/a");
+      const b = await open(mock, "/tmp/b");
+      const [img] = await a.board.addFileList([png()], { x: 0, y: 0 });
+      const arrow = makeArrow({ element: img!.id }, { x: 500, y: 500 }, DEFAULT_STYLE);
+      a.board.apply([{ op: "create", element: arrow }]);
+      a.board.select([img!.id, arrow.id]);
+      const text = a.board.copy()!;
+      vi.spyOn(b.store, "copyFilesFrom").mockRejectedValue(new Error("unknown session"));
+      b.board.paste(text);
+      await vi.waitFor(() => expect(b.els()).toHaveLength(1));
+      b.board.paste(text);
+      await vi.waitFor(() => expect(b.els()).toHaveLength(2));
+      const [first, second] = b.els() as Extract<CanvasElement, { type: "arrow" }>[];
+      expect(second!.to).not.toEqual(first!.to);
+   });
+});

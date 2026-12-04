@@ -351,9 +351,10 @@ export class Board {
       if (!els?.length) return false;
       this.pasted(key, step, els);
       const from = clipOrigin(text);
-      void (from && from.session !== this.store.sessionId
-         ? this.placeForeign(els, from)
-         : this.placeCopies(els));
+      if (from && from.session !== this.store.sessionId)
+         // Elements left out (files not copied) are not part of the cascade's last paste.
+         void this.placeForeign(els, from).then((placed) => this.pasted(key, step, placed));
+      else void this.placeCopies(els);
       return true;
    };
 
@@ -387,7 +388,7 @@ export class Board {
     * images are copied over by the core. When those files cannot be copied (that Session or a file
     * is gone), images and files are left out and links show their web image.
     */
-   private async placeForeign(els: CanvasElement[], from: ClipOrigin): Promise<void> {
+   private async placeForeign(els: CanvasElement[], from: ClipOrigin): Promise<CanvasElement[]> {
       const paths = [
          ...new Set(
             els.flatMap((e) =>
@@ -432,7 +433,8 @@ export class Board {
             }),
          ).then((all) => all.filter((e): e is CanvasElement => e !== null));
       } catch (e) {
-         return this.notify(`The note could not be copied: ${errText(e)}`);
+         this.notify(`The note could not be copied: ${errText(e)}`);
+         return [];
       }
       // An arrow bound to an element left out would point at nothing: its end stays where it was.
       const kept = new Set(copies.map((e) => e.id));
@@ -442,9 +444,11 @@ export class Board {
          const gone = byId.get(end.element);
          return gone ? centerOf(gone) : { x: 0, y: 0 };
       };
-      this.placeNew(
-         copies.map((e) => (isArrow(e) ? { ...e, from: loose(e.from), to: loose(e.to) } : e)),
+      const placed = copies.map((e) =>
+         isArrow(e) ? { ...e, from: loose(e.from), to: loose(e.to) } : e,
       );
+      this.placeNew(placed);
+      return placed;
    }
 
    /**
