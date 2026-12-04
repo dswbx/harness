@@ -1,4 +1,4 @@
-import { Button, ContextMenu, ContextMenuTrigger, cn } from "@harness/ui";
+import { Button, ContextMenu, ContextMenuTrigger, cn, Portal } from "@harness/ui";
 import { ConnectionMode, ReactFlow, ReactFlowProvider, SelectionMode } from "@xyflow/react";
 import { Frame, Maximize2, X } from "lucide-react";
 import {
@@ -53,7 +53,7 @@ const HANDLES: { dir: Dir; cursor: string }[] = [
  * corners resize the frame (`board.resizeFrame`). Escape, the close button or a press on the board
  * outside closes it.
  */
-export function FrameOverlay({ board }: { board: Board }) {
+export function FrameOverlay({ board, slot }: { board: Board; slot: HTMLElement | null }) {
    const openId = useUi(board.ui, (s) => s.openFrame);
    const doc = useDoc(board);
    const frame = openId ? doc.elements.find((e) => e.id === openId) : undefined;
@@ -65,7 +65,13 @@ export function FrameOverlay({ board }: { board: Board }) {
    }, [board, openId, live]);
 
    if (!live) return null;
-   return <OverlayWindow key={live.id} board={board} frame={live} />;
+   // Drawn in `slot`, inside the board under its toolbar and panels (and under the Master Chat), but
+   // a sibling of the board in React: the board's own handlers do not get the overlay's events.
+   return (
+      <Portal container={slot}>
+         <OverlayWindow key={live.id} board={board} frame={live} />
+      </Portal>
+   );
 }
 
 /** A pointer drag: calls `move` with the distance from the press (px), then `end`. */
@@ -115,12 +121,15 @@ function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) 
          const t = e.target as Element;
          if (!t.closest?.(".harness-canvas") || t.closest(".cv-frame-overlay, .cv-ui")) return;
          board.closeFrame();
+         // Only closes: with a drawing tool picked it would also draw on the board.
+         e.stopPropagation();
+         e.preventDefault();
       };
       window.addEventListener("pointerdown", down, true);
       return () => window.removeEventListener("pointerdown", down, true);
    }, [board]);
 
-   if (!place) return <div ref={host} className="pointer-events-none absolute inset-0 z-20" />;
+   if (!place) return <div ref={host} className="pointer-events-none absolute inset-0 z-[11]" />;
    const { zoom } = place;
    const box: Draft = draft ?? { left: 0, top: 0, w: frame.w, h: frame.h };
 
@@ -158,7 +167,7 @@ function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) 
    };
 
    return (
-      <div ref={host} className="pointer-events-none absolute inset-0 z-20">
+      <div ref={host} className="pointer-events-none absolute inset-0 z-[11]">
          <div className="absolute inset-0 bg-black/20" />
          <div
             role="dialog"
@@ -312,7 +321,10 @@ function OverlayFlow({
    const shift = useUi(board.ui, (s) => s.shift);
    const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
       useBoardGestures(board, wrap, tool, space, fold);
-   const { onDragOver, onDragLeave, onDrop } = useBoardDrop(board, wrap);
+   const isSelect = tool === "select" && !space;
+   // Files dragged over the frame: an outline in it (the board's own shows for the board outside).
+   const [fileOver, setFileOver] = useState(false);
+   const { onDragOver, onDragLeave, onDrop } = useBoardDrop(board, wrap, setFileOver);
    const rect = wrap.current?.getBoundingClientRect();
    return (
       <FoldContext.Provider value={fold}>
@@ -368,7 +380,9 @@ function OverlayFlow({
                      panOnDrag={false}
                      autoPanOnNodeDrag={false}
                      autoPanOnSelection={false}
-                     selectionOnDrag
+                     selectionOnDrag={isSelect}
+                     elementsSelectable={isSelect}
+                     nodesDraggable={isSelect}
                      selectionMode={SelectionMode.Partial}
                      selectionKeyCode={null}
                      multiSelectionKeyCode="Shift"
@@ -385,6 +399,13 @@ function OverlayFlow({
                   />
                   {preview && rect && (
                      <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
+                  )}
+                  {fileOver && (
+                     <div className="pointer-events-none absolute inset-1.5 grid place-items-center rounded-md border-2 border-dashed border-[var(--cv-sel)] bg-[var(--cv-sel)]/5">
+                        <span className="rounded-md bg-card px-3 py-1.5 text-sm shadow-overlay">
+                           Drop to add to the frame
+                        </span>
+                     </div>
                   )}
                </div>
             </ContextMenuTrigger>

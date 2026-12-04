@@ -8,7 +8,7 @@ import {
    SelectionMode,
    useReactFlow,
 } from "@xyflow/react";
-import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
 import { viewCenter } from "../board/camera";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
@@ -59,19 +59,29 @@ export function BoardView({
       return b;
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
+   // Where the frame overlay is drawn: in the board, under its toolbar and panels.
+   const [overlaySlot, setOverlaySlot] = useState<HTMLElement | null>(null);
    useEffect(() => board.watchAgent(), [board]);
    return (
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
-            <BoardInner board={board} sessionId={sessionId} />
-            <FrameOverlay board={board} />
+            <BoardInner board={board} sessionId={sessionId} overlaySlot={setOverlaySlot} />
+            <FrameOverlay board={board} slot={overlaySlot} />
             {children}
          </ReactFlowProvider>
       </BoardContext.Provider>
    );
 }
 
-function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
+function BoardInner({
+   board,
+   sessionId,
+   overlaySlot,
+}: {
+   board: Board;
+   sessionId: string;
+   overlaySlot: (el: HTMLElement | null) => void;
+}) {
    const snap = useSyncExternalStore(board.store.subscribe, board.store.getSnapshot);
    const doc = snap.doc;
    const selection = useUi(board.ui, (s) => s.selection);
@@ -225,7 +235,11 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                )}
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
-               <div className="cv-ui pointer-events-none absolute inset-0 z-30">
+               {/* The frame overlay (`FrameOverlay`), drawn here. Layers: side chat pins z-10, the
+                   overlay z-11, the toolbar, style panel and zoom row z-12, the Master Chat z-20,
+                   side chat cards and the Finder z-30. */}
+               <div ref={overlaySlot} className="contents" />
+               <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar
                      board={board}
                      canUndo={snap.canUndo}
@@ -234,7 +248,7 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                      onPickIcon={pickIcon}
                   />
                   <StylePanel board={board} />
-                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">
+                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
                      <MinimapButton board={board} />
                      <FinderButton board={board} />
                      <ZoomBar />

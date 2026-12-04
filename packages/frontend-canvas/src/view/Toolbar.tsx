@@ -76,7 +76,7 @@ export function Toolbar({
          data-cv-toolbar
          className={cn(
             PANEL,
-            "absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 p-1",
+            "absolute top-3 left-1/2 z-[12] flex -translate-x-1/2 items-center gap-0.5 p-1",
          )}
       >
          <ToggleGroup

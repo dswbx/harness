@@ -11,6 +11,7 @@ vi.mock("@harness/frontend-kit/prompt", () => ({ registerDropZone: () => () => {
 vi.mock("react", async (orig) => ({
    ...(await orig<typeof import("react")>()),
    useEffect: () => {},
+   useRef: <T,>(current: T) => ({ current }),
 }));
 
 function setup(editing = false) {

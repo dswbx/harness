@@ -55,6 +55,8 @@ export function useBoardKeys(
                   board.stopEditing();
                   wrap.current?.focus({ preventScroll: true });
                } else if (ui.side) board.closeSide();
+               // In the frame overlay a drawing tool goes first, so it does not carry over to the board.
+               else if (ui.openFrame && ui.tool !== "select") board.setTool("select");
                else if (ui.openFrame) board.closeFrame();
                else if (ui.finder) board.ui.set({ finder: false });
                else if (ui.tool !== "select") board.setTool("select");
