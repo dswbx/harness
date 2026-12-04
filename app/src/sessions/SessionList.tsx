@@ -13,10 +13,13 @@ import {
    type Display,
    type GroupBy,
    groupSessions,
+   groupSize,
+   type HideAfter,
    moveFolder,
    nestSubSessions,
    type SortBy,
    sessionMatches,
+   splitHidden,
    type ViewOptions,
    withNewFolders,
 } from "./sessionGroups";
@@ -82,6 +85,13 @@ export function SessionList({
       DEFAULT_VIEW.group,
       oneOf("none", "folder", "date"),
    );
+   const [hideAfter, setHideAfter] = useStored<HideAfter>(
+      "harness.sessionList.hideAfter",
+      DEFAULT_VIEW.hideAfter,
+      oneOf("never", "7", "14", "30", "90"),
+   );
+   // Group ids whose hidden (inactive) Sessions are shown.
+   const [revealed, setRevealed] = useStored<string[]>("harness.sessionList.revealed", [], strings);
    const [collapsed, setCollapsed] = useStored<string[]>(
       "harness.sessionList.collapsed",
       [],
@@ -94,17 +104,18 @@ export function SessionList({
       strings,
    );
    const [archivedOpen, setArchivedOpen] = useState(false);
-   const view: ViewOptions = { sort, display, group };
+   const view: ViewOptions = { sort, display, group, hideAfter };
    const setView = (v: Partial<ViewOptions>) => {
       if (v.sort) setSort(v.sort);
       if (v.display) setDisplay(v.display);
       if (v.group) setGroup(v.group);
+      if (v.hideAfter) setHideAfter(v.hideAfter);
    };
 
    const q = query.trim().toLowerCase();
    const now = Date.now();
    // Sub Sessions nest under their parent. While searching, groups flatten into one list.
-   const { groups, subs } = useMemo(() => {
+   const { groups: allGroups, subs } = useMemo(() => {
       const n = nestSubSessions(
          sessions.filter((s) => !s.archived),
          q,
@@ -119,6 +130,8 @@ export function SessionList({
          subs: n.children,
       };
    }, [sessions, q, sort, group, folderOrder]);
+   // Inactive Sessions hide behind their group's toggle; a search shows them all.
+   const groups = q ? allGroups : splitHidden(allGroups, hideAfter, now, subs, selected);
    // Remember where new folders showed up (on top), so the next new one goes above them.
    useEffect(() => {
       const next = withNewFolders(folderOrder, groups);
@@ -136,6 +149,8 @@ export function SessionList({
       (drag.before ?? "quick");
    const archived = sessions.filter((s) => s.archived && sessionMatches(s, q));
    const empty = q !== "" && groups.every((g) => g.sessions.length === 0) && archived.length === 0;
+   const toggleRevealed = (id: string) =>
+      setRevealed(revealed.includes(id) ? revealed.filter((r) => r !== id) : [...revealed, id]);
    const toggle = (id: string) =>
       setCollapsed(collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id]);
 
@@ -220,7 +235,7 @@ export function SessionList({
                >
                   <Folder className="size-3.25 shrink-0" />
                   <span className="min-w-0 truncate text-foreground">{dragged.label}</span>
-                  <span className="shrink-0 tabular-nums">{dragged.sessions.length}</span>
+                  <span className="shrink-0 tabular-nums">{groupSize(dragged)}</span>
                </div>,
                document.body,
             )}
@@ -285,6 +300,28 @@ export function SessionList({
                         )}
                         {open && (
                            <ul className="flex flex-col gap-px">{g.sessions.map(rootRow)}</ul>
+                        )}
+                        {open && !!g.hidden?.length && (
+                           <>
+                              <button
+                                 className="flex h-7 w-full items-center gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                                 aria-expanded={revealed.includes(g.id)}
+                                 onClick={() => toggleRevealed(g.id)}
+                              >
+                                 <ChevronRight
+                                    className={cn(
+                                       "size-3 transition-transform",
+                                       revealed.includes(g.id) && "rotate-90",
+                                    )}
+                                 />
+                                 <span className="tabular-nums">{g.hidden.length} hidden</span>
+                              </button>
+                              {revealed.includes(g.id) && (
+                                 <ul className="flex flex-col gap-px opacity-70">
+                                    {g.hidden.map(rootRow)}
+                                 </ul>
+                              )}
+                           </>
                         )}
                      </div>
                   );
