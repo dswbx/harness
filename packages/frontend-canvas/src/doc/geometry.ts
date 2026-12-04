@@ -1,9 +1,11 @@
+import { foldedInto, frameIdOf, isFrame } from "./frames";
 import {
    type ArrowElement,
    type ArrowEnd,
    boxOf,
    type CanvasDoc,
    type CanvasElement,
+   drawnSize,
    isBound,
 } from "./schema";
 
@@ -16,6 +18,12 @@ export type Box = { x: number; y: number; w: number; h: number };
 /** Sizes the View measured, by element id: newer than the document's `measured`. */
 export type Sizes = ReadonlyMap<string, { w: number; h: number }>;
 type EndInfo = { kind: "point"; p: Pt } | { kind: "box"; box: Box; ellipse: boolean };
+/**
+ * How the board shows collapsed frames: an element folded into one (see `foldedInto`) is drawn as
+ * its card, so arrows end there and hit tests skip it. `open`: the frame shown over the board, whose
+ * members are drawn as they are. Undefined: the document's own boxes (no folding).
+ */
+export type Fold = { open: string | null };
 
 const sub = (a: Pt, b: Pt) => ({ x: a.x - b.x, y: a.y - b.y });
 const len = (a: Pt) => Math.hypot(a.x, a.y);
@@ -25,8 +33,14 @@ const center = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 /** Elements an arrow can bind to: all but arrows and pins. */
 export const bindable = (e: CanvasElement) => e.type !== "arrow" && e.type !== "pin";
 
-/** The element's box, with the size the View measured when there is one. */
+/**
+ * The element's box. A text sizes itself: the size the View measured, when there is one. Any other
+ * element is drawn at its `drawnSize` (React Flow is told that size, so it reports no change that
+ * comes from the document): `w`×`h`, a task card's held to `TASK_CARD_LIMITS`.
+ */
 export function liveBox(e: CanvasElement, sizes?: Sizes): Box {
+   if (e.type === "frame") return boxOf(e);
+   if (e.type !== "text") return { x: e.x, y: e.y, ...drawnSize(e) };
    const b = boxOf(e);
    const m = sizes?.get(e.id);
    return m ? { x: b.x, y: b.y, w: m.w, h: m.h } : b;
@@ -48,19 +62,28 @@ export function hitTest(
    p: Pt,
    exclude?: Set<string>,
    sizes?: Sizes,
+   fold?: Fold,
 ): string | null {
-   for (let i = doc.elements.length - 1; i >= 0; i--) {
-      const e = doc.elements[i]!;
-      if (!bindable(e) || exclude?.has(e.id)) continue;
-      if (inside(p, liveBox(e, sizes), e.type === "ellipse", 4)) return e.id;
+   // Frames are drawn behind everything: they are hit only where no other element is.
+   for (const frames of [false, true]) {
+      for (let i = doc.elements.length - 1; i >= 0; i--) {
+         const e = doc.elements[i]!;
+         if (isFrame(e) !== frames || !bindable(e) || exclude?.has(e.id)) continue;
+         // In the frame overlay only the open frame's members are there.
+         if (fold?.open && frameIdOf(e) !== fold.open) continue;
+         if (fold && foldedInto(doc, e, fold.open)) continue;
+         if (inside(p, liveBox(e, sizes), e.type === "ellipse", 4)) return e.id;
+      }
    }
    return null;
 }
 
-export function resolveEnd(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes): EndInfo {
+export function resolveEnd(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes, fold?: Fold): EndInfo {
    if (!isBound(end)) return { kind: "point", p: end };
    const e = doc.elements.find((x) => x.id === end.element);
    if (!e || !bindable(e)) return { kind: "point", p: { x: 0, y: 0 } };
+   const card = fold && foldedInto(doc, e, fold.open);
+   if (card) return { kind: "box", box: liveBox(card), ellipse: false };
    return { kind: "box", box: liveBox(e, sizes), ellipse: e.type === "ellipse" };
 }
 
@@ -139,10 +162,16 @@ export function arrowGeometry(
 }
 
 /** The geometry of an arrow in a document. */
-export function arrowGeo(doc: CanvasDoc, arrow: ArrowElement, strokeW: number, sizes?: Sizes) {
+export function arrowGeo(
+   doc: CanvasDoc,
+   arrow: ArrowElement,
+   strokeW: number,
+   sizes?: Sizes,
+   fold?: Fold,
+) {
    return arrowGeometry(
-      resolveEnd(doc, arrow.from, sizes),
-      resolveEnd(doc, arrow.to, sizes),
+      resolveEnd(doc, arrow.from, sizes, fold),
+      resolveEnd(doc, arrow.to, sizes, fold),
       arrow,
       strokeW,
    );
@@ -174,3 +203,45 @@ export function bendFromPoint(a: Pt, b: Pt, p: Pt): number {
    const bend = (p.x - m.x) * perp.x + (p.y - m.y) * perp.y;
    return Math.abs(bend) < 6 ? 0 : Math.round(bend);
 }
+
+// Shift constraints (plan: canvas-design-tools, section 5). Pure, so every gesture shares them.
+
+/** The angle step Shift snaps lines and arrows to. */
+export const SNAP_DEG = 15;
+/** Drops float noise (`cos 90°` is 6e-17) so snapped points land on clean values. */
+const clean = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/** `b` moved so the box `a`-`b` is a square: the longer side wins, `b` keeps its quadrant. */
+export function constrainSquare(a: Pt, b: Pt): Pt {
+   const dx = b.x - a.x;
+   const dy = b.y - a.y;
+   const s = Math.max(Math.abs(dx), Math.abs(dy));
+   return { x: clean(a.x + (dx < 0 ? -s : s)), y: clean(a.y + (dy < 0 ? -s : s)) };
+}
+
+/** `b` turned around `a` to the nearest multiple of `stepDeg`, keeping its distance. */
+export function snapAngle(a: Pt, b: Pt, stepDeg = SNAP_DEG): Pt {
+   const dx = b.x - a.x;
+   const dy = b.y - a.y;
+   const r = Math.hypot(dx, dy);
+   if (!r) return { x: b.x, y: b.y };
+   const step = (stepDeg * Math.PI) / 180;
+   const ang = Math.round(Math.atan2(dy, dx) / step) * step;
+   return { x: clean(a.x + r * Math.cos(ang)), y: clean(a.y + r * Math.sin(ang)) };
+}
+
+/** `p` pinned to the axis it moved furthest along from `start` (a drag with Shift held). */
+export function lockAxis(start: Pt, p: Pt): Pt {
+   return Math.abs(p.x - start.x) >= Math.abs(p.y - start.y)
+      ? { x: p.x, y: start.y }
+      : { x: start.x, y: p.y };
+}
+
+/** Where an arrow end sits for snapping the other end: the point, or the bound element's center. */
+export function endAnchor(doc: CanvasDoc, end: ArrowEnd, sizes?: Sizes, fold?: Fold): Pt {
+   const info = resolveEnd(doc, end, sizes, fold);
+   return info.kind === "point" ? info.p : center(info.box);
+}
+
+/** A line is an arrow without heads. Lines never bind to elements (their ends stay points). */
+export const isLine = (a: Pick<ArrowElement, "heads">) => a.heads === "none";

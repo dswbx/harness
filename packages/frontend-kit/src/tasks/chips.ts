@@ -5,3 +5,7 @@ export const FIELD_CHIP =
 /** A small fact under a task row's title (due date, parent, upstream id). */
 export const META_CHIP =
    "inline-flex h-5 max-w-40 items-center gap-1 rounded bg-muted px-1.5 text-[11px] text-muted-foreground [&_svg]:shrink-0";
+
+/** A field's value as an icon button (a task row's status, a task card's priority). */
+export const ICON_TRIGGER =
+   "grid size-5 shrink-0 place-items-center rounded outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent";

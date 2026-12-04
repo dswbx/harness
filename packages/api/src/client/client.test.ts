@@ -56,6 +56,8 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    FrontendReadImage: { type: "Attachment", mime: "image/png", data: "eA==" },
    FrontendRead: { type: "FrontendFile", content: null, hash: "", path: "/s/frontend/p" },
    FrontendAddFiles: { type: "AddedFiles", files: [] },
+   FrontendAddSourceFiles: { type: "AddedFiles", files: [] },
+   FrontendCopyFiles: { type: "AddedFiles", files: [] },
    FrontendLinkPreview: {
       type: "LinkPreview",
       preview: {
@@ -201,6 +203,8 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    frontendWrite: (a) => a.frontendWrite("p", "c", "h0"),
    frontendList: (a) => a.frontendList(),
    frontendAddFiles: (a) => a.frontendAddFiles("canvas/files", []),
+   frontendAddSourceFiles: (a) => a.frontendAddSourceFiles("canvas/files", ["docs/a.png"]),
+   frontendCopyFiles: (a) => a.frontendCopyFiles("canvas/files", "s2", ["canvas/files/a.png"]),
    frontendOpenFile: (a) => a.frontendOpenFile("canvas/files/a.png"),
    frontendLinkPreview: (a) =>
       a.frontendLinkPreview("https://example.test/", { imageDir: "canvas/files" }),

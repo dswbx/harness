@@ -28,9 +28,20 @@ const OPTIONS: { key: keyof ViewOptions; label: string; opts: [string, string][]
          ["date", "Date"],
       ],
    },
+   {
+      key: "hideAfter",
+      label: "HIDE INACTIVE AFTER",
+      opts: [
+         ["never", "Never"],
+         ["7", "7 days"],
+         ["14", "14 days"],
+         ["30", "30 days"],
+         ["90", "90 days"],
+      ],
+   },
 ];
 
-/** Sort, display and grouping, in the style of the Session Log's filter popover. */
+/** Sort, display, grouping and auto-hide, in the style of the Session Log's filter popover. */
 export function ViewOptionsButton({
    view,
    onChange,

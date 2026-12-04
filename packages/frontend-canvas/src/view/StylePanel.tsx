@@ -1,10 +1,32 @@
 import { localPref } from "@harness/frontend-kit/lib";
-import { cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
-import { ChevronDown } from "lucide-react";
+import {
+   Button,
+   cn,
+   Popover,
+   PopoverContent,
+   PopoverTrigger,
+   ToggleGroup,
+   ToggleGroupItem,
+   Tooltip,
+} from "@harness/ui";
+import {
+   ArrowDown,
+   ArrowDownToLine,
+   ArrowLeft,
+   ArrowLeftToLine,
+   ArrowRight,
+   ArrowRightToLine,
+   ArrowUp,
+   ArrowUpToLine,
+   ChevronDown,
+   Focus,
+   Shapes,
+} from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
 import { type Board, type StylePatch, useDoc } from "../board/board";
 import { PANEL } from "../board/chrome";
 import { useUi } from "../board/uiState";
+import { labelAtOf } from "../doc/brace";
 import {
    COLOR_LABEL,
    type ColorName,
@@ -15,7 +37,8 @@ import {
    strokeColor,
    styleOf,
 } from "../doc/look";
-import { type CanvasElement, COLORS } from "../doc/schema";
+import { type CanvasElement, COLORS, type Facing, type LabelAt } from "../doc/schema";
+import { IconPicker } from "./IconPicker";
 import { MINIMAP } from "./minimapState";
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -64,13 +87,17 @@ function styleValue(e: CanvasElement, key: keyof StyleDefaults | "bend"): string
       case "fill":
          return e.type === "rect" || e.type === "ellipse" ? st.fill : undefined;
       case "strokeWidth":
-         return e.type === "rect" || e.type === "ellipse" || e.type === "arrow"
+         return e.type === "rect" ||
+            e.type === "ellipse" ||
+            e.type === "arrow" ||
+            e.type === "brace" ||
+            e.type === "icon"
             ? st.strokeWidth
             : undefined;
       case "size":
          return e.type === "text"
             ? sizeOfFont(e.fontSize)
-            : e.type === "rect" || e.type === "ellipse"
+            : e.type === "rect" || e.type === "ellipse" || e.type === "brace" || e.type === "icon"
               ? st.size
               : undefined;
       case "weight":
@@ -87,6 +114,59 @@ function styleValue(e: CanvasElement, key: keyof StyleDefaults | "bend"): string
 /** The value the selection shares, or undefined when it is mixed. */
 function common(els: CanvasElement[], key: keyof StyleDefaults | "bend"): string | undefined {
    const vals = new Set(els.map((e) => styleValue(e, key)).filter((v) => v !== undefined));
+   return vals.size === 1 ? [...vals][0] : undefined;
+}
+
+/** Icon buttons with a tooltip: one choice of a few (a brace's facing, a label's place). */
+function IconSeg<T extends string>({
+   label,
+   value,
+   options,
+   onPick,
+}: {
+   label: string;
+   value: string | undefined;
+   options: [T, string, typeof Focus][];
+   onPick: (v: T) => void;
+}) {
+   return (
+      <ToggleGroup
+         type="single"
+         aria-label={label}
+         value={value ?? ""}
+         onValueChange={(v) => {
+            if (v) onPick(v as T);
+         }}
+         className="flex w-full rounded-lg"
+      >
+         {options.map(([v, text, Icon]) => (
+            <Tooltip key={v} content={text}>
+               <ToggleGroupItem value={v} aria-label={text} className="flex-1 rounded-md px-1.5">
+                  <Icon className="size-4" />
+               </ToggleGroupItem>
+            </Tooltip>
+         ))}
+      </ToggleGroup>
+   );
+}
+
+const FACING_OPTIONS: [Facing, string, typeof Focus][] = [
+   ["left", "Facing left", ArrowLeft],
+   ["right", "Facing right", ArrowRight],
+   ["up", "Facing up", ArrowUp],
+   ["down", "Facing down", ArrowDown],
+];
+const LABEL_AT_OPTIONS: [LabelAt, string, typeof Focus][] = [
+   ["left", "Label left", ArrowLeftToLine],
+   ["right", "Label right", ArrowRightToLine],
+   ["top", "Label above", ArrowUpToLine],
+   ["bottom", "Label below", ArrowDownToLine],
+   ["center", "Label on it", Focus],
+];
+
+/** The value of a field the selected braces and icons share, or undefined when mixed. */
+function shared(els: CanvasElement[], pick: (e: CanvasElement) => string | undefined) {
+   const vals = new Set(els.map(pick).filter((v) => v !== undefined));
    return vals.size === 1 ? [...vals][0] : undefined;
 }
 
@@ -155,6 +235,31 @@ function avoidToolbar(el: HTMLDivElement | null, setLow: (low: boolean) => void)
    return () => ro.disconnect();
 }
 
+/** "Icon": opens the picker to change the name of the selected icons. */
+function IconButton({ board, els }: { board: Board; els: CanvasElement[] }) {
+   const [open, setOpen] = useState(false);
+   const name = shared(els, (e) => (e.type === "icon" ? e.name : undefined));
+   return (
+      <Popover open={open} onOpenChange={setOpen}>
+         <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="w-full justify-start gap-2">
+               <Shapes className="size-4" />
+               <span className="truncate">{name ? `Icon: ${name}` : "Icon"}</span>
+            </Button>
+         </PopoverTrigger>
+         <PopoverContent side="left" align="start" className="w-auto p-2">
+            <IconPicker
+               current={name}
+               onPick={(n) => {
+                  board.setFields(["icon"], { name: n });
+                  setOpen(false);
+               }}
+            />
+         </PopoverContent>
+      </Popover>
+   );
+}
+
 /** The panel shows only its title row (for all canvases, across windows). */
 const collapsedPref = localPref("harness.canvas.styleCollapsed", false);
 
@@ -185,14 +290,14 @@ export function StylePanel({ board }: { board: Board }) {
    const pick = (key: keyof StyleDefaults | "bend") =>
       none ? (key === "bend" ? undefined : defaults[key]) : common(els, key);
    const apply = (p: StylePatch) => board.applyStyle(p);
-   if (!none && !has("rect", "ellipse", "text", "arrow")) return null;
+   if (!none && !has("rect", "ellipse", "text", "arrow", "brace", "icon")) return null;
 
    return (
       <div
          ref={clearRef}
          className={cn(
             PANEL,
-            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] flex flex-col gap-3",
+            "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] z-[12] flex flex-col gap-3",
             // Below the toolbar's row when beside it would touch; scrolls when the board is short.
             low ? "top-[3.75rem] max-h-[calc(100%-7.5rem)]" : "top-3 max-h-[calc(100%-4.5rem)]",
             collapsed ? "w-auto p-1" : "w-52 p-3 pt-1",
@@ -264,7 +369,7 @@ export function StylePanel({ board }: { board: Board }) {
                      />
                   </Row>
                )}
-               {has("rect", "ellipse", "arrow") && (
+               {has("rect", "ellipse", "arrow", "brace", "icon") && (
                   <Row label="Stroke">
                      <Seg
                         label="Stroke"
@@ -274,7 +379,7 @@ export function StylePanel({ board }: { board: Board }) {
                      />
                   </Row>
                )}
-               {has("rect", "ellipse", "text") && (
+               {has("rect", "ellipse", "text", "brace", "icon") && (
                   <Row label="Font size">
                      <Seg
                         label="Font size"
@@ -284,6 +389,29 @@ export function StylePanel({ board }: { board: Board }) {
                      />
                   </Row>
                )}
+               {!none && has("brace") && (
+                  <Row label="Facing">
+                     <IconSeg
+                        label="Facing"
+                        value={shared(els, (e) => (e.type === "brace" ? e.facing : undefined))}
+                        options={FACING_OPTIONS}
+                        onPick={(facing) => board.setFields(["brace"], { facing })}
+                     />
+                  </Row>
+               )}
+               {!none && has("brace", "icon") && (
+                  <Row label="Label">
+                     <IconSeg
+                        label="Label"
+                        value={shared(els, (e) =>
+                           e.type === "brace" || e.type === "icon" ? labelAtOf(e) : undefined,
+                        )}
+                        options={LABEL_AT_OPTIONS}
+                        onPick={(labelAt) => board.setFields(["brace", "icon"], { labelAt })}
+                     />
+                  </Row>
+               )}
+               {!none && has("icon") && <IconButton board={board} els={els} />}
                {has("text") && (
                   <>
                      <Row label="Weight">

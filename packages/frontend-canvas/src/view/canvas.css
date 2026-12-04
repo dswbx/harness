@@ -159,6 +159,43 @@
    border-color: var(--background);
 }
 
+/* Dependency Lines between task cards (`DepEdge`, colored there): the wide invisible stroke takes clicks. */
+.harness-canvas .cv-dep .cv-dep-hit {
+   stroke: transparent;
+   pointer-events: stroke;
+   cursor: pointer;
+}
+
+/* The connect handle on a task card's right edge (`TaskNode`), shown on hover. */
+.harness-canvas .cv-dep-handle {
+   position: absolute;
+   top: 50%;
+   right: -6px;
+   width: 12px;
+   height: 12px;
+   transform: translateY(-50%);
+   border-radius: 999px;
+   background: var(--background);
+   border: 2px solid var(--cv-sel);
+   pointer-events: all;
+   cursor: crosshair;
+   z-index: 2;
+   transition: opacity 120ms;
+}
+
+/* A task card a dependency drag points at: blue, or red when the dependency would make a loop. */
+.harness-canvas .cv-dep-target {
+   outline: 2px solid var(--cv-sel);
+   outline-offset: 2px;
+   border-radius: 10px;
+}
+
+.harness-canvas .cv-dep-loop {
+   outline: 2px solid var(--cv-red);
+   outline-offset: 2px;
+   border-radius: 10px;
+}
+
 /* Arrow labels and handles sit above all elements (edges get their z-index from the document order). */
 .harness-canvas .react-flow__edgelabel-renderer {
    z-index: 100000;
@@ -178,4 +215,82 @@
 
 .harness-canvas .cv-minimap .react-flow__minimap-svg:active {
    cursor: grabbing;
+}
+
+/* Frames (GLOSSARY "Frame"). An open frame lets presses through to the pane (a marquee starts inside
+   it) except on its name and edge; once selected, the whole box takes them (to drag it). */
+.harness-canvas .react-flow__node-frame {
+   pointer-events: none !important;
+}
+
+.harness-canvas .cv-frame-box {
+   border-style: solid;
+   border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+   border-radius: 8px;
+   background: color-mix(in oklab, var(--foreground) 3%, transparent);
+}
+
+.harness-canvas .react-flow__node-frame .cv-frame-label,
+.harness-canvas .react-flow__node-frame .cv-frame-edge,
+.harness-canvas .react-flow__node-frame .cv-frame-card,
+.harness-canvas .react-flow__node-frame .react-flow__resize-control,
+.harness-canvas .react-flow__node-frame.selected .cv-frame-box {
+   pointer-events: auto;
+}
+
+.harness-canvas .react-flow__node-frame .cv-frame-edge,
+.harness-canvas .react-flow__node-frame .cv-frame-label {
+   cursor: default;
+}
+
+.harness-canvas .react-flow__node-frame:hover .cv-frame-box {
+   border-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+}
+
+/* The open frame's own box draws the selection: no outline around the node. */
+.harness-canvas .react-flow__node-frame.selected:not(.is-editing) {
+   outline: none;
+}
+
+.harness-canvas .react-flow__node-frame.selected .cv-frame-box {
+   border-color: var(--cv-sel);
+}
+
+.harness-canvas .react-flow__node-frame.selected:has(.cv-frame-card) {
+   outline: 1.5px solid var(--cv-sel);
+   outline-offset: 0;
+   border-radius: 12px;
+}
+
+/* The frame overlay: the frame itself over the board, no window around it. */
+.harness-canvas.cv-frame-overlay .cv-frame-overlay-box {
+   border: 1.5px solid color-mix(in oklab, var(--foreground) 30%, transparent);
+   border-radius: 8px;
+   background: var(--background);
+   box-shadow: 0 12px 40px -12px rgb(0 0 0 / 0.35);
+}
+
+.harness-canvas.cv-frame-overlay:focus-within .cv-frame-overlay-box,
+.harness-canvas.cv-frame-overlay:hover .cv-frame-overlay-box {
+   border-color: color-mix(in oklab, var(--foreground) 45%, transparent);
+}
+
+.harness-canvas.cv-frame-overlay .cv-frame-overlay-handle {
+   z-index: 10;
+}
+
+/* Corners show a small square while the pointer is over the frame, as on the board's resizer. */
+.harness-canvas.cv-frame-overlay .cv-frame-overlay-handle.is-corner::after {
+   content: "";
+   position: absolute;
+   inset: 0.5px;
+   border-radius: 2px;
+   background: var(--background);
+   border: 1.5px solid var(--cv-sel);
+   opacity: 0;
+   transition: opacity 120ms;
+}
+
+.harness-canvas.cv-frame-overlay:hover .cv-frame-overlay-handle.is-corner::after {
+   opacity: 1;
 }

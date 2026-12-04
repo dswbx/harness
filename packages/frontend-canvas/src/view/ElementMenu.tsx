@@ -14,9 +14,11 @@ export function ElementMenu({ board }: { board: Board }) {
    return (
       <ContextMenuContent
          className="min-w-48"
-         // "Side chat here" opened a composer that took the focus: the menu must not take it back.
+         // "Side chat here" opened a composer, "Edit text" a text field, "Edit link…" a popover: each
+         // took the focus, and the menu must not take it back.
          onCloseAutoFocus={(e) => {
-            if (board.ui.get().side) e.preventDefault();
+            const s = board.ui.get();
+            if (s.side || s.editing || s.linkUrlOpen) e.preventDefault();
          }}
       >
          {groups.map((g, i) => (
@@ -33,7 +35,7 @@ export function ElementMenu({ board }: { board: Board }) {
                         }
                      >
                         <e.icon />
-                        {e.label}
+                        {e.labelOf?.(board) ?? e.label}
                         {e.shortcut && (
                            <span className="ml-auto pl-4 text-xs text-muted-foreground">
                               {e.shortcut}
@@ -50,6 +52,11 @@ export function ElementMenu({ board }: { board: Board }) {
 /** The board's `contextmenu` handler: right-click on an element selects it (unless it is in the selection). */
 export function onBoardContextMenu(board: Board, e: ReactMouseEvent) {
    const t = e.target as Element;
+   // After a marquee, React Flow covers the selection with its own rect: the menu is for the selection.
+   if (t.closest?.(".react-flow__nodesselection")) {
+      if (board.ui.get().selection.length === 0 || board.ui.get().editing) e.preventDefault();
+      return;
+   }
    const hit = t.closest?.(".react-flow__node, .react-flow__edge, [data-element]");
    const raw = hit?.getAttribute("data-id") ?? hit?.getAttribute("data-element");
    const id = raw ? ownerOf(raw) : null;

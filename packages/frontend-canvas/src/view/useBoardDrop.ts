@@ -1,6 +1,6 @@
 import { registerDropZone } from "@harness/frontend-kit/prompt";
 import { useReactFlow } from "@xyflow/react";
-import { type DragEvent as ReactDragEvent, type RefObject, useEffect } from "react";
+import { type DragEvent as ReactDragEvent, type RefObject, useEffect, useRef } from "react";
 import type { Board } from "../board/board";
 import { viewCenter } from "../board/camera";
 import type { FlowEdge, FlowNode } from "../board/flow";
@@ -16,17 +16,27 @@ const hasText = (e: ReactDragEvent) =>
  * Files dropped on the board `wrap` become elements, and dropped web links link elements. Gives the
  * HTML5 drag handlers for the wrap.
  */
-export function useBoardDrop(board: Board, wrap: RefObject<HTMLDivElement | null>) {
+export function useBoardDrop(
+   board: Board,
+   wrap: RefObject<HTMLDivElement | null>,
+   /** Sets whether files are dragged over `wrap`; by default the board's `fileOver`. */
+   setOver?: (on: boolean) => void,
+) {
    const rf = useReactFlow<FlowNode, FlowEdge>();
+   const over = (on: boolean) => {
+      if (setOver) setOver(on);
+      else if (board.ui.get().fileOver !== on) board.ui.set({ fileOver: on });
+   };
+   // The drop zone keeps the latest `over` (it is registered once).
+   const overRef = useRef(over);
+   overRef.current = over;
    // Tauri delivers dropped files to the window as paths (a drop zone, so a drop over the board is
    // not taken by the Master Chat's prompt box); a browser sends an HTML5 drop with bytes.
    useEffect(
       () =>
          registerDropZone({
             el: () => wrap.current,
-            over: (on) => {
-               if (board.ui.get().fileOver !== on) board.ui.set({ fileOver: on });
-            },
+            over: (on) => overRef.current(on),
             drop: (paths, point) =>
                void board.addFiles(
                   paths.map((path) => ({ type: "path", path })),
@@ -43,7 +53,7 @@ export function useBoardDrop(board: Board, wrap: RefObject<HTMLDivElement | null
       if (hasFiles(e)) {
          e.preventDefault();
          e.dataTransfer.dropEffect = "copy";
-         if (!board.ui.get().fileOver) board.ui.set({ fileOver: true });
+         over(true);
       } else if (boardTakesText(e)) {
          // The data is readable only on drop: whether it is a link is checked then.
          e.preventDefault();
@@ -51,14 +61,20 @@ export function useBoardDrop(board: Board, wrap: RefObject<HTMLDivElement | null
       }
    };
    const onDragLeave = (e: ReactDragEvent) => {
-      if (!wrap.current?.contains(e.relatedTarget as Node | null))
-         board.ui.set({ fileOver: false });
+      // Into the frame overlay (drawn inside the board) counts as leaving the board.
+      const into = e.relatedTarget as Element | null;
+      const el = wrap.current;
+      const stays =
+         !!into &&
+         !!el?.contains(into) &&
+         (into.closest?.(".cv-frame-overlay") ?? null) === el.closest(".cv-frame-overlay");
+      if (!stays) over(false);
    };
    const onDrop = (e: ReactDragEvent) => {
       const at = () => rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
       if (hasFiles(e)) {
          e.preventDefault();
-         board.ui.set({ fileOver: false });
+         over(false);
          const files = [...e.dataTransfer.files];
          if (files.length) void board.addFileList(files, at());
          return;

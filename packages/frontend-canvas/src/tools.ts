@@ -1,5 +1,5 @@
 import { type Static, s } from "jsonv-ts";
-import { COLORS, FRAMES } from "./doc/schema";
+import { COLORS, FACINGS, FRAMES, LABEL_AT } from "./doc/schema";
 
 // Frontend Tools of the canvas Frontend, serialized into manifest.json by `bun run gen-manifests`. All
 // reply: the `Request` component answers them through the Session's `CanvasStore` (`agent/`).
@@ -47,6 +47,18 @@ const fields = {
    style: style.optional(),
    frame: s.string({ enum: FRAMES }).optional(),
    fit: s.string({ enum: ["none", "height"] }).optional(),
+   /** A brace: where its tip points. */
+   facing: s.string({ enum: FACINGS }).optional(),
+   /** A brace's or icon's label: its place next to the box. */
+   labelAt: s.string({ enum: LABEL_AT }).optional(),
+   /** An icon: its Lucide name (kebab-case). A frame: its title. */
+   name: s.string({ minLength: 1 }).optional(),
+   /** A frame: shown as a small card, its members hidden. */
+   collapsed: s.boolean().optional(),
+   /** The frame an element is in (id or ref); "" or null: in none. */
+   frameId: s.anyOf([s.string(), s.literal(null)]).optional(),
+   /** A link chip's icon: favicon (the page's icon), none, or a Lucide name. */
+   icon: s.string({ minLength: 1 }).optional(),
    /** A note's Markdown or an html element's HTML: written to its file. */
    markdown: s.string().optional(),
    html: s.string().optional(),
@@ -56,9 +68,33 @@ const fields = {
 export const EDIT_OPS = {
    create: s.strictObject({
       op: s.literal("create"),
-      type: s.string({ enum: ["rect", "ellipse", "text", "arrow", "note", "html"] }),
+      type: s.string({
+         enum: [
+            "rect",
+            "ellipse",
+            "text",
+            "arrow",
+            "note",
+            "html",
+            "brace",
+            "icon",
+            "link",
+            "image",
+            "file",
+            "frame",
+            "task",
+         ],
+      }),
       ref: id().optional(),
       ...fields,
+      /** A link: its web page (http or https). */
+      url: s.string({ minLength: 1 }).optional(),
+      /** A link: a card (default) or a one-line chip. */
+      display: s.string({ enum: ["card", "link"] }).optional(),
+      /** An image or file: the file to copy into the board (absolute, or relative to the Workspace). */
+      source: s.string({ minLength: 1 }).optional(),
+      /** A task card: the id of an existing Task (`t12`). */
+      taskId: s.string({ pattern: "^t[0-9]+$" }).optional(),
       from: end.optional(),
       to: end.optional(),
       index: s.integer({ minimum: 0 }).optional(),
@@ -77,6 +113,8 @@ export const EDIT_OPS = {
       ids: ids(),
       to: s.anyOf([s.string({ enum: ["front", "back"] }), s.integer({ minimum: 0 })]),
    }),
+   group: s.strictObject({ op: s.literal("group"), ids: ids(), ref: id().optional() }),
+   ungroup: s.strictObject({ op: s.literal("ungroup"), group: id() }),
 };
 
 export const getSchema = s.strictObject({
@@ -110,6 +148,8 @@ export const frontendTools: {
          "Read the board as JSON. No arguments: all elements (cut when the board is large; the result says so). " +
          "`ids`: these elements. `area` {x, y, w, h}: elements inside or touching it. `query`: elements whose text, label or title contains it (any case). Given filters all apply. " +
          "Each element has all its fields, `measured` (its size on screen, when known) and `arrows` (arrows bound to it: id, from, to). Pins are side chats: `threadId` is their Thread. " +
+         "A frame has `name`, `members` (how many elements are in it) and, when collapsed, `collapsed: true` and `card` (the size it shows; its members are hidden); an element in a frame has `frameId`. " +
+         "A task card has `taskId` and the Task's `title`, `status` and `waitsOn` (open Tasks it waits on); `deps` [{from, to, kind}] lists the dependency lines between the returned cards (card ids; `to` waits on `from`; kind blocks or follow_up). " +
          "Images and files the user dropped on the board have `absPath`: the copied file, read it there. " +
          "A note's Markdown and an html element's HTML are files: `path` (in panels_dir) and `absPath`; read and change them with your file tools. `content: true` also gives each note's and html element's text as `content` (cut when long). An html element whose scripts failed has `errors`. A terminal is one of the user's shells (`terminalId`); its output is not given.",
       schema: getSchema,
@@ -119,18 +159,25 @@ export const frontendTools: {
       name: CANVAS_EDIT,
       description:
          "Change the board: a list of ops, applied in order as one change (all or none). The user can undo it. " +
-         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html", "ref"?: a name for later ops in this call, ...fields}. ' +
+         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html"|"brace"|"icon"|"link"|"image"|"file"|"frame"|"task", "ref"?: a name for later ops in this call, ...fields}. ' +
          "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, bend (px off the straight line), heads (default end). " +
          "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path in `files`). " +
          "html: x, y, w (default 400), h (default 300), html (a new .html file, as for a note), fit (none: fixed size, default, the page is the element's size, so height: 100vh fills it; height: h follows the content). It runs in a sandboxed frame like render_ui Html: inline scripts and styles only, no network; window.harness reads and patches the Session State and sends messages. " +
          "Note and html: frame card (default) or none (no background: the board shows through; for a label, badge or diagram that should look drawn on the board). " +
+         "brace: x, y, w (default 28), h (default 140), facing (left|right|up|down: where the tip points; default from the box: taller than wide right, else down), label, labelAt (left|right|top|bottom|center; default: the tip's side). " +
+         "icon: x, y, name (a Lucide icon name in kebab-case, e.g. database; an unknown name fails), w (default 48; h is the same: icons are square), label, labelAt (default bottom). Icons and braces take style color and strokeWidth; the label is auto width, outside the box. " +
+         "link: x, y, url (http or https only), display (card, default, or link: a chip), w, h; the board reads the page's title, description and image like a pasted link. A chip also takes label (its text; empty or none: the short URL) and icon (favicon, none, or a Lucide name; none set: the page's icon); a card keeps them for when it shows as a chip. Links take label and icon in update too. " +
+         "image, file: x, y, source (a path: absolute or relative to the Workspace; its real path must be inside the Workspace or the Session Directory, else the op fails), w, h. The file is copied into the board (the original is never used or changed). image: PNG, JPEG, GIF or WebP, shown at its size (at most 480 wide, ratio kept; give w or h to resize, the other follows); a file of another type fails, make it a `file`. file: a card with name and size. Pins and terminals are the user's: you cannot create them. " +
+         'frame: x, y, w (default 480), h (default 320), name (default Frame), collapsed (a small card; its members are hidden); elements wholly inside a new or resized frame join it. Any element but a frame or pin takes frameId (a frame\'s id or ref; "" or null: in none); without it, a new or moved element joins the open frame its center lands in. ' +
+         "task: x, y, taskId (an existing Task, e.g. t12; make it first with task_add), w (default 240, 160 to 400), h (default 64, 48 to 64; clamped): a card that shows the live Task. One card per Task: when it has one, no second is made and the answer gives that card in `existing`. Task cards take only x, y, w, h in update. Lines between task cards are drawn from the Tasks' deps: change them with task_update, never with arrows. " +
          "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
          COLORS.map((c) => `--cv-${c}`).join(", ") +
          "), so it fits light and dark mode. " +
-         "update: set markdown (a note) or html (an html element) to replace the file's text; or change it with your file tools. Notes, html elements, terminals and images take x, y, w, h in update (keep an image's naturalW:naturalH ratio unless asked). " +
+         "update: set markdown (a note) or html (an html element) to replace the file's text; or change it with your file tools. Notes, html elements, terminals and images take x, y, w, h in update (keep an image's naturalW:naturalH ratio unless asked). A frame takes name, collapsed, x, y, w, h in update: its members stay put, and membership follows the new box (move carries them). " +
          'An arrow end is {"element": id or ref} (follows that element) or {"x", "y"}. ' +
-         'update: {"op": "update", "id", "set": {fields}} (style merges; to move an arrow use move). move: {"op": "move", "ids", "dx", "dy"} (by an offset). ' +
-         'connect: {"op": "connect", "id": arrow, "from"?, "to"?}. delete: {"op": "delete", "ids"}. reorder: {"op": "reorder", "ids", "to": "front"|"back"|index}. ' +
+         'update: {"op": "update", "id", "set": {fields}} (style merges; to move an arrow use move). move: {"op": "move", "ids", "dx", "dy"} (by an offset; a frame carries its members). ' +
+         'connect: {"op": "connect", "id": arrow, "from"?, "to"?}. delete: {"op": "delete", "ids"} (deleting a frame keeps its members). reorder: {"op": "reorder", "ids", "to": "front"|"back"|index}. ' +
+         'group: {"op": "group", "ids" (2 or more), "ref"?}: makes them one Group (the user selects, moves, resizes and copies it as one; nests inside other Groups); the answer gives its id in `groups`. ungroup: {"op": "ungroup", "group": id or ref} dissolves it (nested Groups stay). Elements have `groups` (ids, innermost first). ' +
          'style: {"color": ' +
          COLORS.join("|") +
          ', "fill": none|semi|solid, "strokeWidth": s|m|l|xl, "size": s|m|l|xl (label size)}. Ids and refs go wherever an id goes. ' +
@@ -142,7 +189,7 @@ export const frontendTools: {
    {
       name: CANVAS_VIEW,
       description:
-         "See part of the board as a PNG image, as the user sees it. Only when the look matters (layout, overlaps, colors): canvas_get is cheaper. " +
+         "See part of the board as a PNG image, as the user sees it (task cards and their dependency lines too). Only when the look matters (layout, overlaps, colors): canvas_get is cheaper. " +
          "`area` {x, y, w, h} in canvas px, or `ids` (those elements with a margin); none: the whole board.",
       schema: viewSchema,
       replies: true,

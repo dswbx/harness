@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
+import v1Tasks from "./fixtures/v1-tasks.json?raw";
 import {
    arrowBounds,
    arrowGeo,
    arrowGeometry,
    bendFromPoint,
+   constrainSquare,
    hitTest,
    liveBox,
+   lockAxis,
    resolveEnd,
+   snapAngle,
 } from "./geometry";
-import type { ArrowElement, CanvasDoc, CanvasElement } from "./schema";
+import { parse } from "./parse";
+import { type ArrowElement, type CanvasDoc, type CanvasElement, TASK_CARD_LIMITS } from "./schema";
 
 const shape = (
    id: string,
@@ -119,10 +124,22 @@ describe("arrow geometry", () => {
       close(g.a, 50, 50);
    });
 
-   it("uses measured sizes over the document's", () => {
+   it("a text uses its measured size over the document's; other elements are w×h", () => {
       const sizes = new Map([["r", { w: 200, h: 100 }]]);
-      expect(liveBox(doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 200, h: 100 });
-      const g = arrowGeo(doc, arrow({ element: "r" }, { element: "e" }), 2, sizes);
+      // A rect is drawn at exactly w×h: a size it once had (undone resize) is not used.
+      expect(liveBox(doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 100, h: 100 });
+      const e = doc.elements[0]!;
+      const t = {
+         ...(e as object),
+         type: "text",
+         text: "",
+         fontSize: 16,
+         weight: "normal",
+         align: "start",
+      } as CanvasElement;
+      const tdoc: CanvasDoc = { ...doc, elements: [t, ...doc.elements.slice(1)] };
+      expect(liveBox(t, sizes)).toEqual({ x: 0, y: 0, w: 200, h: 100 });
+      const g = arrowGeo(tdoc, arrow({ element: "r" }, { element: "e" }), 2, sizes);
       close(g.a, 206, 50);
    });
 
@@ -166,5 +183,67 @@ describe("hitTest", () => {
          ],
       };
       expect(hitTest(withArrow, { x: 20, y: 50 })).toBe("r");
+   });
+});
+
+describe("shift constraints", () => {
+   it("constrainSquare keeps the quadrant and the longer side", () => {
+      expect(constrainSquare({ x: 10, y: 10 }, { x: 50, y: 30 })).toEqual({ x: 50, y: 50 });
+      expect(constrainSquare({ x: 10, y: 10 }, { x: -20, y: 15 })).toEqual({ x: -20, y: 40 });
+      expect(constrainSquare({ x: 0, y: 0 }, { x: 5, y: -40 })).toEqual({ x: 40, y: -40 });
+   });
+
+   it("snapAngle snaps to 15 degree steps and keeps the length", () => {
+      const h = snapAngle({ x: 0, y: 0 }, { x: 100, y: 3 });
+      expect(h.x).toBeCloseTo(Math.hypot(100, 3));
+      expect(h.y).toBeCloseTo(0);
+      const v = snapAngle({ x: 0, y: 0 }, { x: 3, y: 100 });
+      expect(v.x).toBeCloseTo(0);
+      expect(v.y).toBeCloseTo(Math.hypot(100, 3));
+      const p = snapAngle({ x: 10, y: 10 }, { x: 110, y: 105 }, 45);
+      expect(p.x - 10).toBeCloseTo(p.y - 10);
+      expect(Math.hypot(p.x - 10, p.y - 10)).toBeCloseTo(Math.hypot(100, 95));
+      expect(snapAngle({ x: 1, y: 1 }, { x: 1, y: 1 })).toEqual({ x: 1, y: 1 });
+   });
+
+   it("lockAxis pins to the dominant axis", () => {
+      expect(lockAxis({ x: 0, y: 0 }, { x: 30, y: 10 })).toEqual({ x: 30, y: 0 });
+      expect(lockAxis({ x: 0, y: 0 }, { x: -5, y: 40 })).toEqual({ x: 0, y: 40 });
+   });
+});
+
+describe("task cards saved outside the limits (v1-tasks fixture: 280×132)", () => {
+   const r = parse(v1Tasks);
+   if (!r.ok) throw new Error(r.error);
+   const doc = r.doc;
+   const H = TASK_CARD_LIMITS.maxH;
+
+   it("their box is the drawn (clamped) box, the document keeps its size", () => {
+      const task1 = doc.elements.find((e) => e.id === "task1")!;
+      expect(task1).toMatchObject({ w: 280, h: 132 });
+      expect(liveBox(task1)).toEqual({ x: 200, y: 0, w: 280, h: H });
+      expect(resolveEnd(doc, { element: "task1" })).toEqual({
+         kind: "box",
+         box: { x: 200, y: 0, w: 280, h: H },
+         ellipse: false,
+      });
+   });
+
+   it("a dependency line ends at the drawn card edges", () => {
+      // task1 (200..480) and task2 (540..820), both drawn 64 high: a level line at y 32.
+      const geo = arrowGeometry(
+         resolveEnd(doc, { element: "task1" }),
+         resolveEnd(doc, { element: "task2" }),
+         { bend: 0, heads: "end" },
+         2,
+      );
+      expect(geo.a).toEqual({ x: 486, y: H / 2 });
+      expect(geo.b).toEqual({ x: 534, y: H / 2 });
+   });
+
+   it("hitTest finds a card only inside its drawn box", () => {
+      expect(hitTest(doc, { x: 300, y: 30 })).toBe("task1");
+      // Inside the saved 280×132 box, below the drawn card.
+      expect(hitTest(doc, { x: 300, y: 110 })).toBeNull();
    });
 });

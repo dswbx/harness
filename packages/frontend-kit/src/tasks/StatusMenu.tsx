@@ -8,7 +8,7 @@ import {
 } from "@harness/ui";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
-import { FIELD_CHIP } from "./chips";
+import { FIELD_CHIP, ICON_TRIGGER } from "./chips";
 
 /** In menu order. */
 export const STATUSES: TaskStatus[] = [
@@ -129,11 +129,7 @@ export function StatusMenu({
    return (
       <DropdownMenu>
          <DropdownMenuTrigger
-            className={
-               variant === "chip"
-                  ? FIELD_CHIP
-                  : "grid size-5 shrink-0 place-items-center rounded outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent"
-            }
+            className={variant === "chip" ? FIELD_CHIP : ICON_TRIGGER}
             aria-label={`Status: ${STATUS_LABEL[status]}`}
          >
             <StatusIcon status={status} />

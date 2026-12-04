@@ -25,6 +25,8 @@ export const COLOR_LABEL: Record<ColorName, string> = {
 };
 
 export const STROKE: Record<Size, number> = { s: 2, m: 3.5, l: 5, xl: 10 };
+/** Stroke width of an icon, in the icon's own 24-unit grid (Lucide's default is 2). */
+export const ICON_STROKE: Record<Size, number> = { s: 2, m: 3, l: 4, xl: 6 };
 export const FONT: Record<Size, number> = { s: 16, m: 22, l: 30, xl: 44 };
 /** Line height of text and labels, relative to the font size. */
 export const LEADING = 1.35;

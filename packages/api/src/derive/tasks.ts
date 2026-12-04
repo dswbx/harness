@@ -167,3 +167,13 @@ export function wouldLoop(tasks: readonly DepTask[], from: string, to: string): 
 export function propKeys(tasks: readonly Pick<TaskSummary, "props">[]): string[] {
    return [...new Set(tasks.flatMap((t) => Object.keys(t.props)))].sort();
 }
+
+/** Whether a task is part of a Session: created in it (`origin_session_id`) or linked to it (`sessions`). */
+export function inSession(
+   task: Pick<TaskSummary, "origin_session_id" | "sessions">,
+   sessionId: string,
+): boolean {
+   return (
+      task.origin_session_id === sessionId || task.sessions.some((l) => l.session_id === sessionId)
+   );
+}

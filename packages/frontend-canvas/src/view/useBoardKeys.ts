@@ -17,15 +17,24 @@ export function useBoardKeys(
 ) {
    const rf = useReactFlow<FlowNode, FlowEdge>();
    useEffect(() => {
-      /** The board takes keys while the focus is in it (or nowhere), not in the sidebar or a dialog. */
+      /**
+       * The board takes keys while the focus is in it, in its frame overlay, or nowhere; not in the
+       * sidebar or a dialog.
+       */
       const focused = () => {
          const a = document.activeElement;
-         return !a || a === document.body || !!wrap.current?.contains(a);
+         return (
+            !a ||
+            a === document.body ||
+            !!wrap.current?.contains(a) ||
+            !!a.closest?.(".cv-frame-overlay")
+         );
       };
       let pasteFallback: ReturnType<typeof setTimeout> | undefined;
       const keydown = (e: KeyboardEvent) => {
          if (!focused()) return;
          const ui = board.ui.get();
+         if (e.key === "Shift" && !ui.shift) board.ui.set({ shift: true });
          if (e.code === "Space" && !ui.editing && !isTyping(e.target) && !e.metaKey && !e.ctrlKey) {
             if (!ui.space) board.ui.set({ space: true });
             return;
@@ -43,20 +52,33 @@ export function useBoardKeys(
                if (ui.editing) {
                   prevent();
                   e.stopPropagation();
-                  board.stopEditing();
+                  // Escape drops a link chip's text draft; Cmd+Enter keeps it.
+                  board.stopEditing(e.key !== "Escape");
                   wrap.current?.focus({ preventScroll: true });
                } else if (ui.side) board.closeSide();
+               // In the frame overlay a drawing tool goes first, so it does not carry over to the board.
+               else if (ui.openFrame && ui.tool !== "select") board.setTool("select");
+               else if (ui.openFrame) board.closeFrame();
                else if (ui.finder) board.ui.set({ finder: false });
                else if (ui.tool !== "select") board.setTool("select");
+               else if (ui.depLine) board.selectDepLine(null);
                else board.select([]);
                return;
             case "tool":
                return board.setTool(sc.tool);
+            case "iconPicker":
+               prevent();
+               return board.ui.set({ iconPicker: true });
+            case "taskPicker":
+               prevent();
+               return board.ui.set({ taskPicker: true });
             case "insert":
                prevent();
                return insert(sc.what);
             case "delete":
                prevent();
+               // A selected Dependency Line: its dependency goes (ADR 0041).
+               if (ui.depLine) return board.removeDepLine();
                return board.deleteSelection();
             case "undo":
                prevent();
@@ -83,6 +105,15 @@ export function useBoardKeys(
             case "duplicate":
                prevent();
                return board.duplicate();
+            case "group":
+               prevent();
+               return board.groupSelection();
+            case "ungroup":
+               prevent();
+               return board.ungroupSelection();
+            case "wrapFrame":
+               prevent();
+               return board.wrapSelection();
             case "selectAll":
                prevent();
                return board.selectAll();
@@ -94,6 +125,8 @@ export function useBoardKeys(
                const sel = ui.selection;
                if (sel.length !== 1) return;
                prevent();
+               // A task card opens its task panel (ADR 0041); other elements go to edit mode.
+               if (board.openTaskCard(sel[0]!)) return;
                return board.startEditing(sel[0]!);
             }
             case "zoomFit":
@@ -110,9 +143,11 @@ export function useBoardKeys(
       };
       const keyup = (e: KeyboardEvent) => {
          if (e.code === "Space" && board.ui.get().space) board.ui.set({ space: false });
+         if (e.key === "Shift" && board.ui.get().shift) board.ui.set({ shift: false });
       };
       const blur = () => {
-         if (board.ui.get().space) board.ui.set({ space: false });
+         const { space, shift } = board.ui.get();
+         if (space || shift) board.ui.set({ space: false, shift: false });
       };
       const ours = (e: Event) => focused() && !isTyping(e.target) && !board.ui.get().editing;
       // WebKit enables the menu's Copy and Paste only when the page asks for them.

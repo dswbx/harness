@@ -1,14 +1,20 @@
-import { cn, Tooltip } from "@harness/ui";
+import { cn, Popover, PopoverAnchor, PopoverContent, Tooltip } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { ExternalLink } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+   type MouseEvent as ReactMouseEvent,
+   useEffect,
+   useLayoutEffect,
+   useRef,
+   useState,
+} from "react";
 import { type Board, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
-import { showsAsChip } from "../doc/link";
+import { linkLabel, showsAsChip } from "../doc/link";
 import type { LinkElement } from "../doc/schema";
 import { LinkCard } from "./LinkCard";
-import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
+import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
 
 /** The preview image's copy in the Session as a data URL; null while it loads or when there is none. */
 function useStoredImage(board: Board, path: string | undefined): string | null {
@@ -31,51 +37,166 @@ function useStoredImage(board: Board, path: string | undefined): string | null {
    return url;
 }
 
+/** A ⌘-click (Ctrl-click) waits this long for a second click: ⌘ double-click starts a side chat. */
+const OPEN_DELAY = 250;
+
+/**
+ * A ⌘-click (Ctrl-click) handler that opens link `id` in the default browser, unless the click is
+ * the first of a ⌘ double-click.
+ */
+function useModClickOpen(board: Board, id: string) {
+   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+   useEffect(() => () => clearTimeout(timer.current), []);
+   return (e: ReactMouseEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.button !== 0) return;
+      clearTimeout(timer.current);
+      if (e.detail === 1) timer.current = setTimeout(() => board.openLink(id), OPEN_DELAY);
+   };
+}
+
+/**
+ * The chip's text while it is edited: all of it selected at first. Enter, a click outside and blur
+ * save; Escape drops the draft (the board's `stopEditing`). Empty text shows the short URL again.
+ * Quick fill below it puts in the page's title or the short URL.
+ */
+function ChipTextField({ board, el }: { board: Board; el: LinkElement }) {
+   const short = linkLabel(el.url);
+   const [text, setText] = useState(() => el.label ?? short);
+   const draft = useRef(text);
+   draft.current = text;
+   const input = useRef<HTMLInputElement>(null);
+   const id = el.id;
+   useEffect(
+      () =>
+         board.onLeaveEdit(id, (save) => {
+            if (save) board.setLinkLabel(id, draft.current);
+         }),
+      [board, id],
+   );
+   useLayoutEffect(() => {
+      const raf = requestAnimationFrame(() => {
+         input.current?.focus({ preventScroll: true });
+         input.current?.select();
+      });
+      return () => cancelAnimationFrame(raf);
+   }, []);
+   const fill = (value: string) => {
+      draft.current = value;
+      board.stopEditing();
+   };
+   const title = el.preview?.title;
+   const option = (label: string, value: string) => (
+      <button
+         type="button"
+         // The text field keeps the focus: its blur would save the draft first.
+         onMouseDown={(e) => e.preventDefault()}
+         onClick={() => fill(value)}
+         className="flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+      >
+         <span className="shrink-0 text-muted-foreground">{label}</span>
+         <span className="min-w-0 truncate">{value}</span>
+      </button>
+   );
+   return (
+      <Popover open>
+         <PopoverAnchor asChild>
+            <input
+               ref={input}
+               value={text}
+               aria-label="Link text"
+               spellCheck={false}
+               autoComplete="off"
+               onChange={(e) => setText(e.target.value)}
+               onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  board.stopEditing();
+               }}
+               onBlur={() => {
+                  // The window lost the focus (another app): stay in edit mode.
+                  if (document.hasFocus()) board.stopEditing();
+               }}
+               className="nodrag nopan nowheel min-w-0 flex-1 bg-transparent text-sm outline-none select-text"
+            />
+         </PopoverAnchor>
+         <PopoverContent
+            side="bottom"
+            align="start"
+            sideOffset={10}
+            data-element={id}
+            className="w-72 select-none"
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            onCloseAutoFocus={(e) => e.preventDefault()}
+         >
+            <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">
+               Quick fill
+            </div>
+            {title && option("Page title:", title)}
+            {option("URL:", short)}
+         </PopoverContent>
+      </Popover>
+   );
+}
+
 /**
  * A `link` element: a card with the page's preview, or a chip (`LinkCard`). A link with no preview
  * yet (made by another window, or the app closed while it was read) reads its page when shown.
- * Double-click or the corner button opens the page in the default browser.
+ * ⌘-click (Ctrl-click) opens the page in the default browser, and so does a card's corner button.
+ * A chip's text is edited in place (double-click, its toolbar or the menu). The toolbar over a
+ * selected link is `LinkToolbar` (view).
  */
 export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    const board = useBoard();
    const el = data.el as LinkElement;
    const single = useUi(board.ui, (s) => s.selection.length === 1);
    const hover = useUi(board.ui, (s) => s.hoverTarget === id);
+   const editing = useUi(board.ui, (s) => s.editing?.id === id);
+   const shift = useShift(board);
    const loading = useUi(board.ui, (s) => s.fetching.includes(id));
    const stored = useStoredImage(board, el.preview?.imagePath);
    const missing = !el.preview;
+   const onClick = useModClickOpen(board, id);
    useEffect(() => {
       if (missing) void board.fetchPreview(id);
    }, [board, id, missing]);
    const chip = showsAsChip(el);
    return (
-      <div className={cn("group relative h-full w-full", hover && "cv-drop-target")}>
+      // ⌘-click is a shortcut: the toolbar and the menu open the link too.
+      <div
+         className={cn("group relative h-full w-full", hover && "cv-drop-target")}
+         onClick={onClick}
+      >
          <HiddenHandle />
-         <Tooltip content={el.url} side="bottom" className="max-w-sm [overflow-wrap:anywhere]">
-            <div className="h-full w-full">
-               <LinkCard el={el} image={stored ?? el.preview?.image} loading={loading || missing} />
-            </div>
-         </Tooltip>
-         <Tooltip content="Open link">
-            <button
-               type="button"
-               aria-label="Open link"
-               onClick={(e) => {
-                  e.stopPropagation();
-                  board.openLink(id);
-               }}
-               onDoubleClick={(e) => e.stopPropagation()}
-               className={cn(
-                  "nodrag nopan absolute flex items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100",
-                  chip ? "top-1/2 right-1.5 size-6 -translate-y-1/2" : "top-2 right-2 size-7",
-                  selected && "opacity-100",
-               )}
-            >
-               <ExternalLink className="size-3.5" />
-            </button>
-         </Tooltip>
+         <div className="h-full w-full">
+            <LinkCard
+               el={el}
+               image={stored ?? el.preview?.image}
+               loading={loading || missing}
+               editor={chip && editing ? <ChipTextField board={board} el={el} /> : undefined}
+            />
+         </div>
+         {!chip && (
+            <Tooltip content="Open link" shortcut={["⌘", "click"]}>
+               <button
+                  type="button"
+                  aria-label="Open link"
+                  onClick={(e) => {
+                     e.stopPropagation();
+                     board.openLink(id);
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  className={cn(
+                     "nodrag nopan absolute top-2 right-2 flex size-7 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100",
+                     selected && "opacity-100",
+                  )}
+               >
+                  <ExternalLink className="size-3.5" />
+               </button>
+            </Tooltip>
+         )}
          <NodeResizer
-            isVisible={selected && single}
+            isVisible={selected && single && !editing}
+            keepAspectRatio={shift}
             minWidth={chip ? 120 : 200}
             minHeight={chip ? 32 : 80}
             {...resizeGesture(board)}

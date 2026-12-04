@@ -1,11 +1,21 @@
-import { createSessionApi, HarnessClient } from "@harness/api";
+import {
+   createSessionApi,
+   HarnessClient,
+   type Task,
+   type TaskDep,
+   type TaskSummary,
+} from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeFrame } from "../doc/frames";
 import { DEFAULT_STYLE } from "../doc/look";
-import { makeArrow, makeNote, makeShape } from "../doc/make";
+import { makeArrow, makeBrace, makeIcon, makeNote, makeShape, makeTaskCard } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
+import { ELEMENT_MENU } from "../view/menu";
 import { Board, measuredOps, newGestureKey } from "./board";
+import { depsNotOnBoard } from "./deps";
+import { boardTasks } from "./tasks";
 
 let store: CanvasStore;
 let board: Board;
@@ -33,7 +43,209 @@ const box = { x: 0, y: 0, w: 100, h: 80 };
 const add = (el: CanvasElement) => board.apply([{ op: "create", element: el }]);
 const els = () => store.getSnapshot().doc.elements;
 
+describe("Hide from board", () => {
+   const entry = ELEMENT_MENU.find((e) => e.id === "hide-from-board")!;
+   it("shown for a selection with a task card; removes task cards only, one undo step; badge returns", () => {
+      const t = (id: string, deps: TaskDep[] = []) => ({ id, deps }) as unknown as TaskSummary;
+      board.tasks = boardTasks([t("t1"), t("t2", [{ id: "t1", kind: "blocks" }])], async () => {});
+      const a = makeTaskCard("t1", 0, 0);
+      const b = makeTaskCard("t2", 400, 0);
+      const note = makeNote("n.md", { x: 0, y: 300 });
+      add(a);
+      add(b);
+      add(note);
+      board.select([note.id]);
+      expect(entry.when!(board)).toBe(false);
+      board.select([a.id, note.id]);
+      expect(entry.when!(board)).toBe(true);
+      expect(depsNotOnBoard(board.doc(), board.tasks.byId!, "t2")).toEqual([]);
+      entry.run(board);
+      expect(
+         els()
+            .map((e) => e.id)
+            .sort(),
+      ).toEqual([b.id, note.id].sort());
+      expect(depsNotOnBoard(board.doc(), board.tasks.byId!, "t2")).toEqual(["t1"]);
+      board.undo();
+      expect(els().map((e) => e.id)).toContain(a.id);
+      expect(depsNotOnBoard(board.doc(), board.tasks.byId!, "t2")).toEqual([]);
+   });
+});
+
+describe("Reset size", () => {
+   const entry = ELEMENT_MENU.find((e) => e.id === "reset-size")!;
+   it("is shown only for a selection with a resized task card; runs as one undo step", () => {
+      const card = makeTaskCard("t1", 40, 50);
+      const other = makeTaskCard("t2", 400, 50);
+      add(card);
+      add({ ...other, w: 400, h: 48 });
+      board.select([card.id]);
+      expect(entry.when!(board)).toBe(false);
+      board.select([card.id, other.id]);
+      expect(entry.when!(board)).toBe(true);
+      const before = els().length;
+      entry.run(board);
+      expect(els().find((e) => e.id === other.id)).toMatchObject({ x: 400, y: 50, w: 240, h: 64 });
+      expect(entry.when!(board)).toBe(false);
+      board.undo();
+      expect(els().find((e) => e.id === other.id)).toMatchObject({ w: 400, h: 48 });
+      expect(els()).toHaveLength(before);
+   });
+   it("is hidden for a resized non-task element", () => {
+      const r = makeShape("rect", { x: 0, y: 0, w: 50, h: 50 }, DEFAULT_STYLE);
+      add(r);
+      board.select([r.id]);
+      expect(entry.when!(board)).toBe(false);
+   });
+});
+
 describe("Board", () => {
+   it("+N not on board: the cards are added left of the card as one undo step, and selected", () => {
+      const card = makeTaskCard("t1", 400, 0);
+      add(card);
+      board.placeTaskCards(card.id, ["t2", "t3"]);
+      const added = els().filter((e) => e.id !== card.id);
+      expect(added.map((e) => (e.type === "task" ? e.taskId : null))).toEqual(["t2", "t3"]);
+      expect(added.every((e) => e.x + e.w < card.x)).toBe(true);
+      expect(board.ui.get().selection).toEqual(added.map((e) => e.id));
+      board.undo();
+      expect(els().map((e) => e.id)).toEqual([card.id]);
+   });
+
+   it("cards placed next to a card are revealed: the view pans to them when off screen", () => {
+      const revealed: string[][] = [];
+      board.revealer = (ids) => revealed.push([...ids]);
+      const card = makeTaskCard("t1", 400, 0);
+      add(card);
+      board.placeTaskCards(card.id, ["t2"]);
+      const added = els().find((e) => e.type === "task" && e.taskId === "t2");
+      expect(revealed).toEqual([[added?.id]]);
+      // The panel's Add to board of a task with a card shows that card.
+      board.openTask("t1");
+      board.placeTask("t2");
+      expect(revealed).toEqual([[added?.id], [added?.id]]);
+   });
+
+   it("Task tool, add existing: a card centered on the point, selected, one undo step; a task on the board selects its card", () => {
+      const revealed: string[][] = [];
+      board.revealer = (ids) => revealed.push([...ids]);
+      board.ui.set({ taskPicker: true, tool: "rect" });
+      const id = board.addTaskCard("t4", { x: 500, y: 300 });
+      const card = els().find((e) => e.id === id);
+      expect(card).toMatchObject({ type: "task", taskId: "t4", x: 380, y: 268, w: 240, h: 64 });
+      expect(board.ui.get()).toMatchObject({ selection: [id], taskPicker: false, tool: "select" });
+      expect(revealed).toEqual([]);
+      // Already on the board: no second card, its card is selected and shown.
+      board.select([]);
+      expect(board.addTaskCard("t4", { x: 0, y: 0 })).toBe(id);
+      expect(els()).toHaveLength(1);
+      expect(board.ui.get().selection).toEqual([id]);
+      expect(revealed).toEqual([[id]]);
+      // Another task at the same point goes a step down right.
+      const nextId = board.addTaskCard("t5", { x: 500, y: 300 });
+      const next = els().find((e) => e.id === nextId);
+      expect(next).toMatchObject({ x: 404, y: 292 });
+      board.undo();
+      board.undo();
+      expect(els()).toHaveLength(0);
+   });
+
+   it("Task tool, new task: makes the task (this Session is its origin), then its card", async () => {
+      vi.useRealTimers();
+      const off = store.api.taskStore.subscribe(() => {});
+      const id = await board.createTaskCard("Pack the stove", { x: 0, y: 0 });
+      const card = els().find((e) => e.id === id);
+      expect(card?.type === "task" && card.taskId).toMatch(/^t\d+$/);
+      const taskId = card?.type === "task" ? card.taskId : "";
+      const task = (await store.api.listTasks()).find((t) => t.id === taskId);
+      expect(task).toMatchObject({
+         title: "Pack the stove",
+         origin_session_id: store.api.sessionId,
+      });
+      // The card waited for the task list: it does not show as deleted.
+      expect(store.api.taskStore.peek()?.some((t) => t.id === taskId)).toBe(true);
+      expect(board.ui.get().selection).toEqual([id]);
+      off();
+   });
+
+   it("task panel: a task card opens it, a pin chat replaces it and it replaces a pin chat", () => {
+      const card = makeTaskCard("t1", 0, 0);
+      const rect = makeShape("rect", box, DEFAULT_STYLE);
+      add(card);
+      add(rect);
+      expect(board.openTaskCard(rect.id)).toBe(false);
+      expect(board.ui.get().side).toBeNull();
+      expect(board.openTaskCard(card.id)).toBe(true);
+      expect(board.ui.get().side).toEqual({ kind: "task", id: "t1" });
+      board.openPin("p1");
+      expect(board.ui.get().side).toEqual({ kind: "pin", id: "p1" });
+      board.openTask("t2");
+      expect(board.ui.get().side).toEqual({ kind: "task", id: "t2" });
+      board.closeSide();
+      expect(board.ui.get().side).toBeNull();
+   });
+
+   it("task panel Add to board: a card left of the open task's card (one undo step); a placed task is selected", () => {
+      const card = makeTaskCard("t1", 400, 0);
+      const other = makeTaskCard("t5", 800, 0);
+      add(card);
+      add(other);
+      board.openTask("t1");
+      board.placeTask("t2");
+      const added = els().find((e) => e.type === "task" && e.taskId === "t2");
+      expect(added && added.x + added.w < card.x).toBe(true);
+      expect(board.ui.get().selection).toEqual([added?.id]);
+      board.placeTask("t5");
+      expect(board.ui.get().selection).toEqual([other.id]);
+      expect(els()).toHaveLength(3);
+      board.undo();
+      expect(els().map((e) => e.id)).toEqual([card.id, other.id]);
+      // The open task has no card: nothing to place next to.
+      board.openTask("t9");
+      board.placeTask("t3");
+      expect(els()).toHaveLength(2);
+   });
+
+   it("a selected Dependency Line: kind change and Remove go to the task store, selection is either line or elements", async () => {
+      const calls: [string, unknown][] = [];
+      const deps = new Map<string, TaskDep[]>([["t2", [{ id: "t1", kind: "blocks" }]]]);
+      const s2 = new CanvasStore({
+         ...store.api,
+         readTask: async (id) => ({ id, deps: deps.get(id) ?? [] }) as Task,
+         updateTask: async (id, patch) => {
+            calls.push([id, patch.deps]);
+            deps.set(id, patch.deps ?? []);
+            return {} as Task;
+         },
+      } as typeof store.api);
+      await s2.load();
+      const b = new Board(s2);
+      b.tasks = boardTasks(
+         [
+            { id: "t1", deps: [] } as unknown as TaskSummary,
+            {
+               id: "t2",
+               deps: [{ id: "t1", kind: "blocks" }],
+            } as unknown as TaskSummary,
+         ],
+         async () => {},
+      );
+      b.ui.set({ selection: ["x"] });
+      b.selectDepLine("dep:t1>t2");
+      expect(b.ui.get()).toMatchObject({ depLine: "dep:t1>t2", selection: [] });
+      b.setDepLineKind("blocks"); // Already blocks: no change.
+      b.setDepLineKind("follow_up");
+      await vi.waitFor(() => expect(calls).toEqual([["t2", [{ id: "t1", kind: "follow_up" }]]]));
+      b.removeDepLine();
+      await vi.waitFor(() => expect(calls.at(-1)).toEqual(["t2", []]));
+      expect(b.ui.get().depLine).toBeNull();
+      b.selectDepLine("dep:t1>t2");
+      b.select(["x"]);
+      expect(b.ui.get().depLine).toBeNull();
+      b.dispose();
+      s2.dispose();
+   });
+
    it("a new text left empty is removed and leaves no undo step", () => {
       const text = makeShape("text", box, DEFAULT_STYLE);
       const key = newGestureKey("create");
@@ -185,7 +397,7 @@ describe("Board", () => {
 
 describe("measuredOps", () => {
    it("updates only what differs from the document", () => {
-      const r = { ...makeShape("rect", box, DEFAULT_STYLE), id: "r" };
+      const r = { ...makeShape("text", box, DEFAULT_STYLE), id: "r", w: 100, h: 80 };
       const a = {
          ...makeArrow({ x: 0, y: 200 }, { x: 100, y: 200 }, DEFAULT_STYLE),
          id: "a",
@@ -203,5 +415,202 @@ describe("measuredOps", () => {
       expect(measuredOps(moved, new Map())).toEqual([
          { op: "update", id: "a", patch: { x: 0, y: 200, w: 100, h: 60 } },
       ]);
+   });
+
+   it("a non-text element is w×h: a size it once had is not written, a stale `measured` is healed", () => {
+      const r = { ...makeShape("rect", box, DEFAULT_STYLE), id: "r" };
+      const doc: CanvasDoc = { version: 1, elements: [r] };
+      // e.g. resized to 200, then undone: React Flow reported 200 once, the document is back.
+      expect(measuredOps(doc, new Map([["r", { w: 200, h: 200 }]]))).toEqual([]);
+      const stale: CanvasDoc = { version: 1, elements: [{ ...r, measured: { w: 200, h: 200 } }] };
+      expect(measuredOps(stale, new Map())).toEqual([
+         { op: "update", id: "r", patch: { measured: { w: r.w, h: r.h } } },
+      ]);
+   });
+});
+
+describe("Board groups", () => {
+   const shape = (x: number) => makeShape("rect", { x, y: 0, w: 100, h: 80 }, DEFAULT_STYLE);
+   const groupsOf = (id: string) =>
+      (store.getSnapshot().doc.elements.find((e) => e.id === id) as { groups?: string[] }).groups;
+   let a: CanvasElement;
+   let b: CanvasElement;
+   let c: CanvasElement;
+   beforeEach(() => {
+      [a, b, c] = [shape(0), shape(200), shape(400)] as [
+         CanvasElement,
+         CanvasElement,
+         CanvasElement,
+      ];
+      for (const e of [a, b, c]) add(e);
+   });
+
+   it("⌘G groups the selection in one undo step; a click then selects the whole Group", () => {
+      board.select([a.id, b.id]);
+      expect(board.canGroup()).toBe(true);
+      board.groupSelection();
+      expect(groupsOf(a.id)).toHaveLength(1);
+      expect(groupsOf(a.id)).toEqual(groupsOf(b.id));
+      expect(groupsOf(c.id)).toBeUndefined();
+      board.select([c.id]);
+      board.select([a.id]);
+      expect(board.ui.get().selection).toEqual([a.id, b.id]);
+      board.undo();
+      expect(groupsOf(a.id)).toBeUndefined();
+      expect(groupsOf(b.id)).toBeUndefined();
+   });
+
+   it("double-click drills in one level, then reaches the element; elsewhere resets", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, b.id, c.id]);
+      board.groupSelection();
+      board.select([a.id]);
+      expect(board.ui.get().selection).toHaveLength(3);
+      // Outer drilled: the inner Group.
+      expect(board.drillIn(a.id)).toBe(true);
+      expect(board.ui.get().selection).toEqual([a.id, b.id]);
+      // Inner drilled: the element itself.
+      expect(board.drillIn(a.id)).toBe(true);
+      expect(board.ui.get().selection).toEqual([a.id]);
+      // Now it is alone: the next double-click edits as before.
+      expect(board.drillIn(a.id)).toBe(false);
+      // A click on a member keeps the drill, one outside resets it.
+      board.select([b.id]);
+      expect(board.ui.get().selection).toEqual([b.id]);
+      expect(board.ui.get().drill).not.toBeNull();
+      board.select([]);
+      expect(board.ui.get().drill).toBeNull();
+      board.select([b.id]);
+      expect(board.ui.get().selection).toHaveLength(3);
+   });
+
+   it("⌘⇧G dissolves the shared outermost Group only; delete removes the whole Group", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, b.id, c.id]);
+      board.groupSelection();
+      board.select([a.id]);
+      board.ungroupSelection();
+      expect(groupsOf(a.id)).toHaveLength(1);
+      expect(groupsOf(c.id)).toBeUndefined();
+      board.select([b.id]);
+      board.deleteSelection();
+      expect(els().map((e) => e.id)).toEqual([c.id]);
+   });
+
+   it("a shift-click on a member deselects its whole Group", () => {
+      board.select([a.id, b.id]);
+      board.groupSelection();
+      board.select([a.id, c.id]);
+      expect(board.ui.get().selection).toEqual([a.id, b.id, c.id]);
+      expect(board.expand([b.id])).toEqual([b.id, a.id]);
+   });
+
+   it("setFields changes only the selected elements of the given types", () => {
+      const brace = makeBrace({ x: 0, y: 0, w: 28, h: 140 }, DEFAULT_STYLE);
+      const icon = makeIcon("server", { x: 100, y: 0, size: 48 }, DEFAULT_STYLE);
+      const rect = makeShape("rect", box, DEFAULT_STYLE);
+      for (const el of [brace, icon, rect]) add(el);
+      board.select([brace.id, icon.id, rect.id]);
+      board.setFields(["brace"], { facing: "left" });
+      board.setFields(["brace", "icon"], { labelAt: "center" });
+      board.setFields(["icon"], { name: "database" });
+      const by = (id: string) => els().find((e) => e.id === id) as Record<string, unknown>;
+      expect(by(brace.id)).toMatchObject({ facing: "left", labelAt: "center" });
+      expect(by(icon.id)).toMatchObject({ name: "database", labelAt: "center" });
+      expect(by(rect.id)).not.toHaveProperty("labelAt");
+      // Style (color, stroke, label size) reaches braces and icons too.
+      board.applyStyle({ color: "red", strokeWidth: "l" });
+      expect(by(brace.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
+      expect(by(icon.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
+   });
+
+   it("picking an icon places it centered on the given point, selected, picker closed", () => {
+      board.ui.set({ iconPicker: true });
+      board.pickIcon("server", { x: 200, y: 100 });
+      const icon = els().find((e) => e.type === "icon");
+      expect(icon).toMatchObject({ name: "server", x: 176, y: 76, w: 48, h: 48 });
+      expect(board.ui.get()).toMatchObject({ tool: "select", iconPicker: false });
+      expect(board.ui.get().selection).toEqual([icon!.id]);
+   });
+
+   it("a brace and an icon can be edited (label)", () => {
+      const icon = makeIcon("server", { x: 0, y: 0, size: 48 }, DEFAULT_STYLE);
+      add(icon);
+      board.startEditing(icon.id);
+      expect(board.ui.get().editing?.id).toBe(icon.id);
+      board.setText(icon.id, "label", "API");
+      expect(els().find((e) => e.id === icon.id)).toMatchObject({ label: "API" });
+   });
+});
+
+describe("Board: frame overlay resize", () => {
+   it("stores the new size; the frame keeps its place, members move with the left and top edges; one undo step", () => {
+      const f = makeFrame({ x: 100, y: 100, w: 400, h: 300 }, { collapsed: true });
+      const m = {
+         ...makeShape("rect", { x: 150, y: 150, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(f);
+      add(m as CanvasElement);
+      board.resizeFrame(f.id, { left: 40, top: 0, w: 440, h: 360 });
+      const get = (id: string) => els().find((e) => e.id === id);
+      expect(get(f.id)).toMatchObject({ x: 100, y: 100, w: 440, h: 360, collapsed: true });
+      expect(get(m.id)).toMatchObject({ x: 190, y: 150, frameId: f.id });
+      board.undo();
+      expect(get(f.id)).toMatchObject({ w: 400, h: 300 });
+      expect(get(m.id)).toMatchObject({ x: 150, y: 150 });
+   });
+
+   it("in the overlay, a copy joins the open frame and lands in its box; wrap is off", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      const m = {
+         ...makeShape("rect", { x: 20, y: 20, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(m as CanvasElement);
+      const far = makeShape("rect", { x: 2000, y: 2000, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.openFrame(f.id);
+      board.apply([{ op: "create", element: far }]);
+      expect(els().find((e) => e.id === far.id)).toMatchObject({ frameId: f.id, x: 175, y: 125 });
+      board.select([m.id]);
+      expect(board.canWrap()).toBe(false);
+   });
+
+   it("members hidden by a collapse leave the selection", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 });
+      add(f);
+      const m = {
+         ...makeShape("rect", { x: 20, y: 20, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(m as CanvasElement);
+      board.select([m.id]);
+      board.apply([{ op: "update", id: f.id, patch: { collapsed: true } }]);
+      board.deleteSelection();
+      expect(els().some((e) => e.id === m.id)).toBe(true);
+   });
+
+   it("the overlay has no frame or area tool; opening it leaves them", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.setTool("frame");
+      board.openFrame(f.id);
+      expect(board.ui.get().tool).toBe("select");
+      board.setTool("area");
+      expect(board.ui.get().tool).toBe("select");
+      board.setTool("rect");
+      expect(board.ui.get().tool).toBe("rect");
+   });
+
+   it("a shape drawn in the overlay goes in the frame, where it was drawn", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.openFrame(f.id);
+      const r = makeShape("rect", { x: 100, y: 100, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: r }]);
+      expect(els().find((e) => e.id === r.id)).toMatchObject({ frameId: f.id, x: 100, y: 100 });
    });
 });

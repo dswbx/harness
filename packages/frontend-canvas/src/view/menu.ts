@@ -4,16 +4,29 @@ import {
    Code,
    Copy,
    ExternalLink,
+   EyeOff,
    FolderSearch,
+   Frame,
+   Group,
    Link2,
+   Maximize2,
    MessageCirclePlus,
+   Minimize2,
    PanelTop,
+   Pencil,
    RefreshCw,
    RotateCcw,
+   Scaling,
+   Scan,
    Square,
+   SquareDashed,
+   SquareX,
    Trash,
+   Type,
+   Ungroup,
 } from "lucide-react";
 import type { Board } from "../board/board";
+import { showsAsChip } from "../doc/link";
 
 /**
  * One entry of the element menu. Entries with the same `group` sit together, groups are split by a
@@ -23,6 +36,8 @@ export type MenuEntry = {
    id: string;
    group: string;
    label: string;
+   /** The label for the selection, when it depends on it (default: `label`). */
+   labelOf?: (board: Board) => string;
    icon: typeof Copy;
    shortcut?: string;
    destructive?: boolean;
@@ -34,6 +49,12 @@ export type MenuEntry = {
 /** Runs `fn` with the link selected alone. */
 const onLink = (fn: (b: Board, id: string) => void) => (b: Board) => {
    const el = b.selectedLink();
+   if (el) fn(b, el.id);
+};
+
+/** Runs `fn` with the frame selected alone. */
+const onFrame = (fn: (b: Board, id: string) => void) => (b: Board) => {
+   const el = b.selectedFrame();
    if (el) fn(b, el.id);
 };
 
@@ -124,6 +145,25 @@ export const ELEMENT_MENU: MenuEntry[] = [
       run: onLink((b, id) => b.openLink(id)),
    },
    {
+      id: "edit-link-text",
+      group: "link",
+      label: "Edit text",
+      icon: Type,
+      when: (b) => {
+         const el = b.selectedLink();
+         return !!el && showsAsChip(el);
+      },
+      run: onLink((b, id) => b.startEditing(id)),
+   },
+   {
+      id: "edit-link",
+      group: "link",
+      label: "Edit link…",
+      icon: Pencil,
+      when: (b) => !!b.selectedLink(),
+      run: (b) => b.ui.set({ linkUrlOpen: true }),
+   },
+   {
       id: "show-as-card",
       group: "link",
       label: "Show as card",
@@ -159,6 +199,105 @@ export const ELEMENT_MENU: MenuEntry[] = [
       },
    },
    {
+      id: "open-frame",
+      group: "frame",
+      label: "Open",
+      icon: SquareDashed,
+      shortcut: "double-click",
+      when: (b) => !!b.selectedFrame()?.collapsed,
+      run: onFrame((b, id) => b.openFrame(id)),
+   },
+   {
+      id: "rename-frame",
+      group: "frame",
+      label: "Rename",
+      icon: Pencil,
+      shortcut: "Enter",
+      when: (b) => !!b.selectedFrame(),
+      run: onFrame((b, id) => b.startEditing(id)),
+   },
+   {
+      id: "collapse-frame",
+      group: "frame",
+      label: "Collapse frame",
+      icon: Minimize2,
+      when: (b) => {
+         const f = b.selectedFrame();
+         return !!f && !f.collapsed;
+      },
+      run: onFrame((b, id) => b.setCollapsed(id, true)),
+   },
+   {
+      id: "expand-frame",
+      group: "frame",
+      label: "Expand frame",
+      icon: Maximize2,
+      when: (b) => !!b.selectedFrame()?.collapsed,
+      run: onFrame((b, id) => b.setCollapsed(id, false)),
+   },
+   {
+      id: "fit-frame",
+      group: "frame",
+      label: "Fit frame to content",
+      icon: Scan,
+      when: (b) => {
+         const f = b.selectedFrame();
+         return !!f && !f.collapsed;
+      },
+      run: onFrame((b, id) => b.fitFrame(id)),
+   },
+   {
+      id: "remove-frame",
+      group: "frame",
+      label: "Remove frame (keep content)",
+      icon: SquareX,
+      when: (b) => !!b.selectedFrame(),
+      run: onFrame((b, id) => b.removeFrame(id)),
+   },
+   {
+      id: "wrap-frame",
+      group: "order",
+      label: "Wrap in frame",
+      icon: Frame,
+      shortcut: "⌘⌥F",
+      when: (b) => b.canWrap(),
+      run: (b) => b.wrapSelection(),
+   },
+   {
+      id: "reset-size",
+      group: "order",
+      label: "Reset size",
+      icon: Scaling,
+      when: (b) => b.canResetSize(),
+      run: (b) => b.resetSize(),
+   },
+   {
+      id: "hide-from-board",
+      group: "order",
+      label: "Hide from board",
+      icon: EyeOff,
+      when: (b) => b.canHideTaskCards(),
+      run: (b) => b.hideTaskCards(),
+   },
+   {
+      id: "group",
+      group: "order",
+      label: "Group",
+      icon: Group,
+      shortcut: "⌘G",
+      when: (b) => b.canGroup(),
+      run: (b) => b.groupSelection(),
+   },
+   {
+      id: "ungroup",
+      group: "order",
+      label: "Ungroup",
+      icon: Ungroup,
+      shortcut: "⌘⇧G",
+      when: (b) => b.canUngroup(),
+      run: (b) => b.ungroupSelection(),
+   },
+   {
       id: "front",
       group: "order",
       label: "Bring to front",
@@ -186,6 +325,7 @@ export const ELEMENT_MENU: MenuEntry[] = [
       id: "delete",
       group: "edit",
       label: "Delete",
+      labelOf: (b) => (b.selectedFrame() ? "Delete frame and content" : "Delete"),
       icon: Trash,
       shortcut: "⌫",
       destructive: true,

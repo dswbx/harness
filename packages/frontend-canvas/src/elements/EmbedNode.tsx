@@ -1,11 +1,11 @@
-import { cn, Tooltip } from "@harness/ui";
+import { cn } from "@harness/ui";
 import { NodeResizer, useViewportStore } from "@xyflow/react";
 import { type ReactNode, type Ref, useRef, useSyncExternalStore } from "react";
 import { useBoard } from "../board/board";
 import { useUi } from "../board/uiState";
 import type { CanvasElement } from "../doc/schema";
 import type { NoteFile, NoteFiles } from "../notes";
-import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
+import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
 
 // The shell of elements that show a file's content (a note, an html element; later an app): a card or
 // no background, a cover that gives the pointer to the board outside interact mode, a resizer, and a
@@ -53,7 +53,6 @@ export function EmbedShell({
    bodyRef,
    bodyClassName,
    footer,
-   coverTip,
    minWidth,
    minHeight,
    children,
@@ -66,8 +65,6 @@ export function EmbedShell({
    bodyRef?: Ref<HTMLDivElement>;
    bodyClassName?: string;
    footer?: ReactNode;
-   /** A tooltip on the cover (outside interact mode), e.g. the file's name. */
-   coverTip?: ReactNode;
    minWidth: number;
    minHeight: number;
    children: ReactNode;
@@ -76,6 +73,7 @@ export function EmbedShell({
    const editing = useUi(board.ui, (s) => s.editing?.id === id);
    const single = useUi(board.ui, (s) => s.selection.length === 1);
    const hover = useUi(board.ui, (s) => s.hoverTarget === id);
+   const shift = useShift(board);
    // Only changes after the first render flash (not a file read on mount).
    const first = useRef(version);
    const changed = version > first.current ? version : 0;
@@ -105,14 +103,7 @@ export function EmbedShell({
          >
             {children}
             {/* Outside interact mode this layer takes the pointer: the board drags, selects and pans. */}
-            {!editing &&
-               (coverTip ? (
-                  <Tooltip content={coverTip}>
-                     <div className="absolute inset-0" />
-                  </Tooltip>
-               ) : (
-                  <div className="absolute inset-0" />
-               ))}
+            {!editing && <div className="absolute inset-0" />}
          </div>
          {footer}
          {changed > 0 && (
@@ -123,6 +114,7 @@ export function EmbedShell({
          )}
          <NodeResizer
             isVisible={selected && single && !editing}
+            keepAspectRatio={shift}
             minWidth={minWidth}
             minHeight={minHeight}
             {...resizeGesture(board)}

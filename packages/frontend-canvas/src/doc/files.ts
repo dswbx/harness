@@ -54,41 +54,49 @@ export function layoutAround(sizes: readonly Size[], at: Point): Point[] {
    return out;
 }
 
-/** The elements for files the core copied, placed around `at` (canvas px), made now by the user. */
-export function fileElements(files: readonly AddedFile[], at: Point): CanvasElement[] {
-   const sizes = files.map((f) =>
-      isImage(f) ? imageBox(f.natural_w ?? 0, f.natural_h ?? 0) : FILE_BOX,
-   );
-   const spots = layoutAround(sizes, at);
-   const createdAt = Date.now();
-   return files.map((f, i): CanvasElement => {
-      const { x, y } = spots[i]!;
-      const { w, h } = sizes[i]!;
-      const base = { x, y, w, h, style: {}, createdAt, createdBy: "user" };
-      return isImage(f)
-         ? {
-              ...base,
-              id: newId("image"),
-              type: "image",
-              path: f.path,
-              naturalW: f.natural_w ?? 0,
-              naturalH: f.natural_h ?? 0,
-              crop: null,
-           }
-         : {
-              ...base,
-              id: newId("file"),
-              type: "file",
-              path: f.path,
-              name: f.name,
-              size: f.size,
-              mime: f.mime,
-           };
-   });
+/** The element for one file the core copied, with its top-left corner and size, made by `createdBy`. */
+export function fileElement(
+   f: AddedFile,
+   box: { x: number; y: number; w: number; h: number },
+   createdBy: string,
+   createdAt = Date.now(),
+): CanvasElement {
+   const base = { ...box, style: {}, createdAt, createdBy };
+   return isImage(f)
+      ? {
+           ...base,
+           id: newId("image"),
+           type: "image",
+           path: f.path,
+           naturalW: f.natural_w ?? 0,
+           naturalH: f.natural_h ?? 0,
+           crop: null,
+        }
+      : {
+           ...base,
+           id: newId("file"),
+           type: "file",
+           path: f.path,
+           name: f.name,
+           size: f.size,
+           mime: f.mime,
+        };
 }
 
+/** The elements for files the core copied, placed around `at` (canvas px), made now by the user. */
+export function fileElements(files: readonly AddedFile[], at: Point): CanvasElement[] {
+   const sizes = files.map(defaultSize);
+   const spots = layoutAround(sizes, at);
+   const createdAt = Date.now();
+   return files.map((f, i) => fileElement(f, { ...spots[i]!, ...sizes[i]! }, "user", createdAt));
+}
+
+/** The size a dropped file gets: an image at its natural size (capped), any other file a card. */
+export const defaultSize = (f: AddedFile): Size =>
+   isImage(f) ? imageBox(f.natural_w ?? 0, f.natural_h ?? 0) : FILE_BOX;
+
 /** Whether the core kept the file as an image (its type, whatever its header said). */
-const isImage = (f: AddedFile) => IMAGE_TYPES.has(f.mime);
+export const isImage = (f: AddedFile) => IMAGE_TYPES.has(f.mime);
 
 /** Why a file is refused before its bytes are read (the core checks again), or null. */
 export function tooLarge(file: { name: string; type: string; size: number }): string | null {

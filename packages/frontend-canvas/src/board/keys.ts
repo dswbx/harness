@@ -11,7 +11,11 @@ export const TOOL_KEYS: Record<string, Tool> = {
    o: "ellipse",
    t: "text",
    a: "arrow",
+   // L is taken by the area tool, so the line tool has N.
+   n: "line",
    l: "area",
+   b: "brace",
+   f: "frame",
 };
 
 /** What the toolbar inserts (not tools: one press puts one in the middle of the view). */
@@ -22,6 +26,8 @@ export const INSERT_KEYS: Record<string, Insertable> = { m: "note", k: "terminal
 export type Shortcut =
    | { kind: "tool"; tool: Tool }
    | { kind: "insert"; what: Insertable }
+   | { kind: "iconPicker" }
+   | { kind: "taskPicker" }
    | {
         kind:
            | "delete"
@@ -31,6 +37,9 @@ export type Shortcut =
            | "paste"
            | "duplicate"
            | "selectAll"
+           | "group"
+           | "ungroup"
+           | "wrapFrame"
            | "front"
            | "back"
            | "edit"
@@ -75,8 +84,10 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
    if (e.key === "Escape") return { kind: "escape" };
    const k = e.key.toLowerCase();
    if (mod) {
-      if (e.altKey) return null;
+      // ⌘⌥F wraps the selection in a frame (by key code: Alt changes the letter).
+      if (e.altKey) return e.code === "KeyF" && !e.shiftKey ? { kind: "wrapFrame" } : null;
       if (k === "z") return { kind: e.shiftKey ? "redo" : "undo" };
+      if (k === "g") return { kind: e.shiftKey ? "ungroup" : "group" };
       if (e.shiftKey) return null;
       if (k === "y") return { kind: "redo" };
       if (k === "c") return { kind: "copy" };
@@ -95,6 +106,10 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
    if (e.key === "Enter") return { kind: "edit" };
    if (e.key === "]") return { kind: "front" };
    if (e.key === "[") return { kind: "back" };
+   // I opens the icon picker; picking an icon puts it in the middle of the view.
+   if (k === "i") return { kind: "iconPicker" };
+   // X (a checked box) opens the task picker: a new or existing task in the middle of the view.
+   if (k === "x") return { kind: "taskPicker" };
    const tool = TOOL_KEYS[k];
    if (tool) return { kind: "tool", tool };
    const what = INSERT_KEYS[k];

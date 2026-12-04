@@ -3,41 +3,44 @@ import "./canvas.css";
 import { ContextMenu, ContextMenuTrigger } from "@harness/ui";
 import {
    ConnectionMode,
-   type EdgeTypes,
-   type NodeTypes,
    ReactFlow,
    ReactFlowProvider,
    SelectionMode,
    useReactFlow,
 } from "@xyflow/react";
-import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+   type ReactNode,
+   useEffect,
+   useLayoutEffect,
+   useMemo,
+   useRef,
+   useState,
+   useSyncExternalStore,
+} from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
-import { viewCenter } from "../board/camera";
+import { panToShow, viewCenter } from "../board/camera";
+import { depEdges, isDepLine } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import type { Insertable } from "../board/keys";
+import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
-import { ArrowEdge } from "../elements/ArrowEdge";
-import { HtmlNode } from "../elements/HtmlNode";
-import { LinkNode } from "../elements/LinkNode";
-import { NoteNode } from "../elements/NoteNode";
-import {
-   FileNode,
-   GeoNode,
-   ImageNode,
-   PlaceholderNode,
-   PointNode,
-   TextNode,
-} from "../elements/nodes";
-import { TerminalNode } from "../elements/TerminalNode";
+import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
+import { liveBox } from "../doc/geometry";
+import { showsAsChip } from "../doc/link";
+import { boxOf } from "../doc/schema";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
 import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { FrameOverlay } from "./FrameOverlay";
+import { GroupBoxes } from "./GroupBoxes";
+import { LinkToolbar } from "./LinkToolbar";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
+import { edgeTypes, nodeTypes } from "./nodeTypes";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
 import { useBoardCamera } from "./useBoardCamera";
@@ -46,20 +49,8 @@ import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 import { useBoardKeys } from "./useBoardKeys";
 import { ZoomBar } from "./ZoomBar";
 
-const nodeTypes: NodeTypes = {
-   rect: GeoNode,
-   ellipse: GeoNode,
-   text: TextNode,
-   image: ImageNode,
-   file: FileNode,
-   note: NoteNode,
-   html: HtmlNode,
-   terminal: TerminalNode,
-   link: LinkNode,
-   point: PointNode,
-   placeholder: PlaceholderNode,
-};
-const edgeTypes: EdgeTypes = { arrow: ArrowEdge };
+/** Screen px kept between a revealed element and the edge of the free board. */
+const REVEAL_PAD = 48;
 
 /**
  * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
@@ -85,31 +76,65 @@ export function BoardView({
       return b;
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
+   // Where the frame overlay is drawn: in the board, under its toolbar and panels.
+   const [overlaySlot, setOverlaySlot] = useState<HTMLElement | null>(null);
    useEffect(() => board.watchAgent(), [board]);
+   useEffect(() => board.watchNotices(), [board]);
    return (
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
-            <BoardInner board={board} sessionId={sessionId} />
+            <BoardInner board={board} sessionId={sessionId} overlaySlot={setOverlaySlot} />
+            <FrameOverlay board={board} slot={overlaySlot} />
             {children}
          </ReactFlowProvider>
       </BoardContext.Provider>
    );
 }
 
-function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
+function BoardInner({
+   board,
+   sessionId,
+   overlaySlot,
+}: {
+   board: Board;
+   sessionId: string;
+   overlaySlot: (el: HTMLElement | null) => void;
+}) {
    const snap = useSyncExternalStore(board.store.subscribe, board.store.getSnapshot);
    const doc = snap.doc;
    const selection = useUi(board.ui, (s) => s.selection);
    const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
    const tool = useUi(board.ui, (s) => s.tool);
    const space = useUi(board.ui, (s) => s.space);
+   const shift = useUi(board.ui, (s) => s.shift);
+   const marquee = useUi(board.ui, (s) => s.marquee);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
+   // Dependency Lines between task cards, from the live task list (ADR 0041).
+   const boardTasks = useBoardTasks();
+   const tasks = boardTasks.byId;
+   // Dependency gestures and the line toolbar read the list from the board.
+   useLayoutEffect(() => {
+      board.tasks = boardTasks;
+   }, [board, boardTasks]);
+   const depLines = useMemo(() => (tasks ? depEdges(doc, tasks) : []), [doc, tasks]);
+   // The selected line is gone (removed, a card deleted, changed elsewhere): nothing is selected.
+   useEffect(() => {
+      const sel = board.ui.get().depLine;
+      if (sel && !depLines.some((l) => l.id === sel)) board.selectDepLine(null);
+   }, [board, depLines]);
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId),
-      [toFlow, doc, selection, editingId],
+      () => toFlow(doc, selection, editingId, { marquee, depLines }),
+      [toFlow, doc, selection, editingId, marquee, depLines],
    );
+   // Where the marquee began (canvas px): frames it holds whole are picked when it ends.
+   const marqueeStart = useRef<{ x: number; y: number } | null>(null);
+   const endDrag = (ids: readonly string[]) => {
+      // Dragged elements join or leave frames by where they landed, in the drag's undo step.
+      board.refit(ids.map(ownerOf), board.ui.get().gesture ?? undefined);
+      board.ui.set({ gesture: null });
+   };
 
    // The document changed (undo, a reload): drop selected ids that are gone.
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs on document change
@@ -122,6 +147,31 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
       void (what === "note" ? board.insertNote(at) : board.insertTerminal(at));
    };
    const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
+   const pickIcon = (name: string) => board.pickIcon(name, viewCenter(rf, wrap.current));
+   const addTask = (taskId: string) => board.addTaskCard(taskId, viewCenter(rf, wrap.current));
+   const newTask = (title: string) =>
+      void board.createTaskCard(title, viewCenter(rf, wrap.current));
+
+   // Cards placed off screen ("+N not on board", the task panel's Add to board, a task already on
+   // the board): the view pans to them, in the part of the board the Master Chat leaves free.
+   useLayoutEffect(() => {
+      board.revealer = (ids) => {
+         const r = wrap.current?.getBoundingClientRect();
+         if (!r) return;
+         const boxes = ids.flatMap((id) => {
+            const el = board.find(id);
+            return el ? [liveBox(el, board.sizes)] : [];
+         });
+         const room = { w: r.width, h: r.height };
+         const chat = chatLayoutStore(sessionId).get();
+         const free = freeArea(room, chat.minimized ? null : frameOf(chat, room));
+         const cam = panToShow(rf.getViewport(), boxes, free, REVEAL_PAD);
+         if (cam) void rf.setViewport(cam, { duration: 300 });
+      };
+      return () => {
+         board.revealer = null;
+      };
+   }, [board, rf, sessionId]);
 
    const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
       useBoardGestures(board, wrap, tool, space);
@@ -157,16 +207,61 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   onEdgesChange={(ch) => applyEdgeChanges(board, ch)}
                   onNodeDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
                   onSelectionDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
-                  onNodeDragStop={() => board.ui.set({ gesture: null })}
-                  onSelectionDragStop={() => board.ui.set({ gesture: null })}
+                  onNodeDragStop={(_e, _n, ns) => endDrag(ns.map((n) => n.id))}
+                  onSelectionDragStop={(_e, ns) => endDrag(ns.map((n) => n.id))}
+                  onSelectionStart={(e) => {
+                     marqueeStart.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                     board.ui.set({ marquee: true });
+                     const done = () => board.ui.get().marquee && board.ui.set({ marquee: false });
+                     window.addEventListener("pointerup", () => setTimeout(done, 0), {
+                        once: true,
+                     });
+                  }}
+                  onSelectionEnd={(e) => {
+                     const a = marqueeStart.current;
+                     marqueeStart.current = null;
+                     board.ui.set({ marquee: false });
+                     if (!a) return;
+                     const b = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                     const x0 = Math.min(a.x, b.x);
+                     const y0 = Math.min(a.y, b.y);
+                     const x1 = Math.max(a.x, b.x);
+                     const y1 = Math.max(a.y, b.y);
+                     const whole = board
+                        .doc()
+                        .elements.filter((el) => {
+                           if (el.type !== "frame") return false;
+                           const r = boxOf(el);
+                           return r.x >= x0 && r.y >= y0 && r.x + r.w <= x1 && r.y + r.h <= y1;
+                        })
+                        .map((el) => el.id);
+                     if (whole.length) board.select([...board.ui.get().selection, ...whole]);
+                  }}
                   onNodeDoubleClick={(e, n) => {
                      if (e.metaKey || e.ctrlKey) return;
-                     if (n.data.el.type === "file") board.openFile(n.id);
-                     else if (n.data.el.type === "link") board.openLink(n.id);
+                     // In a Group: the first double-click drills in, the next acts on the element.
+                     if (board.drillIn(ownerOf(n.id))) return;
+                     const el = n.data.el;
+                     if (el.type === "frame" && el.collapsed) board.openFrame(n.id);
+                     else if (el.type === "file") board.openFile(n.id);
+                     // A chip's text is edited in place; a card does nothing (⌘-click opens a link).
+                     else if (el.type === "link") {
+                        if (showsAsChip(el)) board.startEditing(n.id);
+                     } else if (el.type === "task") board.openTaskCard(n.id);
                      else board.startEditing(ownerOf(n.id));
                   }}
+                  onEdgeClick={(_, edge) => {
+                     if (isSelect && isDepLine(edge.id)) board.selectDepLine(edge.id);
+                  }}
+                  onPaneClick={() => {
+                     board.selectDepLine(null);
+                     // A click on the empty board closes the task panel (side chats close on any press outside).
+                     if (board.ui.get().side?.kind === "task") board.closeSide();
+                  }}
                   onEdgeDoubleClick={(e, edge) => {
-                     if (!e.metaKey && !e.ctrlKey) board.startEditing(edge.id);
+                     if (e.metaKey || e.ctrlKey || isDepLine(edge.id) || board.drillIn(edge.id))
+                        return;
+                     board.startEditing(edge.id);
                   }}
                   onInit={onInit}
                   onMoveEnd={onMoveEnd}
@@ -199,19 +294,31 @@ function BoardInner({ board, sessionId }: { board: Board; sessionId: string }) {
                   nodesFocusable={false}
                   edgesFocusable={false}
                   disableKeyboardA11y
-               />
-               {preview && rect && <GesturePreview g={preview} ox={rect.left} oy={rect.top} />}
+               >
+                  <GroupBoxes board={board} />
+                  <LinkToolbar board={board} />
+               </ReactFlow>
+               {preview && rect && (
+                  <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
+               )}
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
+               {/* The frame overlay (`FrameOverlay`), drawn here. Layers: side chat pins z-10, the
+                   overlay z-11, the toolbar, style panel and zoom row z-12, the Master Chat z-20,
+                   side chat cards and the Finder z-30. */}
+               <div ref={overlaySlot} className="contents" />
                <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar
                      board={board}
                      canUndo={snap.canUndo}
                      canRedo={snap.canRedo}
                      onInsert={insert}
+                     onPickIcon={pickIcon}
+                     onAddTask={addTask}
+                     onNewTask={newTask}
                   />
                   <StylePanel board={board} />
-                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 flex items-center gap-2">
+                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
                      <MinimapButton board={board} />
                      <FinderButton board={board} />
                      <ZoomBar />

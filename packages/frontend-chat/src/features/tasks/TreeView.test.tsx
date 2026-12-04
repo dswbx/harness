@@ -75,7 +75,7 @@ describe("All tasks tree", () => {
       expect(shownIds()).toContain("t2");
       expect(shownIds()).toContain("t14");
       expect(shownIds()).not.toContain("t9");
-      expect(screen.getByText(/5 top-level tasks without subtasks hidden/)).toBeTruthy();
+      expect(screen.getByText(/9 top-level tasks without subtasks hidden/)).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Show in List" }));
       expect(screen.getByRole("tab", { name: "List" }).getAttribute("aria-selected")).toBe("true");
    });

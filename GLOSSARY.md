@@ -173,12 +173,32 @@ The board of a canvas Session: one JSON file, `frontend/canvas.json` in the Sess
 _Avoid_: board file, canvas state, scene
 
 **Element**:
-One item on a canvas board: a shape, text, arrow, note, html, terminal, image, file, link or Pin (ADR 0033).
+One item on a canvas board: a shape, text, arrow, brace, icon, Frame, note, html, terminal, image, file, link, Task Card or Pin (ADR 0033).
 _Avoid_: shape (for all kinds), node, object, item
+
+**Brace**:
+A canvas Element drawn as a curly brace in its box: two halves meet in a tip in the middle of the side it `facing` points to. It marks a few Elements as belonging together, with an optional label placed by `labelAt` (default: the tip's side). The label sits outside the box and is decoration: selection, hit test and arrow binding use the box only. The user draws it with the brace tool (B) and the Agent makes it with `canvas_edit`.
+_Avoid_: bracket, curly, grouping (that is a Group)
+
+**Group**:
+A set of canvas Elements the user selects, moves, resizes, copies and deletes as one: an id in each member's `groups` (innermost first), so Groups nest. No container Element and no change to z-order (the Canvas Document stays version 1). The user makes one with ⌘G and the Agent with `canvas_edit` `group`. Double-click drills in one level.
+_Avoid_: frame (that is a Frame), container, layer
+
+**Frame**:
+A canvas Element that is a named area holding other Elements: those whose `frameId` is its id. Its members move with it and are clipped to its edge; it is drawn behind every other Element. Membership follows the place: an Element joins the open Frame its center is in when it is made or moved, and a Frame takes what lies wholly inside it when it is made or resized. Frames do not nest. Collapsed, it shows as a small card and hides its members; a double-click opens it over the board, at its own size (ADR 0042). The user draws one with the frame tool (F) or wraps a selection (⌘⌥F); the Agent makes one with `canvas_edit`. Not the `frame` field of a note or html element (its card), and not an Html frame.
+_Avoid_: section, artboard, container, Group
+
+**Icon**:
+A canvas Element showing one Lucide icon by its kebab-case `name`, in a square box, with an optional label placed by `labelAt` (default below). The user picks it from the icon picker (I) and the Agent names it in `canvas_edit`, which fails for a name Lucide does not have. An icon this build cannot find draws as a dashed box with its name.
+_Avoid_: emoji, sticker, symbol
 
 **Link Preview**:
 What a web page says about itself (title, description, site name, image, icon), read by the core from the page's Open Graph tags (else its `<title>`, meta description and icon) with `FrontendLinkPreview`. A canvas `link` element keeps a copy, so its card shows offline (ADR 0036).
 _Avoid_: unfurl, embed, OG data
+
+**Task Card**:
+A canvas Element (`type: "task"`) that shows one Task, live from the task list: the board keeps only its box and `taskId`. One card per Task per board; deleting the card does not delete the Task, and a card whose Task is gone shows as deleted (ADR 0041).
+_Avoid_: task node, task shape, sticky
 
 **Pin**:
 The place of a Side Thread on a canvas board: an Element tied to another Element, a point or an area, which opens that Side Thread. It is made when the first message starts the Side Thread (ADR 0033).
@@ -207,6 +227,10 @@ _Avoid_: project, epic, folder
 **Dependency**:
 A Task's link to another Task it waits on (`blocks`) or comes after (`follow_up`), stored only on the waiting Task; loops are refused (ADR 0029).
 _Avoid_: edge, relation, link
+
+**Dependency Line**:
+The line a canvas board draws from one Task Card to another for a Dependency (A → B: B waits on A), solid for `blocks`, dashed for `follow_up`. Derived from the Tasks' `deps`, not saved in the Canvas Document and not an Element (ADR 0041).
+_Avoid_: dependency arrow, edge, link (for the line)
 
 **Property**:
 A free key-value pair on a Task, such as `component: spark-platform`; views can group Tasks by any key (ADR 0029).

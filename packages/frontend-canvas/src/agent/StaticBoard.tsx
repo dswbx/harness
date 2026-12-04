@@ -1,20 +1,33 @@
-import { baseName } from "@harness/api";
+import { baseName, isOpen, openBlockers, type TaskSummary } from "@harness/api";
 import { FillFrame, HtmlFrame } from "@harness/frontend-kit/htmlFrame";
 import { Markdown } from "@harness/frontend-kit/markdown";
+import { lineTone, toneStyle } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
-import { File, FileCode, Image, StickyNote, Terminal } from "lucide-react";
-import { arrowGeo } from "../doc/geometry";
+import { File, FileCode, Frame, Image, StickyNote, Terminal } from "lucide-react";
+import { depEdges, depLineTasks } from "../board/deps";
+import { externalSession } from "../board/tasks";
+import { labelAtOf } from "../doc/brace";
+import { clipInset, foldedMembers, frameMembers, frameOf, isFrame } from "../doc/frames";
+import { arrowGeo, arrowGeometry, type Fold, resolveEnd } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
 import {
    type ArrowElement,
+   boxOf,
    type CanvasDoc,
    type CanvasElement,
+   drawnSize,
+   type FrameElement,
+   isBound,
    isUnknownElement,
 } from "../doc/schema";
+import { BoxLabel } from "../elements/BoxLabel";
+import { BraceSvg } from "../elements/BraceNode";
 import { FileCard } from "../elements/FileCard";
 import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
+import { IconBody } from "../elements/IconNode";
 import { LinkCard } from "../elements/LinkCard";
+import { DETAIL_HEIGHT, TaskCard } from "../elements/TaskCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
 
@@ -93,11 +106,14 @@ function Text({ el }: { el: Extract<CanvasElement, { type: "text" }> }) {
    );
 }
 
+/** As on the board: members of collapsed frames are drawn as their frame's card. */
+const FOLD: Fold = { open: null };
+
 function Arrow({ doc, el }: { doc: CanvasDoc; el: ArrowElement }) {
    const st = styleOf(el);
    const sw = STROKE[st.strokeWidth];
    const color = strokeColor(st.color);
-   const geo = arrowGeo(doc, el, sw);
+   const geo = arrowGeo(doc, el, sw, undefined, FOLD);
    return (
       <>
          <svg className="absolute top-0 left-0 overflow-visible" width={1} height={1} aria-hidden>
@@ -224,6 +240,158 @@ function TerminalShot({ el }: { el: Extract<CanvasElement, { type: "terminal" }>
    );
 }
 
+/** An open frame: its box behind its members, its name above the top-left corner. */
+function FrameBox({ el }: { el: FrameElement }) {
+   return (
+      <>
+         <div className="cv-frame-box absolute inset-0" style={{ borderWidth: 1.5 }} />
+         <div className="absolute bottom-full left-0 max-w-80 truncate px-0.5 pb-1 text-[13px] font-medium whitespace-pre text-muted-foreground">
+            {el.name}
+         </div>
+      </>
+   );
+}
+
+/** A collapsed frame: a card with its name, member count and a small map of its members. */
+function FrameCard({ doc, el }: { doc: CanvasDoc; el: FrameElement }) {
+   const members = frameMembers(doc, el.id);
+   return (
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
+         <div className="flex h-[34px] shrink-0 items-center gap-1.5 border-b px-2.5">
+            <Frame className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold whitespace-pre">
+               {el.name}
+            </span>
+            <span className="rounded bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">
+               {members.length}
+            </span>
+         </div>
+         <svg
+            className="min-h-0 w-full flex-1 bg-muted/40"
+            viewBox={`${el.x} ${el.y} ${Math.max(1, el.w)} ${Math.max(1, el.h)}`}
+            preserveAspectRatio="xMidYMid meet"
+            aria-hidden
+         >
+            {members.map((m) => {
+               if (m.type === "arrow") return null;
+               const b = boxOf(m);
+               const color =
+                  m.type === "rect" || m.type === "ellipse" || m.type === "text"
+                     ? strokeColor(styleOf(m).color)
+                     : "var(--muted-foreground)";
+               return (
+                  <rect
+                     key={m.id}
+                     x={b.x}
+                     y={b.y}
+                     width={Math.max(1, b.w)}
+                     height={Math.max(1, b.h)}
+                     rx={Math.min(8, b.w / 4, b.h / 4)}
+                     fill={color}
+                     fillOpacity={0.18}
+                     stroke={color}
+                     strokeOpacity={0.7}
+                     strokeWidth={2}
+                     vectorEffect="non-scaling-stroke"
+                  />
+               );
+            })}
+         </svg>
+      </div>
+   );
+}
+
+/** Whether the board draws `el`: not a member of a collapsed frame, nor an arrow with both ends in the same one. */
+function drawn(el: CanvasElement, folded: ReadonlyMap<string, string>): boolean {
+   if (folded.has(el.id)) return false;
+   if (el.type !== "arrow" || !isBound(el.from) || !isBound(el.to)) return true;
+   const a = folded.get(el.from.element);
+   return !a || a !== folded.get(el.to.element);
+}
+
+/** A Dependency Line's width, canvas px (as `DepEdge`). */
+const DEP_WIDTH = 1.5;
+
+/**
+ * The Dependency Lines between the task cards drawn (ADR 0041), as on the board at rest: straight
+ * arrows between the card edges, solid for `blocks`, dashed for `follow_up`, in the muted status
+ * color of the task waited on, under the elements.
+ */
+function DepLines({
+   doc,
+   tasks,
+   shown,
+}: {
+   doc: CanvasDoc;
+   tasks: ReadonlyMap<string, TaskSummary>;
+   shown: ReadonlySet<string>;
+}) {
+   const lines = depEdges(doc, tasks).filter((l) => shown.has(l.from) && shown.has(l.to));
+   if (!lines.length) return null;
+   return (
+      <svg
+         className="absolute top-0 left-0 overflow-visible"
+         width={1}
+         height={1}
+         aria-hidden
+         fill="none"
+         strokeWidth={DEP_WIDTH}
+      >
+         {lines.map((l) => {
+            const geo = arrowGeometry(
+               resolveEnd(doc, { element: l.from }),
+               resolveEnd(doc, { element: l.to }),
+               { bend: 0, heads: "end" },
+               DEP_WIDTH,
+            );
+            const from = depLineTasks(l.id)?.from;
+            const tone = lineTone(l.kind, from ? tasks.get(from) : undefined);
+            const look = toneStyle(tone, false);
+            return (
+               <g
+                  key={l.id}
+                  data-dep={l.kind}
+                  data-tone={tone}
+                  className={look.className}
+                  stroke="currentColor"
+                  style={look.paint ? { stroke: look.paint } : undefined}
+               >
+                  <path d={geo.path} strokeDasharray={l.kind === "follow_up" ? "6 5" : undefined} />
+                  <path d={geo.heads} strokeLinecap="round" strokeLinejoin="round" />
+               </g>
+            );
+         })}
+      </svg>
+   );
+}
+
+/**
+ * A task card as on the board, from the task list (`null`: not read, the card shows loading). A
+ * task not part of Session `sessionId` is external: dashed, with the title its origin stored.
+ */
+function TaskShot({
+   el,
+   tasks,
+   sessionId,
+}: {
+   el: Extract<CanvasElement, { type: "task" }>;
+   tasks: readonly TaskSummary[] | null;
+   sessionId?: string;
+}) {
+   const task = tasks ? (tasks.find((t) => t.id === el.taskId) ?? null) : undefined;
+   const external = task ? externalSession({ sessionId }, task) : null;
+   return (
+      <TaskCard
+         taskId={el.taskId}
+         task={task}
+         detail={drawnSize(el).h >= DETAIL_HEIGHT}
+         outside={!!external}
+         session={external?.title}
+         waitsOn={task && isOpen(task.status) && tasks ? openBlockers(tasks, task.id) : 0}
+      />
+   );
+}
+
 /** A side chat's pin: the marker only, as on the board. */
 function PinMark({ box }: { box: Area }) {
    return (
@@ -239,7 +407,9 @@ function PinMark({ box }: { box: Area }) {
  * data URLs of the images by path, link cards' stored images too (read before; one missing is drawn
  * as a box with its name, a card without its image). `notes`: the text of notes and html elements by
  * path (read before; one missing is drawn as a box with its path). Html elements run in frames with
- * `state` (the Session State); their script errors go to `report`.
+ * `state` (the Session State); their script errors go to `report`. Task cards and their Dependency
+ * Lines come from `tasks` (the task list; null: cards show loading, no lines); a card of a task not
+ * part of Session `sessionId` is drawn external.
  */
 export function StaticBoard({
    doc,
@@ -248,6 +418,8 @@ export function StaticBoard({
    images = new Map(),
    notes = new Map(),
    state = null,
+   tasks = null,
+   sessionId,
    report,
 }: {
    doc: CanvasDoc;
@@ -256,9 +428,24 @@ export function StaticBoard({
    images?: ReadonlyMap<string, string>;
    notes?: ReadonlyMap<string, string | undefined>;
    state?: unknown;
+   tasks?: readonly TaskSummary[] | null;
+   sessionId?: string;
    report?: (message: string) => void;
 }) {
-   const shown = doc.elements.filter((e) => touches(boundsOf(doc, e), area));
+   // Frames behind everything else; members of collapsed frames hidden (their card stands for them).
+   const folded = foldedMembers(doc);
+   const visible = doc.elements.filter((e) => drawn(e, folded));
+   const shown = [...visible.filter(isFrame), ...visible.filter((e) => !isFrame(e))].filter((e) =>
+      touches(boundsOf(doc, e, undefined, FOLD), area),
+   );
+   /** An element in an open frame is cut at the frame's edge (a CSS clip-path), else undefined. */
+   const clipOf = (el: CanvasElement) => {
+      const f = frameOf(doc, el);
+      return (f && !f.collapsed && clipInset(boxOf(f), boxOf(el))) || undefined;
+   };
+   /** The size drawn: a collapsed frame's card, a task card within the card limits, else its own. */
+   const sizeOf = (el: CanvasElement) => (el.type === "frame" ? boxOf(el) : drawnSize(el));
+   const byId = tasks ? new Map(tasks.map((t) => [t.id, t])) : null;
    return (
       <div
          className="harness-canvas relative overflow-hidden bg-background"
@@ -271,6 +458,7 @@ export function StaticBoard({
                transformOrigin: "0 0",
             }}
          >
+            {byId && <DepLines doc={doc} tasks={byId} shown={new Set(shown.map((e) => e.id))} />}
             {shown.map((el) =>
                el.type === "arrow" ? (
                   <Arrow key={el.id} doc={doc} el={el} />
@@ -284,12 +472,29 @@ export function StaticBoard({
                      style={{
                         left: el.x,
                         top: el.y,
-                        width: el.type === "text" ? undefined : el.w,
-                        height: el.type === "text" ? undefined : el.h,
+                        width: el.type === "text" ? undefined : sizeOf(el).w,
+                        height: el.type === "text" ? undefined : sizeOf(el).h,
+                        clipPath: clipOf(el),
                      }}
                   >
-                     {el.type === "rect" || el.type === "ellipse" ? (
+                     {el.type === "frame" ? (
+                        el.collapsed ? (
+                           <FrameCard doc={doc} el={el} />
+                        ) : (
+                           <FrameBox el={el} />
+                        )
+                     ) : el.type === "rect" || el.type === "ellipse" ? (
                         <Shape el={el} />
+                     ) : el.type === "brace" ? (
+                        <>
+                           <BraceSvg el={el} />
+                           <BoxLabel el={el} at={labelAtOf(el)} editing={false} />
+                        </>
+                     ) : el.type === "icon" ? (
+                        <>
+                           <IconBody el={el} />
+                           <BoxLabel el={el} at={labelAtOf(el)} editing={false} />
+                        </>
                      ) : el.type === "text" ? (
                         <Text el={el} />
                      ) : el.type === "image" ? (
@@ -302,6 +507,8 @@ export function StaticBoard({
                         <HtmlShot el={el} text={notes.get(el.path)} state={state} report={report} />
                      ) : el.type === "terminal" ? (
                         <TerminalShot el={el} />
+                     ) : el.type === "task" ? (
+                        <TaskShot el={el} tasks={tasks} sessionId={sessionId} />
                      ) : el.type === "link" ? (
                         <LinkCard
                            el={el}

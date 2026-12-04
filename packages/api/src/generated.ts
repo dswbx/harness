@@ -701,6 +701,20 @@ account_id?: string | null } | { type: "ListMcpServers" } |
  */
 { type: "FrontendAddFiles"; session_id: string; dir: string; files: AttachmentInput[] } | 
 /**
+ *  Like `FrontendAddFiles` with path inputs, for files an Agent names: each `source` is an
+ *  absolute path or relative to the Workspace's primary folder, and its real path (links and
+ *  `..` resolved) must be inside the Workspace or the Session Directory (else `policy_denied`
+ *  naming both folders). Returns `AddedFiles`.
+ */
+{ type: "FrontendAddSourceFiles"; session_id: string; dir: string; sources: string[] } | 
+/**
+ *  Copies files another Session's Frontend added into this Session's `frontend/<dir>/`, like
+ *  `FrontendAddFiles`: a board element pasted from another Session's board (ADR 0040). Each of
+ *  `paths` is relative to `from_session_id`'s `frontend/` and must be a file a Frontend added
+ *  there (`not_found` else, and when that Session is unknown). Returns `AddedFiles` in order.
+ */
+{ type: "FrontendCopyFiles"; session_id: string; dir: string; from_session_id: string; paths: string[] } | 
+/**
  *  Opens a file a Frontend added (`path` relative to `frontend/`) in its default app: a regular
  *  file in a folder of `frontend/` (never a top-level file, never in `tools/` or `files/`).
  */
@@ -1925,7 +1939,7 @@ export type SessionSummary = {
 	archived: boolean,
 	/**  A Quick Session: `folder` is a folder the Harness made for it. */
 	quick: boolean,
-	/**  A Quick Session nobody has prompted yet (the overlay's draft, a fresh one from the +). False once a prompt was sent on any Thread, whatever the title; false for other Sessions. */
+	/**  A Quick Session nobody has prompted yet (the overlay's draft, a fresh one from the +). False once a prompt was sent on any Thread or the user wrote Frontend data (e.g. drew on a canvas), whatever the title; false for other Sessions. */
 	unused: boolean,
 	/**  A Main Thread Turn ended (not cancelled) since the user last viewed the Session. */
 	unseen: boolean,

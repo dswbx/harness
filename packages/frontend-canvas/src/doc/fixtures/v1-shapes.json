@@ -1,0 +1,59 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "b1",
+         "type": "brace",
+         "x": 0,
+         "y": 0,
+         "w": 28,
+         "h": 140,
+         "style": { "color": "blue", "strokeWidth": "m" },
+         "createdAt": 1764000000000,
+         "createdBy": "user",
+         "facing": "right",
+         "label": "Phase one"
+      },
+      {
+         "id": "b2",
+         "type": "brace",
+         "x": 60,
+         "y": 0,
+         "w": 200,
+         "h": 20,
+         "style": {},
+         "createdAt": 1764000001000,
+         "createdBy": "user",
+         "facing": "up",
+         "label": "",
+         "labelAt": "center"
+      },
+      {
+         "id": "i1",
+         "type": "icon",
+         "x": 0,
+         "y": 200,
+         "w": 48,
+         "h": 48,
+         "style": { "color": "green" },
+         "createdAt": 1764000002000,
+         "createdBy": "user",
+         "name": "database",
+         "label": "Store"
+      },
+      {
+         "id": "i2",
+         "type": "icon",
+         "x": 100,
+         "y": 200,
+         "w": 48,
+         "h": 48,
+         "style": {},
+         "createdAt": 1764000003000,
+         "createdBy": "user",
+         "name": "no-such-icon",
+         "label": "",
+         "labelAt": "left"
+      }
+   ]
+}

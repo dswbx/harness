@@ -10,7 +10,7 @@ import { TEXT_PAD } from "../doc/make";
 import type { CanvasElement } from "../doc/schema";
 import { EditableText } from "./EditableText";
 import { FileCard } from "./FileCard";
-import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
+import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
 
 function useNodeUi(board: Board, id: string) {
    const editing = useUi(board.ui, (s) => s.editing?.id === id);
@@ -23,6 +23,7 @@ export function GeoNode({ id, data, selected }: NodeProps<FlowNode>) {
    const board = useBoard();
    const el = data.el as Extract<CanvasElement, { type: "rect" | "ellipse" }>;
    const { editing, single, hover } = useNodeUi(board, id);
+   const shift = useShift(board);
    const st = styleOf(el);
    const sw = STROKE[st.strokeWidth];
    const common = {
@@ -74,6 +75,7 @@ export function GeoNode({ id, data, selected }: NodeProps<FlowNode>) {
          {/* Last, so the handles are above the label. */}
          <NodeResizer
             isVisible={selected && single && !editing}
+            keepAspectRatio={shift}
             minWidth={16}
             minHeight={16}
             {...resizeGesture(board)}
@@ -153,11 +155,12 @@ function useImage(board: Board, path: string): string | null | false {
    return url;
 }
 
-/** An `image` element: the copied image, resized with its aspect ratio kept. */
+/** An `image` element: the copied image, resized with its aspect ratio kept (Shift resizes freely). */
 export function ImageNode({ id, data, selected }: NodeProps<FlowNode>) {
    const board = useBoard();
    const el = data.el as Extract<CanvasElement, { type: "image" }>;
    const { single } = useNodeUi(board, id);
+   const shift = useShift(board);
    const url = useImage(board, el.path);
    const name = el.path.split("/").pop() ?? el.path;
    return (
@@ -178,7 +181,7 @@ export function ImageNode({ id, data, selected }: NodeProps<FlowNode>) {
          )}
          <NodeResizer
             isVisible={selected && single}
-            keepAspectRatio
+            keepAspectRatio={!shift}
             minWidth={16}
             minHeight={16}
             {...resizeGesture(board)}
@@ -202,6 +205,7 @@ export function FileNode({ data }: NodeProps<FlowNode>) {
 export function PlaceholderNode({ id, data, selected }: NodeProps<FlowNode>) {
    const board = useBoard();
    const { single } = useNodeUi(board, id);
+   const shift = useShift(board);
    return (
       <div className="flex h-full w-full items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-2 text-xs text-muted-foreground">
          <HiddenHandle />
@@ -209,6 +213,7 @@ export function PlaceholderNode({ id, data, selected }: NodeProps<FlowNode>) {
          <span className="line-clamp-3 text-center break-words">{unknownLabel(data.el.type)}</span>
          <NodeResizer
             isVisible={selected && single}
+            keepAspectRatio={shift}
             minWidth={16}
             minHeight={16}
             {...resizeGesture(board)}

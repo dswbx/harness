@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { groupOps } from "../doc/groups";
+import { DEFAULT_STYLE } from "../doc/look";
+import { makeBrace, makeIcon } from "../doc/make";
 import { applyOps } from "../doc/ops";
-import type { CanvasDoc, CanvasElement } from "../doc/schema";
+import { type CanvasDoc, type CanvasElement, TASK_CARD_LIMITS } from "../doc/schema";
 import { editSchema } from "../tools";
 import { EditError, editAnswer, planEdit } from "./edit";
 
@@ -24,6 +27,28 @@ const plan = (ops: unknown[], d = doc) => planEdit(d, { ops }, "thread-1", 42);
 const run = (ops: unknown[], d = doc) => applyOps(d, plan(ops, d).ops).doc;
 const find = (d: CanvasDoc, id: string) =>
    d.elements.find((e) => e.id === id) as Record<string, unknown>;
+
+describe("canvas_edit task card size", () => {
+   it("create and update hold w and h to the card limits", () => {
+      const L = TASK_CARD_LIMITS;
+      const p = planEdit(
+         doc,
+         { ops: [{ op: "create", type: "task", x: 0, y: 0, taskId: "t1", w: 900, h: 300 }] },
+         "thread-1",
+         42,
+         undefined,
+         undefined,
+         new Set(["t1"]),
+      );
+      const d = applyOps(doc, p.ops).doc;
+      const id = p.created[0]!.id;
+      expect(find(d, id)).toMatchObject({ w: L.maxW, h: L.maxH });
+      const small = run([{ op: "update", id, set: { w: 10, h: 5 } }], d);
+      expect(find(small, id)).toMatchObject({ w: L.minW, h: L.minH });
+      const onlyW = run([{ op: "update", id, set: { w: 9999 } }], d);
+      expect(find(onlyW, id)).toMatchObject({ w: L.maxW, h: L.maxH });
+   });
+});
 
 describe("canvas_edit", () => {
    it("creates elements with defaults, the Thread as author, and refs later ops can use", () => {
@@ -308,5 +333,309 @@ describe("canvas_edit", () => {
       expect(
          editSchema.validate({ ops: [{ op: "update", id: "a", set: { color: "red" } }] }).valid,
       ).toBe(false);
+   });
+});
+
+describe("canvas_edit groups", () => {
+   const three: CanvasDoc = { version: 1, elements: [rect("a"), rect("b", 300), rect("c", 600)] };
+
+   it("group gives the same document as the user's action, and returns the Group id", () => {
+      const p = plan([{ op: "group", ids: ["a", "c"], ref: "g" }], three);
+      const gid = p.groups[0]!.id;
+      expect(p.groups[0]!.ref).toBe("g");
+      expect(JSON.parse(editAnswer(p))).toMatchObject({ groups: [gid], refs: { g: gid } });
+      const viaAgent = applyOps(three, p.ops).doc;
+      const viaUser = applyOps(three, groupOps(three, ["a", "c"], gid).ops).doc;
+      expect(viaAgent).toEqual(viaUser);
+      expect(viaAgent.elements.map((e) => e.id)).toEqual(["b", "a", "c"]);
+   });
+
+   it("ungroup by id or ref, in one call with group", () => {
+      const d = run(
+         [
+            { op: "group", ids: ["a", "b"], ref: "g" },
+            { op: "ungroup", group: "g" },
+         ],
+         three,
+      );
+      expect(d.elements.every((e) => !("groups" in e))).toBe(true);
+      const grouped = run([{ op: "group", ids: ["a", "b"] }], three);
+      const gid = (grouped.elements.find((e) => e.id === "a") as { groups: string[] }).groups[0]!;
+      const out = run([{ op: "ungroup", group: gid }], grouped);
+      expect(out.elements.every((e) => !("groups" in e))).toBe(true);
+   });
+
+   it("fails clearly: one id, unknown element, unknown group", () => {
+      expect(() => plan([{ op: "group", ids: ["a"] }], three)).toThrow(EditError);
+      expect(() => plan([{ op: "group", ids: ["a", "zz"] }], three)).toThrow(/no element zz/);
+      expect(() => plan([{ op: "ungroup", group: "nope" }], three)).toThrow(/no group nope/);
+   });
+});
+
+describe("brace and icon through canvas_edit", () => {
+   const icons = new Set(["database", "server", "circle-check"]);
+   const planWith = (ops: unknown[], d = doc) => planEdit(d, { ops }, "thread-1", 42, icons);
+   const made = (p: ReturnType<typeof planEdit>) =>
+      (p.ops[0] as { element: CanvasElement }).element as unknown as Record<string, unknown>;
+   const rest = (e: Record<string, unknown>) => ({ ...e, id: 0, createdAt: 0, createdBy: 0 });
+   const style = { color: DEFAULT_STYLE.color, strokeWidth: DEFAULT_STYLE.strokeWidth, size: "m" };
+
+   it("creates a brace equal to the user's (facing from the box unless given)", () => {
+      const box = { x: 10, y: 20, w: 28, h: 140 };
+      const user = makeBrace(box, DEFAULT_STYLE, { label: "Phase" });
+      const agent = made(
+         planWith([{ op: "create", type: "brace", ...box, label: "Phase", style }]),
+      );
+      expect(rest(agent)).toEqual(rest(user as never));
+      expect(agent).toMatchObject({ facing: "right", createdBy: "thread-1" });
+      expect(
+         made(planWith([{ op: "create", type: "brace", x: 0, y: 0, w: 200, h: 20 }])),
+      ).toMatchObject({ facing: "down", w: 200, h: 20 });
+      expect(
+         made(
+            planWith([
+               { op: "create", type: "brace", x: 0, y: 0, facing: "left", labelAt: "center" },
+            ]),
+         ),
+      ).toMatchObject({ facing: "left", labelAt: "center", w: 28, h: 140 });
+   });
+
+   it("creates an icon equal to the user's, square, default 48", () => {
+      const user = makeIcon("database", { x: 5, y: 6, size: 48 }, DEFAULT_STYLE, { label: "DB" });
+      const agent = made(
+         planWith([
+            { op: "create", type: "icon", x: 5, y: 6, name: "database", label: "DB", style },
+         ]),
+      );
+      expect(rest(agent)).toEqual(rest(user as never));
+      expect(
+         made(planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "server", w: 80 }])),
+      ).toMatchObject({ w: 80, h: 80 });
+      expect(
+         made(planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "server", h: 30 }])),
+      ).toMatchObject({ w: 30, h: 30 });
+   });
+
+   it("fails with a clear error for an unknown or missing icon name, or a non-square size", () => {
+      expect(() => planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "databse" }])).toThrow(
+         /^op 0 \(create\): unknown icon "databse": use a Lucide icon name in kebab-case/,
+      );
+      expect(() => planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "data" }])).toThrow(
+         /similar: database/,
+      );
+      expect(() => planWith([{ op: "create", type: "icon", x: 0, y: 0 }])).toThrow(/needs a name/);
+      expect(() =>
+         planWith([{ op: "create", type: "icon", x: 0, y: 0, name: "server", w: 40, h: 50 }]),
+      ).toThrow(/icon is square/);
+      expect(() => planWith([{ op: "create", type: "brace", x: 0, y: 0, name: "server" }])).toThrow(
+         /name cannot be set on a brace/,
+      );
+   });
+
+   it("updates facing, labelAt, name and a square size", () => {
+      const d = run(
+         [
+            { op: "create", type: "brace", ref: "br", x: 0, y: 0 },
+            { op: "create", type: "icon", ref: "ic", x: 0, y: 100, name: "server" },
+            { op: "update", id: "br", set: { facing: "up", labelAt: "bottom", label: "x" } },
+            { op: "update", id: "ic", set: { name: "database", w: 64, labelAt: "right" } },
+         ],
+         doc,
+      );
+      const [br, ic] = d.elements.slice(2) as unknown as Record<string, unknown>[];
+      expect(br).toMatchObject({ facing: "up", labelAt: "bottom", label: "x" });
+      expect(ic).toMatchObject({ name: "database", w: 64, h: 64, labelAt: "right" });
+      expect(() => planWith([{ op: "update", id: "a", set: { name: "nope" } }])).toThrow(
+         /name cannot be set on a rect/,
+      );
+   });
+});
+
+describe("frames through canvas_edit", () => {
+   const frame = (id: string, x: number, collapsed?: boolean): CanvasElement => ({
+      id,
+      type: "frame",
+      x,
+      y: -50,
+      w: 400,
+      h: 200,
+      style: {},
+      createdAt: 1,
+      createdBy: "user",
+      name: id,
+      ...(collapsed ? { collapsed } : {}),
+   });
+   // f1 holds a; f2 (collapsed) holds c; b is loose.
+   const framed: CanvasDoc = {
+      version: 1,
+      elements: [
+         frame("f1", -50),
+         frame("f2", 1000, true),
+         { ...rect("a"), frameId: "f1" },
+         rect("b", 600),
+         { ...rect("c", 1050), frameId: "f2" },
+      ],
+   };
+   const frameOf = (d: CanvasDoc, id: string) => find(d, id).frameId;
+
+   it("creates a frame like the frame tool: defaults, and what lies wholly inside joins", () => {
+      const p = plan([{ op: "create", type: "frame", ref: "f", x: -20, y: -20, w: 200, h: 100 }]);
+      const id = p.created[0]!.id;
+      const d = applyOps(doc, p.ops).doc;
+      expect(find(d, id)).toMatchObject({
+         type: "frame",
+         name: "Frame",
+         x: -20,
+         y: -20,
+         w: 200,
+         h: 100,
+         createdBy: "thread-1",
+         createdAt: 42,
+      });
+      expect(find(d, id)).not.toHaveProperty("collapsed");
+      expect(frameOf(d, "a")).toBe(id);
+      expect(frameOf(d, "b")).toBeUndefined();
+      expect(p.summary).toBe("+1 element, edited 1");
+      // One change: its inverse gives the board back.
+      expect(applyOps(d, applyOps(doc, p.ops).inverse).doc).toEqual(doc);
+
+      const big = run([
+         { op: "create", type: "frame", x: 0, y: 0, name: "Ideas", collapsed: true },
+      ]);
+      expect(big.elements[2]).toMatchObject({ w: 480, h: 320, name: "Ideas", collapsed: true });
+   });
+
+   it("puts a new element in the open frame its center is in, unless frameId says otherwise", () => {
+      const p = plan(
+         [
+            { op: "create", type: "rect", ref: "in", x: 0, y: 0, w: 50, h: 50 },
+            { op: "create", type: "rect", ref: "out", x: 0, y: 0, w: 50, h: 50, frameId: "" },
+            { op: "create", type: "rect", ref: "hid", x: 1050, y: 0, w: 50, h: 50 },
+            { op: "create", type: "frame", ref: "nf", x: 2000, y: 0 },
+            { op: "create", type: "text", ref: "t", x: 0, y: 0, text: "x", frameId: "nf" },
+            { op: "create", type: "rect", ref: "z", x: 0, y: 0, frameId: null },
+         ],
+         framed,
+      );
+      const d = applyOps(framed, p.ops).doc;
+      const [inId, outId, hidId, nf, t, z] = p.created.map((c) => c.id);
+      expect(frameOf(d, inId!)).toBe("f1");
+      expect(frameOf(d, outId!)).toBeUndefined();
+      expect(frameOf(d, z!)).toBeUndefined();
+      // A collapsed frame takes nothing by place.
+      expect(frameOf(d, hidId!)).toBeUndefined();
+      expect(frameOf(d, t!)).toBe(nf);
+   });
+
+   it("sets and removes frameId on update; refuses it on frames and for ids that are not frames", () => {
+      const d = run(
+         [
+            { op: "update", id: "b", set: { frameId: "f2" } },
+            { op: "update", id: "a", set: { frameId: null } },
+            { op: "update", id: "c", set: { frameId: "" } },
+         ],
+         framed,
+      );
+      expect(frameOf(d, "b")).toBe("f2");
+      expect(find(d, "a")).not.toHaveProperty("frameId");
+      expect(find(d, "c")).not.toHaveProperty("frameId");
+      // Already there: no change.
+      expect(plan([{ op: "update", id: "a", set: { frameId: "f1" } }], framed).ops).toEqual([]);
+
+      const bad: [unknown[], RegExp][] = [
+         [[{ op: "update", id: "a", set: { frameId: "b" } }], /frameId b is not a frame/],
+         [[{ op: "update", id: "a", set: { frameId: "zz" } }], /frameId zz is not a frame/],
+         [[{ op: "update", id: "f1", set: { frameId: "f2" } }], /frameId cannot be set on a frame/],
+         [
+            [{ op: "create", type: "frame", x: 0, y: 0, frameId: "f1" }],
+            /frameId cannot be set on a frame/,
+         ],
+         [
+            [{ op: "update", id: "a", set: { collapsed: true } }],
+            /collapsed cannot be set on a rect/,
+         ],
+         [[{ op: "create", type: "rect", x: 0, y: 0, name: "x" }], /name cannot be set on a rect/],
+      ];
+      for (const [ops, msg] of bad)
+         expect(() => plan(ops, framed), JSON.stringify(ops)).toThrow(msg);
+   });
+
+   it("renames, collapses and opens a frame; a new box changes who is in it", () => {
+      const d = run(
+         [
+            { op: "update", id: "f1", set: { name: "Week 1", collapsed: true } },
+            { op: "update", id: "f2", set: { collapsed: false } },
+         ],
+         framed,
+      );
+      expect(find(d, "f1")).toMatchObject({ name: "Week 1", collapsed: true });
+      expect(find(d, "f2")).not.toHaveProperty("collapsed");
+
+      // Grown to the right over b: b joins. Then moved off a by update: a leaves (a move would carry it).
+      const grown = run([{ op: "update", id: "f1", set: { w: 800 } }], framed);
+      expect(frameOf(grown, "b")).toBe("f1");
+      const off = run([{ op: "update", id: "f1", set: { x: 500 } }], grown);
+      expect(frameOf(off, "a")).toBeUndefined();
+      expect(frameOf(off, "b")).toBe("f1");
+   });
+
+   it("moved elements join the frame they land in; a moved frame keeps its members", () => {
+      const d = run(
+         [
+            { op: "move", ids: ["b"], dx: -580, dy: 0 },
+            { op: "move", ids: ["a"], dx: 2000, dy: 0 },
+         ],
+         framed,
+      );
+      expect(frameOf(d, "b")).toBe("f1");
+      expect(frameOf(d, "a")).toBeUndefined();
+
+      // update x, y refits too, unless the same op names the frame.
+      expect(frameOf(run([{ op: "update", id: "b", set: { x: 0 } }], framed), "b")).toBe("f1");
+      expect(
+         frameOf(run([{ op: "update", id: "b", set: { x: 0, frameId: "" } }], framed), "b"),
+      ).toBeUndefined();
+
+      // The frame carries a; b, now under it, stays out (only the moved ids are placed).
+      const carried = run([{ op: "move", ids: ["f1", "a"], dx: 600, dy: 0 }], framed);
+      expect(find(carried, "a")).toMatchObject({ x: 600, frameId: "f1" });
+      expect(frameOf(carried, "b")).toBeUndefined();
+      // A member of a collapsed frame stays in it (it is not on the board).
+      expect(frameOf(run([{ op: "move", ids: ["c"], dx: 5000, dy: 0 }], framed), "c")).toBe("f2");
+   });
+
+   it("puts links and files in a frame by update; a file changes nothing else", () => {
+      const link = { ...(rect("l", 600) as object), type: "link" } as unknown as CanvasElement;
+      const file = {
+         ...(rect("fl", 900) as object),
+         type: "file",
+         path: "a.pdf",
+         name: "a.pdf",
+         size: 1,
+         mime: "application/pdf",
+      } as unknown as CanvasElement;
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [
+            ...framed.elements,
+            { ...link, url: "https://example.test", display: "card" } as CanvasElement,
+            file,
+         ],
+      };
+      expect(frameOf(run([{ op: "update", id: "l", set: { frameId: "f1" } }], d), "l")).toBe("f1");
+      expect(frameOf(run([{ op: "update", id: "fl", set: { frameId: "f1" } }], d), "fl")).toBe(
+         "f1",
+      );
+      expect(() => plan([{ op: "update", id: "fl", set: { x: 3 } }], d)).toThrow(
+         /a file cannot be changed/,
+      );
+      // A link is edited like other elements (its box, label and icon).
+      expect(find(run([{ op: "update", id: "l", set: { x: 3 } }], d), "l")).toMatchObject({ x: 3 });
+   });
+
+   it("deleting a frame keeps its members, in no frame", () => {
+      const d = run([{ op: "delete", ids: ["f1"] }], framed);
+      expect(find(d, "a")).not.toHaveProperty("frameId");
+      expect(d.elements.map((e) => e.id)).toEqual(["f2", "a", "b", "c"]);
    });
 });

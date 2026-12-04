@@ -554,6 +554,10 @@ impl Harness {
             Command::FrontendWrite { session_id, path, content, base_hash } => self.cmd_frontend_write(session_id, path, content, base_hash).await,
             Command::FrontendList { session_id, dir } => self.cmd_frontend_list(session_id, dir),
             Command::FrontendAddFiles { session_id, dir, files } => self.cmd_frontend_add_files(session_id, dir, files).await,
+            Command::FrontendAddSourceFiles { session_id, dir, sources } => self.cmd_frontend_add_source_files(session_id, dir, sources).await,
+            Command::FrontendCopyFiles { session_id, dir, from_session_id, paths } => {
+                self.cmd_frontend_copy_files(session_id, dir, from_session_id, paths).await
+            }
             Command::FrontendOpenFile { session_id, path } => self.cmd_frontend_open_file(session_id, path).await,
             Command::FrontendLinkPreview { session_id, url, fresh, image_dir } => self.cmd_frontend_link_preview(session_id, url, fresh, image_dir).await,
             Command::ListBranches { folder } => self.cmd_list_branches(folder).await,

@@ -2,27 +2,61 @@ import { useSyncExternalStore } from "react";
 import { DEFAULT_STYLE, type StyleDefaults } from "../doc/look";
 import type { PinAnchor } from "../doc/schema";
 
-export type Tool = "select" | "hand" | "rect" | "ellipse" | "text" | "arrow" | "area";
+export type Tool =
+   | "select"
+   | "hand"
+   | "rect"
+   | "ellipse"
+   | "text"
+   | "arrow"
+   | "line"
+   | "area"
+   | "brace"
+   | "frame";
+
+/** Whether `tool` works in the frame overlay: all but the frame and area tools. */
+export const inOverlay = (tool: Tool) => tool !== "frame" && tool !== "area";
 
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
 
 /**
- * The side chat open over the board: a new one not started yet (its composer, at `anchor`), or the
- * chat of a pin.
+ * What the side area shows: a new side chat not started yet (its composer, at `anchor`), the chat of
+ * a pin, or the task panel of task `id` (ADR 0041). One at a time.
  */
-export type SideOpen = { kind: "draft"; anchor: PinAnchor } | { kind: "pin"; id: string };
+export type SideOpen =
+   | { kind: "draft"; anchor: PinAnchor }
+   | { kind: "pin"; id: string }
+   | { kind: "task"; id: string };
 
 /** The board's state that is not in the document: tool, selection, edit mode, style defaults. */
 export type UiState = {
    tool: Tool;
    selection: readonly string[];
+   /** The Group the user drilled into (double-click): its members select one level down. */
+   drill: string | null;
    editing: Editing | null;
    /** The element shown as a drop target while an arrow end is dragged. */
    hoverTarget: string | null;
+   /**
+    * The task card a dependency drag points at (ADR 0041): outlined blue, or red when the
+    * dependency would make a loop (`loop`; a drop there does nothing).
+    */
+   depTarget: { id: string; loop: boolean } | null;
+   /**
+    * The selected Dependency Line (its edge id, `depLineId`). Not in `selection`: a line is not an
+    * element. Selecting one clears the element selection, and selecting elements clears it.
+    */
+   depLine: string | null;
    style: StyleDefaults;
+   /** The icon picker in the toolbar is open. */
+   iconPicker: boolean;
+   /** The task picker in the toolbar is open (the Task tool, ADR 0041). */
+   taskPicker: boolean;
    /** Space is held: drag pans. */
    space: boolean;
+   /** Shift is held: gestures constrain (square, 15° steps, one axis, aspect ratio). */
+   shift: boolean;
    /** Bumped when a measured size changes, so arrows clip to the new size. */
    measureTick: number;
    /** The undo key of the drag or resize in progress: one undo step per gesture. */
@@ -48,16 +82,28 @@ export type UiState = {
    reloads: Readonly<Record<string, number>>;
    /** Link elements whose page is being read (`Board.fetchPreview`). */
    fetching: readonly string[];
+   /** The collapsed frame shown over the board (`FrameOverlay`), or none. */
+   openFrame: string | null;
+   /** A marquee is being dragged: frames are picked only when it holds them whole (`BoardView`). */
+   marquee: boolean;
+   /** The selected link's "Edit link" popover is open (its toolbar, or the menu's Edit link…). */
+   linkUrlOpen: boolean;
 };
 
 export class UiStore {
    private state: UiState = {
       tool: "select",
       selection: [],
+      drill: null,
       editing: null,
       hoverTarget: null,
+      depTarget: null,
+      depLine: null,
       style: DEFAULT_STYLE,
+      iconPicker: false,
+      taskPicker: false,
       space: false,
+      shift: false,
       measureTick: 0,
       gesture: null,
       flash: [],
@@ -71,6 +117,9 @@ export class UiStore {
       resolved: [],
       reloads: {},
       fetching: [],
+      openFrame: null,
+      marquee: false,
+      linkUrlOpen: false,
    };
    private readonly listeners = new Set<() => void>();
 

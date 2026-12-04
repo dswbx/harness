@@ -1,32 +1,71 @@
-import { type AttachmentInput, errText, inTauri, openExternalUrl, revealPath } from "@harness/api";
+import {
+   type AttachmentInput,
+   errText,
+   inTauri,
+   openExternalUrl,
+   revealPath,
+   type TaskDepKind,
+   wouldLoop,
+} from "@harness/api";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
+import {
+   captureOps,
+   FRAME_PAD,
+   foldedMembers,
+   framable,
+   frameMembers,
+   isFrame,
+   placeCreates,
+   refitOps,
+   withMembers,
+   wrapOps,
+} from "../doc/frames";
 import { arrowBounds, arrowGeo, bindable, type Sizes } from "../doc/geometry";
 import {
-   failedPreview,
-   LINK_CARD,
-   LINK_CARD_PLAIN,
-   linkSize,
-   makeLink,
-   previewOf,
-   webUrls,
-} from "../doc/link";
+   boundsOf,
+   expandSelection,
+   groupOps,
+   groupsOf,
+   selectedGroups,
+   topGroup,
+   ungroupOps,
+} from "../doc/groups";
+import { LINK_CARD, labelOp, linkSize, makeLink, showsAsChip, urlOp, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
-import { makeNote, makeTerminal } from "../doc/make";
-import { type Applied, type Op, OpError } from "../doc/ops";
 import {
+   ICON_SIZE,
+   makeIcon,
+   makeNote,
+   makeTaskCard,
+   makeTerminal,
+   TASK_CARD_SIZE,
+} from "../doc/make";
+import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
+import {
+   type ArrowEnd,
    type CanvasDoc,
    type CanvasElement,
+   centerOf,
    isArrow,
+   isBound,
    type LinkDisplay,
    type LinkElement,
    NO_TERMINAL,
    type PinAnchor,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
-import { fromClipboard, toClipboard } from "./clipboard";
-import { type Tool, UiStore } from "./uiState";
+import {
+   type ClipOrigin,
+   clipOrigin,
+   fromClipboard,
+   oneCardPerTask,
+   toClipboard,
+} from "./clipboard";
+import { depLineTasks, placeLeftOf } from "./deps";
+import type { BoardTasks } from "./tasks";
+import { inOverlay, type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
 const EDITABLE = new Set<CanvasElement["type"]>([
@@ -36,6 +75,9 @@ const EDITABLE = new Set<CanvasElement["type"]>([
    "note",
    "html",
    "terminal",
+   "brace",
+   "icon",
+   "frame",
 ]);
 /** The tallest an html element grows to with `fit: "height"`, in canvas px. */
 const FIT_MAX = 4000;
@@ -48,6 +90,8 @@ const MEASURE_MS = 400;
 const FLASH_MS = 3000;
 /** How long a notice stays. */
 const NOTICE_MS = 5000;
+/** How long a new task's card waits for the task to show in the task list (else it shows as deleted). */
+const NEW_TASK_MS = 3000;
 
 type Point = { x: number; y: number };
 
@@ -79,11 +123,25 @@ export class Board {
    /** Link elements whose page is being read (`fetchPreview`). */
    private readonly fetching = new Set<string>();
 
+   /** The live task list (ADR 0041), kept current by the View: dependency changes read it. */
+   tasks: Pick<BoardTasks, "list" | "byId"> = { list: [], byId: null };
+
+   /**
+    * Pans the view so elements `ids` are on screen when they are not (set by the View; none off
+    * screen). See `reveal`.
+    */
+   revealer: ((ids: readonly string[]) => void) | null = null;
+
    constructor(readonly store: CanvasStore) {}
 
    /** Outlines what an Agent changes, while the board is on screen; returns the stop. */
    watchAgent(): () => void {
       return this.store.onAgentChange((g) => this.flash(changedIds(countChanges(g.ops))));
+   }
+
+   /** Shows the store's messages (a refused dependency change) over the board; returns the stop. */
+   watchNotices(): () => void {
+      return this.store.onNotice((text) => this.notify(text));
    }
 
    doc = (): CanvasDoc => this.store.getSnapshot().doc;
@@ -92,12 +150,13 @@ export class Board {
 
    /**
     * Applies ops as one change. An op that no longer applies (the element went away, e.g. the file
-    * changed outside) changes nothing: it is reported in the console, not thrown.
+    * changed outside) changes nothing: it is reported in the console, not thrown. A new element
+    * lands in the frame it is made in (`placeCreates`).
     */
    apply(ops: Op[], opts: { undoKey?: string; undoable?: boolean } = {}): Applied | null {
       if (!ops.length) return null;
       try {
-         return this.store.apply(ops, opts);
+         return this.store.apply(this.placeOps(ops), opts);
       } catch (e) {
          if (e instanceof OpError || e instanceof CanvasNotReady) {
             console.warn("canvas: change not applied:", e.message);
@@ -109,11 +168,128 @@ export class Board {
 
    // Selection, tools, edit mode
 
-   select = (ids: readonly string[]) => this.ui.select(ids);
+   /** `ids` plus the members of the Groups they select, as the drill level says (see `expandSelection`). */
+   expand = (ids: readonly string[]): string[] =>
+      expandSelection(this.doc(), ids, this.ui.get().drill);
+
+   /**
+    * Selects `ids` and, for each element in a Group, the whole Group. Drilling stays only while the
+    * selection is inside the drilled Group: anything else (or nothing) resets it.
+    */
+   select = (ids: readonly string[]) => {
+      if (this.ui.get().depLine) this.ui.set({ depLine: null });
+      let drill = this.ui.get().drill;
+      let sel = expandSelection(this.doc(), ids, drill);
+      if (drill) {
+         const inside = sel.length > 0 && sel.every((id) => this.groupsIncludes(id, drill!));
+         if (!inside) {
+            drill = null;
+            sel = expandSelection(this.doc(), sel, null);
+            this.ui.set({ drill });
+         }
+      }
+      this.ui.select(sel);
+   };
+
+   private groupsIncludes(id: string, group: string): boolean {
+      const el = this.find(id);
+      return !!el && groupsOf(el).includes(group);
+   }
+
+   /**
+    * Double-click on element `id` that is selected as part of a Group: drills in one level (selects the
+    * next inner Group or the element itself). False when it is not in a Group at this level: the
+    * double-click then does what it does on a loose element (edit, open).
+    */
+   drillIn = (id: string): boolean => {
+      const el = this.find(id);
+      if (!el) return false;
+      const group = topGroup(el, this.ui.get().drill);
+      if (!group) return false;
+      this.stopEditing();
+      this.ui.set({ drill: group });
+      this.ui.select(expandSelection(this.doc(), [id], group));
+      return true;
+   };
+
+   // Groups
+
+   private groupable = () => this.selected().filter((id) => this.find(id)?.type !== "pin");
+
+   /** Whether the selection can be grouped (2 or more elements). */
+   canGroup = () => this.groupable().length >= 2;
+
+   /** Whether the selection has a Group to dissolve. */
+   canUngroup = () => selectedGroups(this.doc(), this.selected(), this.ui.get().drill).length > 0;
+
+   /** Groups the selection into a new Group (one undo step). */
+   groupSelection = () => {
+      const ids = this.groupable();
+      if (ids.length < 2) return;
+      try {
+         const { ops } = groupOps(this.doc(), ids);
+         this.stopEditing();
+         if (this.apply(ops)) this.ui.set({ drill: null });
+         this.select(ids);
+      } catch (e) {
+         if (!(e instanceof OpError)) throw e;
+         this.notify(e.message);
+      }
+   };
+
+   /**
+    * Dissolves the Groups the selection selects (one level: a nested Group stays), as one undo step.
+    * Usually that is the one outermost Group the selection shares; with several Groups selected, each.
+    */
+   ungroupSelection = () => {
+      const ids = this.selected();
+      let cur = this.doc();
+      const ops: Op[] = [];
+      for (const g of selectedGroups(cur, ids, this.ui.get().drill)) {
+         const step = ungroupOps(cur, g);
+         cur = applyOps(cur, step).doc;
+         ops.push(...step);
+      }
+      if (!ops.length) return;
+      this.stopEditing();
+      this.apply(ops);
+      this.select(ids);
+   };
 
    setTool = (tool: Tool) => {
+      // The frame overlay has no frame tool (frames do not nest) and no area side chat (its area
+      // would be hidden on the board).
+      if (this.ui.get().openFrame && !inOverlay(tool)) return;
       this.stopEditing();
-      this.ui.set({ tool, ...(tool === "select" ? {} : { selection: [] }) });
+      this.ui.set({
+         tool,
+         ...(tool === "select" ? {} : { selection: [], drill: null }),
+      });
+   };
+
+   /** Places icon `name` centered on `at` (canvas px, the middle of the view) and selects it. */
+   pickIcon = (name: string, at: Point) => {
+      this.ui.set({ iconPicker: false });
+      const half = ICON_SIZE / 2;
+      const at0 = { x: Math.round(at.x - half), y: Math.round(at.y - half), size: ICON_SIZE };
+      const el = makeIcon(name, at0, this.ui.get().style);
+      if (!this.apply([{ op: "create", element: el }])) return;
+      this.ui.set({ tool: "select" });
+      this.select([el.id]);
+   };
+
+   /** Sets `patch` on the selected elements of `types` (the style panel: facing, label place, icon). */
+   setFields = (types: readonly CanvasElement["type"][], patch: Record<string, unknown>) => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el || !types.includes(el.type)) continue;
+         const changed = Object.fromEntries(
+            Object.entries(patch).filter(([k, v]) => (el as Record<string, unknown>)[k] !== v),
+         );
+         if (Object.keys(changed).length) ops.push({ op: "update", id, patch: changed });
+      }
+      this.apply(ops);
    };
 
    /**
@@ -123,7 +299,8 @@ export class Board {
     */
    startEditing(id: string, opts: { key?: string; created?: boolean } = {}) {
       const el = this.find(id);
-      if (!el || !(EDITABLE.has(el.type) || isArrow(el))) return;
+      const chip = el?.type === "link" && showsAsChip(el);
+      if (!el || !(EDITABLE.has(el.type) || isArrow(el) || chip)) return;
       if (this.ui.get().editing?.id === id) return;
       this.stopEditing();
       this.ui.set({
@@ -132,10 +309,29 @@ export class Board {
       });
    }
 
-   /** Leaves edit mode. A text left empty is removed (and a new one leaves no undo step). */
-   stopEditing = () => {
+   /**
+    * What the element in edit mode does when edit mode ends (a link chip's text field: `save` keeps
+    * its draft, else it is dropped). Set by the field while it is shown; returns its removal.
+    */
+   private leaveEdit: { id: string; leave: (save: boolean) => void } | null = null;
+   onLeaveEdit(id: string, leave: (save: boolean) => void): () => void {
+      const entry = { id, leave };
+      this.leaveEdit = entry;
+      return () => {
+         if (this.leaveEdit === entry) this.leaveEdit = null;
+      };
+   }
+
+   /**
+    * Leaves edit mode. A text left empty is removed (and a new one leaves no undo step). `save`
+    * false (Escape): a link chip's text field drops its draft.
+    */
+   stopEditing = (save = true) => {
       const editing = this.ui.get().editing;
       if (!editing) return;
+      const leave = this.leaveEdit?.id === editing.id ? this.leaveEdit.leave : null;
+      this.leaveEdit = null;
+      leave?.(save);
       this.ui.set({ editing: null });
       const el = this.find(editing.id);
       if (el?.type === "text" && !el.text.trim()) {
@@ -146,20 +342,57 @@ export class Board {
    };
 
    /** Sets an edited text or label (one undo step per edit). */
-   setText(id: string, field: "text" | "label", value: string) {
+   setText(id: string, field: "text" | "label" | "name", value: string) {
       const key = this.ui.get().editing?.key;
       this.apply([{ op: "update", id, patch: { [field]: value } }], { undoKey: key });
    }
 
-   // Selection actions
-
-   private selected(): string[] {
-      const ids = new Set(this.doc().elements.map((e) => e.id));
-      return this.ui.get().selection.filter((id) => ids.has(id));
+   /**
+    * Create ops with `frameId` by place (`placeCreates`). While the frame overlay is open, new
+    * elements (a copy, a paste, an insert) go in the open frame, moved into its box when they would
+    * land outside it, so they show in the overlay.
+    */
+   private placeOps(ops: Op[]): Op[] {
+      const doc = this.doc();
+      const f = doc.elements.find((e) => e.id === this.ui.get().openFrame);
+      if (f?.type !== "frame" || !f.collapsed) return placeCreates(doc, ops);
+      const made: CanvasElement[] = [];
+      const out = ops.map((op) => {
+         if (op.op !== "create" || !framable(op.element)) return op;
+         const element = { ...op.element, frameId: f.id } as CanvasElement;
+         made.push(element);
+         return { ...op, element };
+      });
+      const box = boundsOf(made);
+      if (!box) return out;
+      const cx = box.x + box.w / 2;
+      const cy = box.y + box.h / 2;
+      const inBox = cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
+      if (inBox) return out;
+      const dx = Math.round(f.x + f.w / 2 - cx);
+      const dy = Math.round(f.y + f.h / 2 - cy);
+      return [...out, { op: "move", ids: made.map((e) => e.id), dx, dy }];
    }
 
+   // Selection actions
+
+   /**
+    * The selected ids still in the document and on view: not members hidden in a collapsed frame
+    * (an undo, the Agent or a search can hide them while selected).
+    */
+   private selected(): string[] {
+      const doc = this.doc();
+      const ids = new Set(doc.elements.map((e) => e.id));
+      const hidden = foldedMembers(doc, this.ui.get().openFrame);
+      return this.ui.get().selection.filter((id) => ids.has(id) && !hidden.has(id));
+   }
+
+   /** The selection and the members of the frames in it (what a delete or a copy takes). */
+   private selectedWithMembers = () => withMembers(this.doc(), this.selected());
+
+   /** Deletes the selection; a frame goes with its members (see `removeFrame` to keep them). */
    deleteSelection = () => {
-      const ids = this.selected();
+      const ids = this.selectedWithMembers();
       if (!ids.length) return;
       this.apply([{ op: "delete", ids }]);
       this.select([]);
@@ -170,9 +403,19 @@ export class Board {
       if (ids.length) this.apply([{ op: "reorder", ids, to }]);
    };
 
-   /** Selects every element but pins (a side chat is not part of a selection's work). */
-   selectAll = () =>
-      this.select(this.doc().elements.flatMap((e) => (e.type === "pin" ? [] : [e.id])));
+   /**
+    * Selects every element on the board but pins (a side chat is not part of a selection's work)
+    * and members of collapsed frames (not on the board); in the frame overlay, its members.
+    */
+   selectAll = () => {
+      const doc = this.doc();
+      const open = this.ui.get().openFrame;
+      if (open) return this.select(frameMembers(doc, open).map((e) => e.id));
+      const folded = foldedMembers(doc);
+      this.select(
+         doc.elements.flatMap((e) => (e.type === "pin" || folded.has(e.id) ? [] : [e.id])),
+      );
+   };
 
    // Side chats
 
@@ -197,11 +440,40 @@ export class Board {
       if (this.ui.get().side) this.ui.set({ side: null });
    };
 
+   // The task panel (ADR 0041)
+
+   /** Opens task `taskId` in the side area (in place of a side chat). */
+   openTask = (taskId: string) => {
+      this.stopEditing();
+      this.ui.set({ side: { kind: "task", id: taskId } });
+   };
+
+   /** Opens the task of element `id` when it is a task card. True when it did. */
+   openTaskCard = (id: string): boolean => {
+      const task = this.taskOf(id);
+      if (task) this.openTask(task);
+      return !!task;
+   };
+
+   /**
+    * A card for task `taskId`, left of the open task's card (the panel's "Add to board"): one undo
+    * step. A task that has a card already gets it selected.
+    */
+   placeTask = (taskId: string) => {
+      const side = this.ui.get().side;
+      const els = this.doc().elements;
+      const had = els.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) return this.showCard(had.id);
+      const from =
+         side?.kind === "task" && els.find((e) => e.type === "task" && e.taskId === side.id);
+      if (from) this.placeTaskCards(from.id, [taskId]);
+   };
+
    // Clipboard
 
    /** The clipboard text of the selection (null: nothing selected). */
    copy = (): string | null => {
-      const text = toClipboard(this.doc(), this.selected());
+      const text = toClipboard(this.doc(), this.selectedWithMembers(), this.origin());
       if (text) this.clip = text;
       return text;
    };
@@ -229,23 +501,126 @@ export class Board {
    paste = (text: string): boolean => {
       const key = `elements:${text}`;
       const step = this.pasteStep(key, 1);
-      const els = fromClipboard(text, PASTE_STEP * step);
-      if (!els?.length) return false;
+      const pasted = fromClipboard(text, PASTE_STEP * step);
+      if (!pasted?.length) return false;
+      // A task already on the board: its card is selected, not copied.
+      const { els, existing } = oneCardPerTask(this.doc(), pasted);
       this.pasted(key, step, els);
-      void this.placeCopies(els);
+      const from = clipOrigin(text);
+      if (from && from.session !== this.store.sessionId)
+         // Elements left out (files not copied) are not part of the cascade's last paste.
+         void this.placeForeign(els, from, existing).then((placed) =>
+            this.pasted(key, step, placed),
+         );
+      else void this.placeCopies(els, existing);
       return true;
    };
 
    /**
-    * Puts copied elements on the board as one undo step and selects them. A copied note (or html)
-    * gets a new file with a copy of the text first, so each note is edited alone (undo keeps the file).
+    * This board's Session and the text of the selected notes and html, for the clipboard: a board of
+    * another Session cannot read this one's files. A note not read yet starts reading (a later copy
+    * has it); pasted elsewhere it is empty.
     */
-   private placeCopies(els: CanvasElement[]): Promise<void> {
-      const place = (copies: CanvasElement[]) => {
-         if (!this.apply(copies.map((element) => ({ op: "create", element })))) return;
-         this.ui.set({ tool: "select" });
-         this.select(copies.map((e) => e.id));
+   private origin(): ClipOrigin {
+      const texts: Record<string, string> = {};
+      for (const id of this.selectedWithMembers()) {
+         const e = this.find(id);
+         if (e?.type !== "note" && e?.type !== "html") continue;
+         const t = this.store.notes.text(e.path);
+         if (t === undefined) this.store.notes.get(e.path);
+         else texts[e.path] = t;
+      }
+      return { session: this.store.sessionId, texts };
+   }
+
+   /** Puts new elements on the board as one undo step and selects them, with `also` (cards already on the board). */
+   private placeNew(copies: CanvasElement[], also: readonly string[] = []) {
+      if (copies.length && !this.apply(copies.map((element) => ({ op: "create", element }))))
+         return;
+      this.ui.set({ tool: "select" });
+      this.select([...copies.map((e) => e.id), ...also]);
+   }
+
+   /**
+    * Elements copied on a board of another Session (ADR 0040): their files live there. A note or
+    * html gets a new file made from the text the clipboard carries; images, files and link preview
+    * images are copied over by the core. When those files cannot be copied (that Session or a file
+    * is gone), images and files are left out and links show their web image.
+    */
+   private async placeForeign(
+      els: CanvasElement[],
+      from: ClipOrigin,
+      also: readonly string[] = [],
+   ): Promise<CanvasElement[]> {
+      const paths = [
+         ...new Set(
+            els.flatMap((e) =>
+               e.type === "image" || e.type === "file"
+                  ? [e.path]
+                  : e.type === "link" && e.preview?.imagePath
+                    ? [e.preview.imagePath]
+                    : [],
+            ),
+         ),
+      ];
+      const moved = new Map<string, string>();
+      if (paths.length) {
+         try {
+            const added = await this.store.copyFilesFrom(from.session, paths);
+            paths.forEach((p, i) => added[i] && moved.set(p, added[i]!.path));
+         } catch (e) {
+            this.notify(`The files could not be copied: ${errText(e)}`);
+         }
+      }
+      let copies: CanvasElement[];
+      try {
+         copies = await Promise.all(
+            els.map(async (e): Promise<CanvasElement | null> => {
+               if (e.type === "note" || e.type === "html") {
+                  const kind = e.type === "html" ? "html" : "md";
+                  return {
+                     ...e,
+                     path: await this.store.notes.create(from.texts[e.path] ?? "", undefined, kind),
+                  };
+               }
+               if (e.type === "image" || e.type === "file") {
+                  const path = moved.get(e.path);
+                  return path ? { ...e, path } : null;
+               }
+               if (e.type === "link" && e.preview?.imagePath) {
+                  const { imagePath, ...rest } = e.preview;
+                  const path = moved.get(imagePath);
+                  return { ...e, preview: path ? { ...rest, imagePath: path } : rest };
+               }
+               return e;
+            }),
+         ).then((all) => all.filter((e): e is CanvasElement => e !== null));
+      } catch (e) {
+         this.notify(`The note could not be copied: ${errText(e)}`);
+         return [];
+      }
+      // An arrow bound to an element left out would point at nothing: its end stays where it was.
+      const kept = new Set(copies.map((e) => e.id));
+      const byId = new Map(els.map((e) => [e.id, e]));
+      const loose = (end: ArrowEnd): ArrowEnd => {
+         if (!isBound(end) || kept.has(end.element)) return end;
+         const gone = byId.get(end.element);
+         return gone ? centerOf(gone) : { x: 0, y: 0 };
       };
+      const placed = copies.map((e) =>
+         isArrow(e) ? { ...e, from: loose(e.from), to: loose(e.to) } : e,
+      );
+      this.placeNew(placed, also);
+      return placed;
+   }
+
+   /**
+    * Puts copied elements on the board as one undo step and selects them, with `also` (cards already
+    * on the board). A copied note (or html) gets a new file with a copy of the text first, so each
+    * note is edited alone (undo keeps the file).
+    */
+   private placeCopies(els: CanvasElement[], also: readonly string[] = []): Promise<void> {
+      const place = (copies: CanvasElement[]) => this.placeNew(copies, also);
       if (!els.some((e) => e.type === "note" || e.type === "html")) {
          place(els);
          return Promise.resolve();
@@ -303,33 +678,19 @@ export class Board {
    }
 
    /**
-    * Reads the page of link `id` and keeps its preview in the element (not an undo step: undo would
-    * only bring back an older preview). A card keeps the size the user gave it; one at a default size
-    * fits what the page has (with or without an image). A page that cannot be read keeps the error,
-    * and the card then looks like a link. `fresh`: read the page again, not the core's cache.
+    * Reads the page of link `id` into the element (`CanvasStore.readLinkPreview`, also used for the
+    * Agent's links) and tells the cards it is loading meanwhile. `fresh`: read the page again.
     */
    fetchPreview = async (id: string, fresh = false): Promise<void> => {
-      const el = this.find(id);
-      if (el?.type !== "link" || this.fetching.has(id)) return;
+      if (this.find(id)?.type !== "link" || this.fetching.has(id)) return;
       this.fetching.add(id);
       this.ui.set({ fetching: [...this.fetching] });
-      let preview: LinkElement["preview"];
       try {
-         preview = previewOf(await this.store.linkPreview(el.url, fresh), Date.now());
-      } catch (e) {
-         preview = failedPreview(errText(e), Date.now());
+         await this.store.readLinkPreview(id, fresh);
       } finally {
          this.fetching.delete(id);
          this.ui.set({ fetching: [...this.fetching] });
       }
-      const now = this.find(id);
-      if (now?.type !== "link" || now.url !== el.url) return;
-      const atDefault =
-         now.display === "card" &&
-         now.w === LINK_CARD.w &&
-         (now.h === LINK_CARD.h || now.h === LINK_CARD_PLAIN.h);
-      const size = atDefault ? linkSize("card", preview) : null;
-      this.apply([{ op: "update", id, patch: { preview, ...size } }], { undoable: false });
    };
 
    /** Shows link `id` as a card or as a chip, at that look's size (one undo step). */
@@ -353,6 +714,35 @@ export class Board {
       const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
       return el?.type === "link" ? el : null;
    }
+
+   /** Sets the text of link chip `id`; empty or blank text shows the short URL again (one undo step). */
+   setLinkLabel = (id: string, text: string) => {
+      const el = this.find(id);
+      if (el?.type !== "link") return;
+      const op = labelOp(el, text);
+      if (op) this.apply([op]);
+   };
+
+   /** Sets the chip icon of link `id`: `favicon`, `none` or a Lucide name (one undo step). */
+   setLinkIcon = (id: string, icon: string) => {
+      const el = this.find(id);
+      if (el?.type !== "link" || el.icon === icon) return;
+      this.apply([{ op: "update", id, patch: { icon } }]);
+   };
+
+   /**
+    * Points link `id` at the page `text` as one undo step: the old preview goes and the new page is
+    * read. `label` and `icon` stay unless `freshText`. False when `text` is not a web URL (nothing changes).
+    */
+   setLinkUrl = (id: string, text: string, freshText = false): boolean => {
+      const el = this.find(id);
+      if (el?.type !== "link") return false;
+      const op = urlOp(el, text, freshText);
+      if (op === "invalid") return false;
+      if (op && this.apply([op]) && op.op === "update" && "url" in op.patch)
+         void this.fetchPreview(id, true);
+      return true;
+   };
 
    /** Opens link `id` in the default browser. */
    openLink = (id: string) => {
@@ -411,6 +801,160 @@ export class Board {
       if (!this.apply([{ op: "create", element: el }])) return;
       this.ui.set({ tool: "select" });
       this.startEditing(el.id);
+   };
+
+   /**
+    * Cards for the tasks `taskIds`, placed left of the card `cardId` ("+N not on board", ADR 0041):
+    * one undo step; the new cards are selected.
+    */
+   placeTaskCards = (cardId: string, taskIds: readonly string[]) => {
+      const cards = placeLeftOf(this.doc(), cardId, taskIds, this.sizes);
+      const ops: Op[] = cards.map((element) => ({ op: "create", element }));
+      if (!this.apply(ops, { undoKey: newGestureKey("tasks") })) return;
+      this.ui.set({ tool: "select" });
+      this.select(cards.map((e) => e.id));
+      // Far left of the card they may be off screen.
+      this.reveal(cards.map((e) => e.id));
+   };
+
+   // The Task tool (ADR 0041)
+
+   /** Selects element `id` alone and brings it on screen. */
+   private showCard(id: string) {
+      this.stopEditing();
+      this.select([id]);
+      this.reveal([id]);
+   }
+
+   /**
+    * A card for task `taskId` centered on `at` (canvas px, the middle of the view), selected: one
+    * undo step. A task that has a card already gets that card selected and shown (one card per task).
+    * Closes the task picker. Returns the card's id.
+    */
+   addTaskCard = (taskId: string, at: Point): string | null => {
+      this.ui.set({ taskPicker: false, tool: "select" });
+      const had = this.doc().elements.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) {
+         this.showCard(had.id);
+         return had.id;
+      }
+      const [w, h] = TASK_CARD_SIZE;
+      // A card added before at the same spot (the view did not move): this one goes a step down right.
+      let x = Math.round(at.x - w / 2);
+      let y = Math.round(at.y - h / 2);
+      const taken = (px: number, py: number) =>
+         this.doc().elements.some((e) => e.type === "task" && e.x === px && e.y === py);
+      for (let i = 0; i < 20 && taken(x, y); i++) {
+         x += PASTE_STEP;
+         y += PASTE_STEP;
+      }
+      const el = makeTaskCard(taskId, x, y);
+      if (!this.apply([{ op: "create", element: el }])) return null;
+      this.stopEditing();
+      this.select([el.id]);
+      return el.id;
+   };
+
+   /**
+    * A new task `title` (this Session is its origin), then its card centered on `at` (`addTaskCard`).
+    * The card waits until the task list has the task, so it does not show as deleted first.
+    */
+   createTaskCard = async (title: string, at: Point): Promise<string | null> => {
+      this.ui.set({ taskPicker: false, tool: "select" });
+      let id: string;
+      try {
+         id = (await this.store.api.createTask({ title })).id;
+      } catch (e) {
+         this.notify(`The task could not be made: ${errText(e)}`);
+         return null;
+      }
+      await this.inTaskList(id);
+      return this.addTaskCard(id, at);
+   };
+
+   /** Resolves once the window's task list has task `id`, or after `NEW_TASK_MS`. */
+   private inTaskList(id: string): Promise<void> {
+      const list = this.store.api.taskStore;
+      const has = () => !!list.peek()?.some((t) => t.id === id);
+      if (has()) return Promise.resolve();
+      return new Promise((resolve) => {
+         let off: (() => void) | undefined;
+         let timer: ReturnType<typeof setTimeout> | undefined;
+         const done = () => {
+            clearTimeout(timer);
+            off?.();
+            resolve();
+         };
+         timer = setTimeout(done, NEW_TASK_MS);
+         off = list.subscribe(() => {
+            if (has()) done();
+         });
+      });
+   }
+
+   // Dependencies between task cards (ADR 0041): changed in the task store, drawn from its deps.
+
+   /** The task of task card `id`, or null. */
+   private taskOf(id: string): string | null {
+      const el = this.find(id);
+      return el?.type === "task" ? el.taskId : null;
+   }
+
+   /**
+    * What a dependency from card `from` to element `to` would be: null unless `to` is another task
+    * card and both tasks exist; `loop` when it would make a loop (the task store refuses it).
+    */
+   depTarget(from: string, to: string | null): { id: string; loop: boolean } | null {
+      const a = this.taskOf(from);
+      const b = to && to !== from ? this.taskOf(to) : null;
+      const byId = this.tasks.byId;
+      if (!a || !b || !byId?.has(a) || !byId.has(b)) return null;
+      return { id: to!, loop: wouldLoop(this.tasks.list, b, a) };
+   }
+
+   /**
+    * Makes the task of card `to` wait on the task of card `from` (`kind`), or changes the kind of
+    * that dependency: one undo step. A loop is refused with a notice. Resolves to whether the task
+    * store took the change.
+    */
+   linkCards = async (from: string, to: string, kind: TaskDepKind): Promise<boolean> => {
+      const t = this.depTarget(from, to);
+      if (!t) return false;
+      if (t.loop) {
+         this.notify("That dependency would make a loop.");
+         return false;
+      }
+      return this.changeDep(this.taskOf(to)!, this.taskOf(from)!, kind);
+   };
+
+   /**
+    * Sets task `taskId`'s dependency on `dep` to `kind` (null: removes it) as one undo step. The
+    * store applies it to the task's current deps, not to the list this board last saw.
+    */
+   private changeDep(taskId: string, dep: string, kind: TaskDepKind | null): Promise<boolean> {
+      return this.store.changeDeps([{ taskId, dep, kind }]);
+   }
+
+   /** Selects the Dependency Line `id` (an edge id) alone, or none. */
+   selectDepLine = (id: string | null) => {
+      const ui = this.ui.get();
+      if (ui.depLine === id && (!id || !ui.selection.length)) return;
+      if (id) this.stopEditing();
+      this.ui.set(id ? { depLine: id, selection: [], drill: null } : { depLine: null });
+   };
+
+   /** Gives the selected Dependency Line kind `kind` (one undo step). */
+   setDepLineKind = (kind: TaskDepKind) => {
+      const line = depLineTasks(this.ui.get().depLine ?? "");
+      if (line) void this.changeDep(line.to, line.from, kind);
+   };
+
+   /** Removes the selected Dependency Line's dependency from the task store (one undo step). */
+   removeDepLine = () => {
+      const line = depLineTasks(this.ui.get().depLine ?? "");
+      if (!line) return;
+      this.ui.set({ depLine: null });
+      void this.changeDep(line.to, line.from, null);
    };
 
    /** A new terminal at `at` (canvas px): a new Terminal tab of the Session, shown on the board. */
@@ -521,6 +1065,140 @@ export class Board {
       this.apply([{ op: "update", id, patch: { h: next } }], { undoable: false });
    }
 
+   // Frames (GLOSSARY "Frame")
+
+   /** The frame selected alone (the menu's frame entries). */
+   selectedFrame(): Extract<CanvasElement, { type: "frame" }> | null {
+      const ids = this.selected();
+      const el = ids.length === 1 ? this.find(ids[0]!) : undefined;
+      return el?.type === "frame" ? el : null;
+   }
+
+   /** Whether the selection has elements a new frame can wrap (no frame among them). */
+   canWrap = () => {
+      // Not in the frame overlay: frames do not nest.
+      if (this.ui.get().openFrame) return false;
+      const els = this.selected().map(this.find);
+      return (
+         els.length > 0 && els.every((e) => e && !isFrame(e)) && els.some((e) => e?.type !== "pin")
+      );
+   };
+
+   /** Wraps the selection in a new frame around it (one undo step) and selects the frame. */
+   wrapSelection = () => {
+      if (!this.canWrap()) return;
+      const r = wrapOps(this.doc(), this.selected());
+      if (!r) return;
+      this.stopEditing();
+      if (this.apply(r.ops)) this.select([r.frame.id]);
+   };
+
+   /**
+    * Collapses frame `id` to its card, or opens it on the board again. Members leave the selection
+    * while hidden; expanding closes the overlay of that frame.
+    */
+   setCollapsed = (id: string, collapsed: boolean) => {
+      const f = this.find(id);
+      if (f?.type !== "frame" || !!f.collapsed === collapsed) return;
+      this.stopEditing();
+      this.apply([
+         collapsed
+            ? { op: "update", id, patch: { collapsed: true } }
+            : { op: "update", id, patch: {}, unset: ["collapsed"] },
+      ]);
+      if (!collapsed && this.ui.get().openFrame === id) this.ui.set({ openFrame: null });
+      const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
+      this.select(this.ui.get().selection.filter((s) => !members.has(s)));
+   };
+
+   /** Shows collapsed frame `id` over the board (`FrameOverlay`). */
+   openFrame = (id: string) => {
+      const f = this.find(id);
+      if (f?.type !== "frame" || !f.collapsed) return;
+      this.stopEditing();
+      const tool = this.ui.get().tool;
+      this.ui.set({
+         openFrame: id,
+         selection: [],
+         drill: null,
+         ...(inOverlay(tool) ? {} : { tool: "select" as const }),
+      });
+   };
+
+   /** Closes the frame overlay. Its members leave the selection: they are not on the board. */
+   closeFrame = () => {
+      const id = this.ui.get().openFrame;
+      if (!id) return;
+      this.stopEditing();
+      const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
+      this.ui.set({
+         openFrame: null,
+         selection: this.ui.get().selection.filter((s) => !members.has(s)),
+      });
+   };
+
+   /** Deletes frame `id` and keeps its members, in no frame, selected (one undo step). */
+   removeFrame = (id: string) => {
+      if (this.find(id)?.type !== "frame") return;
+      const members = frameMembers(this.doc(), id).map((e) => e.id);
+      this.stopEditing();
+      if (this.ui.get().openFrame === id) this.ui.set({ openFrame: null });
+      if (this.apply([{ op: "delete", ids: [id] }])) this.select(members);
+   };
+
+   /** Fits open frame `id` around its members with some room (members stay where they are). */
+   fitFrame = (id: string) => {
+      const f = this.find(id);
+      if (f?.type !== "frame" || f.collapsed) return;
+      const box = boundsOf(frameMembers(this.doc(), id));
+      if (!box) return;
+      const patch = {
+         x: Math.round(box.x - FRAME_PAD),
+         y: Math.round(box.y - FRAME_PAD),
+         w: Math.round(box.w + FRAME_PAD * 2),
+         h: Math.round(box.h + FRAME_PAD * 2),
+      };
+      const resized = applyOps(this.doc(), [{ op: "update", id, patch }]).doc;
+      this.apply([{ op: "update", id, patch }, ...captureOps(resized, id)]);
+   };
+
+   /**
+    * Resizes frame `id` in the frame overlay to `w` × `h`. `left` and `top` are how far the left
+    * and top edges moved out (canvas px; less than 0: in). The frame keeps its place on the board
+    * (its card does not jump), so the members move by (`left`, `top`) and stay where they were in
+    * the window. Membership does not change (the frame is collapsed). One undo step.
+    */
+   resizeFrame = (id: string, r: { left: number; top: number; w: number; h: number }) => {
+      const f = this.find(id);
+      if (f?.type !== "frame") return;
+      const w = Math.max(1, Math.round(r.w));
+      const h = Math.max(1, Math.round(r.h));
+      const dx = Math.round(r.left);
+      const dy = Math.round(r.top);
+      if (w === f.w && h === f.h && !dx && !dy) return;
+      const ops: Op[] = [{ op: "update", id, patch: { w, h } }];
+      const members = frameMembers(this.doc(), id).map((e) => e.id);
+      if ((dx || dy) && members.length) ops.push({ op: "move", ids: members, dx, dy });
+      this.apply(ops);
+   };
+
+   /** After a drag: the dragged elements join or leave frames by where they are (same undo step). */
+   refit(ids: readonly string[], undoKey?: string) {
+      const ops = refitOps(this.doc(), this.expand(ids));
+      if (ops.length) this.apply(ops, { undoKey });
+   }
+
+   /** After frame `id` was resized: it takes what lies wholly inside it, and lets go of the rest. */
+   capture(id: string, undoKey?: string) {
+      const ops = captureOps(this.doc(), id);
+      if (ops.length) this.apply(ops, { undoKey });
+   }
+
+   /** Brings elements `ids` on screen: the view pans to them when they are off screen. */
+   reveal = (ids: readonly string[]) => {
+      if (ids.length) this.revealer?.(ids);
+   };
+
    /** Shows a short message over the board for a few seconds. */
    notify(text: string) {
       this.ui.set({ notice: text });
@@ -532,10 +1210,43 @@ export class Board {
    lastCopied = () => this.clip;
 
    duplicate = () => {
-      const text = toClipboard(this.doc(), this.selected());
+      const text = toClipboard(this.doc(), this.selectedWithMembers());
       if (!text) return;
-      const els = fromClipboard(text, PASTE_STEP);
-      if (els?.length) void this.placeCopies(els);
+      const pasted = fromClipboard(text, PASTE_STEP);
+      if (!pasted?.length) return;
+      const { els, existing } = oneCardPerTask(this.doc(), pasted);
+      void this.placeCopies(els, existing);
+   };
+
+   /** Task cards in the selection whose size is not the default size. */
+   private resizedTaskCards() {
+      const [w, h] = TASK_CARD_SIZE;
+      return this.selected()
+         .map((id) => this.find(id))
+         .filter((e) => e?.type === "task" && (e.w !== w || e.h !== h));
+   }
+
+   /** True when the selection has a task card that is not the default size. */
+   canResetSize = () => this.resizedTaskCards().length > 0;
+
+   /** Sets the selected task cards to the default size, top left kept: one undo step. */
+   resetSize = () => {
+      const [w, h] = TASK_CARD_SIZE;
+      const ops: Op[] = this.resizedTaskCards().map((e) => ({
+         op: "update",
+         id: e!.id,
+         patch: { w, h },
+      }));
+      if (ops.length) this.apply(ops);
+   };
+
+   /** True when the selection has a task card. */
+   canHideTaskCards = () => this.selected().some((id) => this.find(id)?.type === "task");
+
+   /** Removes the selected task cards only (never the tasks): one undo step. Other elements stay. */
+   hideTaskCards = () => {
+      const ids = this.selected().filter((id) => this.find(id)?.type === "task");
+      if (ids.length) this.apply([{ op: "delete", ids }]);
    };
 
    // Undo
@@ -552,7 +1263,7 @@ export class Board {
       this.dropGone();
    };
 
-   /** Removes ids that are no longer in the document from the selection. */
+   /** Removes ids that are no longer in the document, or now hidden in a frame, from the selection. */
    dropGone() {
       const ids = this.selected();
       if (ids.length !== this.ui.get().selection.length) this.select(ids);
@@ -623,7 +1334,9 @@ export function measuredOps(doc: CanvasDoc, sizes: Sizes): Op[] {
             ops.push({ op: "update", id: el.id, patch: b });
          continue;
       }
-      const m = sizes.get(el.id);
+      // Only a text sizes itself. Any other element is `w`×`h`: a `measured` that says otherwise
+      // (left by an earlier build) is brought back in line.
+      const m = el.type === "text" ? sizes.get(el.id) : el.measured && { w: el.w, h: el.h };
       if (!m) continue;
       const cur = el.measured ?? { w: el.w, h: el.h };
       if (!near(cur.w, m.w) || !near(cur.h, m.h))
@@ -647,6 +1360,12 @@ function elementStylePatch(el: CanvasElement, patch: StylePatch): Record<string,
       styleChanged = true;
    };
    switch (el.type) {
+      case "brace":
+      case "icon":
+         setStyle("color", patch.color);
+         setStyle("strokeWidth", patch.strokeWidth);
+         setStyle("size", patch.size);
+         break;
       case "rect":
       case "ellipse":
          setStyle("color", patch.color);

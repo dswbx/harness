@@ -8,7 +8,7 @@ import { useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
 import { type CanvasElement, NO_TERMINAL } from "../doc/schema";
-import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
+import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
 
 /** Quiet time after a zoom before the terminal is drawn again at the new zoom. */
 const ZOOM_SETTLE_MS = 150;
@@ -69,6 +69,7 @@ export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
    const editing = useUi(board.ui, (s) => s.editing?.id === id);
    const single = useUi(board.ui, (s) => s.selection.length === 1);
    const hover = useUi(board.ui, (s) => s.hoverTarget === id);
+   const shift = useShift(board);
    const zoom = useSettledZoom();
    const tabs = useTerminals();
    const tab = tabs?.find((t) => t.id === el.terminalId);
@@ -150,6 +151,7 @@ export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
             {!editing && tab && <div className="absolute inset-0" />}
          </div>
          <NodeResizer
+            keepAspectRatio={shift}
             isVisible={selected && single && !editing}
             minWidth={240}
             minHeight={140}

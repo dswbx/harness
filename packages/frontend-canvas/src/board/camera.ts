@@ -65,6 +65,35 @@ export function cameraFor(
    };
 }
 
+/**
+ * The camera, at the same zoom, that centers `boxes` (canvas px) in `room` (screen px, from the
+ * board's top left), when they are not all inside `room` with `pad` screen px to spare; null when
+ * they are (no pan) or there are none.
+ */
+export function panToShow(
+   cam: Camera,
+   boxes: readonly Box[],
+   room: { x: number; y: number; w: number; h: number },
+   pad: number,
+): Camera | null {
+   if (!boxes.length) return null;
+   const x0 = Math.min(...boxes.map((b) => b.x)) * cam.zoom + cam.x;
+   const y0 = Math.min(...boxes.map((b) => b.y)) * cam.zoom + cam.y;
+   const x1 = Math.max(...boxes.map((b) => b.x + b.w)) * cam.zoom + cam.x;
+   const y1 = Math.max(...boxes.map((b) => b.y + b.h)) * cam.zoom + cam.y;
+   const inside =
+      x0 >= room.x + pad &&
+      y0 >= room.y + pad &&
+      x1 <= room.x + room.w - pad &&
+      y1 <= room.y + room.h - pad;
+   if (inside) return null;
+   return {
+      x: cam.x + room.x + room.w / 2 - (x0 + x1) / 2,
+      y: cam.y + room.y + room.h / 2 - (y0 + y1) / 2,
+      zoom: cam.zoom,
+   };
+}
+
 /** The canvas point at the middle of the board on screen (where a paste goes). */
 export function viewCenter(
    rf: { screenToFlowPosition: (p: { x: number; y: number }) => { x: number; y: number } },

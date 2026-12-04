@@ -1,6 +1,13 @@
-import type { FrontendAnswer, FrontendRequest } from "@harness/api";
+import {
+   type AddedFile,
+   errText,
+   type FrontendAnswer,
+   type FrontendRequest,
+   type TaskSummary,
+} from "@harness/api";
 import { dataUrl, type Shoot } from "@harness/frontend-kit/artifacts";
-import type { CanvasDoc } from "../doc/schema";
+import { type CanvasDoc, LINK_ICON_FAVICON, LINK_ICON_NONE } from "../doc/schema";
+import { iconNameSet, loadIconLib } from "../elements/iconLib";
 import type { CanvasStore } from "../store";
 import {
    type Area,
@@ -14,7 +21,7 @@ import {
    viewSchema,
 } from "../tools";
 import { boundsOf, touches, VIEW_MAX_EDGE, viewArea, viewZoom } from "./area";
-import { EditError, editAnswer, planEdit } from "./edit";
+import { EditError, editAnswer, planEdit, sourceOps } from "./edit";
 import { canvasGet } from "./get";
 import { StaticBoard } from "./StaticBoard";
 
@@ -50,6 +57,44 @@ function checked<T>(schema: Schema, input: unknown, tool: string): T {
 
 const reply = (text: string): FrontendAnswer => ({ text, image: null, error: null });
 
+/** Whether an op creates a task card. */
+const makesTask = (o: unknown) => {
+   const op = o as { op?: unknown; type?: unknown } | null;
+   return op?.op === "create" && op.type === "task";
+};
+
+/**
+ * The task list for task cards (ADR 0041), read once per request when the board has a task card;
+ * null when there is none or the list cannot be read (cards then show their `taskId` only).
+ */
+async function taskList(store: CanvasStore, doc: CanvasDoc): Promise<TaskSummary[] | null> {
+   if (!doc.elements.some((e) => e.type === "task")) return null;
+   try {
+      return await store.api.listTasks();
+   } catch (e) {
+      console.warn("canvas: task list not read:", errText(e));
+      return null;
+   }
+}
+
+/** Whether an op may name an icon (`create`'s `name`, not a frame's; `update`'s `set.name`; a link's Lucide `icon`). */
+const namesIcon = (o: unknown) => {
+   const op = o as {
+      type?: unknown;
+      name?: unknown;
+      icon?: unknown;
+      set?: { name?: unknown; icon?: unknown };
+   } | null;
+   const lucide = (v: unknown) =>
+      typeof v === "string" && v !== LINK_ICON_FAVICON && v !== LINK_ICON_NONE;
+   return (
+      (typeof op?.name === "string" && op.type !== "frame") ||
+      typeof op?.set?.name === "string" ||
+      lucide(op?.icon) ||
+      lucide(op?.set?.icon)
+   );
+};
+
 /**
  * Answers one canvas tool call through the Session's store, with or without the View on screen.
  * `canvas_edit` applies as one change with the calling Thread as origin and its Turn as `turn` (the
@@ -72,12 +117,21 @@ export async function answerCanvas(
          const input = checked<GetInput>(getSchema, request.input, request.tool);
          // Notes and html files are read first: their absolute path, and their text for `query` and `content`.
          await store.notes.load(panelPaths(doc));
+         const tasks = await taskList(store, doc);
          return reply(
-            canvasGet(doc, input, undefined, (p) => store.absPath(p), {
-               abs: (p) => store.notes.get(p).abs,
-               text: (p) => store.notes.text(p),
-               errors: store.frameErrorsOf,
-            }),
+            canvasGet(
+               doc,
+               input,
+               undefined,
+               (p) => store.absPath(p),
+               {
+                  abs: (p) => store.notes.get(p).abs,
+                  text: (p) => store.notes.text(p),
+                  errors: store.frameErrorsOf,
+               },
+               tasks,
+               store.api.sessionId,
+            ),
          );
       }
       case CANVAS_EDIT: {
@@ -86,13 +140,56 @@ export async function answerCanvas(
             throw new EditError(
                "invalid input for canvas_edit: ops must be a list of at least one op",
             );
-         const plan = planEdit(doc, { ops }, request.thread_id);
+         // Checked before any file is copied: invalid input copies nothing.
          checked(editSchema, request.input, request.tool);
+         // Icon names are checked against Lucide's list, loaded only when an op names an icon.
+         const names = ops.some(namesIcon) ? await iconNameSet() : undefined;
+         // Task cards must show an existing Task: the list is read once, when an op makes one.
+         let tasks: Set<string> | undefined;
+         if (ops.some(makesTask)) {
+            try {
+               tasks = new Set((await store.api.listTasks()).map((t) => t.id));
+            } catch (e) {
+               throw new EditError(
+                  `canvas_edit: the task list could not be read: ${errText(e)}. Nothing was changed.`,
+               );
+            }
+         }
+         // Files named by path are copied first (the core checks they are in the Workspace or the
+         // Session Directory), but only once everything else in the call checks out.
+         const sources = sourceOps(ops);
+         let added = new Map<number, AddedFile>();
+         if (sources.length) {
+            planEdit(doc, { ops }, request.thread_id, undefined, names, "dry", tasks);
+            let copies: AddedFile[];
+            try {
+               copies = await store.addSources(sources.map((s) => s.source));
+            } catch (e) {
+               throw new EditError(`canvas_edit: ${errText(e)}. Nothing was changed.`);
+            }
+            added = new Map(sources.map((s, k) => [s.index, copies[k]!]));
+         }
+         // The board may have changed during the awaits above (the user's edits): plan on the
+         // current one. Files copied before a failure here stay in the Session's files folder (the
+         // API has no delete; they are small, named uniquely, and never shown).
+         const plan = planEdit(
+            store.getSnapshot().doc,
+            { ops },
+            request.thread_id,
+            undefined,
+            names,
+            added,
+            tasks,
+         );
          // New files first: when one cannot be made, the board does not change.
          for (const f of plan.files) await store.notes.create(f.content, f.path);
          for (const f of plan.writes) await store.notes.replace(f.path, f.content);
          store.apply(plan.ops, { origin: request.thread_id, turn: request.turn_id });
          await store.flush();
+         // Links read their page like a pasted one, with the board on screen or not.
+         for (const o of plan.ops)
+            if (o.op === "create" && o.element.type === "link")
+               void store.readLinkPreview(o.element.id);
          return reply(editAnswer(plan, (p) => store.notes.get(p).abs));
       }
       case CANVAS_VIEW: {
@@ -111,6 +208,18 @@ export async function answerCanvas(
                       : [],
             ),
          );
+         // A link chip's Lucide icon is drawn from the lazy icon library: load it first.
+         if (
+            doc.elements.some(
+               (e) =>
+                  e.type === "link" &&
+                  e.icon &&
+                  e.icon !== LINK_ICON_FAVICON &&
+                  e.icon !== LINK_ICON_NONE &&
+                  touches(boundsOf(doc, e), area),
+            )
+         )
+            await loadIconLib().catch(() => {});
          const images = new Map<string, string>();
          // And the text of notes and html elements.
          const textPaths = panelPaths(doc, area);
@@ -126,6 +235,7 @@ export async function answerCanvas(
          );
          let maxEdge = VIEW_MAX_EDGE;
          const state = store.sessionState();
+         const tasks = await taskList(store, doc);
          const draw = () =>
             shoot(
                (report) => (
@@ -136,6 +246,8 @@ export async function answerCanvas(
                      images={images}
                      notes={notes}
                      state={state}
+                     tasks={tasks}
+                     sessionId={store.api.sessionId}
                      report={report}
                   />
                ),

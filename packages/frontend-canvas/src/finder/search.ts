@@ -1,6 +1,7 @@
 import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
+import { foldedInto } from "../doc/frames";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
-import { linkLabel } from "../doc/link";
+import { linkName } from "../doc/link";
 import { anchorBox, pinBox } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 
@@ -26,6 +27,10 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    image: "Image",
    file: "File",
    link: "Link",
+   brace: "Brace",
+   icon: "Icon",
+   frame: "Frame",
+   task: "Task",
    pin: "Side chat",
 };
 
@@ -42,16 +47,23 @@ function searchText(el: CanvasElement, noteText?: NoteText): string {
    switch (el.type) {
       case "rect":
       case "ellipse":
+      case "brace":
       case "arrow":
          return el.label;
+      case "icon":
+         return `${el.name} ${el.label}`.trim();
       case "text":
          return el.text;
+      case "frame":
+         return el.name;
       case "pin":
          return el.title;
       case "note":
          return noteText?.(el.path) ?? "";
       case "link":
          return [el.url, el.preview?.title, el.preview?.siteName].filter(Boolean).join(" ");
+      case "task":
+         return el.taskId;
       default:
          return "";
    }
@@ -114,7 +126,10 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
          text = `Terminal ${el.terminalId}`;
          break;
       case "link":
-         text = el.preview?.title || linkLabel(el.url);
+         text = linkName(el);
+         break;
+      case "task":
+         text = `Task ${el.taskId}`;
          break;
       default:
          text = searchText(el);
@@ -124,7 +139,8 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
 
 /** Where a row's element is on the board now: a pin shows what it is pinned to (or itself). */
 export function finderBox(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes): Box {
-   if (el.type !== "pin") return liveBox(el, sizes);
+   // A member hidden in a collapsed frame: its card.
+   if (el.type !== "pin") return liveBox(foldedInto(doc, el) ?? el, sizes);
    return anchorBox(doc, el.anchor, sizes) ?? pinBox(doc, el, sizes);
 }
 

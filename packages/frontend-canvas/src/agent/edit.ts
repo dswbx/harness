@@ -1,9 +1,43 @@
+import type { AddedFile } from "@harness/api";
 import { countChanges, receiptLabel } from "../doc/changes";
+import { defaultSize, fileElement, isImage } from "../doc/files";
+import {
+   captureOps,
+   FRAME_SIZE,
+   framable,
+   frameIdOf,
+   isFrame,
+   makeFrame,
+   placeCreates,
+   refitOps,
+} from "../doc/frames";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
-import { FONT, LEADING, STROKE, styleOf } from "../doc/look";
-import { DEFAULT_SIZE, HTML_SIZE, NOTE_SIZE, newId, TEXT_PAD } from "../doc/make";
+import { groupOps, ungroupOps } from "../doc/groups";
+import { linkSize, makeLink, webUrl } from "../doc/link";
+import { DEFAULT_STYLE, FONT, LEADING, STROKE, styleOf } from "../doc/look";
+import {
+   BRACE_SIZE,
+   DEFAULT_SIZE,
+   HTML_SIZE,
+   ICON_SIZE,
+   makeBrace,
+   makeIcon,
+   NOTE_SIZE,
+   newId,
+   TASK_CARD_SIZE,
+   TEXT_PAD,
+} from "../doc/make";
 import { applyOp, type Op, OpError } from "../doc/ops";
-import { type ArrowEnd, type CanvasDoc, type CanvasElement, isUnknownElement } from "../doc/schema";
+import {
+   type ArrowEnd,
+   type CanvasDoc,
+   type CanvasElement,
+   clampTaskSize,
+   isUnknownElement,
+   LINK_ICON_FAVICON,
+   LINK_ICON_NONE,
+} from "../doc/schema";
+import { similarNames } from "../elements/iconLib";
 import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";
 
@@ -20,6 +54,10 @@ export type EditPlan = {
    ops: Op[];
    /** New elements in order: their ref (when given) and id. */
    created: { ref?: string; id: string; type: string }[];
+   /** New Groups in order: their ref (when given) and id. */
+   groups: { ref?: string; id: string }[];
+   /** Task card creates that made nothing: the task has a card already (one card per task). */
+   existing: { ref?: string; id: string; taskId: string }[];
    /** What changed, e.g. "+2 elements, moved 1". */
    summary: string;
    /** Files of new notes and html elements to make (in `panels/`) before the ops apply. */
@@ -38,15 +76,32 @@ const TYPE_FIELDS: Record<string, string[]> = {
    note: ["frame", "markdown"],
    html: ["frame", "fit", "html"],
    terminal: [],
+   brace: ["label", "facing", "labelAt"],
+   icon: ["label", "name", "labelAt"],
+   // A link's page is its url (the user edits it); the agent sets its chip's text and icon.
+   link: ["label", "icon"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
    image: [],
+   frame: ["name", "collapsed"],
+   // Shows a live Task (ADR 0041): only its box changes; the Task changes with task_update.
+   task: [],
 };
+/** Box fields: a change of one moves an element's center, so its frame may change. */
+const PLACE = ["x", "y", "w", "h"];
 /** Fields that are a file's text, not the element's: written to the file. */
 const CONTENT = ["markdown", "html"];
+/** What a create may carry besides the box, per type (a create names more types than an update changes). */
+const CREATE_FIELDS: Record<string, string[]> = { file: [] };
 const BOX = ["x", "y", "w", "h", "style"];
 const SET_FIELDS = Object.keys(EDIT_OPS.update.properties.set.properties);
 
 /** Why `op` does not match its op's schema; null when it does. */
+/** A task card's `w`, `h` held to the card limits. */
+const sizeOf = (w: number, h: number) => {
+   const [cw, ch] = clampTaskSize(w, h);
+   return { w: cw, h: ch };
+};
+
 function schemaError(op: unknown): string | null {
    const name = (op as { op?: unknown } | null)?.op;
    if (typeof name !== "string" || !Object.hasOwn(EDIT_OPS, name))
@@ -64,6 +119,28 @@ const textHeight = (text: string, fontSize: number) =>
 const pick = (o: Record<string, unknown>, keys: string[]) =>
    Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 
+/** Indexes of the ops that copy a file (`create` of an `image` or `file` with a `source`) and their sources. */
+export function sourceOps(ops: readonly unknown[]): { index: number; source: string }[] {
+   return ops.flatMap((raw, index) => {
+      const o = raw as { op?: unknown; type?: unknown; source?: unknown } | null;
+      return o?.op === "create" &&
+         (o.type === "image" || o.type === "file") &&
+         typeof o.source === "string"
+         ? [{ index, source: o.source }]
+         : [];
+   });
+}
+
+/** Stands in for a copied file while a call is only checked (`planEdit` with `added: "dry"`). */
+const DRY: AddedFile = {
+   path: "canvas/files/dry",
+   name: "dry",
+   size: 0,
+   mime: "image/png",
+   natural_w: null,
+   natural_h: null,
+};
+
 /**
  * Turns a `canvas_edit` call into ops on `doc`, checked by applying them in order: all or nothing.
  * `ref`s name new elements; later ops use them wherever an id goes. New elements get `createdBy`
@@ -74,9 +151,20 @@ export function planEdit(
    input: { ops: unknown[] },
    origin: string,
    now = Date.now(),
+   /** Lucide's icon names, to check `name` against (the caller loads them when an op names an icon). */
+   icons?: ReadonlySet<string>,
+   /**
+    * The files copied for `image` and `file` creates (`sourceOps`), by op index; `"dry"`: not copied
+    * yet, check everything else (the caller copies after this passes, then plans again).
+    */
+   added: ReadonlyMap<number, AddedFile> | "dry" = new Map(),
+   /** The ids of all Tasks, to check a task card's `taskId` (the caller loads them when an op makes one). */
+   tasks?: ReadonlySet<string>,
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
+   const groups: EditPlan["groups"] = [];
+   const existing: EditPlan["existing"] = [];
    const files: EditPlan["files"] = [];
    const writes: EditPlan["writes"] = [];
    const ops: Op[] = [];
@@ -96,8 +184,33 @@ export function planEdit(
       if (bad) fail(bad);
       const op = raw as EditOp;
       const step: Op[] = [];
+      /** Ops that follow from the step, on the board after it (frame membership by place). */
+      let after: ((d: CanvasDoc) => Op[]) | undefined;
+      /** The frame a `frameId` names (id or ref); null for "" or null: in none. */
+      const frameTarget = (v: string | null): string | null => {
+         if (v === null || v === "") return null;
+         const f = cur.elements.find((e) => e.id === id(v));
+         if (!f || !isFrame(f)) fail(`frameId ${v} is not a frame`);
+         return f!.id;
+      };
+      const iconName = (name: string) => {
+         if (icons && !icons.has(name)) {
+            const like = similarNames(icons, name);
+            fail(
+               `unknown icon "${name}": use a Lucide icon name in kebab-case, e.g. "database"${like.length ? ` (similar: ${like.join(", ")})` : ""}`,
+            );
+         }
+      };
+      /** A link chip's icon: favicon, none or a Lucide name. */
+      const linkIcon = (icon: string) => {
+         if (icon !== LINK_ICON_FAVICON && icon !== LINK_ICON_NONE) iconName(icon);
+      };
       const allowed = (type: string, o: Record<string, unknown>, keys: string[]) => {
-         const ok = new Set([...(type === "arrow" ? ["style"] : BOX), ...TYPE_FIELDS[type]!]);
+         const ok = new Set([
+            ...(type === "arrow" ? ["style"] : BOX),
+            ...(TYPE_FIELDS[type] ?? CREATE_FIELDS[type]!),
+            ...(framable({ type }) ? ["frameId"] : []),
+         ]);
          const wrong = keys.filter((k) => o[k] !== undefined && !ok.has(k));
          if (wrong.length) fail(`${wrong.join(", ")} cannot be set on a ${type}`);
       };
@@ -108,11 +221,39 @@ export function planEdit(
                fail(`markdown is for notes, not a ${op.type}`);
             if (op.html !== undefined && op.type !== "html")
                fail(`html is for html elements, not a ${op.type}`);
+            if (op.url !== undefined && op.type !== "link")
+               fail(`url is for links, not a ${op.type}`);
+            if (op.display !== undefined && op.type !== "link")
+               fail(`display is for links, not a ${op.type}`);
+            if (op.source !== undefined && op.type !== "image" && op.type !== "file")
+               fail(`source is for images and files, not a ${op.type}`);
+            if (op.taskId !== undefined && op.type !== "task")
+               fail(`taskId is for task cards, not a ${op.type}`);
             allowed(op.type, o, SET_FIELDS);
             if (op.ref !== undefined) {
                if (refs.has(op.ref)) fail(`ref ${op.ref} is used twice`);
                if (cur.elements.some((e) => e.id === op.ref))
                   fail(`ref ${op.ref} is the id of an element; pick another name`);
+            }
+            if (op.type === "task") {
+               if (op.taskId === undefined)
+                  fail("a task card needs a taskId (make the Task first with task_add)");
+               if (!tasks) fail("the task list could not be read");
+               if (!tasks!.has(op.taskId!))
+                  fail(
+                     `no Task ${op.taskId}: make it first with task_add, or find it with task_list`,
+                  );
+               // One card per task (ADR 0041): the card it has is the answer.
+               const had = cur.elements.find((e) => e.type === "task" && e.taskId === op.taskId);
+               if (had) {
+                  if (op.ref !== undefined) refs.set(op.ref, had.id);
+                  existing.push({
+                     ...(op.ref !== undefined ? { ref: op.ref } : {}),
+                     id: had.id,
+                     taskId: op.taskId!,
+                  });
+                  break;
+               }
             }
             const newIdOf = newId(op.type);
             const base = {
@@ -172,6 +313,107 @@ export function planEdit(
                      ...(op.frame ? { frame: op.frame } : {}),
                      ...(op.fit ? { fit: op.fit } : {}),
                   };
+               } else if (op.type === "link") {
+                  if (op.url === undefined) fail("a link needs a url (http or https)");
+                  const url = webUrl(op.url!);
+                  if (!url) fail(`${op.url} is not a web URL: a link takes an http or https URL`);
+                  // The user's paste makes a link centered on a point, with the default look.
+                  const display = op.display ?? "card";
+                  const size = linkSize(display);
+                  const w = op.w ?? size.w;
+                  const h = op.h ?? size.h;
+                  if (op.icon !== undefined) linkIcon(op.icon);
+                  const label = op.label?.trim();
+                  el = {
+                     ...makeLink(url!, { x: 0, y: 0 }, display, origin),
+                     ...base,
+                     x: op.x!,
+                     y: op.y!,
+                     w,
+                     h,
+                     ...(label ? { label } : {}),
+                     ...(op.icon !== undefined ? { icon: op.icon } : {}),
+                  };
+               } else if (op.type === "image" || op.type === "file") {
+                  if (op.source === undefined)
+                     fail(`${op.type === "image" ? "an image" : "a file"} needs a source: a path`);
+                  const f =
+                     added === "dry"
+                        ? { ...DRY, mime: op.type === "image" ? "image/png" : "" }
+                        : added.get(i);
+                  if (!f) return fail("its file was not copied");
+                  if (op.type === "image" && !isImage(f))
+                     fail(
+                        `${op.source} is not an image the board shows (PNG, JPEG, GIF or WebP; it is ${f.mime}): create a file instead`,
+                     );
+                  if (op.type === "file" && isImage(f))
+                     fail(`${op.source} is an image (${f.mime}): create an image instead`);
+                  // As a drop: an image at its natural size, scaled to fit; give one side and the ratio holds.
+                  const d = defaultSize(f);
+                  const image = op.type === "image";
+                  const w =
+                     op.w ??
+                     (image && op.h !== undefined
+                        ? Math.max(1, Math.round((op.h * d.w) / d.h))
+                        : d.w);
+                  const h =
+                     op.h ??
+                     (image && op.w !== undefined
+                        ? Math.max(1, Math.round((op.w * d.h) / d.w))
+                        : d.h);
+                  el = {
+                     ...fileElement(f, { x: op.x!, y: op.y!, w, h }, origin, now),
+                     ...base,
+                  } as CanvasElement;
+               } else if (op.type === "brace") {
+                  const box = {
+                     x: op.x!,
+                     y: op.y!,
+                     w: op.w ?? BRACE_SIZE[0],
+                     h: op.h ?? BRACE_SIZE[1],
+                  };
+                  el = {
+                     ...makeBrace(box, DEFAULT_STYLE, {
+                        facing: op.facing,
+                        label: op.label,
+                        style: base.style,
+                     }),
+                     ...base,
+                     ...(op.labelAt ? { labelAt: op.labelAt } : {}),
+                  } as CanvasElement;
+               } else if (op.type === "icon") {
+                  if (!op.name) fail('an icon needs a name: a Lucide icon name such as "database"');
+                  iconName(op.name!);
+                  if (op.w !== undefined && op.h !== undefined && op.w !== op.h)
+                     fail("an icon is square: give one size (w), or w and h equal");
+                  const size = op.w ?? op.h ?? ICON_SIZE;
+                  el = {
+                     ...makeIcon(op.name!, { x: op.x!, y: op.y!, size }, DEFAULT_STYLE, {
+                        label: op.label,
+                        style: base.style,
+                     }),
+                     ...base,
+                     ...(op.labelAt ? { labelAt: op.labelAt } : {}),
+                  } as CanvasElement;
+               } else if (op.type === "frame") {
+                  // As the frame tool: elements wholly inside join it.
+                  const box = {
+                     x: op.x!,
+                     y: op.y!,
+                     w: op.w ?? FRAME_SIZE[0],
+                     h: op.h ?? FRAME_SIZE[1],
+                  };
+                  el = { ...makeFrame(box, { name: op.name, collapsed: op.collapsed }), ...base };
+                  after = (d) => captureOps(d, newIdOf);
+               } else if (op.type === "task") {
+                  el = {
+                     ...base,
+                     type: "task",
+                     x: op.x!,
+                     y: op.y!,
+                     ...sizeOf(op.w ?? TASK_CARD_SIZE[0], op.h ?? TASK_CARD_SIZE[1]),
+                     taskId: op.taskId!,
+                  };
                } else if (op.type === "text") {
                   const text = op.text ?? "";
                   const fontSize = op.fontSize ?? FONT.m;
@@ -201,17 +443,21 @@ export function planEdit(
                   };
                }
             }
+            // In the frame it names, else in the open frame its center is in.
+            const inFrame = op.frameId === undefined ? undefined : frameTarget(op.frameId);
+            if (inFrame) el = { ...el, frameId: inFrame };
             if (op.ref !== undefined) refs.set(op.ref, newIdOf);
             created.push({
                ...(op.ref !== undefined ? { ref: op.ref } : {}),
                id: newIdOf,
                type: op.type,
             });
-            step.push({
+            const create: Op = {
                op: "create",
                element: el,
                ...(op.index !== undefined ? { index: op.index } : {}),
-            });
+            };
+            step.push(...(op.frameId === undefined ? placeCreates(cur, [create]) : [create]));
             break;
          }
          case "update": {
@@ -224,16 +470,62 @@ export function planEdit(
                fail(
                   `${op.id} is of type "${el!.type}", unknown to this build (a newer version wrote it): it can only be moved or deleted`,
                );
-            if (!TYPE_FIELDS[el!.type]) fail(`a ${el!.type} cannot be changed with canvas_edit`);
+            // Files keep their box; they can still be put in a frame.
+            if (!TYPE_FIELDS[el!.type] && !(framable(el!) && keys.every((k) => k === "frameId")))
+               fail(`a ${el!.type} cannot be changed with canvas_edit`);
             allowed(el!.type, set, keys);
             for (const k of CONTENT)
                if (typeof set[k] === "string" && "path" in el!)
                   writes.push({ path: el!.path, content: set[k] as string });
             const patch = pick(
                set,
-               keys.filter((k) => !CONTENT.includes(k)),
+               keys.filter((k) => !CONTENT.includes(k) && k !== "frameId"),
             );
+            const unset: string[] = [];
+            if (set.frameId !== undefined) {
+               const to = frameTarget(set.frameId as string | null);
+               if (to && to !== frameIdOf(el!)) patch.frameId = to;
+               if (!to && frameIdOf(el!)) unset.push("frameId");
+            }
+            if (set.collapsed === false) {
+               delete patch.collapsed;
+               if (el!.type === "frame" && el!.collapsed) unset.push("collapsed");
+            }
+            // Membership follows the place: a frame's new box takes what is wholly inside it; an
+            // element moved or resized joins the frame its center is in (unless it names one).
+            const placed = keys.some((k) => PLACE.includes(k));
+            if (placed && isFrame(el!)) after = (d) => captureOps(d, el!.id);
+            else if (placed && set.frameId === undefined) after = (d) => refitOps(d, [el!.id]);
+            if (el!.type === "task" && (set.w !== undefined || set.h !== undefined))
+               Object.assign(
+                  patch,
+                  sizeOf(
+                     (set.w as number | undefined) ?? el!.w,
+                     (set.h as number | undefined) ?? el!.h,
+                  ),
+               );
             if (set.style) patch.style = { ...el!.style, ...(set.style as object) };
+            // A link's empty label: the chip shows the short URL again.
+            if (el!.type === "link") {
+               if (typeof set.icon === "string") linkIcon(set.icon);
+               if (typeof set.label === "string") {
+                  const label = set.label.trim();
+                  if (label) patch.label = label;
+                  else {
+                     delete patch.label;
+                     if (el!.label !== undefined) unset.push("label");
+                  }
+               }
+            }
+            if (el!.type === "icon") {
+               if (typeof set.name === "string") iconName(set.name);
+               // Icons are square: one size sets both.
+               if (set.w !== undefined || set.h !== undefined) {
+                  if (set.w !== undefined && set.h !== undefined && set.w !== set.h)
+                     fail("an icon is square: give one size (w), or w and h equal");
+                  patch.w = patch.h = set.w ?? set.h;
+               }
+            }
             // A text's size comes from its content: the View measures it again.
             const resized =
                el!.type === "text" && keys.some((k) => ["text", "fontSize", "w"].includes(k));
@@ -242,19 +534,31 @@ export function planEdit(
                const fontSize = (set.fontSize as number | undefined) ?? el!.fontSize;
                if (set.h === undefined) patch.h = textHeight(text, fontSize);
             }
+            if (resized && el!.measured) unset.push("measured");
             // Only the file's text: no change to the element.
-            if (Object.keys(patch).length)
+            if (Object.keys(patch).length || unset.length)
                step.push({
                   op: "update",
                   id: el!.id,
                   patch,
-                  ...(resized && el!.measured ? { unset: ["measured"] } : {}),
+                  ...(unset.length ? { unset } : {}),
                });
             break;
          }
-         case "move":
-            step.push({ op: "move", ids: op.ids.map(id), dx: op.dx, dy: op.dy });
+         case "move": {
+            const ids = op.ids.map(id);
+            step.push({ op: "move", ids, dx: op.dx, dy: op.dy });
+            // Moved elements join the frame they land in; a moved frame's members go with it.
+            const frames = new Set(
+               ids.filter((x) => cur.elements.some((e) => e.id === x && isFrame(e))),
+            );
+            const loose = ids.filter((x) => {
+               const e = cur.elements.find((y) => y.id === x);
+               return e && !frames.has(frameIdOf(e) ?? "");
+            });
+            after = (d) => refitOps(d, loose);
             break;
+         }
          case "connect": {
             if (!op.from && !op.to) fail("give from, to or both");
             for (const end of ["from", "to"] as const) {
@@ -266,6 +570,32 @@ export function planEdit(
          case "delete":
             step.push({ op: "delete", ids: op.ids.map(id) });
             break;
+         case "group": {
+            if (
+               op.ref !== undefined &&
+               (refs.has(op.ref) || cur.elements.some((e) => e.id === op.ref))
+            )
+               fail(`ref ${op.ref} is already used`);
+            let made: ReturnType<typeof groupOps>;
+            try {
+               made = groupOps(cur, op.ids.map(id));
+            } catch (e) {
+               if (e instanceof OpError) return fail(e.message);
+               throw e;
+            }
+            if (op.ref !== undefined) refs.set(op.ref, made.id);
+            groups.push({ ...(op.ref !== undefined ? { ref: op.ref } : {}), id: made.id });
+            step.push(...made.ops);
+            break;
+         }
+         case "ungroup":
+            try {
+               step.push(...ungroupOps(cur, id(op.group)));
+            } catch (e) {
+               if (e instanceof OpError) return fail(e.message);
+               throw e;
+            }
+            break;
          case "reorder":
             step.push({
                op: "reorder",
@@ -274,20 +604,24 @@ export function planEdit(
             });
             break;
       }
-      for (const o of step) {
-         try {
-            cur = applyOp(cur, o).doc;
-         } catch (e) {
-            if (e instanceof OpError) fail(e.message);
-            throw e;
+      const apply = (list: Op[]) => {
+         for (const o of list) {
+            try {
+               cur = applyOp(cur, o).doc;
+            } catch (e) {
+               if (e instanceof OpError) fail(e.message);
+               throw e;
+            }
          }
-      }
-      ops.push(...step);
+         ops.push(...list);
+      };
+      apply(step);
+      if (after) apply(after(cur));
    }
    const changes = receiptLabel(countChanges(ops))?.replace(/^Canvas: /, "");
    const wrote = writes.length ? `wrote ${writes.length} file${writes.length > 1 ? "s" : ""}` : "";
    const summary = [changes, wrote].filter(Boolean).join(", ") || "no change";
-   return { ops, created, summary, files, writes };
+   return { ops, created, groups, existing, summary, files, writes };
 }
 
 /**
@@ -298,7 +632,11 @@ export function editAnswer(
    plan: EditPlan,
    absNote: (path: string) => string | null = () => null,
 ): string {
-   const refs = Object.fromEntries(plan.created.filter((c) => c.ref).map((c) => [c.ref, c.id]));
+   const refs = Object.fromEntries(
+      [...plan.created, ...plan.groups, ...plan.existing]
+         .filter((c) => c.ref)
+         .map((c) => [c.ref, c.id]),
+   );
    const fileIds = plan.ops.flatMap((o) =>
       o.op === "create" && (o.element.type === "note" || o.element.type === "html")
          ? [[o.element.id, o.element.path]]
@@ -307,10 +645,18 @@ export function editAnswer(
    const files = Object.fromEntries(
       fileIds.map(([id, path]) => [id, { path, absPath: absNote(path!) ?? undefined }]),
    );
+   const existing = Object.fromEntries(plan.existing.map((e) => [e.taskId, e.id]));
    return JSON.stringify({
       summary: plan.summary,
       ...(Object.keys(refs).length ? { refs } : {}),
       created: plan.created.map((c) => c.id),
+      ...(plan.existing.length
+         ? {
+              existing,
+              note: "These Tasks have a card on the board already (one card per Task): no second card was made; `existing` gives their cards by Task id.",
+           }
+         : {}),
+      ...(plan.groups.length ? { groups: plan.groups.map((g) => g.id) } : {}),
       ...(fileIds.length ? { files } : {}),
    });
 }

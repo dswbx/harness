@@ -1,3 +1,4 @@
+import { frameIdOf, isFrame } from "./frames";
 import { elementError } from "./parse";
 import {
    type ArrowEnd,
@@ -17,11 +18,17 @@ export type Op =
    | { op: "create"; element: CanvasElement; index?: number }
    /** Sets fields of an element (not `id` or `type`); `unset` removes optional fields. */
    | { op: "update"; id: string; patch: Record<string, unknown>; unset?: string[] }
-   /** Moves elements by `dx`, `dy`: arrows move their loose ends, pins their point or area. */
+   /**
+    * Moves elements by `dx`, `dy`: arrows move their loose ends, pins their point or area, frames
+    * the elements in them.
+    */
    | { op: "move"; ids: string[]; dx: number; dy: number }
    /** Points one end of an arrow at an element or a point. */
    | { op: "connect"; id: string; end: "from" | "to"; target: ArrowEnd }
-   /** Removes elements. Arrow ends and pins bound to them stay where the element was, as points. */
+   /**
+    * Removes elements. Arrow ends and pins bound to them stay where the element was, as points; the
+    * elements in a removed frame stay, in no frame.
+    */
    | { op: "delete"; ids: string[] }
    /** Moves elements in z-order, keeping their order: to the front, the back, or to `index` among the others. */
    | { op: "reorder"; ids: string[]; to: "front" | "back" | number };
@@ -111,6 +118,13 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
       case "move": {
          const ids = new Set(op.ids);
          for (const id of ids) indexOf(doc, id);
+         // A frame carries the elements in it (the inverse, moving the frame back, carries them back).
+         const frames = new Set(els.flatMap((e) => (isFrame(e) && ids.has(e.id) ? [e.id] : [])));
+         if (frames.size)
+            for (const e of els) {
+               const f = frameIdOf(e);
+               if (f && frames.has(f) && !isFrame(e)) ids.add(e.id);
+            }
          return {
             doc: { ...doc, elements: els.map((e) => (ids.has(e.id) ? moved(e, op.dx, op.dy) : e)) },
             inverse: [{ op: "move", ids: op.ids, dx: -op.dx, dy: -op.dy }],
@@ -142,10 +156,17 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
          const loose = <T extends ArrowEnd | PinAnchor>(end: T): T | { x: number; y: number } =>
             isBound(end) && gone.has(end.element) ? centerOf(byId.get(end.element)!) : end;
          const elements: CanvasElement[] = [];
+         const unframe: Op[] = [];
          els.forEach((e, index) => {
             if (gone.has(e.id)) {
                restore.push({ op: "create", element: e, index });
                return;
+            }
+            const f = frameIdOf(e);
+            if (f && gone.has(f)) {
+               unframe.push({ op: "update", id: e.id, patch: { frameId: f } });
+               const { frameId: _, ...rest } = e as CanvasElement & { frameId?: string };
+               e = rest as CanvasElement;
             }
             if (e.type === "arrow") {
                const from = loose(e.from);
@@ -159,7 +180,7 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
                elements.push({ ...e, anchor: loose(e.anchor) });
             } else elements.push(e);
          });
-         return { doc: { ...doc, elements }, inverse: [...restore, ...rebind] };
+         return { doc: { ...doc, elements }, inverse: [...restore, ...rebind, ...unframe] };
       }
       case "reorder": {
          const ids = new Set(op.ids);

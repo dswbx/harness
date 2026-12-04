@@ -3,6 +3,7 @@
 //! the Frontend names (the canvas: `canvas/files`), never referenced in place. Removing what shows
 //! a file does not delete it (the undo stack may bring it back). `FrontendOpenFile` opens them.
 
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use base64::Engine;
@@ -35,8 +36,58 @@ impl Session {
     /// folder the core writes (`tools`, `files`).
     pub fn frontend_add_files(&self, dir: &str, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<AddedFile>> {
         let (root, dir) = self.added_dir(dir)?;
-        let _guard = self.frontend_write_lock.lock();
-        add(&root, dir, files)
+        let added = {
+            let _guard = self.frontend_write_lock.lock();
+            add(&root, dir, files)?
+        };
+        self.mark_used();
+        Ok(added)
+    }
+
+    /// Copies files the Frontend's Agent named by path into `frontend/<dir>/`, like `frontend_add_files`
+    /// with path inputs. A relative `source` is relative to the Workspace's primary folder. Each one's
+    /// real path (links and `..` resolved) must be inside that folder or the Session Directory.
+    pub fn frontend_add_sources(&self, dir: &str, sources: &[String]) -> anyhow::Result<Vec<AddedFile>> {
+        let (root, dir) = self.added_dir(dir)?;
+        let folder = PathBuf::from(self.meta().folder);
+        let files = sources.iter().map(|s| AttachmentInput::Path { path: source_path(&folder, s).display().to_string() }).collect();
+        let allowed = Allowed::new(vec![("the Workspace", folder), ("the Session Directory", self.dir.clone())]);
+        let added = {
+            let _guard = self.frontend_write_lock.lock();
+            add_in(&root, dir, files, Some(&allowed))?
+        };
+        self.mark_used();
+        Ok(added)
+    }
+
+    /// Copies files `from` (another Session) added to its `frontend/` into this Session's
+    /// `frontend/<dir>/`, like `frontend_add_files` with path inputs: a board element pasted from
+    /// another board (ADR 0040). Each of `paths` is relative to `from`'s `frontend/` and must be a file
+    /// a Frontend added there (a folder a Frontend adds to, see `in_added_area`); its real path must
+    /// stay inside that `frontend/`. Never overwrites: a clashing name gets a suffix.
+    pub fn frontend_add_from(&self, dir: &str, from: &Session, paths: &[String]) -> anyhow::Result<Vec<AddedFile>> {
+        let (root, dir) = self.added_dir(dir)?;
+        let files = paths
+            .iter()
+            .map(|p| {
+                let rel = p.trim_matches('/');
+                if Path::new(rel).components().count() < 2 || !in_added_area(rel) {
+                    return Err(crate::error::not_found(format!("{rel} is not a file the Frontend added")));
+                }
+                let path = from.frontend_path(rel)?;
+                if std::fs::symlink_metadata(&path).is_err() {
+                    return Err(crate::error::not_found(format!("{rel} is not a file the Frontend added")));
+                }
+                Ok(AttachmentInput::Path { path: path.display().to_string() })
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let allowed = Allowed::new(vec![("the other Session's Frontend directory", from.frontend_root()?)]);
+        let added = {
+            let _guard = self.frontend_write_lock.lock();
+            add_in(&root, dir, files, Some(&allowed))?
+        };
+        self.mark_used();
+        Ok(added)
     }
 
     /// Stores an image the core fetched (a Link Preview's) in `frontend/<dir>/`, named by its
@@ -76,10 +127,72 @@ impl Session {
     }
 }
 
+/// The folders a path source may lie in, each with its name for messages.
+struct Allowed {
+    dirs: Vec<(&'static str, PathBuf)>,
+}
+
+impl Allowed {
+    fn new(dirs: Vec<(&'static str, PathBuf)>) -> Self {
+        Self { dirs }
+    }
+
+    fn describe(&self) -> String {
+        self.dirs.iter().map(|(name, d)| format!("{name} ({})", d.display())).collect::<Vec<_>>().join(" or ")
+    }
+
+    /// Whether `real` (a resolved path) is inside one of the folders.
+    fn contains(&self, real: &Path) -> bool {
+        self.dirs.iter().any(|(_, d)| std::fs::canonicalize(d).is_ok_and(|d| real.starts_with(d)))
+    }
+}
+
+/// `source` as a path: absolute, or relative to `workspace`. Not resolved: `check` resolves the
+/// opened file, so a link swapped in meanwhile cannot lead outside.
+fn source_path(workspace: &Path, source: &str) -> PathBuf {
+    let given = Path::new(source);
+    if given.is_absolute() { given.to_path_buf() } else { workspace.join(given) }
+}
+
+/// The real path of an open file, from its descriptor (not from a name that can be swapped).
+#[cfg(unix)]
+fn fd_path(file: &std::fs::File) -> std::io::Result<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        // `fcntl(F_GETPATH)`, through rustix (the crate forbids `unsafe`).
+        use std::os::unix::ffi::OsStrExt;
+        let c = rustix::fs::getpath(file)?;
+        Ok(PathBuf::from(std::ffi::OsStr::from_bytes(c.to_bytes())))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use std::os::fd::AsRawFd;
+        std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
+    }
+}
+
+#[cfg(not(unix))]
+fn fd_path(_file: &std::fs::File) -> std::io::Result<PathBuf> {
+    Err(std::io::Error::other("unsupported platform"))
+}
+
+/// Opens `path` for reading without blocking on a FIFO or device (reads of a regular file are not
+/// affected by the flag).
+fn open_nonblocking(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    o.open(path)
+}
+
 enum Source {
     Bytes(Vec<u8>),
-    /// Copied with `std::fs::copy`, which keeps extended attributes (macOS quarantine).
-    File(PathBuf),
+    /// The file opened once by `check` (and verified); copied from this handle, never by path.
+    File(std::fs::File),
 }
 
 struct Pending {
@@ -102,7 +215,7 @@ fn image_ext(mime: &str) -> Option<&'static str> {
 }
 
 /// Checks every input before anything is written: one too large or unreadable file refuses all.
-fn check(input: AttachmentInput) -> anyhow::Result<Pending> {
+fn check(input: AttachmentInput, allowed: Option<&Allowed>) -> anyhow::Result<Pending> {
     let (name, mime, size, source) = match input {
         AttachmentInput::Data { name, mime, data } => {
             let bytes = base64::engine::general_purpose::STANDARD
@@ -113,13 +226,30 @@ fn check(input: AttachmentInput) -> anyhow::Result<Pending> {
             (name, mime, bytes.len() as u64, Source::Bytes(bytes))
         }
         AttachmentInput::Path { path } => {
-            let p = std::fs::canonicalize(&path).map_err(|e| crate::error::invalid(format!("{path}: {e}")))?;
-            let meta = std::fs::metadata(&p)?;
+            // Opening a FIFO or device could block: refuse non-files before opening, and open
+            // without blocking (a FIFO swapped in meanwhile); the handle is checked again below.
+            if std::fs::metadata(&path).is_ok_and(|m| !m.is_file()) {
+                return Err(crate::error::invalid(format!("{path} is not a file")));
+            }
+            let file = open_nonblocking(Path::new(&path)).map_err(|e| {
+                let hint = allowed.map(|a| format!("; a source must be a file in {}", a.describe())).unwrap_or_default();
+                crate::error::invalid(format!("{path}: {e}{hint}"))
+            })?;
+            let p = match (fd_path(&file), allowed) {
+                (Ok(p), _) => Ok(p),
+                (Err(e), Some(_)) => Err(e),
+                (Err(_), None) => std::fs::canonicalize(&path),
+            };
+            let p = p.map_err(|e| crate::error::invalid(format!("{path}: {e}")))?;
+            if let Some(a) = allowed.filter(|a| !a.contains(&p)) {
+                return Err(crate::error::policy_denied(format!("{path} is outside the allowed folders: {}", a.describe())));
+            }
+            let meta = file.metadata()?;
             if !meta.is_file() {
                 return Err(crate::error::invalid(format!("{path} is not a file")));
             }
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
-            (name, crate::attachments::guess_mime(&p).to_owned(), meta.len(), Source::File(p))
+            (name, crate::attachments::guess_mime(&p).to_owned(), meta.len(), Source::File(file))
         }
     };
     let (max, what) = if image_ext(&mime).is_some() { (MAX_IMAGE, "images") } else { (MAX_FILE, "files") };
@@ -157,10 +287,15 @@ fn free_name(dir: &Path, name: &str) -> anyhow::Result<String> {
 /// `frontend/`). Refuses all when one is too large (images 20 MB, other files 100 MB) or cannot be
 /// read. The caller checks `dir` and serializes writes to `frontend/`.
 pub(crate) fn add(root: &Path, dir: &str, files: Vec<AttachmentInput>) -> anyhow::Result<Vec<AddedFile>> {
+    add_in(root, dir, files, None)
+}
+
+/// `add`, with Path inputs limited to `allowed` when given.
+fn add_in(root: &Path, dir: &str, files: Vec<AttachmentInput>, allowed: Option<&Allowed>) -> anyhow::Result<Vec<AddedFile>> {
     if files.is_empty() {
         return Err(crate::error::invalid("no files"));
     }
-    let pending = files.into_iter().map(check).collect::<anyhow::Result<Vec<_>>>()?;
+    let pending = files.into_iter().map(|f| check(f, allowed)).collect::<anyhow::Result<Vec<_>>>()?;
     let rel = dir;
     let dir = root.join(rel);
     std::fs::create_dir_all(&dir)?;
@@ -175,11 +310,24 @@ pub(crate) fn add(root: &Path, dir: &str, files: Vec<AttachmentInput>) -> anyhow
                 image.then(|| image_size(bytes)).flatten()
             }
             Source::File(src) => {
-                if let Err(e) = std::fs::copy(src, &dest) {
-                    let _ = std::fs::remove_file(&dest);
-                    return Err(e.into());
+                // From the verified handle; the size cap holds even if the file grew since `check`.
+                let max = if image { MAX_IMAGE } else { MAX_FILE };
+                let copied = (|| -> std::io::Result<Vec<u8>> {
+                    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(&dest)?;
+                    let mut src = src.take(max + 1);
+                    let n = std::io::copy(&mut src, &mut dst)?;
+                    if n > max {
+                        return Err(std::io::Error::other("file grew past the size limit"));
+                    }
+                    Ok(if image { std::fs::read(&dest)? } else { Vec::new() })
+                })();
+                match copied {
+                    Ok(bytes) => image.then(|| image_size(&bytes)).flatten(),
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&dest);
+                        return Err(e.into());
+                    }
                 }
-                if image { image_size(&std::fs::read(&dest)?) } else { None }
             }
         };
         out.push(AddedFile { path: format!("{rel}/{stored}"), name, size, mime, natural_w: dims.map(|d| d.0), natural_h: dims.map(|d| d.1) });
@@ -345,6 +493,27 @@ mod tests {
     }
 
     #[test]
+    fn sources_are_checked_on_the_opened_file() {
+        let ws = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let sess = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(ws.path().join("ok.txt"), b"ok").unwrap();
+        std::fs::write(out.path().join("secret.txt"), b"no").unwrap();
+        // A directory link in the middle of the path, as an Agent could swap in after a name check.
+        std::os::unix::fs::symlink(out.path(), ws.path().join("dir")).unwrap();
+        let allowed = Allowed::new(vec![("the Workspace", ws.path().to_path_buf()), ("the Session Directory", sess.path().to_path_buf())]);
+        let path = |p: PathBuf| vec![AttachmentInput::Path { path: p.display().to_string() }];
+        let got = add_in(root.path(), DIR, path(ws.path().join("ok.txt")), Some(&allowed)).unwrap();
+        assert_eq!(std::fs::read(root.path().join(&got[0].path)).unwrap(), b"ok");
+        let e = add_in(root.path(), DIR, path(ws.path().join("dir/secret.txt")), Some(&allowed)).unwrap_err();
+        assert_eq!(code(e), ErrorCode::PolicyDenied);
+        let e = add_in(root.path(), DIR, path(out.path().join("secret.txt")), Some(&allowed)).unwrap_err();
+        assert_eq!(code(e), ErrorCode::PolicyDenied);
+        assert_eq!(listing(root.path()), ["ok.txt"]);
+    }
+
+    #[test]
     fn files_are_copied_with_their_facts() {
         let root = tempfile::tempdir().unwrap();
         let src = tempfile::tempdir().unwrap();
@@ -445,6 +614,34 @@ mod tests {
         for bad in ["", ".", "../x", "canvas/../x", "/abs", "tools/render_ui", "files/a.png", "./canvas"] {
             assert!(!in_added_area(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn sources_must_be_inside_the_workspace_or_session_dir() {
+        let base = tempfile::tempdir().unwrap();
+        let ws = base.path().join("ws");
+        let sd = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(ws.join("docs")).unwrap();
+        std::fs::write(ws.join("docs/a.png"), b"x").unwrap();
+        std::fs::write(sd.path().join("b.txt"), b"y").unwrap();
+        let secret = base.path().join("secret.txt");
+        std::fs::write(&secret, b"z").unwrap();
+        std::os::unix::fs::symlink(&secret, ws.join("docs/link.txt")).unwrap();
+        let allowed = Allowed::new(vec![("the Workspace", ws.clone()), ("the Session Directory", sd.path().to_path_buf())]);
+        let ok = |s: &str| {
+            let root = tempfile::tempdir().unwrap();
+            let input = AttachmentInput::Path { path: source_path(&ws, s).display().to_string() };
+            add_in(root.path(), DIR, vec![input], Some(&allowed)).map(|f| f[0].name.clone())
+        };
+        assert_eq!(ok("docs/a.png").unwrap(), "a.png");
+        assert_eq!(ok(&ws.join("docs/a.png").display().to_string()).unwrap(), "a.png");
+        assert_eq!(ok(&sd.path().join("b.txt").display().to_string()).unwrap(), "b.txt");
+        for bad in ["docs/link.txt", "../secret.txt", "docs/../../secret.txt", &secret.display().to_string()] {
+            let e = ok(bad).unwrap_err();
+            assert!(e.to_string().contains("Workspace") && e.to_string().contains("Session Directory"), "{bad}: {e}");
+            assert_eq!(code(e), ErrorCode::PolicyDenied, "{bad}");
+        }
+        assert_eq!(code(ok("docs/missing.png").unwrap_err()), ErrorCode::Invalid);
     }
 
     #[test]

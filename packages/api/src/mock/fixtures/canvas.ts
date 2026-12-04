@@ -3,9 +3,23 @@ import type { MockTransport } from "../mock";
 /** The terminal element's tab (tab 1 is the Session's first, made on the first list). */
 const TERMINAL_ID = 2;
 
+const taskCard = (id: string, taskId: string, x: number, y: number, w = 240, h = 64) => ({
+   id,
+   type: "task",
+   x,
+   y,
+   w,
+   h,
+   style: {},
+   createdAt: 1764000011000,
+   createdBy: "user",
+   taskId,
+});
+
 /**
  * A made-up board for the canvas Frontend's fixture Session (`frontend/canvas.json`): one element of
- * each type (two html elements: a card and one with no background), and two pins (one resolved).
+ * each type (two html elements: a card and one with no background), two pins (one resolved) and
+ * task cards.
  */
 const BOARD = {
    version: 1,
@@ -162,6 +176,32 @@ const BOARD = {
          frame: "none",
       },
       {
+         id: "b1",
+         type: "brace",
+         x: 330,
+         y: 80,
+         w: 24,
+         h: 120,
+         style: { color: "orange", strokeWidth: "s", size: "s" },
+         createdAt: 1764000008700,
+         createdBy: "user",
+         facing: "right",
+         label: "Day one",
+      },
+      {
+         id: "ic1",
+         type: "icon",
+         x: 560,
+         y: 450,
+         w: 48,
+         h: 48,
+         style: { color: "green", strokeWidth: "s", size: "s" },
+         createdAt: 1764000008800,
+         createdBy: "user",
+         name: "tent",
+         label: "Camp",
+      },
+      {
          id: "p1",
          type: "pin",
          x: 280,
@@ -189,6 +229,20 @@ const BOARD = {
          anchor: { x: 690, y: 510 },
          title: "Does the list have a stove?",
       },
+      // Task cards (ADR 0041). The Trip board's own tasks: t22 -> t23 -> t25 (follow-up) and
+      // t22 -> t24 (t24 also follows t23).
+      taskCard("tc7", "t22", 80, 900),
+      taskCard("tc8", "t23", 420, 900),
+      taskCard("tc9", "t25", 760, 900),
+      taskCard("tc10", "t24", 760, 1020),
+      // External cards (tasks of other Sessions): the chain t13 -> t14 -> t3 -> t4 (t4 also
+      // follows t2, which has no card), a small card and a deleted task.
+      taskCard("tc1", "t13", 80, 1200),
+      taskCard("tc2", "t14", 420, 1200),
+      taskCard("tc3", "t3", 760, 1200),
+      taskCard("tc4", "t4", 1100, 1200),
+      taskCard("tc5", "t15", 420, 1340, 170, 48),
+      taskCard("tc6", "t39", 80, 1340),
    ],
 };
 

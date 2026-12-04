@@ -1,4 +1,3 @@
-import { baseName } from "@harness/api";
 import { Markdown } from "@harness/frontend-kit/markdown";
 import { MarkdownEditor } from "@harness/frontend-kit/prompt";
 import { cn, ScrollArea, Tooltip } from "@harness/ui";
@@ -50,14 +49,8 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
          bodyClassName={cn(editing && "cursor-text")}
          minWidth={160}
          minHeight={100}
-         coverTip={
-            <>
-               {baseName(el.path)}
-               <span className="text-muted-foreground"> · double-click to edit</span>
-            </>
-         }
          footer={
-            // Only problems show under the text; the file name is in the cover's tooltip.
+            // Only problems show under the text; the file is under "Open source" in the menu.
             ((note.conflict && editing) || (note.error && note.status === "ready")) && (
                <div className="flex items-center gap-1 pt-1 text-xs">
                   {note.conflict && editing && (
@@ -88,9 +81,9 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
                </div>
             </ScrollArea>
          ) : (
-            // Above the cover but without the pointer, except web links (`_blank`: they open outside the app; others
+            // Above the cover but without the pointer, except web links (they have a `target`: open outside the app; others
             // would navigate the app away). The rest of the note still drags and selects through the cover.
-            <div className="pointer-events-none relative z-10 h-full overflow-hidden px-1 [&_a[target=_blank]]:pointer-events-auto [&_a]:[-webkit-user-drag:none]">
+            <div className="pointer-events-none relative z-10 h-full overflow-hidden px-1 [&_a[target]]:pointer-events-auto [&_a]:[-webkit-user-drag:none]">
                {note.status === "ready" && !empty && (
                   <Markdown html breaks className="text-sm">
                      {note.content}

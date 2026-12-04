@@ -139,6 +139,40 @@ export type MarkdownEditorProps = {
    label?: string;
 };
 
+/** A View's Session list (`sessions`): live Session titles by id. */
+export type ViewSessions = readonly {
+   id: string;
+   title: string;
+   status?: SessionStatus;
+   folder?: string;
+   quick?: boolean;
+}[];
+
+/**
+ * One task in full, a part a Frontend lends the host, which gives it to every View (`TaskDetail`), e.g.
+ * the canvas's task panel (ADR 0041). It reads and changes the task through `api` (new subtasks get this
+ * Session as origin). The rest is what the View got from the host, passed on as it came.
+ */
+export type TaskDetailProps = {
+   api: SessionApi;
+   id: string;
+   /** Shows another task in its place (its parent, a subtask, a dependency). */
+   onOpen: (id: string) => void;
+   /** Its close button; also called once the task is deleted. */
+   onClose: () => void;
+   onOpenTasks?: (taskId?: string) => void;
+   onStartFromTask?: (taskId: string) => void;
+   onOpenSession?: (sessionId: string) => void;
+   sessions?: ViewSessions;
+   /**
+    * Adds a card of task `id` to the View's board: "Add to board" on each dependency whose task is not in
+    * `placed`. Absent: no such action.
+    */
+   onPlaceTask?: (id: string) => void;
+   /** With `onPlaceTask`: the tasks that have a card on the board. */
+   placed?: ReadonlySet<string>;
+};
+
 /**
  * A file-backed panel (ADR 0023) for a host preview (the ⌘K Command Overlay): `path` is the file's name in the
  * Session's `panels/` folder, as `SessionApi.panelSourceRead` takes it.
@@ -212,15 +246,11 @@ export interface Frontend {
        * session chip with the folder's name); a Session not listed shows as deleted. Absent: the titles the
        * tasks stored.
        */
-      sessions?: readonly {
-         id: string;
-         title: string;
-         status?: SessionStatus;
-         folder?: string;
-         quick?: boolean;
-      }[];
+      sessions?: ViewSessions;
       /** Where to go now (the host's Command Overlay); acted on when its `nonce` changes. Absent: nothing. */
       reveal?: Reveal;
+      /** One task in full, lent by a Frontend (`Frontend.TaskDetail`). Absent: no Frontend lends one. */
+      TaskDetail?: ComponentType<TaskDetailProps>;
    }>;
    /**
     * Answers one request. The host mounts it apart from the View, as the Session may not be on screen, and only
@@ -247,4 +277,6 @@ export interface Frontend {
    PanelPreview?: ComponentType<PanelPreviewProps>;
    /** Its Markdown editor (the prompt box's, Enter makes a new line), for the host's own text fields. Absent: a plain text area. */
    MarkdownEditor?: ComponentType<MarkdownEditorProps>;
+   /** One task in full, which the host gives to every View (e.g. a board's task panel). Absent: Views show less. */
+   TaskDetail?: ComponentType<TaskDetailProps>;
 }

@@ -43,6 +43,16 @@ const base = {
    createdBy: s.string({ minLength: 1 }),
    /** The size the View last measured (e.g. a text's real height), so the Agent sees it. */
    measured: s.object({ w: num, h: num }).optional(),
+   /**
+    * The Groups the element is in, innermost first (the last is the outermost). Flat: no container
+    * element, z-order stays the array order. Absent: in no Group (older documents).
+    */
+   groups: s.array(s.string({ minLength: 1 })).optional(),
+   /**
+    * The frame element the element is in. Absent: in no frame (older documents). An id that names
+    * no frame is read as absent. Frames do not nest: a frame has none.
+    */
+   frameId: s.string({ minLength: 1 }).optional(),
 } as const;
 
 /** Where an arrow end or a pin is: bound to an element (follows it) or at a point. */
@@ -135,13 +145,70 @@ const linkPreview = s.object({
    error: s.string().optional(),
    fetchedAt: num,
 });
-/** A web page (http or https). No `preview` yet: it is being read (or never was). */
+/** A link chip's icon besides auto (absent): the page's icon, none, or any other text: a Lucide name. */
+export const LINK_ICON_FAVICON = "favicon";
+export const LINK_ICON_NONE = "none";
+/**
+ * A web page (http or https). No `preview` yet: it is being read (or never was). `label`: the
+ * chip's text (absent: the short URL). `icon`: the chip's icon, `favicon`, `none` or a Lucide name
+ * (absent or a name Lucide does not have: the page's icon, else the link icon). A card ignores both
+ * but keeps them for when it shows as a chip again.
+ */
 const link = s.object({
    ...base,
    type: s.literal("link"),
    url: s.string({ minLength: 1 }),
    display: s.string({ enum: LINK_DISPLAYS }),
    preview: linkPreview.optional(),
+   label: s.string().optional(),
+   icon: s.string({ minLength: 1 }).optional(),
+});
+/** Where a label sits next to its element's box (`center`: over it). */
+export const LABEL_AT = ["left", "right", "top", "bottom", "center"] as const;
+export type LabelAt = (typeof LABEL_AT)[number];
+const labelAt = s.string({ enum: LABEL_AT }).optional();
+/** Which way a brace's tip points. */
+export const FACINGS = ["left", "right", "up", "down"] as const;
+export type Facing = (typeof FACINGS)[number];
+/**
+ * A curly brace in its box: two halves meet in a tip in the middle of the `facing` side. `labelAt`
+ * absent: the label sits on the tip's side.
+ */
+const brace = s.object({
+   ...base,
+   type: s.literal("brace"),
+   facing: s.string({ enum: FACINGS }),
+   label: s.string(),
+   labelAt,
+});
+/** A Lucide icon by its kebab-case `name`, drawn in its (square) box. `labelAt` absent: `bottom`. */
+const icon = s.object({
+   ...base,
+   type: s.literal("icon"),
+   name: s.string({ minLength: 1 }),
+   label: s.string(),
+   labelAt,
+});
+/**
+ * A named area that holds other elements (those whose `frameId` is its id): they move with it and
+ * are clipped to it. The user's Delete removes them with it; a `delete` op keeps them, in no frame.
+ * Drawn behind every other element. `collapsed`: shown as a
+ * small card (`collapsedSize`) that opens the frame over the board; `w`×`h` stay its open size.
+ */
+const frameElement = s.object({
+   ...base,
+   type: s.literal("frame"),
+   name: s.string(),
+   collapsed: s.boolean().optional(),
+});
+/**
+ * A Task (ADR 0028) on the board (ADR 0041). The board keeps only the box and the task's id: title,
+ * status and the rest come from the live task list. A task that is gone shows as deleted.
+ */
+const task = s.object({
+   ...base,
+   type: s.literal("task"),
+   taskId: s.string({ pattern: "^t[0-9]+$" }),
 });
 /** A side chat's place on the board. */
 const pin = s.object({
@@ -164,6 +231,10 @@ export const ELEMENT_SCHEMAS = {
    image,
    file,
    link,
+   brace,
+   icon,
+   frame: frameElement,
+   task,
    pin,
 };
 
@@ -192,6 +263,8 @@ export type CanvasElement = {
 }[ElementType];
 export type ArrowElement = Extract<CanvasElement, { type: "arrow" }>;
 export type LinkElement = Extract<CanvasElement, { type: "link" }>;
+export type FrameElement = Extract<CanvasElement, { type: "frame" }>;
+export type TaskElement = Extract<CanvasElement, { type: "task" }>;
 export type LinkPreviewData = NonNullable<LinkElement["preview"]>;
 export type LinkDisplay = LinkElement["display"];
 export type CanvasDoc = { version: 1; elements: CanvasElement[] };
@@ -211,8 +284,45 @@ export const isUnknownElement = (e: { type: string }) => !Object.hasOwn(ELEMENT_
 export const isArrow = (e: CanvasElement): e is ArrowElement => e.type === "arrow";
 export const isBound = (end: ArrowEnd | PinAnchor): end is { element: string } => "element" in end;
 
-/** An element's box: its measured size when the View reported one. */
+/** The width of a collapsed frame's card, in canvas px. */
+export const COLLAPSED_W = 240;
+
+/** The size of a collapsed frame's card: a fixed width, the open frame's ratio (within limits). */
+export function collapsedSize(f: { w: number; h: number }): { w: number; h: number } {
+   const ratio = f.w > 0 ? f.h / f.w : 0.75;
+   return { w: COLLAPSED_W, h: Math.round(Math.min(240, Math.max(96, COLLAPSED_W * ratio))) };
+}
+
+/**
+ * Size limits of a task card, px. minH 48: title + meta line (the Graph view's condensed card, 42 px of
+ * content). maxH 64: the excerpt is shown too (60 px of content), so a taller card shows nothing more.
+ */
+export const TASK_CARD_LIMITS = { minW: 160, maxW: 400, minH: 48, maxH: 64 };
+
+/** `w`, `h` held to `TASK_CARD_LIMITS`. */
+export const clampTaskSize = (w: number, h: number): [number, number] => {
+   const L = TASK_CARD_LIMITS;
+   return [Math.min(L.maxW, Math.max(L.minW, w)), Math.min(L.maxH, Math.max(L.minH, h))];
+};
+
+/**
+ * The size an element (not a text) is drawn at: `w`×`h`. A task card saved bigger or smaller than
+ * `TASK_CARD_LIMITS` is drawn within them (the document keeps its size).
+ */
+export function drawnSize(e: CanvasElement): { w: number; h: number } {
+   if (e.type !== "task") return { w: e.w, h: e.h };
+   const [w, h] = clampTaskSize(e.w, e.h);
+   return { w, h };
+}
+
+/**
+ * An element's box: its measured size when the View reported one; a collapsed frame's card; a task
+ * card's drawn size. (A collapsed frame's members still have their own boxes: `frames.ts` says which
+ * are shown.)
+ */
 export function boxOf(e: CanvasElement): { x: number; y: number; w: number; h: number } {
+   if (e.type === "frame" && e.collapsed) return { x: e.x, y: e.y, ...collapsedSize(e) };
+   if (e.type === "task") return { x: e.x, y: e.y, ...drawnSize(e) };
    return { x: e.x, y: e.y, w: e.measured?.w ?? e.w, h: e.measured?.h ?? e.h };
 }
 

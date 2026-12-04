@@ -219,6 +219,8 @@ impl Session {
         let next = crate::state::apply(&self.state()?, &ops)?;
         crate::fsutil::write_atomic(&self.dir.join("state.json"), &serde_json::to_vec_pretty(&next)?)?;
         self.log.append(thread, EventKind::StateChanged { ops, by })?;
+        drop(_guard);
+        self.mark_used();
         Ok(next)
     }
 
@@ -346,6 +348,8 @@ impl Session {
         }
         std::fs::create_dir_all(crate::fsutil::parent_of(&path)?)?;
         crate::fsutil::write_atomic(&path, content.as_bytes())?;
+        drop(_guard);
+        self.mark_used();
         Ok(hash(content))
     }
 
@@ -365,6 +369,8 @@ impl Session {
         }
         std::fs::create_dir_all(crate::fsutil::parent_of(&path)?)?;
         crate::fsutil::write_atomic(&path, content.as_bytes())?;
+        drop(_guard);
+        self.mark_used();
         Ok(hash(content))
     }
 
