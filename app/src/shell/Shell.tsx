@@ -54,6 +54,7 @@ import { useUpdate } from "../updates/updates";
 import { needsEditor } from "./editorError";
 import { useRestorePanelWindows } from "./restorePanelWindows";
 import { StartScreen } from "./StartScreen";
+import { isShortcut } from "./shortcuts";
 import { useCliRequests } from "./useCliRequests";
 import { useNavHistory } from "./useNavHistory";
 import { useSidebarOpen, useSidebarWidth } from "./useSidebar";
@@ -175,24 +176,22 @@ export function Shell({ transport }: { transport: Transport }) {
    const TasksView = tasksView();
    const update = useUpdate();
 
-   // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog. Capture phase, so the terminal or an editor never eats it.
+   // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog, Cmd+B toggles the sidebar. Capture phase, so the terminal or an editor never eats it.
    useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
-         if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-         if (e.key === ",") {
-            e.preventDefault();
-            e.stopPropagation();
-            setSettingsSection((s) => s ?? sectionStore.get());
-         } else if (e.key.toLowerCase() === "n") {
-            // Cmd+N: New Session (the start screen and the ⌘K list show it).
-            e.preventDefault();
-            e.stopPropagation();
-            setComposer(true);
-         }
+         let run: (() => void) | undefined;
+         if (isShortcut(e, "settings"))
+            run = () => setSettingsSection((s) => s ?? sectionStore.get());
+         else if (isShortcut(e, "newSession")) run = () => setComposer(true);
+         else if (isShortcut(e, "toggleSidebar")) run = toggleSidebar;
+         if (!run) return;
+         e.preventDefault();
+         e.stopPropagation();
+         run();
       };
       window.addEventListener("keydown", onKey, true);
       return () => window.removeEventListener("keydown", onKey, true);
-   }, [setComposer]);
+   }, [setComposer, toggleSidebar]);
 
    const { back, forward } = nav;
    // Back/forward from the app menu (View > Back / Forward, Opt+Cmd+Left / Right).
