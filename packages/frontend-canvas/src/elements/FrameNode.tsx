@@ -129,9 +129,13 @@ function FrameCard({ board, el, editing }: { board: Board; el: FrameElement; edi
 /** The members of frame `id`: the same array while each member is the same object. */
 function useMembers(board: Board, id: string): CanvasElement[] {
    const read = useMemo(() => {
+      let doc: unknown = null;
       let last: CanvasElement[] = [];
       return () => {
-         const next = frameMembers(board.doc(), id);
+         const cur = board.doc();
+         if (cur === doc) return last;
+         doc = cur;
+         const next = frameMembers(cur, id);
          if (next.length === last.length && next.every((m, i) => m === last[i])) return last;
          return (last = next);
       };
