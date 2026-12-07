@@ -1,20 +1,8 @@
-import { arrowBounds, arrowGeo, type Box, type Fold, liveBox, type Sizes } from "../doc/geometry";
-import { STROKE, styleOf } from "../doc/look";
-import { pinBox } from "../doc/pin";
-import { type CanvasDoc, type CanvasElement, isArrow } from "../doc/schema";
+import { type Box, elementBounds as boundsOf } from "../doc/geometry";
+import type { CanvasDoc } from "../doc/schema";
 import type { Area } from "../tools";
 
-/**
- * An element's bounds in canvas px: an arrow's from its line (the document's may be stale or 0), a
- * pin's where it is now (it follows its element), a collapsed frame's its card. With `fold`, arrows
- * end at the cards of collapsed frames, as drawn.
- */
-export function boundsOf(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes, fold?: Fold): Box {
-   if (isArrow(el))
-      return arrowBounds(arrowGeo(doc, el, STROKE[styleOf(el).strokeWidth], sizes, fold));
-   if (el.type === "pin") return pinBox(doc, el, sizes);
-   return liveBox(el, sizes);
-}
+export { boundsOf };
 
 /** Whether two boxes overlap or touch. */
 export const touches = (a: Box, b: Box) =>

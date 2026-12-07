@@ -274,23 +274,3 @@
 .harness-canvas.cv-frame-overlay:hover .cv-frame-overlay-box {
    border-color: color-mix(in oklab, var(--foreground) 45%, transparent);
 }
-
-.harness-canvas.cv-frame-overlay .cv-frame-overlay-handle {
-   z-index: 10;
-}
-
-/* Corners show a small square while the pointer is over the frame, as on the board's resizer. */
-.harness-canvas.cv-frame-overlay .cv-frame-overlay-handle.is-corner::after {
-   content: "";
-   position: absolute;
-   inset: 0.5px;
-   border-radius: 2px;
-   background: var(--background);
-   border: 1.5px solid var(--cv-sel);
-   opacity: 0;
-   transition: opacity 120ms;
-}
-
-.harness-canvas.cv-frame-overlay:hover .cv-frame-overlay-handle.is-corner::after {
-   opacity: 1;
-}

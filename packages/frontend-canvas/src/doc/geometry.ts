@@ -1,4 +1,6 @@
 import { foldedInto, frameIdOf, isFrame } from "./frames";
+import { STROKE, styleOf } from "./look";
+import { pinBox } from "./pin";
 import {
    type ArrowElement,
    type ArrowEnd,
@@ -6,6 +8,7 @@ import {
    type CanvasDoc,
    type CanvasElement,
    drawnSize,
+   isArrow,
    isBound,
 } from "./schema";
 
@@ -192,6 +195,18 @@ export function arrowBounds(geo: ArrowGeo): Box {
       w: Math.ceil(Math.max(...pts.map((p) => p.x))) - x,
       h: Math.ceil(Math.max(...pts.map((p) => p.y))) - y,
    };
+}
+
+/**
+ * An element's bounds in canvas px: an arrow's from its line (the document's may be stale or 0), a
+ * pin's where it is now (it follows its element), a collapsed frame's its card. With `fold`, arrows
+ * end at the cards of collapsed frames, as drawn.
+ */
+export function elementBounds(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes, fold?: Fold): Box {
+   if (isArrow(el))
+      return arrowBounds(arrowGeo(doc, el, STROKE[styleOf(el).strokeWidth], sizes, fold));
+   if (el.type === "pin") return pinBox(doc, el, sizes);
+   return liveBox(el, sizes);
 }
 
 /** The bend for a dragged middle handle at `p`: 0 (straight) near the straight line. */

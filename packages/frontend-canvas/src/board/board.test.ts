@@ -555,24 +555,7 @@ describe("Board groups", () => {
    });
 });
 
-describe("Board: frame overlay resize", () => {
-   it("stores the new size; the frame keeps its place, members move with the left and top edges; one undo step", () => {
-      const f = makeFrame({ x: 100, y: 100, w: 400, h: 300 }, { collapsed: true });
-      const m = {
-         ...makeShape("rect", { x: 150, y: 150, w: 50, h: 50 }, DEFAULT_STYLE),
-         frameId: f.id,
-      };
-      add(f);
-      add(m as CanvasElement);
-      board.resizeFrame(f.id, { left: 40, top: 0, w: 440, h: 360 });
-      const get = (id: string) => els().find((e) => e.id === id);
-      expect(get(f.id)).toMatchObject({ x: 100, y: 100, w: 440, h: 360, collapsed: true });
-      expect(get(m.id)).toMatchObject({ x: 190, y: 150, frameId: f.id });
-      board.undo();
-      expect(get(f.id)).toMatchObject({ w: 400, h: 300 });
-      expect(get(m.id)).toMatchObject({ x: 150, y: 150 });
-   });
-
+describe("Board: frame overlay", () => {
    it("in the overlay, a copy joins the open frame and lands in its box; wrap is off", () => {
       const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
       add(f);
@@ -622,5 +605,53 @@ describe("Board: frame overlay resize", () => {
       const r = makeShape("rect", { x: 100, y: 100, w: 50, h: 50 }, DEFAULT_STYLE);
       board.apply([{ op: "create", element: r }]);
       expect(els().find((e) => e.id === r.id)).toMatchObject({ frameId: f.id, x: 100, y: 100 });
+   });
+});
+
+describe("Board: expandFrame", () => {
+   const setup = () => {
+      const f = makeFrame({ x: 100, y: 100, w: 400, h: 300 }, { collapsed: true });
+      const m = {
+         ...makeShape("rect", { x: 300, y: 250, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(f);
+      add(m as CanvasElement);
+      return { f, m };
+   };
+   const get = (id: string) => els().find((e) => e.id === id);
+
+   it("turns the subcanvas back into a frame around its members in one undo step; selects it", () => {
+      const { f, m } = setup();
+      board.expandFrame(f.id);
+      expect(get(f.id)).toMatchObject({ x: 100, y: 100, w: 130, h: 130 });
+      expect(get(f.id)).not.toHaveProperty("collapsed");
+      expect(get(m.id)).toMatchObject({ x: 140, y: 140, frameId: f.id });
+      expect(board.ui.get().selection).toEqual([f.id]);
+      board.undo();
+      expect(get(f.id)).toMatchObject({ w: 400, h: 300, collapsed: true });
+      expect(get(m.id)).toMatchObject({ x: 300, y: 250 });
+   });
+
+   it("closes the subcanvas when it is open", () => {
+      const { f } = setup();
+      board.openFrame(f.id);
+      expect(board.ui.get().openFrame).toBe(f.id);
+      board.expandFrame(f.id);
+      expect(board.ui.get().openFrame).toBeNull();
+      expect(board.ui.get().selection).toEqual([f.id]);
+   });
+
+   it("the menu entries turn a frame into a subcanvas and back", () => {
+      const { f } = setup();
+      const entry = (id: string) => ELEMENT_MENU.find((e) => e.id === id)!;
+      board.select([f.id]);
+      expect(entry("collapse-frame").when!(board)).toBe(false);
+      expect(entry("expand-frame").label).toBe("Turn back into frame");
+      entry("expand-frame").run(board);
+      expect(get(f.id)).not.toHaveProperty("collapsed");
+      expect(entry("collapse-frame").label).toBe("Turn into subcanvas");
+      entry("collapse-frame").run(board);
+      expect(get(f.id)).toMatchObject({ collapsed: true });
    });
 });
