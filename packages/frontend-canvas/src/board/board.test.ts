@@ -14,6 +14,7 @@ import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { ELEMENT_MENU } from "../view/menu";
 import { Board, measuredOps, newGestureKey } from "./board";
+import type { CameraTarget } from "./camera";
 import { depsNotOnBoard } from "./deps";
 import { boardTasks } from "./tasks";
 
@@ -42,6 +43,21 @@ afterEach(() => {
 const box = { x: 0, y: 0, w: 100, h: 80 };
 const add = (el: CanvasElement) => board.apply([{ op: "create", element: el }]);
 const els = () => store.getSnapshot().doc.elements;
+
+/** A camera on `visible` (canvas px) for the board (`frame` null) or a subcanvas; records reveals. */
+const fakeCamera = (frame: string | null, visible = { x: 0, y: 0, w: 1000, h: 800 }) => {
+   const revealed: string[][] = [];
+   const target: CameraTarget = {
+      frame,
+      center: () => ({ x: visible.x + visible.w / 2, y: visible.y + visible.h / 2 }),
+      visible: () => visible,
+      fit: vi.fn(),
+      zoom100: vi.fn(),
+      reveal: (ids) => revealed.push([...ids]),
+   };
+   const off = board.pushCamera(target);
+   return { target, revealed, off };
+};
 
 describe("Hide from board", () => {
    const entry = ELEMENT_MENU.find((e) => e.id === "hide-from-board")!;
@@ -113,8 +129,7 @@ describe("Board", () => {
    });
 
    it("cards placed next to a card are revealed: the view pans to them when off screen", () => {
-      const revealed: string[][] = [];
-      board.revealer = (ids) => revealed.push([...ids]);
+      const { revealed } = fakeCamera(null);
       const card = makeTaskCard("t1", 400, 0);
       add(card);
       board.placeTaskCards(card.id, ["t2"]);
@@ -127,8 +142,7 @@ describe("Board", () => {
    });
 
    it("Task tool, add existing: a card centered on the point, selected, one undo step; a task on the board selects its card", () => {
-      const revealed: string[][] = [];
-      board.revealer = (ids) => revealed.push([...ids]);
+      const { revealed } = fakeCamera(null);
       board.ui.set({ taskPicker: true, tool: "rect" });
       const id = board.addTaskCard("t4", { x: 500, y: 300 });
       const card = els().find((e) => e.id === id);
@@ -556,7 +570,7 @@ describe("Board groups", () => {
 });
 
 describe("Board: frame overlay", () => {
-   it("in the overlay, a copy joins the open frame and lands in its box; wrap is off", () => {
+   it("in a subcanvas, a copy off its view joins it and moves to the view's middle; wrap is off", () => {
       const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
       add(f);
       const m = {
@@ -564,12 +578,80 @@ describe("Board: frame overlay", () => {
          frameId: f.id,
       };
       add(m as CanvasElement);
+      fakeCamera(null);
+      fakeCamera(f.id, { x: 0, y: 0, w: 400, h: 300 });
       const far = makeShape("rect", { x: 2000, y: 2000, w: 50, h: 50 }, DEFAULT_STYLE);
       board.openFrame(f.id);
       board.apply([{ op: "create", element: far }]);
       expect(els().find((e) => e.id === far.id)).toMatchObject({ frameId: f.id, x: 175, y: 125 });
       board.select([m.id]);
       expect(board.canWrap()).toBe(false);
+   });
+
+   it("in a subcanvas, new elements in its view stay; near its edge or with no camera they are not lost", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.openFrame(f.id);
+      // No subcanvas camera yet (not mounted): placed as made.
+      const a = makeShape("rect", { x: 3000, y: 3000, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: a }]);
+      expect(els().find((e) => e.id === a.id)).toMatchObject({ frameId: f.id, x: 3000 });
+      // The camera looks at 1000..2000 x 1000..1800: inside stays, at the edge moves to the middle.
+      fakeCamera(f.id, { x: 1000, y: 1000, w: 1000, h: 800 });
+      const inside = makeShape("rect", { x: 1200, y: 1200, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: inside }]);
+      expect(els().find((e) => e.id === inside.id)).toMatchObject({ x: 1200, y: 1200 });
+      const edge = makeShape("rect", { x: 1010, y: 1200, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: edge }]);
+      expect(els().find((e) => e.id === edge.id)).toMatchObject({ x: 1475, y: 1375 });
+   });
+
+   it("camera() is the open subcanvas's while it is open, else the board's", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      expect(board.camera()).toBeNull();
+      const main = fakeCamera(null);
+      const sub = fakeCamera(f.id);
+      expect(board.camera()).toBe(main.target);
+      board.openFrame(f.id);
+      expect(board.camera()).toBe(sub.target);
+      board.closeFrame();
+      expect(board.camera()).toBe(main.target);
+      sub.off();
+      board.openFrame(f.id);
+      expect(board.camera()).toBe(main.target);
+   });
+
+   it("openFrame with focus: the subcanvas camera takes it once; already open, it reveals", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      const m = {
+         ...makeShape("rect", { x: 20, y: 20, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(m as CanvasElement);
+      board.openFrame(f.id, [m.id]);
+      expect(board.takeOpenFocus("other")).toEqual([]);
+      expect(board.takeOpenFocus(f.id)).toEqual([m.id]);
+      expect(board.takeOpenFocus(f.id)).toEqual([]);
+      const sub = fakeCamera(f.id);
+      board.openFrame(f.id, [m.id]);
+      expect(sub.revealed).toEqual([[m.id]]);
+      expect(board.ui.get().openFrame).toBe(f.id);
+   });
+
+   it("revealing a board element closes the open subcanvas and pans the board", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      const other = makeShape("rect", { x: 900, y: 0, w: 50, h: 50 }, DEFAULT_STYLE);
+      add(other);
+      const main = fakeCamera(null);
+      const sub = fakeCamera(f.id);
+      board.openFrame(f.id);
+      board.reveal([other.id]);
+      expect(board.ui.get().openFrame).toBeNull();
+      expect(sub.revealed).toEqual([]);
+      expect(main.revealed).toEqual([[other.id]]);
    });
 
    it("members hidden by a collapse leave the selection", () => {

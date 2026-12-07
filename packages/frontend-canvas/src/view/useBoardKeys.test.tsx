@@ -87,3 +87,37 @@ describe("useBoardKeys and the task panel", () => {
       expect(board.select).not.toHaveBeenCalled();
    });
 });
+
+describe("useBoardKeys and the camera", () => {
+   function setupCamera() {
+      const ui = new UiStore();
+      const cam = { fit: vi.fn(), zoom100: vi.fn(), center: () => ({ x: 7, y: 9 }) };
+      const board = {
+         ui,
+         find: () => undefined,
+         camera: () => cam,
+         pasteFrom: vi.fn(() => true),
+      };
+      renderHook(() => useBoardKeys(board as unknown as Board, { current: null }, () => {}));
+      return { board, cam };
+   }
+   const shift = (code: string) =>
+      window.dispatchEvent(
+         new KeyboardEvent("keydown", { key: "!", code, shiftKey: true, bubbles: true }),
+      );
+
+   it("Shift+1 and Shift+0 go to the camera on screen (an open subcanvas's or the board's)", () => {
+      const { cam } = setupCamera();
+      shift("Digit1");
+      expect(cam.fit).toHaveBeenCalledTimes(1);
+      shift("Digit0");
+      expect(cam.zoom100).toHaveBeenCalledTimes(1);
+   });
+
+   it("a paste lands in the middle of the camera on screen", () => {
+      const { board } = setupCamera();
+      const e = new Event("paste") as ClipboardEvent;
+      document.dispatchEvent(e);
+      expect(board.pasteFrom).toHaveBeenCalledWith(undefined, [], { x: 7, y: 9 });
+   });
+});

@@ -17,22 +17,68 @@ const isCamera = (v: unknown): v is Camera => {
 
 const stores = new Map<string, Stored<Camera | null>>();
 
-/** Where the user last looked at the Session's board (null: never), per Session and per webview. */
-export function cameraStore(sessionId: string): Stored<Camera | null> {
-   let s = stores.get(sessionId);
+/** The storage key of a camera: the board's, or subcanvas `frameId`'s (`#frameId`). */
+export const cameraKey = (sessionId: string, frameId?: string | null) =>
+   `harness.canvas.view.${sessionId}${frameId ? `#${frameId}` : ""}`;
+
+/**
+ * Where the user last looked at the Session's board (null: never), per Session and per webview.
+ * With `frameId`: in that subcanvas, relative to its origin (`toFrameCamera`).
+ */
+export function cameraStore(sessionId: string, frameId?: string | null): Stored<Camera | null> {
+   const key = cameraKey(sessionId, frameId);
+   let s = stores.get(key);
    if (!s) {
       s = storedValue<Camera | null>({
-         key: `harness.canvas.view.${sessionId}`,
+         key,
          scope: { session: sessionId },
          parse: codec.json(isCamera, null),
          sync: false,
       });
-      stores.set(sessionId, s);
+      stores.set(key, s);
    }
    return s;
 }
 
+type Point = { x: number; y: number };
+
+/**
+ * A subcanvas camera as stored: as if its origin (the frame's top left, board px) were at 0,0. So a
+ * moved card (its members move with it) keeps the view.
+ */
+export const toFrameCamera = (v: Camera, origin: Point): Camera => ({
+   x: v.x + origin.x * v.zoom,
+   y: v.y + origin.y * v.zoom,
+   zoom: v.zoom,
+});
+
+/** The live camera of a subcanvas from its stored one (`toFrameCamera`) and its origin now. */
+export const fromFrameCamera = (c: Camera, origin: Point): Camera => ({
+   x: c.x - origin.x * c.zoom,
+   y: c.y - origin.y * c.zoom,
+   zoom: c.zoom,
+});
+
 type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * A camera the board drives: the board's own or the open subcanvas's (`Board.pushCamera`). Where
+ * new elements go, what is on screen, and the zoom keys.
+ */
+export type CameraTarget = {
+   /** The subcanvas it shows (null: the board). */
+   frame: string | null;
+   /** The canvas point in the middle of the view. */
+   center(): Point;
+   /** The canvas box on screen. */
+   visible(): Box;
+   /** Zooms to fit the elements (Shift+1). */
+   fit(): void;
+   /** Zooms to 100% (Shift+0). */
+   zoom100(): void;
+   /** Pans so elements `ids` are on screen, when they are not. */
+   reveal(ids: readonly string[]): void;
+};
 
 /**
  * The camera that shows `boxes` (canvas px) in the middle of `room` (screen px, from the board's top

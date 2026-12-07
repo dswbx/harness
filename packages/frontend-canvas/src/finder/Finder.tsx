@@ -239,6 +239,15 @@ function FinderPanel({
    const go = (row: CanvasElement) => {
       // The element now (a row may be older than its last move).
       const el = board.find(row.id) ?? row;
+      // A member of a subcanvas: shown in it (opened, or already open).
+      const card = el.type === "pin" ? undefined : foldedInto(board.doc(), el);
+      if (card) {
+         if (board.ui.get().openFrame === card.id) board.reveal([el.id]);
+         else board.openFrame(card.id, [el.id]);
+         return board.select([el.id]);
+      }
+      // On the board: an open subcanvas closes first.
+      board.closeFrame();
       // In the part of the board the Master Chat leaves free.
       const room = { w: width, h: height };
       const chat = chatLayoutStore(sessionId).get();
@@ -248,12 +257,7 @@ function FinderPanel({
          { pad: GO_PAD, maxZoom: Math.max(1, rf.getViewport().zoom) },
       );
       if (cam) void rf.setViewport(cam, { duration: 300 });
-      if (el.type !== "pin") {
-         // A member hidden in a collapsed frame: show it in the frame overlay.
-         const card = foldedInto(board.doc(), el);
-         if (card) board.openFrame(card.id);
-         return board.select([el.id]);
-      }
+      if (el.type !== "pin") return board.select([el.id]);
       board.select([]);
       // A resolved chat shows only with "Show resolved".
       if (resolved.has(el.id)) board.ui.set({ showResolved: true });

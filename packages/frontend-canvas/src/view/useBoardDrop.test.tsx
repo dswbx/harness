@@ -86,3 +86,29 @@ describe("useBoardDrop text", () => {
       expect(addLinks).not.toHaveBeenCalled();
    });
 });
+
+describe("useBoardDrop under an open subcanvas", () => {
+   const setupOpen = (frame: string | null) => {
+      const addLinks = vi.fn();
+      const board = {
+         ui: { get: () => ({ editing: null, fileOver: false, openFrame: "f1" }), set: () => {} },
+         addLinks,
+      } as unknown as Board;
+      return { drop: useBoardDrop(board, { current: null }, { frame }), addLinks };
+   };
+
+   it("the board's own zone takes no drop while a subcanvas is open (and blocks the browser's)", () => {
+      const { drop, addLinks } = setupOpen(null);
+      const e = textEvent(el("<div>board</div>", "div"));
+      drop.onDrop(e);
+      expect(addLinks).not.toHaveBeenCalled();
+      expect(e.preventDefault).toHaveBeenCalled();
+      expect(e.dataTransfer.dropEffect).toBe("none");
+   });
+
+   it("the open subcanvas's zone takes it", () => {
+      const { drop, addLinks } = setupOpen("f1");
+      drop.onDrop(textEvent(el("<div>board</div>", "div")));
+      expect(addLinks).toHaveBeenCalledWith(["https://example.com/a"], { x: 10, y: 20 });
+   });
+});
