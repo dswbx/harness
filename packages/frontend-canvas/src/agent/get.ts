@@ -1,6 +1,6 @@
 import { blockedBy, inSession, isOpen, type TaskSummary } from "@harness/api";
 import { depEdges } from "../board/deps";
-import { framable, frameIdOf, frameOf, isFrame } from "../doc/frames";
+import { foldedMembers, framable, frameIdOf, frameOf, isFrame } from "../doc/frames";
 import { pinBox } from "../doc/pin";
 import {
    type ArrowElement,
@@ -13,7 +13,7 @@ import {
    isUnknownElement,
 } from "../doc/schema";
 import type { GetInput } from "../tools";
-import { boundsOf, touches, union } from "./area";
+import { BOARD_FOLD, boundsOf, inSubcanvasHint, subcanvasOf, touches, union } from "./area";
 
 /** The longest `canvas_get` answer, in characters: more elements are left out. */
 export const GET_MAX_CHARS = 40_000;
@@ -40,8 +40,9 @@ export type NoteLookup = {
 const NO_NOTES: NoteLookup = { abs: () => null, text: () => undefined };
 
 /**
- * What `canvas_get` says of frames: a frame's member count and, when collapsed, its card's size; an
- * element's `frameId` only when it names a frame it can be in (else it is read as absent).
+ * What `canvas_get` says of frames: a frame's member count and, when collapsed (a subcanvas), its
+ * card's size; an element's `frameId` only when it names a frame it can be in (else it is read as
+ * absent).
  */
 function frameFields(
    doc: CanvasDoc,
@@ -53,7 +54,7 @@ function frameFields(
          drop: frameIdOf(e) !== undefined,
          extra: {
             members: members.get(e.id) ?? 0,
-            ...(e.collapsed ? { card: collapsedSize(e) } : {}),
+            ...(e.collapsed ? { subcanvas: true, card: collapsedSize(e) } : {}),
          },
       };
    const id = frameIdOf(e);
@@ -100,12 +101,14 @@ function taskFields(
  * given as `absPath` so the Agent can read it. A note or html element gets the absolute path of its
  * file from `notes`; `query` also searches the file's text (a task card's: its Task's title and id), and `content: true` gives it (cut when
  * long). An html element whose frame reported script errors gets `errors`. A frame gets `members`
- * and, collapsed, `card` (`frameFields`). With `tasks` (the task list), a task card gets its Task's
- * title, status and open blockers, and the answer gets `deps`: the Dependency Lines between the
- * returned cards (card ids).
+ * and, collapsed, `subcanvas` and `card` (`frameFields`). With `tasks` (the task list), a task card
+ * gets its Task's title, status and open blockers, and the answer gets `deps`: the Dependency Lines
+ * between the returned cards (card ids). The members of subcanvases are left out, as on the board (an
+ * id of one is `missing`, its subcanvas in `inSubcanvas`); `input.in` reads one subcanvas instead, in
+ * its local coordinates (`subcanvasDoc`). Throws when `in` names no subcanvas.
  */
 export function canvasGet(
-   doc: CanvasDoc,
+   board: CanvasDoc,
    input: GetInput,
    maxChars = GET_MAX_CHARS,
    absPath: (path: string) => string | null = () => null,
@@ -113,16 +116,27 @@ export function canvasGet(
    tasks: readonly TaskSummary[] | null = null,
    sessionId: string | null = null,
 ): string {
+   const sub = input.in === undefined ? null : subcanvasOf(board, input.in);
+   const doc = sub?.doc ?? board;
    const byId = tasks ? new Map(tasks.map((t) => [t.id, t])) : null;
-   let els = doc.elements;
+   // As on the board: members of subcanvases are not there (none are in a subcanvas's document).
+   const folded = foldedMembers(doc);
+   const all = folded.size ? doc.elements.filter((e) => !folded.has(e.id)) : doc.elements;
+   const bounds = (e: CanvasElement) => boundsOf(doc, e, undefined, BOARD_FOLD);
+   let els = all;
    const missing: string[] = [];
+   const hidden: Record<string, string> = {};
    if (input.ids) {
       const want = new Set(input.ids);
       els = els.filter((e) => want.has(e.id));
       missing.push(...input.ids.filter((id) => !els.some((e) => e.id === id)));
+      for (const id of missing) {
+         const f = folded.get(id);
+         if (f) hidden[id] = f;
+      }
    }
    const area = input.area;
-   if (area) els = els.filter((e) => touches(boundsOf(doc, e), area));
+   if (area) els = els.filter((e) => touches(bounds(e), area));
    if (input.query) {
       const q = input.query.toLowerCase();
       // A task card matches its Task's live title and its task id.
@@ -136,7 +150,7 @@ export function canvasGet(
    }
 
    const arrowsOf = new Map<string, Pick<ArrowElement, "id" | "from" | "to">[]>();
-   for (const a of doc.elements.filter(isArrow))
+   for (const a of all.filter(isArrow))
       for (const end of [a.from, a.to])
          if (isBound(end)) {
             const list = arrowsOf.get(end.element) ?? [];
@@ -195,13 +209,22 @@ export function canvasGet(
       out.push(item);
    }
    const result: Record<string, unknown> = {
-      total: doc.elements.length,
-      bounds: union(doc.elements.map((e) => boundsOf(doc, e))),
+      ...(sub ? { subcanvas: { id: sub.frame.id, name: sub.frame.name } } : {}),
+      total: all.length,
+      bounds: union(all.map(bounds)),
       matched: els.length,
    };
    if (out.length < els.length)
       result.cut = `Showing ${out.length} of ${els.length} elements: the answer is too long. Ask with ids, area or query for the others.`;
    if (missing.length) result.missing = missing;
+   const inside = Object.entries(hidden);
+   if (inside.length) {
+      result.inSubcanvas = hidden;
+      result.hint =
+         inside.length === 1
+            ? `${inSubcanvasHint(inside[0]![0], inside[0]![1])}.`
+            : 'These ids are in subcanvases (collapsed frames), not on the board: read each with "in": its subcanvas (`inSubcanvas`).';
+   }
    result.elements = out;
    // Dependency Lines between the returned cards: `to` waits on `from` (ADR 0041).
    if (byId) {

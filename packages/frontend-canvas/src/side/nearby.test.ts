@@ -119,6 +119,57 @@ describe("nearbyOf", () => {
    });
 });
 
+describe("nearby in a subcanvas", () => {
+   // sub (collapsed, at 0, 0, its card 240 wide) holds m1 and m2 near the origin, linked by an
+   // arrow; out lies on the board right next to its card and to m1's box.
+   const frame: CanvasElement = {
+      ...base,
+      id: "sub",
+      type: "frame",
+      x: 0,
+      y: 0,
+      w: 600,
+      h: 400,
+      name: "Later",
+      collapsed: true,
+   };
+   const sdoc: CanvasDoc = {
+      version: 1,
+      elements: [
+         frame,
+         { ...rect("m1", 50, 50), frameId: "sub" },
+         { ...rect("m2", 2000, 50), frameId: "sub" },
+         { ...arrow("m12", "m1", "m2"), frameId: "sub" },
+         rect("out", 300, 0),
+         arrow("o1", "out", "m1"),
+      ],
+   };
+
+   it("a pin on a member: only its fellow members, by its own box", () => {
+      expect(summary(nearbyOf(sdoc, { element: "m1" }))).toEqual(["m1:pinned", "m2:arrow"]);
+   });
+
+   it("a pin on the board: no members of subcanvases, even arrow-linked ones", () => {
+      expect(summary(nearbyOf(sdoc, { element: "out" }))).toEqual(["out:pinned", "sub:nearby"]);
+      expect(summary(nearbyOf(sdoc, { x: 60, y: 60 }))).toEqual(["sub:nearby", "out:nearby"]);
+   });
+
+   it("the context file gives a member's subcanvas, `in` and local coordinates", () => {
+      const md = nearbyMarkdown(sdoc, { element: "m2" }, nearbyOf(sdoc, { element: "m2" }));
+      expect(md).toContain("subcanvas `sub`");
+      expect(md).toContain('`in: "sub"`');
+      expect(md).toContain("## `m2` rect (pinned)");
+      expect(md).toContain("x 2000, y 50");
+      const moved: CanvasDoc = {
+         ...sdoc,
+         elements: sdoc.elements.map((e) => (e.id === "sub" ? { ...e, x: 1000, y: 500 } : e)),
+      };
+      const md2 = nearbyMarkdown(moved, { element: "m2" }, nearbyOf(moved, { element: "m2" }));
+      expect(md2).toContain("x 1000, y -450");
+      expect(md2).not.toContain("`out`");
+   });
+});
+
 describe("nearbyMarkdown", () => {
    it("names the pin's place, each element with why it is listed, and its arrows", () => {
       const md = nearbyMarkdown(doc, { element: "a" }, nearbyOf(doc, { element: "a" }));

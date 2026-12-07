@@ -1,6 +1,6 @@
 import { elementBounds } from "./geometry";
 import { newId } from "./make";
-import type { Op } from "./ops";
+import { moved, type Op } from "./ops";
 import { boxOf, type CanvasDoc, type CanvasElement, type FrameElement } from "./schema";
 
 // Frames (GLOSSARY "Frame"): a `frame` element and `frameId` on each element in it. Pure functions
@@ -105,6 +105,24 @@ export function subcanvasBounds(doc: CanvasDoc, id: string): Box | null {
       y1 = Math.max(y1, b.y + b.h);
    }
    return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Subcanvas `id` as a document of its own: the elements folded into it, in z-order, in its local
+ * coordinates (the frame's top-left corner is 0, 0). Arrow points move with them; bound ends follow
+ * their elements. The Agent reads and sees a subcanvas through it (`in`). Empty when `id` is no
+ * subcanvas.
+ */
+export function subcanvasDoc(doc: CanvasDoc, id: string): CanvasDoc {
+   const f = doc.elements.find((e) => e.id === id);
+   if (!f || !isFrame(f) || !f.collapsed) return { ...doc, elements: [] };
+   const folded = foldedMembers(doc);
+   return {
+      ...doc,
+      elements: doc.elements.flatMap((e) =>
+         folded.get(e.id) === id ? [moved(e, -f.x, -f.y)] : [],
+      ),
+   };
 }
 
 /**

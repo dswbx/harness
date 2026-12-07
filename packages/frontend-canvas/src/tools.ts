@@ -117,16 +117,30 @@ export const EDIT_OPS = {
    ungroup: s.strictObject({ op: s.literal("ungroup"), group: id() }),
 };
 
+/** A subcanvas (a collapsed frame's id): the call works inside it, in its local coordinates. */
+const inside = () =>
+   s.string({
+      minLength: 1,
+      description:
+         "A subcanvas: the id of a collapsed frame. The call works inside it, in its local canvas px (0, 0 is the frame's top-left corner)",
+   });
+
 export const getSchema = s.strictObject({
+   in: inside().optional(),
    ids: ids().optional(),
    area: area.optional(),
    query: s.string({ minLength: 1 }).optional(),
    content: s.boolean().optional(),
 });
 export const editSchema = s.strictObject({
+   in: inside().optional(),
    ops: s.array(s.anyOf(Object.values(EDIT_OPS)), { minItems: 1, maxItems: 200 }),
 });
-export const viewSchema = s.strictObject({ ids: ids().optional(), area: area.optional() });
+export const viewSchema = s.strictObject({
+   in: inside().optional(),
+   ids: ids().optional(),
+   area: area.optional(),
+});
 
 export type GetInput = Static<typeof getSchema>;
 export type EditInput = Static<typeof editSchema>;
@@ -148,7 +162,9 @@ export const frontendTools: {
          "Read the board as JSON. No arguments: all elements (cut when the board is large; the result says so). " +
          "`ids`: these elements. `area` {x, y, w, h}: elements inside or touching it. `query`: elements whose text, label or title contains it (any case). Given filters all apply. " +
          "Each element has all its fields, `measured` (its size on screen, when known) and `arrows` (arrows bound to it: id, from, to). Pins are side chats: `threadId` is their Thread. " +
-         "A frame has `name`, `members` (how many elements are in it) and, when collapsed, `collapsed: true` and `card` (the size it shows; its members are hidden); an element in a frame has `frameId`. " +
+         "A frame has `name` and `members` (how many elements are in it); an element in a frame has `frameId`. " +
+         "A collapsed frame is a subcanvas: `collapsed: true`, `subcanvas: true` and `card` (the size of its card on the board). Its members are in a space of their own, not on the board: they are not in this answer (an id of one is in `missing`, and `inSubcanvas` gives its subcanvas by id). " +
+         "`in`: a subcanvas's id: read its members instead, in its local canvas px (0, 0 is the frame's top-left corner); `ids`, `area` and `query` apply inside it, and the answer has `subcanvas` {id, name}. " +
          "A task card has `taskId` and the Task's `title`, `status` and `waitsOn` (open Tasks it waits on); `deps` [{from, to, kind}] lists the dependency lines between the returned cards (card ids; `to` waits on `from`; kind blocks or follow_up). " +
          "Images and files the user dropped on the board have `absPath`: the copied file, read it there. " +
          "A note's Markdown and an html element's HTML are files: `path` (in panels_dir) and `absPath`; read and change them with your file tools. `content: true` also gives each note's and html element's text as `content` (cut when long). An html element whose scripts failed has `errors`. A terminal is one of the user's shells (`terminalId`); its output is not given.",
@@ -168,7 +184,9 @@ export const frontendTools: {
          "icon: x, y, name (a Lucide icon name in kebab-case, e.g. database; an unknown name fails), w (default 48; h is the same: icons are square), label, labelAt (default bottom). Icons and braces take style color and strokeWidth; the label is auto width, outside the box. " +
          "link: x, y, url (http or https only), display (card, default, or link: a chip), w, h; the board reads the page's title, description and image like a pasted link. A chip also takes label (its text; empty or none: the short URL) and icon (favicon, none, or a Lucide name; none set: the page's icon); a card keeps them for when it shows as a chip. Links take label and icon in update too. " +
          "image, file: x, y, source (a path: absolute or relative to the Workspace; its real path must be inside the Workspace or the Session Directory, else the op fails), w, h. The file is copied into the board (the original is never used or changed). image: PNG, JPEG, GIF or WebP, shown at its size (at most 480 wide, ratio kept; give w or h to resize, the other follows); a file of another type fails, make it a `file`. file: a card with name and size. Pins and terminals are the user's: you cannot create them. " +
-         'frame: x, y, w (default 480), h (default 320), name (default Frame), collapsed (a small card; its members are hidden); elements wholly inside a new or resized frame join it. Any element but a frame or pin takes frameId (a frame\'s id or ref; "" or null: in none); without it, a new or moved element joins the open frame its center lands in. ' +
+         'frame: x, y, w (default 480), h (default 320), name (default Frame), collapsed (a subcanvas, see below); elements wholly inside a new or resized frame join it. Any element but a frame or pin takes frameId (an open frame\'s id or ref; "" or null: in none); without it, a new or moved element joins the open frame its center lands in. ' +
+         'A collapsed frame is a subcanvas: a space of its own, its members hidden from the board. To change them, give `in`: the subcanvas\'s id ({"in": id, "ops": [...]}). Then x, y and arrow points are local canvas px (0, 0 is the frame\'s top-left corner), new elements go in it (no frames: frames do not nest), and ops reach only its members and the refs of this call. Without `in`, ops cannot reach its members. ' +
+         "update collapsed: false on a subcanvas turns it back into a frame around its members (they move inside it, like the user's Turn back into frame); collapsed: true turns a frame into a subcanvas. " +
          "task: x, y, taskId (an existing Task, e.g. t12; make it first with task_add), w (default 240, 160 to 400), h (default 64, 48 to 64; clamped): a card that shows the live Task. One card per Task: when it has one, no second is made and the answer gives that card in `existing`. Task cards take only x, y, w, h in update. Lines between task cards are drawn from the Tasks' deps: change them with task_update, never with arrows. " +
          "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
          COLORS.map((c) => `--cv-${c}`).join(", ") +
@@ -190,7 +208,8 @@ export const frontendTools: {
       name: CANVAS_VIEW,
       description:
          "See part of the board as a PNG image, as the user sees it (task cards and their dependency lines too). Only when the look matters (layout, overlaps, colors): canvas_get is cheaper. " +
-         "`area` {x, y, w, h} in canvas px, or `ids` (those elements with a margin); none: the whole board.",
+         "`area` {x, y, w, h} in canvas px, or `ids` (those elements with a margin); none: the whole board. " +
+         "Members of a subcanvas (a collapsed frame) are not on the board: its card is drawn. `in`: a subcanvas's id: see inside it instead, `area` in its local canvas px (0, 0 is the frame's top-left corner).",
       schema: viewSchema,
       replies: true,
    },

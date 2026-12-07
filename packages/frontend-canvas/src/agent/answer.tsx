@@ -20,7 +20,7 @@ import {
    type ViewInput,
    viewSchema,
 } from "../tools";
-import { boundsOf, touches, VIEW_MAX_EDGE, viewArea, viewZoom } from "./area";
+import { boundsOf, subcanvasOf, touches, VIEW_MAX_EDGE, viewArea, viewZoom } from "./area";
 import { EditError, editAnswer, planEdit, sourceOps } from "./edit";
 import { canvasGet } from "./get";
 import { StaticBoard } from "./StaticBoard";
@@ -141,7 +141,7 @@ export async function answerCanvas(
                "invalid input for canvas_edit: ops must be a list of at least one op",
             );
          // Checked before any file is copied: invalid input copies nothing.
-         checked(editSchema, request.input, request.tool);
+         const input = checked<{ in?: string }>(editSchema, request.input, request.tool);
          // Icon names are checked against Lucide's list, loaded only when an op names an icon.
          const names = ops.some(namesIcon) ? await iconNameSet() : undefined;
          // Task cards must show an existing Task: the list is read once, when an op makes one.
@@ -160,7 +160,7 @@ export async function answerCanvas(
          const sources = sourceOps(ops);
          let added = new Map<number, AddedFile>();
          if (sources.length) {
-            planEdit(doc, { ops }, request.thread_id, undefined, names, "dry", tasks);
+            planEdit(doc, { ops, in: input.in }, request.thread_id, undefined, names, "dry", tasks);
             let copies: AddedFile[];
             try {
                copies = await store.addSources(sources.map((s) => s.source));
@@ -174,7 +174,7 @@ export async function answerCanvas(
          // API has no delete; they are small, named uniquely, and never shown).
          const plan = planEdit(
             store.getSnapshot().doc,
-            { ops },
+            { ops, in: input.in },
             request.thread_id,
             undefined,
             names,
@@ -194,7 +194,10 @@ export async function answerCanvas(
       }
       case CANVAS_VIEW: {
          const input = checked<ViewInput>(viewSchema, request.input, request.tool);
-         const area = viewArea(doc, input);
+         // In a subcanvas: its members only, in its local coordinates.
+         const sub = input.in === undefined ? null : subcanvasOf(snap.doc, input.in);
+         const doc = sub?.doc ?? snap.doc;
+         const area = viewArea(doc, input, sub?.frame.id);
          const zoom = viewZoom(area);
          // Images in the area, read first: the picture is taken off screen, at once.
          const paths = new Set(
@@ -261,8 +264,11 @@ export async function answerCanvas(
          const data = (await dataUrl(shot.png)).replace(/^data:[^,]*,/, "");
          const where = `x ${Math.round(area.x)}, y ${Math.round(area.y)}, w ${Math.round(area.w)}, h ${Math.round(area.h)}`;
          const errors = [...new Set(shot.errors)];
+         const place = sub
+            ? `Subcanvas ${sub.frame.id} ("${sub.frame.name}") at ${where} (its local canvas px: 0, 0 is the frame's top-left corner).`
+            : `The board at ${where} (canvas px).`;
          return {
-            text: `The board at ${where} (canvas px).${errors.length ? ` Script errors in html elements: ${errors.join("; ")}` : ""}`,
+            text: `${place}${errors.length ? ` Script errors in html elements: ${errors.join("; ")}` : ""}`,
             image: { mime: "image/png", data },
             error: null,
          };

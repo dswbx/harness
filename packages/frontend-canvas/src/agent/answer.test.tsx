@@ -419,10 +419,11 @@ describe("canvas tools through the store", () => {
       const el = (id: string) => store.getSnapshot().doc.elements.find((e) => e.id === id)!;
       expect(el("a").frameId).toBe(open);
       expect(el("far").frameId).toBe(shut);
+      // The arrow is drawn before the frame collapses (then "far" is out of reach without `in`).
       await ask("canvas_edit", {
          ops: [
-            { op: "update", id: shut, set: { collapsed: true } },
             { op: "create", type: "arrow", from: { element: "a" }, to: { element: "far" } },
+            { op: "update", id: shut, set: { collapsed: true } },
             { op: "update", id: "a", set: { w: 400 } },
          ],
       });
@@ -454,6 +455,70 @@ describe("canvas tools through the store", () => {
       const [receipt] = receiptsOf(store).list(THREAD, new Map([[TURN, "row-1"]]), null);
       expect(receiptsOf(store).undo(receipt!)).toBe(true);
       expect(store.getSnapshot().doc).toEqual(start);
+   });
+
+   it("canvas_view and canvas_edit with in: a subcanvas's members in its local coordinates", async () => {
+      const made = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               ops: [
+                  { op: "create", type: "frame", ref: "f", x: 4900, y: 4900, name: "Later" },
+                  { op: "update", id: "f", set: { collapsed: true } },
+               ],
+            })
+         ).text!,
+      );
+      const f = made.refs.f as string;
+      // "far" (5000, 5000) is now at 100, 100 inside f. A new rect at local 300, 0.
+      const added = JSON.parse(
+         (
+            await ask("canvas_edit", {
+               in: f,
+               ops: [{ op: "create", type: "rect", ref: "r", x: 300, y: 0 }],
+            })
+         ).text!,
+      );
+      const r = added.refs.r as string;
+      expect(store.getSnapshot().doc.elements.find((e) => e.id === r)).toMatchObject({
+         x: 5200,
+         y: 4900,
+         frameId: f,
+      });
+      const got = JSON.parse((await ask("canvas_get", { in: f })).text!);
+      expect(got.subcanvas).toEqual({ id: f, name: "Later" });
+      expect(got.elements.map((e: { id: string; x: number }) => [e.id, e.x])).toEqual([
+         ["far", 100],
+         [r, 300],
+      ]);
+
+      let drawn: HTMLElement | null = null;
+      const shoot: Shoot = async (content) => {
+         drawn = draw(content);
+         return { png: new Blob(["png!"], { type: "image/png" }), width: 1, height: 1, errors: [] };
+      };
+      const shown = () =>
+         [...drawn!.querySelectorAll("[data-element]")].map((n) => n.getAttribute("data-element"));
+      // Inside: only its members, in local px.
+      const inside = await ask("canvas_view", { in: f }, shoot);
+      expect(shown()).toEqual(["far", r]);
+      expect(inside.text).toBe(
+         `Subcanvas ${f} ("Later") at x 60, y -40, w 440, h 230 (its local canvas px: 0, 0 is the frame's top-left corner).`,
+      );
+      // On the board: its card, not its members.
+      await ask("canvas_view", {}, shoot);
+      expect(shown()).toEqual([f, "a"]);
+      await expect(ask("canvas_view", { ids: ["far"] }, shoot)).rejects.toThrow(
+         `far is in subcanvas ${f} (a collapsed frame), not on the board: use "in": "${f}".`,
+      );
+      await expect(ask("canvas_view", { in: f, ids: ["a"] }, shoot)).rejects.toThrow(
+         `No element a in subcanvas ${f}.`,
+      );
+      await expect(ask("canvas_view", { in: "a" }, shoot)).rejects.toThrow(
+         "Element a is a rect, not a subcanvas",
+      );
+      await expect(
+         ask("canvas_edit", { ops: [{ op: "move", ids: ["far"], dx: 1, dy: 0 }] }),
+      ).rejects.toThrow(`far is in subcanvas ${f}`);
    });
 
    it("the view area: by ids with a margin, as given, or the whole board; large areas draw smaller", () => {
