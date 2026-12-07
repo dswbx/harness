@@ -1,11 +1,12 @@
 import { cn } from "@harness/ui";
 import { type NodeProps, NodeResizer, useViewportStore } from "@xyflow/react";
 import { Frame, Maximize2, Minimize2 } from "lucide-react";
+import type { CSSProperties } from "react";
 import { type Board, newGestureKey, useBoard, useDoc } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
 import { frameMembers } from "../doc/frames";
-import { strokeColor, styleOf } from "../doc/look";
+import { fillColor, strokeColor, styleOf } from "../doc/look";
 import type { CanvasElement, FrameElement } from "../doc/schema";
 import { EditableText } from "./EditableText";
 import { HiddenHandle, resizerLook, useShift } from "./nodeParts";
@@ -30,10 +31,23 @@ export function FrameNode({ id, data, selected }: NodeProps<FlowNode>) {
    const shift = useShift(board);
    if (el.collapsed) return <FrameCard board={board} el={el} editing={editing} />;
    const edge = EDGE / zoom;
+   const look = styleOf(el);
    return (
       <div className={cn("cv-frame relative h-full w-full", selected && "is-selected")}>
          <HiddenHandle />
-         <div className="cv-frame-box absolute inset-0" style={{ borderWidth: 1.5 / zoom }} />
+         <div
+            className="cv-frame-box absolute inset-0"
+            style={
+               {
+                  borderWidth: 1.5 / zoom,
+                  // No fill by default (the style panel sets one); a color other than ink tints the edge.
+                  background: fillColor(look.color, look.fill),
+                  ...(look.color !== "white" && {
+                     "--cv-frame-edge": `color-mix(in oklab, ${strokeColor(look.color)} 60%, transparent)`,
+                  }),
+               } as CSSProperties
+            }
+         />
          {(["top", "right", "bottom", "left"] as const).map((side) => (
             <div
                key={side}

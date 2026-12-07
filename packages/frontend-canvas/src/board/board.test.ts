@@ -8,7 +8,7 @@ import {
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeFrame } from "../doc/frames";
-import { DEFAULT_STYLE } from "../doc/look";
+import { DEFAULT_STYLE, styleOf } from "../doc/look";
 import { makeArrow, makeBrace, makeIcon, makeNote, makeShape, makeTaskCard } from "../doc/make";
 import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
@@ -524,6 +524,16 @@ describe("Board groups", () => {
       board.applyStyle({ color: "red", strokeWidth: "l" });
       expect(by(brace.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
       expect(by(icon.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
+   });
+
+   it("frames take color and fill from the style panel, and have no fill by default", () => {
+      const frame = makeFrame(box);
+      add(frame);
+      expect(styleOf(frame).fill).toBe("none");
+      board.select([frame.id]);
+      board.applyStyle({ color: "blue", fill: "semi", strokeWidth: "l" });
+      const style = els().find((e) => e.id === frame.id)?.style;
+      expect(style).toEqual({ color: "blue", fill: "semi" });
    });
 
    it("picking an icon places it centered on the given point, selected, picker closed", () => {

@@ -213,8 +213,10 @@ export function createFlowMapper() {
                        },
                     }),
                selected,
-               selectable: pickable,
-               draggable: !editing,
+               // Only ever false here: left unset, the board's `elementsSelectable` and `nodesDraggable`
+               // decide (both off with Space held or the hand tool, so a drag on an element pans).
+               ...(pickable ? {} : { selectable: false }),
+               ...(editing ? { draggable: false } : {}),
                // Open frames behind everything else; a collapsed frame's card is an element.
                zIndex: isFrame(el) && !el.collapsed ? z - n : z,
                className: editing ? "is-editing" : undefined,

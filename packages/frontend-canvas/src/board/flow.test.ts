@@ -106,7 +106,8 @@ describe("toFlow", () => {
       expect(node("a2::to").selected).toBe(true);
       expect(edges.find((e) => e.id === "a2")?.selected).toBe(true);
       expect(node("t1")).toMatchObject({ draggable: false, className: "is-editing" });
-      expect(node("r1").draggable).toBe(true);
+      // Unset: the board decides (no drag while Space is held or with the hand tool).
+      expect(node("r1").draggable).toBeUndefined();
    });
 
    it("reuses a node object while nothing about it changed", () => {
