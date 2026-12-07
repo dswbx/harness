@@ -22,10 +22,11 @@ import {
    Focus,
    Shapes,
 } from "lucide-react";
-import { type ReactNode, useCallback, useState } from "react";
-import { type Board, type StylePatch, useDoc } from "../board/board";
+import { memo, type ReactNode, useCallback, useState } from "react";
+import type { Board, StylePatch } from "../board/board";
 import { PANEL } from "../board/chrome";
 import { useUi } from "../board/uiState";
+import { useDocSelect } from "../board/useDocSelect";
 import { labelAtOf } from "../doc/brace";
 import {
    COLOR_LABEL,
@@ -37,7 +38,13 @@ import {
    strokeColor,
    styleOf,
 } from "../doc/look";
-import { type CanvasElement, COLORS, type Facing, type LabelAt } from "../doc/schema";
+import {
+   type CanvasDoc,
+   type CanvasElement,
+   COLORS,
+   type Facing,
+   type LabelAt,
+} from "../doc/schema";
 import { IconPicker } from "./IconPicker";
 import { MINIMAP } from "./minimapState";
 
@@ -110,6 +117,33 @@ function styleValue(e: CanvasElement, key: keyof StyleDefaults | "bend"): string
          return e.type === "arrow" ? (e.bend === 0 ? "straight" : "curved") : undefined;
    }
 }
+
+const LOOK_KEYS = [
+   "color",
+   "fill",
+   "strokeWidth",
+   "size",
+   "weight",
+   "align",
+   "heads",
+   "bend",
+] as const satisfies (keyof StyleDefaults | "bend")[];
+
+/** All the panel reads of an element, as one string: its look, not its place or size. */
+function lookOf(e: CanvasElement): string {
+   return [
+      e.id,
+      e.type,
+      ...LOOK_KEYS.map((k) => styleValue(e, k)),
+      e.type === "brace" ? e.facing : "",
+      e.type === "brace" || e.type === "icon" ? labelAtOf(e) : "",
+      e.type === "icon" ? e.name : "",
+   ].join("\u0000");
+}
+
+/** The same elements with the same look (a moved element is still the same to the panel). */
+const sameLooks = (a: CanvasElement[], b: CanvasElement[]) =>
+   a.length === b.length && a.every((e, i) => e === b[i] || lookOf(e) === lookOf(b[i]!));
 
 /** The value the selection shares, or undefined when it is mixed. */
 function common(els: CanvasElement[], key: keyof StyleDefaults | "bend"): string | undefined {
@@ -264,7 +298,7 @@ function IconButton({ board, els }: { board: Board; els: CanvasElement[] }) {
 const collapsedPref = localPref("harness.canvas.styleCollapsed", false);
 
 /** Style of the selection; with nothing selected, the style of new elements. Collapsible to its title row. */
-export function StylePanel({ board }: { board: Board }) {
+export const StylePanel = memo(function StylePanel({ board }: { board: Board }) {
    const collapsed = collapsedPref.use();
    const minimap = useUi(board.ui, (s) => s.minimap);
    const [low, setLow] = useState(false);
@@ -281,9 +315,19 @@ export function StylePanel({ board }: { board: Board }) {
    );
    const selection = useUi(board.ui, (s) => s.selection);
    const defaults = useUi(board.ui, (s) => s.style);
-   const doc = useDoc(board);
-   const sel = new Set(selection);
-   const els = doc.elements.filter((e) => sel.has(e.id));
+   // The selected elements; kept while only their places change (a drag does not render the panel).
+   const els = useDocSelect(
+      board,
+      useCallback(
+         (doc: CanvasDoc) => {
+            if (!selection.length) return [];
+            const sel = new Set(selection);
+            return doc.elements.filter((e) => sel.has(e.id));
+         },
+         [selection],
+      ),
+      sameLooks,
+   );
    const none = els.length === 0;
    const types = new Set(els.map((e) => e.type));
    const has = (...t: CanvasElement["type"][]) => none || t.some((x) => types.has(x));
@@ -473,4 +517,4 @@ export function StylePanel({ board }: { board: Board }) {
          )}
       </div>
    );
-}
+});

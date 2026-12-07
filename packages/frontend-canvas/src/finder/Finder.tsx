@@ -30,21 +30,24 @@ import {
 } from "lucide-react";
 import {
    type KeyboardEvent,
+   memo,
    type RefObject,
+   useCallback,
    useEffect,
    useMemo,
    useRef,
    useState,
    useSyncExternalStore,
 } from "react";
-import { type Board, useDoc } from "../board/board";
+import type { Board } from "../board/board";
 import { cameraFor } from "../board/camera";
 import { PANEL } from "../board/chrome";
 import { isFinderKey } from "../board/keys";
 import { useUi } from "../board/uiState";
+import { sameItems, useDocSelect } from "../board/useDocSelect";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
 import { foldedInto } from "../doc/frames";
-import type { CanvasElement } from "../doc/schema";
+import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import {
    FINDER_FILTERS,
    type FinderFilter,
@@ -81,7 +84,7 @@ const MATCH = "#eab308";
 const GO_PAD = 120;
 
 /** The Finder's button, next to the zoom bar: a dot while side chats have unread replies. */
-export function FinderButton({ board }: { board: Board }) {
+export const FinderButton = memo(function FinderButton({ board }: { board: Board }) {
    const open = useUi(board.ui, (s) => s.finder);
    const unread = useUi(board.ui, (s) => Object.keys(s.unread).length > 0);
    return (
@@ -106,7 +109,7 @@ export function FinderButton({ board }: { board: Board }) {
          </Tooltip>
       </div>
    );
-}
+});
 
 /**
  * The Finder: a small floating panel above the zoom bar that lists the board's elements (side chats
@@ -115,7 +118,13 @@ export function FinderButton({ board }: { board: Board }) {
  * also opens the side chat. ⌘F opens it with the focus in the search, Escape closes it. Open and the
  * filter are kept per Session. Must render inside `BoardView`'s React Flow provider.
  */
-export function Finder({ board, sessionId }: { board: Board; sessionId: string }) {
+export const Finder = memo(function Finder({
+   board,
+   sessionId,
+}: {
+   board: Board;
+   sessionId: string;
+}) {
    const open = useUi(board.ui, (s) => s.finder);
    const store = useMemo(() => finderStore(sessionId), [sessionId]);
    const { filter } = useStoredValue(store);
@@ -171,6 +180,23 @@ export function Finder({ board, sessionId }: { board: Board; sessionId: string }
          )}
       </>
    );
+});
+
+/** The same rows as far as the list shows them (a moved element is the same row). */
+function sameRows(a: CanvasElement[], b: CanvasElement[], noteText: NoteText) {
+   return (
+      a.length === b.length &&
+      a.every((x, i) => {
+         const y = b[i]!;
+         return (
+            x === y ||
+            (x.id === y.id &&
+               x.type === y.type &&
+               x.createdAt === y.createdAt &&
+               finderTitle(x, noteText) === finderTitle(y, noteText))
+         );
+      })
+   );
 }
 
 function FinderPanel({
@@ -192,11 +218,15 @@ function FinderPanel({
    input: RefObject<HTMLInputElement | null>;
    onClose: () => void;
 }) {
-   const doc = useDoc(board);
    const noteText = useNoteText(board);
-   const rows = useMemo(
-      () => finderList(doc, filter, query, noteText),
-      [doc, filter, query, noteText],
+   // Rows are kept while only places change: a drag on the board does not render the list.
+   const rows = useDocSelect(
+      board,
+      useCallback(
+         (doc: CanvasDoc) => finderList(doc, filter, query, noteText),
+         [filter, query, noteText],
+      ),
+      (a, b) => sameRows(a, b, noteText),
    );
    const unread = useUi(board.ui, (s) => s.unread);
    const resolvedList = useUi(board.ui, (s) => s.resolved);
@@ -206,7 +236,9 @@ function FinderPanel({
    const width = useViewportStore((s) => s.width);
    const height = useViewportStore((s) => s.height);
 
-   const go = (el: CanvasElement) => {
+   const go = (row: CanvasElement) => {
+      // The element now (a row may be older than its last move).
+      const el = board.find(row.id) ?? row;
       // In the part of the board the Master Chat leaves free.
       const room = { w: width, h: height };
       const chat = chatLayoutStore(sessionId).get();
@@ -340,16 +372,19 @@ function FinderPanel({
    );
 }
 
+const notePaths = (doc: CanvasDoc) =>
+   doc.elements.flatMap((e) => (e.type === "note" ? [e.path] : []));
+
 /**
  * Notes' text for the search, a new function whenever a note changed (so lists compute again). Reads
  * the board's notes that are not read yet.
  */
 function useNoteText(board: Board): NoteText {
    const notes = board.store.notes;
-   const doc = useDoc(board);
+   const paths = useDocSelect(board, notePaths, sameItems);
    useEffect(() => {
-      void notes.load(doc.elements.flatMap((e) => (e.type === "note" ? [e.path] : [])));
-   }, [notes, doc]);
+      void notes.load(paths);
+   }, [notes, paths]);
    const tick = useSyncExternalStore(notes.subscribe, notes.version);
    // biome-ignore lint/correctness/useExhaustiveDependencies: a new function per change of the notes
    return useMemo(() => (path: string) => notes.text(path), [notes, tick]);
@@ -357,9 +392,12 @@ function useNoteText(board: Board): NoteText {
 
 /** Highlights the elements and pins the search matches. */
 function FinderHighlight({ board, query }: { board: Board; query: string }) {
-   const doc = useDoc(board);
    const noteText = useNoteText(board);
-   const hits = useMemo(() => finderHits(doc, query, noteText), [doc, query, noteText]);
+   const hits = useDocSelect(
+      board,
+      useCallback((doc: CanvasDoc) => finderHits(doc, query, noteText), [query, noteText]),
+      sameItems,
+   );
    if (!hits.length) return null;
    const ids = hits.map((id) => `[data-id="${CSS.escape(id)}"]`);
    const nodes = ids.map((s) => `.harness-canvas .react-flow__node${s}`).join(",");

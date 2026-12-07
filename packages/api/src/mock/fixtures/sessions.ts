@@ -2,6 +2,7 @@ import type { SessionSummary, TextAnchor, WorkspaceInfo } from "../../generated"
 import type { MockTransport } from "../mock";
 import { mockSubSessionLogs } from "../mockSubSessions";
 import { seedCanvas } from "./canvas";
+import { seedCanvasMedium } from "./canvasMedium";
 import { seedSearch } from "./search";
 
 export function seedSessions(mock: MockTransport): void {
@@ -202,6 +203,7 @@ export function seedSessions(mock: MockTransport): void {
    });
    seedInlineThreads(mock, ws("/Users/me/fetchkit"));
    seedCanvas(mock);
+   seedCanvasMedium(mock);
    // A parent with two Sub Sessions in other repositories: one with a PR, one needing attention.
    const subs: [
       string,

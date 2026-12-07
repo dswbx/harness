@@ -26,12 +26,14 @@ import {
    Type,
    Undo2,
 } from "lucide-react";
-import { useMemo } from "react";
-import { type Board, useDoc } from "../board/board";
+import { memo, useMemo } from "react";
+import type { Board } from "../board/board";
 import { PANEL, TASK_SIDE_W } from "../board/chrome";
 import type { Insertable } from "../board/keys";
 import { useBoardTasks } from "../board/tasks";
 import { inOverlay, type Tool, useUi } from "../board/uiState";
+import { useDocSelect } from "../board/useDocSelect";
+import type { CanvasDoc } from "../doc/schema";
 import { IconPicker } from "./IconPicker";
 import { TaskPicker } from "./TaskPicker";
 
@@ -57,7 +59,7 @@ const INSERTS: [Insertable, string, string, typeof Hand][] = [
 const ITEM =
    "size-8 rounded-lg px-0 [&_svg]:size-[18px] aria-checked:bg-[var(--cv-sel)] aria-checked:text-white aria-checked:hover:text-white";
 
-export function Toolbar({
+export const Toolbar = memo(function Toolbar({
    board,
    canUndo,
    canRedo,
@@ -193,7 +195,11 @@ export function Toolbar({
          </Tooltip>
       </div>
    );
-}
+});
+
+/** The tasks that have a card on the board, as one key (a string: stable while they stay). */
+const taskCardKey = (doc: CanvasDoc) =>
+   doc.elements.flatMap((e) => (e.type === "task" ? [e.taskId] : [])).join("\n");
 
 /** The task picker with the live task list and the tasks that have a card on this board. */
 function Picker({
@@ -206,11 +212,8 @@ function Picker({
    onCreate: (title: string) => void;
 }) {
    const tasks = useBoardTasks();
-   const doc = useDoc(board);
-   const onBoard = useMemo(
-      () => new Set(doc.elements.flatMap((e) => (e.type === "task" ? [e.taskId] : []))),
-      [doc],
-   );
+   const key = useDocSelect(board, taskCardKey);
+   const onBoard = useMemo(() => new Set(key ? key.split("\n") : []), [key]);
    return (
       <TaskPicker
          tasks={tasks.byId ? tasks.list : null}

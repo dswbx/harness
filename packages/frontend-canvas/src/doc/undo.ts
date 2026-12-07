@@ -97,6 +97,13 @@ export class UndoHistory {
       this.future = [];
       const last = this.past.at(-1);
       if (key !== undefined && last?.key === key) {
+         const merged = mergeMoves(inverse, last.inverse[0]);
+         if (merged) {
+            // Each step of a drag: one move back by the sum, not one per step.
+            last.inverse = [merged, ...last.inverse.slice(1)];
+            if (effects?.length) last.effects = [...(last.effects ?? []), ...effects];
+            return;
+         }
          last.inverse = [...inverse, ...last.inverse];
          if (effects?.length) last.effects = [...(last.effects ?? []), ...effects];
          return;
@@ -202,4 +209,12 @@ export class UndoHistory {
          step: next,
       };
    }
+}
+
+/** `a` (a lone `move`) and `b` as one move, when `b` moves the same ids; else null. */
+function mergeMoves(a: Op[], b: Op | undefined): Op | null {
+   const m = a.length === 1 ? a[0] : undefined;
+   if (m?.op !== "move" || b?.op !== "move") return null;
+   if (m.ids.length !== b.ids.length || m.ids.some((id, i) => id !== b.ids[i])) return null;
+   return { op: "move", ids: m.ids, dx: m.dx + b.dx, dy: m.dy + b.dy };
 }

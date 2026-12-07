@@ -1,12 +1,14 @@
 import { EdgeLabelRenderer, type EdgeProps, useReactFlow } from "@xyflow/react";
-import type { PointerEvent as ReactPointerEvent } from "react";
-import { newGestureKey, swallowNextClick, useBoard, useDoc } from "../board/board";
+import { type PointerEvent as ReactPointerEvent, useMemo, useSyncExternalStore } from "react";
+import { type Board, newGestureKey, swallowNextClick, useBoard } from "../board/board";
 import { useFold } from "../board/fold";
 import { useUi } from "../board/uiState";
 import {
+   type ArrowGeo,
    arrowGeo,
    bendFromPoint,
    endAnchor,
+   type Fold,
    hitTest,
    isLine,
    lockAxis,
@@ -26,19 +28,15 @@ const DRAG_MIN = 4;
  */
 export function ArrowEdge({ id, selected }: EdgeProps) {
    const board = useBoard();
-   const doc = useDoc(board);
-   useUi(board.ui, (s) => s.measureTick);
+   const measureTick = useUi(board.ui, (s) => s.measureTick);
    const editing = useUi(board.ui, (s) => s.editing?.id === id);
    const single = useUi(board.ui, (s) => s.selection.length === 1);
    const rf = useReactFlow();
    const fold = useFold();
-   const arrow = doc.elements.find((e): e is ArrowElement => e.id === id && isArrow(e));
-   if (!arrow) return null;
-
+   const line = useArrowLine(board, id, fold, measureTick);
+   if (!line) return null;
+   const { arrow, geo, sw, color } = line;
    const st = styleOf(arrow);
-   const sw = STROKE[st.strokeWidth];
-   const color = strokeColor(st.color);
-   const geo = arrowGeo(doc, arrow, sw, board.sizes, fold);
 
    const dragHandle = (which: "from" | "to" | "mid") => (e: ReactPointerEvent) => {
       if (e.button !== 0) return;
@@ -209,4 +207,33 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
          </EdgeLabelRenderer>
       </>
    );
+}
+
+type ArrowLine = { arrow: ArrowElement; geo: ArrowGeo; sw: number; color: string };
+
+/**
+ * Arrow `id` and its line, kept (the same object) while neither the arrow nor where its line runs
+ * changed: other elements moving (each step of a drag) do not render it again.
+ */
+function useArrowLine(board: Board, id: string, fold: Fold, measureTick: number): ArrowLine | null {
+   // A new measure (`measureTick`) can move the line without a document change: read anew.
+   // biome-ignore lint/correctness/useExhaustiveDependencies: measureTick starts a fresh read
+   const read = useMemo(() => {
+      let doc: unknown = null;
+      let last: ArrowLine | null = null;
+      return () => {
+         const cur = board.doc();
+         if (cur === doc) return last;
+         doc = cur;
+         const arrow = cur.elements.find((e): e is ArrowElement => e.id === id && isArrow(e));
+         if (!arrow) return (last = null);
+         const st = styleOf(arrow);
+         const sw = STROKE[st.strokeWidth];
+         const geo = arrowGeo(cur, arrow, sw, board.sizes, fold);
+         if (last?.arrow === arrow && last.geo.path === geo.path && last.geo.heads === geo.heads)
+            return last;
+         return (last = { arrow, geo, sw, color: strokeColor(st.color) });
+      };
+   }, [board, id, fold, measureTick]);
+   return useSyncExternalStore(board.store.subscribe, read);
 }

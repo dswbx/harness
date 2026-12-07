@@ -12,12 +12,13 @@ import {
 } from "@harness/ui";
 import { NodeToolbar, Position } from "@xyflow/react";
 import { ChevronDown, ExternalLink, Link2, PanelTop, Pencil, RefreshCw, Type } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { type Board, useDoc } from "../board/board";
+import { type FormEvent, memo, useCallback, useEffect, useRef, useState } from "react";
+import type { Board } from "../board/board";
 import { PANEL } from "../board/chrome";
 import { useUi } from "../board/uiState";
+import { useDocSelect } from "../board/useDocSelect";
 import { iconChoice, showsAsChip } from "../doc/link";
-import { LINK_ICON_FAVICON, LINK_ICON_NONE, type LinkElement } from "../doc/schema";
+import { type CanvasDoc, LINK_ICON_FAVICON, LINK_ICON_NONE, type LinkElement } from "../doc/schema";
 import { ChipIconView } from "../elements/LinkCard";
 import { IconPicker } from "./IconPicker";
 
@@ -198,14 +199,22 @@ function Action({
  * Icon, Text, Edit link, Show as card, Open link. A card: Edit link, Refresh preview, Show as link,
  * Open link. In screen size at any zoom (React Flow's `NodeToolbar`).
  */
-export function LinkToolbar({ board }: { board: Board }) {
+export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }) {
    const selection = useUi(board.ui, (s) => s.selection);
    const gesture = useUi(board.ui, (s) => s.gesture);
    const editing = useUi(board.ui, (s) => s.editing);
-   const doc = useDoc(board);
    const id = selection.length === 1 ? selection[0]! : null;
-   const el = id ? doc.elements.find((e) => e.id === id) : undefined;
-   const link = el?.type === "link" ? el : null;
+   // Only the selected link (null for anything else): other changes do not render the toolbar.
+   const link = useDocSelect(
+      board,
+      useCallback(
+         (doc: CanvasDoc) => {
+            const el = id ? doc.elements.find((e) => e.id === id) : undefined;
+            return el?.type === "link" ? el : null;
+         },
+         [id],
+      ),
+   );
    // The Edit link popover closes with the selection.
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the selected link changes
    useEffect(() => () => board.ui.set({ linkUrlOpen: false }), [board, id]);
@@ -254,4 +263,4 @@ export function LinkToolbar({ board }: { board: Board }) {
          </div>
       </NodeToolbar>
    );
-}
+});

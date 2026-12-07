@@ -28,6 +28,18 @@ function apply(h: UndoHistory, doc: CanvasDoc, ops: Op[], key?: string) {
 const xOf = (doc: CanvasDoc, id: string) => doc.elements.find((e) => e.id === id)?.x;
 
 describe("UndoHistory", () => {
+   it("keeps the steps of one drag as one move back", () => {
+      const h = new UndoHistory();
+      let d = apply(h, emptyDoc(), [{ op: "create", element: rect("a") }]);
+      for (let i = 0; i < 50; i++)
+         d = apply(h, d, [{ op: "move", ids: ["a"], dx: 3, dy: 1 }], "drag");
+      d = apply(h, d, [{ op: "update", id: "a", patch: { label: "moved" } }], "drag");
+      d = apply(h, d, [{ op: "move", ids: ["a"], dx: 2, dy: 0 }], "drag");
+      const u = h.undo(d)!;
+      expect(u.doc.elements[0]).toMatchObject({ x: 0, y: 0, label: "a" });
+      expect(h.undo(u.doc)!.doc.elements).toEqual([]);
+   });
+
    it("undoes and redoes step by step", () => {
       const h = new UndoHistory();
       const d0 = emptyDoc();
