@@ -11,9 +11,9 @@ export const TOOL_KEYS: Record<string, Tool> = {
    o: "ellipse",
    t: "text",
    a: "arrow",
-   // L is taken by the area tool, so the line tool has N.
-   n: "line",
-   l: "area",
+   l: "line",
+   // C: a side chat (a click pins it to a point or element, a drag to an area).
+   c: "area",
    b: "brace",
    f: "frame",
 };

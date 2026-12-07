@@ -85,7 +85,9 @@ function styleValue(e: CanvasElement, key: keyof StyleDefaults | "bend"): string
       case "color":
          return st.color;
       case "fill":
-         return e.type === "rect" || e.type === "ellipse" ? st.fill : undefined;
+         return e.type === "rect" || e.type === "ellipse" || e.type === "frame"
+            ? st.fill
+            : undefined;
       case "strokeWidth":
          return e.type === "rect" ||
             e.type === "ellipse" ||
@@ -290,7 +292,7 @@ export function StylePanel({ board }: { board: Board }) {
    const pick = (key: keyof StyleDefaults | "bend") =>
       none ? (key === "bend" ? undefined : defaults[key]) : common(els, key);
    const apply = (p: StylePatch) => board.applyStyle(p);
-   if (!none && !has("rect", "ellipse", "text", "arrow", "brace", "icon")) return null;
+   if (!none && !has("rect", "ellipse", "text", "arrow", "brace", "icon", "frame")) return null;
 
    return (
       <div
@@ -355,7 +357,7 @@ export function StylePanel({ board }: { board: Board }) {
                      ))}
                   </ToggleGroup>
                </Row>
-               {has("rect", "ellipse") && (
+               {has("rect", "ellipse", "frame") && (
                   <Row label="Fill">
                      <Seg
                         label="Fill"

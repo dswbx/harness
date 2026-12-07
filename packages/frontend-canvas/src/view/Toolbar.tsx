@@ -14,13 +14,13 @@ import {
    Circle,
    Frame,
    Hand,
+   MessageSquarePlus,
    Minus,
    MousePointer2,
    Redo2,
    Shapes,
    Square,
    SquareCheck,
-   SquareDashedMousePointer,
    SquareTerminal,
    StickyNote,
    Type,
@@ -42,10 +42,10 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["ellipse", "Ellipse", "O", Circle],
    ["text", "Text", "T", Type],
    ["arrow", "Arrow", "A", ArrowUpRight],
-   ["line", "Line", "N", Minus],
+   ["line", "Line", "L", Minus],
    ["brace", "Curly brace", "B", Braces],
    ["frame", "Frame", "F", Frame],
-   ["area", "Side chat on an area", "L", SquareDashedMousePointer],
+   ["area", "Side chat", "C", MessageSquarePlus],
 ];
 
 const INSERTS: [Insertable, string, string, typeof Hand][] = [

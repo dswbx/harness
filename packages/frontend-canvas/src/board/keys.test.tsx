@@ -38,6 +38,14 @@ describe("isTyping", () => {
 });
 
 describe("shortcutFor", () => {
+   it("C is the side chat tool, L the line tool, N nothing", () => {
+      expect(shortcutFor(key("c"), false)).toEqual({ kind: "tool", tool: "area" });
+      expect(shortcutFor(key("l"), false)).toEqual({ kind: "tool", tool: "line" });
+      expect(shortcutFor(key("n"), false)).toBeNull();
+      // ⌘C stays Copy.
+      expect(shortcutFor(key("c", { metaKey: true }), false)).toEqual({ kind: "copy" });
+   });
+
    it("maps the board keys", () => {
       expect(shortcutFor(key("r"), false)).toEqual({ kind: "tool", tool: "rect" });
       expect(shortcutFor(key("V"), false)).toEqual({ kind: "tool", tool: "select" });

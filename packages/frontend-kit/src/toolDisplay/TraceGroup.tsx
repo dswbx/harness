@@ -14,8 +14,10 @@ import { PermissionCard } from "../interaction/Permission";
 import { plural } from "../lib/plural";
 import { formatDuration } from "../lib/time";
 import type { ToolGroupProps } from "./";
-import type { Step } from "./group";
+import { CompactSteps } from "./compact";
+import type { Step, Tool } from "./group";
 import { OpenStep } from "./openStep";
+import { stepView } from "./stepView";
 import { TraceDisplay } from "./TraceDisplay";
 
 /** Steps a running group shows before "Show all"; older ones fade out at the top. */
@@ -79,16 +81,34 @@ export function TraceGroup(props: ToolGroupProps) {
       if (targeted) setExpanded(true);
    }, [targeted, req?.nonce]);
 
+   const compact = useContext(CompactSteps);
+   // Compact and running: only the current step, on the header line (opens to all steps).
+   const current = useMemo(() => {
+      const t = [...steps].reverse().find((s): s is Tool => s.type === "tool");
+      if (!compact || !t) return null;
+      const v = stepView({
+         tool: t,
+         subagent: props.subagents.get(t.id),
+         active: props.active,
+         waiting: false,
+      });
+      return v.detail ? `${v.verb} ${v.detail}` : v.verb;
+   }, [compact, steps, props.subagents, props.active]);
+
    const calls = summary.calls + approvals.length;
    if (live ? calls < 1 : calls < 2) return <TraceDisplay {...props} />;
 
    // Running: older steps sit in their own collapsible above the last few, so "Show all" slides them in.
-   const older = live ? steps.slice(0, Math.max(0, steps.length - VISIBLE_STEPS)) : [];
-   const recent = live ? steps.slice(older.length) : steps;
-   const open = live || expanded;
+   // Compact: no "Show all" split; opened, it shows every step.
+   const split = live && !compact;
+   const older = split ? steps.slice(0, Math.max(0, steps.length - VISIBLE_STEPS)) : [];
+   const recent = split ? steps.slice(older.length) : steps;
+   // A pending approval keeps a compact group open: its card must show.
+   const open = (compact ? waiting : live) || expanded;
+   const collapsedLive = compact && live && !waiting && !expanded;
    const olderOpen = expanded && older.length > 0;
    const allShown = open && (older.length === 0 || olderOpen);
-   const metas = live ? [plural(calls, "tool call")] : summary.parts;
+   const metas = live ? [plural(calls, "tool call")] : compact ? [] : summary.parts;
 
    return (
       <TraceCollapsible data-slot="trace-group" open={open} className="text-ui-step">
@@ -116,6 +136,9 @@ export function TraceGroup(props: ToolGroupProps) {
                {metas.map((m) => (
                   <TraceDescription key={m}>{m}</TraceDescription>
                ))}
+               {collapsedLive && current && (
+                  <TraceDescription className="min-w-0 shrink truncate">{current}</TraceDescription>
+               )}
                {!live && summary.failed > 0 && (
                   <TraceDescription className="text-destructive">
                      {summary.failed} failed
