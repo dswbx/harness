@@ -1,12 +1,13 @@
 import { Button, cn, Tooltip } from "@harness/ui";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { Minus, Plus } from "lucide-react";
+import { memo } from "react";
 import { FIT_MAX_ZOOM, FIT_PADDING, PANEL } from "../board/chrome";
 
 const BTN = "h-8 min-w-8 rounded-md px-2 text-xs text-muted-foreground [&_svg]:size-4";
 
 /** Zoom out, the zoom level (click: 100%), zoom in, fit. At the bottom right, after the Finder button. */
-export function ZoomBar() {
+export const ZoomBar = memo(function ZoomBar() {
    const { zoom } = useViewport();
    const rf = useReactFlow();
    return (
@@ -57,4 +58,4 @@ export function ZoomBar() {
          </Tooltip>
       </div>
    );
-}
+});

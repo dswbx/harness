@@ -4,19 +4,22 @@ import { type ThreadState, threadState } from "@harness/frontend-kit/state";
 import { Button, cn, useDragDelta } from "@harness/ui";
 import { useViewportStore } from "@xyflow/react";
 import {
+   memo,
    type ReactNode,
    type PointerEvent as ReactPointerEvent,
+   useCallback,
    useEffect,
    useMemo,
    useRef,
    useState,
 } from "react";
-import { type Board, useBoard, useDoc } from "../board/board";
-import { useUi } from "../board/uiState";
+import { type Board, useBoard } from "../board/board";
+import { type SideOpen, useUi } from "../board/uiState";
+import { sameItems, useDocSelect } from "../board/useDocSelect";
 import type { Pt } from "../doc/geometry";
 import type { Op } from "../doc/ops";
-import { anchorSpot, isPin, pinSpot } from "../doc/pin";
-import type { PinAnchor } from "../doc/schema";
+import { anchorSpot, isPin, type PinElement, pinSpot } from "../doc/pin";
+import type { CanvasDoc, PinAnchor } from "../doc/schema";
 import { chatSizeStore, fitChatSize, type Size } from "./chatSize";
 import { nearbyOf } from "./nearby";
 import { PinChat } from "./PinChat";
@@ -47,13 +50,44 @@ function cardPlace(tip: Pt, w: number, h: number, room: Size, side = cardSide(ti
    };
 }
 
+/** What the side chats read of the document: the pins, where they are, and the draft's place. */
+type PinView = {
+   pins: PinElement[];
+   /** Each pin's tip, canvas px (`pinSpot`). */
+   tips: Pt[];
+   draftTip: Pt | null;
+   /** What the draft takes as context. */
+   nearIds: string[];
+};
+
+const samePt = (a: Pt | null, b: Pt | null) =>
+   a === b || (!!a && !!b && a.x === b.x && a.y === b.y);
+
+const samePinView = (a: PinView, b: PinView) =>
+   sameItems(a.pins, b.pins) &&
+   a.tips.length === b.tips.length &&
+   a.tips.every((t, i) => samePt(t, b.tips[i]!)) &&
+   samePt(a.draftTip, b.draftTip) &&
+   sameItems(a.nearIds, b.nearIds);
+
+function pinView(doc: CanvasDoc, side: SideOpen | null, sizes: Board["sizes"]): PinView {
+   const pins = doc.elements.filter(isPin);
+   const draft = side?.kind === "draft" ? side.anchor : null;
+   return {
+      pins,
+      tips: pins.map((p) => pinSpot(doc, p, sizes)),
+      draftTip: draft ? anchorSpot(doc, draft, sizes) : null,
+      nearIds: draft ? nearbyOf(doc, draft, sizes).map((i) => i.el.id) : [],
+   };
+}
+
 /**
  * The side chats over the board, in screen space: each pin (its Thread's title, state and unread
  * replies; only a dot when zoomed far out; resolved ones only with "Show resolved"), the composer of a
  * new side chat (⌘ + double-click, the side chat tool C: a click or an area, "Side chat here") and the open pin's chat. A pin on
  * an element follows it. Must render inside `BoardView`. `state`, `inert`: the Session's chat log.
  */
-export function SideChats({
+export const SideChats = memo(function SideChats({
    api,
    state,
    inert,
@@ -63,18 +97,23 @@ export function SideChats({
    inert: boolean;
 }) {
    const board = useBoard();
-   const doc = useDoc(board);
    const side = useUi(board.ui, (s) => s.side);
    const showResolved = useUi(board.ui, (s) => s.showResolved);
    // Re-measured sizes move pins on texts.
-   useUi(board.ui, (s) => s.measureTick);
+   const measureTick = useUi(board.ui, (s) => s.measureTick);
    const [tx, ty, zoom] = useViewportStore((s) => s.transform);
    const width = useViewportStore((s) => s.width);
    const height = useViewportStore((s) => s.height);
    const room = { w: width, h: height };
    const screen = (p: Pt): Pt => ({ x: p.x * zoom + tx, y: p.y * zoom + ty });
 
-   const pins = useMemo(() => doc.elements.filter(isPin), [doc]);
+   // Only the pins and their places: a change elsewhere on the board does not render the side chats.
+   const { pins, tips, draftTip, nearIds } = useDocSelect(
+      board,
+      // biome-ignore lint/correctness/useExhaustiveDependencies: `measureTick`: `board.sizes` changed
+      useCallback((doc: CanvasDoc) => pinView(doc, side, board.sizes), [board, side, measureTick]),
+      samePinView,
+   );
    const infos = useMemo(
       () => new Map(state.threadList.map((t) => [t.id, t] as const)),
       [state.threadList],
@@ -150,13 +189,7 @@ export function SideChats({
 
    const anchor: PinAnchor | null =
       side?.kind === "draft" ? side.anchor : (openPin?.anchor ?? null);
-   const draftTip = side?.kind === "draft" ? anchorSpot(doc, side.anchor, board.sizes) : null;
-   const openTip = openPin ? pinSpot(doc, openPin, board.sizes) : null;
-   const nearIds = useMemo(
-      () =>
-         side?.kind === "draft" ? nearbyOf(doc, side.anchor, board.sizes).map((i) => i.el.id) : [],
-      [doc, side, board],
-   );
+   const openTip = openPin ? tips[pins.indexOf(openPin)]! : null;
    const dotOnly = zoom < DOT_ZOOM;
 
    // Two layers: pins under the Master Chat, the open card above it (and above the Finder).
@@ -176,7 +209,7 @@ export function SideChats({
                   }}
                />
             )}
-            {pins.map((p) => {
+            {pins.map((p, i) => {
                const info = infos.get(p.threadId);
                const open = openPin?.id === p.id;
                if (info?.resolved && !showResolved && !open) return null;
@@ -184,7 +217,7 @@ export function SideChats({
                   <PinMarker
                      key={p.id}
                      id={p.id}
-                     tip={screen(pinSpot(doc, p, board.sizes))}
+                     tip={screen(tips[i]!)}
                      zoom={zoom}
                      dotOnly={dotOnly}
                      title={info?.title ?? p.title}
@@ -247,7 +280,7 @@ export function SideChats({
          </div>
       </>
    );
-}
+});
 
 /** A card edge or corner that resizes it: `out` is the edge away from the pin. */
 type Dir = "n" | "s" | "out" | "n-out" | "s-out";
@@ -467,7 +500,7 @@ function PinMarker({
  * "Show resolved" / "Hide resolved", while some side chats are resolved. Hidden while the Finder is
  * open (it lists them). `BoardView` puts it in the column above the zoom bar, over the minimap.
  */
-export function ResolvedToggle({ board }: { board: Board }) {
+export const ResolvedToggle = memo(function ResolvedToggle({ board }: { board: Board }) {
    const has = useUi(board.ui, (s) => s.resolved.length > 0);
    const finderOpen = useUi(board.ui, (s) => s.finder);
    const showResolved = useUi(board.ui, (s) => s.showResolved);
@@ -483,4 +516,4 @@ export function ResolvedToggle({ board }: { board: Board }) {
          {showResolved ? "Hide resolved" : "Show resolved"}
       </Button>
    );
-}
+});

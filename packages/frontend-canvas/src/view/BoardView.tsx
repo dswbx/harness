@@ -3,13 +3,19 @@ import "./canvas.css";
 import { ContextMenu, ContextMenuTrigger } from "@harness/ui";
 import {
    ConnectionMode,
+   type EdgeChangeset,
+   type NodeChangeset,
    ReactFlow,
+   type ReactFlowInstance,
    ReactFlowProvider,
    SelectionMode,
    useReactFlow,
 } from "@xyflow/react";
 import {
+   memo,
+   type MouseEvent as ReactMouseEvent,
    type ReactNode,
+   useCallback,
    useEffect,
    useLayoutEffect,
    useMemo,
@@ -91,7 +97,7 @@ export function BoardView({
    );
 }
 
-function BoardInner({
+const BoardInner = memo(function BoardInner({
    board,
    sessionId,
    overlaySlot,
@@ -128,13 +134,9 @@ function BoardInner({
       () => toFlow(doc, selection, editingId, { marquee, depLines }),
       [toFlow, doc, selection, editingId, marquee, depLines],
    );
-   // Where the marquee began (canvas px): frames it holds whole are picked when it ends.
-   const marqueeStart = useRef<{ x: number; y: number } | null>(null);
-   const endDrag = (ids: readonly string[]) => {
-      // Dragged elements join or leave frames by where they landed, in the drag's undo step.
-      board.refit(ids.map(ownerOf), board.ui.get().gesture ?? undefined);
-      board.ui.set({ gesture: null });
-   };
+   // React Flow's handlers, made once per board: a new function is an option update for React Flow,
+   // and BoardInner renders on every document change (each step of a drag).
+   const flow = useFlowHandlers(board, rf);
 
    // The document changed (undo, a reload): drop selected ids that are gone.
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs on document change
@@ -147,10 +149,18 @@ function BoardInner({
       void (what === "note" ? board.insertNote(at) : board.insertTerminal(at));
    };
    const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
-   const pickIcon = (name: string) => board.pickIcon(name, viewCenter(rf, wrap.current));
-   const addTask = (taskId: string) => board.addTaskCard(taskId, viewCenter(rf, wrap.current));
-   const newTask = (title: string) =>
-      void board.createTaskCard(title, viewCenter(rf, wrap.current));
+   const pickIcon = useCallback(
+      (name: string) => board.pickIcon(name, viewCenter(rf, wrap.current)),
+      [board, rf],
+   );
+   const addTask = useCallback(
+      (taskId: string) => board.addTaskCard(taskId, viewCenter(rf, wrap.current)),
+      [board, rf],
+   );
+   const newTask = useCallback(
+      (title: string) => void board.createTaskCard(title, viewCenter(rf, wrap.current)),
+      [board, rf],
+   );
 
    // Cards placed off screen ("+N not on board", the task panel's Add to board, a task already on
    // the board): the view pans to them, in the part of the board the Master Chat leaves free.
@@ -180,7 +190,8 @@ function BoardInner({
    const { initial, onInit, onMoveEnd } = useBoardCamera(board, sessionId);
 
    const isSelect = tool === "select" && !space;
-   const rect = wrap.current?.getBoundingClientRect();
+   // Read only while a shape is being drawn: a layout read on every render costs each drag step.
+   const rect = preview ? wrap.current?.getBoundingClientRect() : undefined;
 
    return (
       <ContextMenu>
@@ -203,73 +214,25 @@ function BoardInner({
                   edges={edges}
                   nodeTypes={nodeTypes}
                   edgeTypes={edgeTypes}
-                  onNodesChange={(ch) => applyNodeChanges(board, ch)}
-                  onEdgesChange={(ch) => applyEdgeChanges(board, ch)}
-                  onNodeDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
-                  onSelectionDragStart={() => board.ui.set({ gesture: newGestureKey("drag") })}
-                  onNodeDragStop={(_e, _n, ns) => endDrag(ns.map((n) => n.id))}
-                  onSelectionDragStop={(_e, ns) => endDrag(ns.map((n) => n.id))}
-                  onSelectionStart={(e) => {
-                     marqueeStart.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-                     board.ui.set({ marquee: true });
-                     const done = () => board.ui.get().marquee && board.ui.set({ marquee: false });
-                     window.addEventListener("pointerup", () => setTimeout(done, 0), {
-                        once: true,
-                     });
-                  }}
-                  onSelectionEnd={(e) => {
-                     const a = marqueeStart.current;
-                     marqueeStart.current = null;
-                     board.ui.set({ marquee: false });
-                     if (!a) return;
-                     const b = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-                     const x0 = Math.min(a.x, b.x);
-                     const y0 = Math.min(a.y, b.y);
-                     const x1 = Math.max(a.x, b.x);
-                     const y1 = Math.max(a.y, b.y);
-                     const whole = board
-                        .doc()
-                        .elements.filter((el) => {
-                           if (el.type !== "frame") return false;
-                           const r = boxOf(el);
-                           return r.x >= x0 && r.y >= y0 && r.x + r.w <= x1 && r.y + r.h <= y1;
-                        })
-                        .map((el) => el.id);
-                     if (whole.length) board.select([...board.ui.get().selection, ...whole]);
-                  }}
-                  onNodeDoubleClick={(e, n) => {
-                     if (e.metaKey || e.ctrlKey) return;
-                     // In a Group: the first double-click drills in, the next acts on the element.
-                     if (board.drillIn(ownerOf(n.id))) return;
-                     const el = n.data.el;
-                     if (el.type === "frame" && el.collapsed) board.openFrame(n.id);
-                     else if (el.type === "file") board.openFile(n.id);
-                     // A chip's text is edited in place; a card does nothing (⌘-click opens a link).
-                     else if (el.type === "link") {
-                        if (showsAsChip(el)) board.startEditing(n.id);
-                     } else if (el.type === "task") board.openTaskCard(n.id);
-                     else board.startEditing(ownerOf(n.id));
-                  }}
-                  onEdgeClick={(_, edge) => {
-                     if (isSelect && isDepLine(edge.id)) board.selectDepLine(edge.id);
-                  }}
-                  onPaneClick={() => {
-                     board.selectDepLine(null);
-                     // A click on the empty board closes the task panel (side chats close on any press outside).
-                     if (board.ui.get().side?.kind === "task") board.closeSide();
-                  }}
-                  onEdgeDoubleClick={(e, edge) => {
-                     if (e.metaKey || e.ctrlKey || isDepLine(edge.id) || board.drillIn(edge.id))
-                        return;
-                     board.startEditing(edge.id);
-                  }}
+                  onNodesChange={flow.onNodesChange}
+                  onEdgesChange={flow.onEdgesChange}
+                  onNodeDragStart={flow.onDragStart}
+                  onSelectionDragStart={flow.onDragStart}
+                  onNodeDragStop={flow.onNodeDragStop}
+                  onSelectionDragStop={flow.onSelectionDragStop}
+                  onSelectionStart={flow.onSelectionStart}
+                  onSelectionEnd={flow.onSelectionEnd}
+                  onNodeDoubleClick={flow.onNodeDoubleClick}
+                  onEdgeClick={flow.onEdgeClick}
+                  onPaneClick={flow.onPaneClick}
+                  onEdgeDoubleClick={flow.onEdgeDoubleClick}
                   onInit={onInit}
                   onMoveEnd={onMoveEnd}
-                  proOptions={{ hideAttribution: true }}
+                  proOptions={PRO_OPTIONS}
                   zIndexMode="manual"
                   minZoom={0.1}
                   maxZoom={8}
-                  defaultViewport={initial ?? { x: 0, y: 0, zoom: 1 }}
+                  defaultViewport={initial ?? ORIGIN}
                   // Navigation like tldraw: wheel pans, pinch or Cmd+wheel zooms, Space+drag pans.
                   panOnScroll
                   zoomOnScroll={false}
@@ -277,7 +240,7 @@ function BoardInner({
                   zoomActivationKeyCode="Meta"
                   zoomOnDoubleClick={false}
                   panActivationKeyCode="Space"
-                  panOnDrag={tool === "hand" ? true : [1]}
+                  panOnDrag={tool === "hand" ? true : MIDDLE_BUTTON}
                   selectionOnDrag={isSelect}
                   selectionMode={SelectionMode.Partial}
                   selectionKeyCode={null}
@@ -336,4 +299,88 @@ function BoardInner({
          <ElementMenu board={board} />
       </ContextMenu>
    );
+});
+
+const PRO_OPTIONS = { hideAttribution: true };
+const ORIGIN = { x: 0, y: 0, zoom: 1 };
+/** Pan with the middle button (the hand tool pans with any). */
+const MIDDLE_BUTTON = [1];
+
+/** Whether the board picks and drags elements (the select tool, Space not held). */
+const selecting = (board: Board) => {
+   const { tool, space } = board.ui.get();
+   return tool === "select" && !space;
+};
+
+/** React Flow's handlers for `board`: stable, they read what they need when called. */
+function useFlowHandlers(board: Board, rf: ReactFlowInstance<FlowNode, FlowEdge>) {
+   // Where the marquee began (canvas px): frames it holds whole are picked when it ends.
+   const marqueeStart = useRef<{ x: number; y: number } | null>(null);
+   return useMemo(() => {
+      const endDrag = (ids: readonly string[]) => {
+         // Dragged elements join or leave frames by where they landed, in the drag's undo step.
+         board.refit(ids.map(ownerOf), board.ui.get().gesture ?? undefined);
+         board.ui.set({ gesture: null });
+      };
+      return {
+         onNodesChange: (ch: NodeChangeset<FlowNode>) => applyNodeChanges(board, ch),
+         onEdgesChange: (ch: EdgeChangeset<FlowEdge>) => applyEdgeChanges(board, ch),
+         onDragStart: () => board.ui.set({ gesture: newGestureKey("drag") }),
+         onNodeDragStop: (_e: unknown, _n: unknown, ns: FlowNode[]) => endDrag(ns.map((n) => n.id)),
+         onSelectionDragStop: (_e: unknown, ns: FlowNode[]) => endDrag(ns.map((n) => n.id)),
+         onSelectionStart: (e: ReactMouseEvent) => {
+            marqueeStart.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+            board.ui.set({ marquee: true });
+            const done = () => board.ui.get().marquee && board.ui.set({ marquee: false });
+            window.addEventListener("pointerup", () => setTimeout(done, 0), {
+               once: true,
+            });
+         },
+         onSelectionEnd: (e: ReactMouseEvent) => {
+            const a = marqueeStart.current;
+            marqueeStart.current = null;
+            board.ui.set({ marquee: false });
+            if (!a) return;
+            const b = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+            const x0 = Math.min(a.x, b.x);
+            const y0 = Math.min(a.y, b.y);
+            const x1 = Math.max(a.x, b.x);
+            const y1 = Math.max(a.y, b.y);
+            const whole = board
+               .doc()
+               .elements.filter((el) => {
+                  if (el.type !== "frame") return false;
+                  const r = boxOf(el);
+                  return r.x >= x0 && r.y >= y0 && r.x + r.w <= x1 && r.y + r.h <= y1;
+               })
+               .map((el) => el.id);
+            if (whole.length) board.select([...board.ui.get().selection, ...whole]);
+         },
+         onNodeDoubleClick: (e: ReactMouseEvent, n: FlowNode) => {
+            if (e.metaKey || e.ctrlKey) return;
+            // In a Group: the first double-click drills in, the next acts on the element.
+            if (board.drillIn(ownerOf(n.id))) return;
+            const el = n.data.el;
+            if (el.type === "frame" && el.collapsed) board.openFrame(n.id);
+            else if (el.type === "file") board.openFile(n.id);
+            // A chip's text is edited in place; a card does nothing (⌘-click opens a link).
+            else if (el.type === "link") {
+               if (showsAsChip(el)) board.startEditing(n.id);
+            } else if (el.type === "task") board.openTaskCard(n.id);
+            else board.startEditing(ownerOf(n.id));
+         },
+         onEdgeClick: (_: unknown, edge: FlowEdge) => {
+            if (selecting(board) && isDepLine(edge.id)) board.selectDepLine(edge.id);
+         },
+         onPaneClick: () => {
+            board.selectDepLine(null);
+            // A click on the empty board closes the task panel (side chats close on any press outside).
+            if (board.ui.get().side?.kind === "task") board.closeSide();
+         },
+         onEdgeDoubleClick: (e: ReactMouseEvent, edge: FlowEdge) => {
+            if (e.metaKey || e.ctrlKey || isDepLine(edge.id) || board.drillIn(edge.id)) return;
+            board.startEditing(edge.id);
+         },
+      };
+   }, [board, rf]);
 }

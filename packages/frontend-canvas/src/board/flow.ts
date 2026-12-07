@@ -78,15 +78,26 @@ const endNode = (arrowId: string, which: "from" | "to", e: ArrowEnd) =>
  */
 export function createFlowMapper() {
    const cache = new Map<string, { key: unknown[]; node: FlowNode }>();
+   // Edges too: React Flow renders an edge again when its object is new.
+   const edgeCache = new Map<string, { key: unknown[]; node: FlowEdge }>();
 
-   function cached(id: string, key: unknown[], make: () => FlowNode): FlowNode {
-      const hit = cache.get(id);
+   function remember<T>(
+      store: Map<string, { key: unknown[]; node: T }>,
+      id: string,
+      key: unknown[],
+      make: () => T,
+   ): T {
+      const hit = store.get(id);
       if (hit && hit.key.length === key.length && hit.key.every((k, i) => k === key[i]))
          return hit.node;
       const node = make();
-      cache.set(id, { key, node });
+      store.set(id, { key, node });
       return node;
    }
+   const cached = (id: string, key: unknown[], make: () => FlowNode) =>
+      remember(cache, id, key, make);
+   const cachedEdge = (id: string, key: unknown[], make: () => FlowEdge) =>
+      remember(edgeCache, id, key, make);
 
    return function toFlow(
       doc: CanvasDoc,
@@ -105,18 +116,22 @@ export function createFlowMapper() {
       // The node an arrow end bound to `id` meets: the element, or the card it is folded into.
       const nodeOf = (id: string) => folded.get(id) ?? id;
       const nodes: FlowNode[] = [];
-      const edges: FlowEdge[] = depLines.map((l) => ({
-         id: l.id,
-         type: "dep",
-         source: l.from,
-         target: l.to,
-         selectable: false,
-         focusable: false,
-         deletable: false,
-         zIndex: -1,
-         data: { kind: l.kind },
-      }));
       const seen = new Set<string>();
+      const seenEdges = new Set<string>();
+      const edges: FlowEdge[] = depLines.map((l) => {
+         seenEdges.add(l.id);
+         return cachedEdge(l.id, [l.from, l.to, l.kind], () => ({
+            id: l.id,
+            type: "dep",
+            source: l.from,
+            target: l.to,
+            selectable: false,
+            focusable: false,
+            deletable: false,
+            zIndex: -1,
+            data: { kind: l.kind },
+         }));
+      });
       const n = doc.elements.length;
       doc.elements.forEach((el, z) => {
          const selected = sel.has(el.id);
@@ -167,16 +182,21 @@ export function createFlowMapper() {
             };
             const endOf = (which: "from" | "to") =>
                bound(which) ? nodeOf(endNode(el.id, which, el[which])) : pointId(el.id, which);
-            edges.push({
-               id: el.id,
-               type: "arrow",
-               source: endOf("from"),
-               target: endOf("to"),
-               selected,
-               zIndex: z,
-               interactionWidth: 18,
-               data: {},
-            });
+            const source = endOf("from");
+            const target = endOf("to");
+            seenEdges.add(el.id);
+            edges.push(
+               cachedEdge(el.id, [source, target, selected, z], () => ({
+                  id: el.id,
+                  type: "arrow",
+                  source,
+                  target,
+                  selected,
+                  zIndex: z,
+                  interactionWidth: 18,
+                  data: {},
+               })),
+            );
             return;
          }
          // Pins float over the board in screen space (`side/PinLayer`), not as nodes.
@@ -195,7 +215,8 @@ export function createFlowMapper() {
          // A task card saved bigger or smaller than the limits is drawn within them (the document is kept).
          const { w, h } = drawnSize(el);
          nodes.push(
-            cached(el.id, [el, selected, editing, z, n, clip, pickable], () => ({
+            // `n` only places open frames: a new element elsewhere keeps the other nodes.
+            cached(el.id, [el, selected, editing, z, isFrame(el) ? n : 0, clip, pickable], () => ({
                id: el.id,
                type: (Object.hasOwn(NODE_TYPE, el.type) && NODE_TYPE[el.type]) || "placeholder",
                position: { x: el.x, y: el.y },
@@ -226,6 +247,7 @@ export function createFlowMapper() {
          );
       });
       for (const id of cache.keys()) if (!seen.has(id)) cache.delete(id);
+      for (const id of edgeCache.keys()) if (!seenEdges.has(id)) edgeCache.delete(id);
       return { nodes, edges };
    };
 }

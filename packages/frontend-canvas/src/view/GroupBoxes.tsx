@@ -1,8 +1,11 @@
 import { useReactFlow, useViewportStore, ViewportPortal } from "@xyflow/react";
-import { type PointerEvent as ReactPointerEvent, useMemo } from "react";
-import { type Board, newGestureKey, useDoc } from "../board/board";
+import { memo, type PointerEvent as ReactPointerEvent, useCallback } from "react";
+import { type Board, newGestureKey } from "../board/board";
 import { useUi } from "../board/uiState";
+import { useDocSelect } from "../board/useDocSelect";
+import type { Box } from "../doc/geometry";
 import { boundsOf, membersOf, resizeBox, scaleOps, selectedGroups } from "../doc/groups";
+import type { CanvasDoc } from "../doc/schema";
 
 /** The 8 resize handles of a Group box: where they sit (0..1) and which sides they move. */
 const HANDLES = [
@@ -18,27 +21,51 @@ const HANDLES = [
 
 const HANDLE = 9;
 
+type GroupBox = { id: string; box: Box; whole: boolean };
+
+const sameBoxes = (a: GroupBox[], b: GroupBox[]) =>
+   a.length === b.length &&
+   a.every((x, i) => {
+      const y = b[i]!;
+      return (
+         x.id === y.id &&
+         x.whole === y.whole &&
+         x.box.x === y.box.x &&
+         x.box.y === y.box.y &&
+         x.box.w === y.box.w &&
+         x.box.h === y.box.h
+      );
+   });
+
 /**
  * A dashed box around each selected Group (drawn over the board in canvas space, not a node). When
  * the selection is exactly one Group, its box has resize handles that scale the members
  * proportionally (Shift keeps the ratio): one undo step per drag.
  */
-export function GroupBoxes({ board }: { board: Board }) {
-   const doc = useDoc(board);
+export const GroupBoxes = memo(function GroupBoxes({ board }: { board: Board }) {
    const selection = useUi(board.ui, (s) => s.selection);
    const drill = useUi(board.ui, (s) => s.drill);
    const editing = useUi(board.ui, (s) => s.editing !== null);
    const zoom = useViewportStore((s) => s.transform[2]);
    const rf = useReactFlow();
-   const boxes = useMemo(() => {
-      const sel = new Set(selection);
-      return selectedGroups(doc, selection, drill).flatMap((id) => {
-         const members = membersOf(doc, id);
-         const box = boundsOf(members);
-         if (!box || members.length < 2 || !members.every((m) => sel.has(m.id))) return [];
-         return [{ id, box, whole: members.length === selection.length }];
-      });
-   }, [doc, selection, drill]);
+   // The boxes only: a change elsewhere on the board does not render them.
+   const boxes = useDocSelect(
+      board,
+      useCallback(
+         (doc: CanvasDoc): GroupBox[] => {
+            if (selection.length < 2) return [];
+            const sel = new Set(selection);
+            return selectedGroups(doc, selection, drill).flatMap((id) => {
+               const members = membersOf(doc, id);
+               const box = boundsOf(members);
+               if (!box || members.length < 2 || !members.every((m) => sel.has(m.id))) return [];
+               return [{ id, box, whole: members.length === selection.length }];
+            });
+         },
+         [selection, drill],
+      ),
+      sameBoxes,
+   );
    if (!boxes.length) return null;
 
    const startResize = (e: ReactPointerEvent, group: string, hx: -1 | 0 | 1, hy: -1 | 0 | 1) => {
@@ -122,4 +149,4 @@ export function GroupBoxes({ board }: { board: Board }) {
          ))}
       </ViewportPortal>
    );
-}
+});

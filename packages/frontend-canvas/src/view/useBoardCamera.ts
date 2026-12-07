@@ -1,5 +1,5 @@
 import { useReactFlow, type Viewport } from "@xyflow/react";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { type Board, round } from "../board/board";
 import { cameraStore } from "../board/camera";
 import { FIT_PADDING } from "../board/chrome";
@@ -10,11 +10,14 @@ export function useBoardCamera(board: Board, sessionId: string) {
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const camera = useMemo(() => cameraStore(sessionId), [sessionId]);
    const initial = useMemo(() => camera.get(), [camera]);
-   const onInit = () => {
+   // Stable: React Flow takes a changed handler as an option update.
+   const onInit = useCallback(() => {
       if (!initial && board.doc().elements.length)
          void rf.fitView({ padding: FIT_PADDING, maxZoom: 1 });
-   };
-   const onMoveEnd = (_: unknown, v: Viewport) =>
-      camera.set({ x: round(v.x), y: round(v.y), zoom: v.zoom });
+   }, [initial, board, rf]);
+   const onMoveEnd = useCallback(
+      (_: unknown, v: Viewport) => camera.set({ x: round(v.x), y: round(v.y), zoom: v.zoom }),
+      [camera],
+   );
    return { initial, onInit, onMoveEnd };
 }

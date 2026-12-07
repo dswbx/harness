@@ -1,8 +1,9 @@
+import { memo } from "react";
 import type { Board } from "../board/board";
 import { useUi } from "../board/uiState";
 
 /** Outlines the elements in `flash` (an Agent changed them) in violet. */
-export function FlashStyle({ board }: { board: Board }) {
+export const FlashStyle = memo(function FlashStyle({ board }: { board: Board }) {
    const flash = useUi(board.ui, (s) => s.flash);
    if (!flash.length) return null;
    const ids = flash.map((id) => `[data-id="${CSS.escape(id)}"]`);
@@ -11,10 +12,10 @@ export function FlashStyle({ board }: { board: Board }) {
    return (
       <style>{`${nodes}{outline:2px solid var(--cv-flash);outline-offset:3px;border-radius:4px}${edges}{filter:drop-shadow(0 0 3px var(--cv-flash))}`}</style>
    );
-}
+});
 
 /** While files are dragged over the board: a dashed frame. And the board's notice (a refused drop). */
-export function FileDropLayer({ board }: { board: Board }) {
+export const FileDropLayer = memo(function FileDropLayer({ board }: { board: Board }) {
    const over = useUi(board.ui, (s) => s.fileOver);
    const notice = useUi(board.ui, (s) => s.notice);
    return (
@@ -36,4 +37,4 @@ export function FileDropLayer({ board }: { board: Board }) {
          )}
       </>
    );
-}
+});

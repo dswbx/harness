@@ -724,10 +724,18 @@ export function canvasStore(api: CanvasApi): CanvasStore {
    return store;
 }
 
-/** The Session's Canvas Document and its store, for React; keeps the store listening while mounted. */
-export function useCanvas(api: CanvasApi): CanvasSnapshot & { store: CanvasStore } {
+/**
+ * The state of the Session's board file and its store, for React; keeps the store listening while
+ * mounted. Not the document: a change to it (each step of a drag) does not render the caller again,
+ * so the View and everything it holds stay put while only the board's own readers update.
+ */
+export function useCanvas(
+   api: CanvasApi,
+): Pick<CanvasSnapshot, "status" | "error" | "saveFailed"> & { store: CanvasStore } {
    const store = canvasStore(api);
    useEffect(() => store.retain(), [store]);
-   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot);
-   return { ...snap, store };
+   const status = useSyncExternalStore(store.subscribe, () => store.getSnapshot().status);
+   const error = useSyncExternalStore(store.subscribe, () => store.getSnapshot().error);
+   const saveFailed = useSyncExternalStore(store.subscribe, () => store.getSnapshot().saveFailed);
+   return { status, error, saveFailed, store };
 }

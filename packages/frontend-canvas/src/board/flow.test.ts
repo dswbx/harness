@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import v1 from "../doc/fixtures/v1.json?raw";
 import v1Tasks from "../doc/fixtures/v1-tasks.json?raw";
 import { makeTaskCard } from "../doc/make";
+import { applyOps } from "../doc/ops";
 import { parse } from "../doc/parse";
 import { type CanvasDoc, TASK_CARD_LIMITS } from "../doc/schema";
 import { createFlowMapper, ownerOf, pointEnd, pointId } from "./flow";
@@ -13,6 +14,25 @@ const fixture = (): CanvasDoc => {
 };
 
 describe("toFlow", () => {
+   it("gives the same node and edge objects back for what did not change", () => {
+      const toFlow = createFlowMapper();
+      const doc = fixture();
+      const before = toFlow(doc, [], null);
+      const moved = applyOps(doc, [{ op: "move", ids: ["r1"], dx: 5, dy: 0 }]).doc;
+      const after = toFlow(moved, [], null);
+      const same = (a: { id: string }[], b: { id: string }[]) =>
+         b.filter((x) => a.includes(x)).map((x) => x.id);
+      const ids = (xs: { id: string }[]) => xs.map((x) => x.id);
+      // Only the moved element's node is new; every edge object is kept (arrows read their ends).
+      expect(same(before.nodes, after.nodes)).toEqual(ids(after.nodes).filter((id) => id !== "r1"));
+      expect(same(before.edges, after.edges)).toEqual(ids(after.edges));
+      // Selecting an arrow makes its edge new.
+      const arrow = after.edges[0]!.id;
+      const sel = toFlow(moved, [arrow], null);
+      expect(sel.edges[0]).not.toBe(after.edges[0]);
+      expect(sel.edges[0]?.selected).toBe(true);
+   });
+
    it("nodes of a known size carry `measured`, so a rebuilt node keeps its handles (edges stay mounted)", () => {
       const { nodes } = createFlowMapper()(fixture(), [], null);
       const by = (id: string) => nodes.find((n) => n.id === id)!;

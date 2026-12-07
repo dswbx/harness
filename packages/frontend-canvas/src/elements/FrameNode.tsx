@@ -1,8 +1,8 @@
 import { cn } from "@harness/ui";
 import { type NodeProps, NodeResizer, useViewportStore } from "@xyflow/react";
 import { Frame, Maximize2, Minimize2 } from "lucide-react";
-import type { CSSProperties } from "react";
-import { type Board, newGestureKey, useBoard, useDoc } from "../board/board";
+import { type CSSProperties, useMemo, useSyncExternalStore } from "react";
+import { type Board, newGestureKey, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
 import { frameMembers } from "../doc/frames";
@@ -103,8 +103,7 @@ export function FrameNode({ id, data, selected }: NodeProps<FlowNode>) {
 
 /** A collapsed frame: its card. */
 function FrameCard({ board, el, editing }: { board: Board; el: FrameElement; editing: boolean }) {
-   const doc = useDoc(board);
-   const members = frameMembers(doc, el.id);
+   const members = useMembers(board, el.id);
    return (
       <div className="cv-frame-card flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
          <HiddenHandle />
@@ -138,6 +137,23 @@ function FrameCard({ board, el, editing }: { board: Board; el: FrameElement; edi
          <MemberMap frame={el} members={members} />
       </div>
    );
+}
+
+/** The members of frame `id`: the same array while each member is the same object. */
+function useMembers(board: Board, id: string): CanvasElement[] {
+   const read = useMemo(() => {
+      let doc: unknown = null;
+      let last: CanvasElement[] = [];
+      return () => {
+         const cur = board.doc();
+         if (cur === doc) return last;
+         doc = cur;
+         const next = frameMembers(cur, id);
+         if (next.length === last.length && next.every((m, i) => m === last[i])) return last;
+         return (last = next);
+      };
+   }, [board, id]);
+   return useSyncExternalStore(board.store.subscribe, read);
 }
 
 /** The members' boxes, scaled to the card's body: shapes in their color, the rest grey. */
