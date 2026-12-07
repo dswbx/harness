@@ -1,6 +1,7 @@
 import type { SessionApi } from "@harness/api";
 import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
 import { groupConfigOptions, initialState, type ThreadState } from "@harness/frontend-kit/state";
+import { COMPACT_STEPS_CLASS, CompactSteps } from "@harness/frontend-kit/toolDisplay";
 import {
    Button,
    cn,
@@ -152,7 +153,7 @@ export function InlinePopover({
             align="start"
             hideWhenDetached
             aria-label={draft ? "New inline question" : "Inline thread"}
-            className="w-[min(30rem,calc(100vw-2rem))] p-0"
+            className="w-[min(30rem,calc(100vw-2rem))] overflow-hidden p-0"
             onOpenAutoFocus={(e) => e.preventDefault()}
             // With text in a draft, only Close or Esc closes it: the popover may cover text the user wants to read.
             onInteractOutside={(e) => {
@@ -246,17 +247,28 @@ export function InlinePopover({
                   </IconButton>
                </div>
                {thread && (
-                  <InlineMessages
-                     api={api}
-                     thread={shownState}
-                     threadId={thread.id}
-                     quote={quote}
-                     env={env}
-                     onOpenDiff={onOpenDiff}
-                  />
+                  // A small window: compact tool calls.
+                  <CompactSteps value>
+                     <div className={COMPACT_STEPS_CLASS}>
+                        <InlineMessages
+                           api={api}
+                           thread={shownState}
+                           threadId={thread.id}
+                           quote={quote}
+                           env={env}
+                           onOpenDiff={onOpenDiff}
+                        />
+                     </div>
+                  </CompactSteps>
                )}
-               {/* The Side Thread prompt box without the context ring; space above it when messages show. */}
-               <div className={cn("*:px-3 *:pb-3", thread ? "pt-6" : "pt-2")}>
+               {/* The Side Thread prompt box without the context ring, as the popover's footer: it stays at the
+                   bottom while the messages scroll. Its surface is mixed from the popover's color. */}
+               <div
+                  className={cn(
+                     "sticky bottom-0 z-10 [--background:var(--popover)]",
+                     thread && "mt-3",
+                  )}
+               >
                   {draft ? (
                      <PromptBox
                         key={id}
@@ -267,6 +279,7 @@ export function InlinePopover({
                         contextRing={false}
                         onSend={(text, files, item) => inline.send(id, text, files, item, mode)}
                         onConfigChange={(_, value) => setPicked(value)}
+                        tray
                      />
                   ) : (
                      thread && (
@@ -280,6 +293,7 @@ export function InlinePopover({
                            commands={
                               shownState.commands.length ? shownState.commands : state.commands
                            }
+                           tray
                         />
                      )
                   )}

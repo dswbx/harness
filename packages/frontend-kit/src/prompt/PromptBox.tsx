@@ -70,6 +70,7 @@ export function PromptBox({
    context,
    commands = state.commands,
    contextRing = true,
+   tray = false,
    ref: handle,
 }: {
    api: SessionApi;
@@ -101,6 +102,12 @@ export function PromptBox({
    commands?: SlashCommand[];
    /** False: no context ring in the footer (an Inline Thread's popover). */
    contextRing?: boolean;
+   /**
+    * The footer of a floating chat window (Master Chat, side chat, Quick overlay, inline chat): full
+    * width, a top border and a slightly raised surface, no box of its own. Put it under the list
+    * (`ScrollUnder` with `docked`), not over it: the tray is opaque.
+    */
+   tray?: boolean;
    ref?: Ref<PromptBoxHandle>;
 }) {
    const [text, setText] = useState("");
@@ -274,7 +281,7 @@ export function PromptBox({
    };
 
    return (
-      <div className="relative mx-auto w-full max-w-3xl px-6 pb-3.5">
+      <div className={tray ? "relative w-full" : "relative mx-auto w-full max-w-3xl px-6 pb-3.5"}>
          {open?.kind === "slash" && (
             <SlashMenu
                items={open.items}
@@ -294,28 +301,40 @@ export function PromptBox({
                onPick={pickPr}
             />
          )}
-         {state.recovery && !sending && (
-            <RecoveryCard
-               recovery={state.recovery}
-               canRetry={failed.length > 0}
-               onRetry={() => void retry()}
-               onContinue={() => void continueWithSummary()}
-            />
-         )}
-         {error && !(state.recovery && failed.length > 0) && (
-            <div role="alert" className="mb-2 whitespace-pre-wrap text-xs text-destructive">
-               {error}
-            </div>
-         )}
-         {state.backgroundJobs.length > 0 && <BackgroundJobs jobs={state.backgroundJobs} />}
+         <div className={tray ? "px-3 pt-2 empty:hidden" : "contents"}>
+            {state.recovery && !sending && (
+               <RecoveryCard
+                  recovery={state.recovery}
+                  canRetry={failed.length > 0}
+                  onRetry={() => void retry()}
+                  onContinue={() => void continueWithSummary()}
+               />
+            )}
+            {error && !(state.recovery && failed.length > 0) && (
+               <div role="alert" className="mb-2 whitespace-pre-wrap text-xs text-destructive">
+                  {error}
+               </div>
+            )}
+            {state.backgroundJobs.length > 0 && <BackgroundJobs jobs={state.backgroundJobs} />}
+         </div>
          <div
             ref={boxRef}
             className={cn(
-               "rounded-2xl border bg-card px-3 pb-2 pt-3 transition-colors dark:border-card",
-               elevated ? "shadow-overlay" : "shadow-sm",
-               dragging
-                  ? "border-ring bg-accent/40 dark:border-ring"
-                  : "focus-within:border-ring/50 dark:focus-within:border-border",
+               "px-3 pb-2 pt-3 transition-colors",
+               tray
+                  ? cn(
+                       "border-t",
+                       dragging
+                          ? "bg-accent/40"
+                          : "bg-[color-mix(in_oklab,var(--foreground)_4%,var(--background))]",
+                    )
+                  : cn(
+                       "rounded-2xl border bg-card dark:border-card",
+                       elevated ? "shadow-overlay" : "shadow-sm",
+                       dragging
+                          ? "border-ring bg-accent/40 dark:border-ring"
+                          : "focus-within:border-ring/50 dark:focus-within:border-border",
+                    ),
             )}
             {...boxHandlers}
          >

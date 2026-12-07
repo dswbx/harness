@@ -310,11 +310,18 @@ export function MasterChat({
                      inert={inert}
                   >
                      <ScrollUnder
+                        docked
                         bottom={
                            state.archived ? (
                               <ArchivedNotice api={api} />
                            ) : (
-                              <PromptBox ref={prompt} api={api} state={state} context={context} />
+                              <PromptBox
+                                 ref={prompt}
+                                 api={api}
+                                 state={state}
+                                 context={context}
+                                 tray
+                              />
                            )
                         }
                      >

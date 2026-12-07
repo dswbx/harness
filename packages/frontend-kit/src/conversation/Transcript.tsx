@@ -1,6 +1,6 @@
 import type { DiffScope, SessionApi } from "@harness/api";
 import { VirtualList, type VirtualListHandle } from "@harness/ui";
-import { type Ref, useMemo, useRef } from "react";
+import { type ReactNode, type Ref, useMemo, useRef } from "react";
 import { PlanContext, type PlanCtx } from "../plan/PlanNote";
 import { PendingRow } from "../prompt/pending/PendingRow";
 import { hasArrived, usePendingMessages } from "../prompt/pendingMessages";
@@ -47,6 +47,11 @@ type ListProps = {
    inset?: number;
    /** The rows' column (width and padding); default the chat's wide column. */
    columnClassName?: string;
+   /**
+    * Shown above the first row, and scrolls with the rows (e.g. a side chat's context): what is not
+    * worth a fixed bar. With no rows, above the pending messages.
+    */
+   lead?: ReactNode;
 };
 
 /**
@@ -74,6 +79,7 @@ export function TranscriptList({
    empty,
    inset = 0,
    columnClassName = "mx-auto max-w-3xl px-10",
+   lead,
 }: ListProps & {
    rows: ReturnType<typeof useThreadRows>["rows"];
    subagents: Map<string, ThreadSubagent>;
@@ -122,11 +128,15 @@ export function TranscriptList({
                empty={
                   empty !== null &&
                   pending.length === 0 && (
-                     <p className="py-16 text-center text-sm text-muted-foreground">{empty}</p>
+                     <>
+                        {lead && <div className="pt-4">{lead}</div>}
+                        <p className="py-16 text-center text-sm text-muted-foreground">{empty}</p>
+                     </>
                   )
                }
                renderRow={(i) => (
                   <>
+                     {i === 0 && lead && <div className="mb-6">{lead}</div>}
                      {i === taskRow && <TaskListCard entries={state.taskList} className="mb-6" />}
                      <Row
                         item={rows[i]!}
@@ -147,6 +157,9 @@ export function TranscriptList({
                   <>
                      {/* With no rows yet, the list's top padding is not there. */}
                      {rows.length === 0 && pending.length > 0 && <div className="h-4" />}
+                     {rows.length === 0 && pending.length > 0 && lead && (
+                        <div className="mb-6">{lead}</div>
+                     )}
                      {pending.map((p) => (
                         <PendingRow key={p.id} item={p} state={state} composer={composer} />
                      ))}

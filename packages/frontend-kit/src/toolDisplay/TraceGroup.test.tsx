@@ -2,6 +2,7 @@ import type { SessionApi } from "@harness/api";
 import { TooltipProvider } from "@harness/ui";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { CompactSteps } from "./compact";
 import type { Approval, Step, Tool } from "./group";
 import { groupSummary, TraceGroup, VISIBLE_STEPS } from "./TraceGroup";
 
@@ -62,6 +63,36 @@ describe("TraceGroup", () => {
       expect(screen.getByText("Show all · 6 more")).toBeTruthy();
       fireEvent.click(screen.getByText("Working"));
       expect(lines()).toBe(10);
+   });
+
+   it("compact, while running: only the current step on the header, all on a click", () => {
+      const steps = Array.from({ length: 6 }, () => tool());
+      const last = steps[5]!.title;
+      render(
+         <CompactSteps value>
+            <TraceGroup steps={steps} subagents={new Map()} active streaming />
+         </CompactSteps>,
+      );
+      expect(screen.getByText("Working")).toBeTruthy();
+      expect(screen.getByText(new RegExp(last))).toBeTruthy();
+      expect(lines()).toBe(0);
+      expect(screen.queryByText(/Show all/)).toBeNull();
+      fireEvent.click(screen.getByText("Working"));
+      expect(lines()).toBe(6);
+   });
+
+   it("compact, once done: the summary has no counts by kind", () => {
+      render(
+         <CompactSteps value>
+            <TraceGroup
+               steps={[tool(), tool({ kind: "edit" })]}
+               subagents={new Map()}
+               active={false}
+            />
+         </CompactSteps>,
+      );
+      expect(screen.getByText("Ran 2 tool calls")).toBeTruthy();
+      expect(screen.queryByText("1 edit")).toBeNull();
    });
 
    it("once done collapses to one line, opens on a click", () => {
