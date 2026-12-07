@@ -26,7 +26,7 @@ Work happens in these folders:
 - **Master chat:** floats at the bottom left. It can be minimized, resized, and snapped to bottom left, bottom center or right. Size, spot and minimized state are saved per Session. It stays in screen space and does not pan or zoom with the board.
 - **Selection:** the current selection goes with each message as a removable chip in the prompt (like `PromptContext` in the Quick overlay).
 - **Side chat:** ⌘ + double-click starts one.
-  - On an element, the pin sticks to that element and moves with it. On empty canvas, it pins to the point. The area tool (L) pins it to an area.
+  - On an element, the pin sticks to that element and moves with it. On empty canvas, it pins to the point. The side chat tool (C) pins it to an area (drag) or a point or element (click).
   - The Context Seed is Fresh by default. Fork is an option.
   - "Nearby" means: the pinned element or area, elements within about 600 canvas px, and anything an arrow connects to them.
 - **A chat is an element.** Side chat pins live in the document like shapes do.
@@ -190,7 +190,7 @@ Work happens in these folders:
 - Built (step 6):
   - `src/side/`: `nearby.ts` (pure: `nearbyOf` and the `canvas-side-chat.md` attachment), `SideChats` (pins, composer and chat in screen space over the board, one layer next to the Master Chat), `PinComposer`, `PinChat`, `pinState.ts`. `src/doc/pin.ts`: a pin's tip is at the top right corner of its element or area, or at its point; a pin on an element follows it. `view/Chats.tsx` folds the Session Log once for the Master Chat and the side chats.
   - The pin element is created when the first message starts the Thread, not on ⌘ + double-click: until then the composer and a draft marker are UI state only. So no pin without a `threadId` is ever written, and the schema (v1 already had `pin`) did not change. The pin's creation is one undo step.
-  - Starts: ⌘ + double-click (an element under the pointer, else the point), the area tool (L, now enabled), and "Side chat here" in the element menu.
+  - Starts: ⌘ + double-click (an element under the pointer, else the point), the side chat tool (C: a click on a point or element, a drag on an area), and "Side chat here" in the element menu.
   - Pins are not React Flow nodes. ⌘A selects no pins. `canvas_get` gives a pin's `x`, `y`, `w`, `h` where it is now; `canvas_view` draws pins as markers.
   - Send summary to Main: the side Thread's last reply goes to the Main prompt box as a quote (chat's `sendReplyToMain`, now in the kit) and the Master Chat opens. Delete removes the pin (undoable); the Thread stays in the Session Log.
   - A side Thread's Turns get receipts in the pin's chat (`useReceiptSlots(threadId, rows, running)`, shared with the Master Chat).

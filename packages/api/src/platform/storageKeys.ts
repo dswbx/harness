@@ -78,6 +78,7 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    app("harness.panelWindows.reopen", "api/platform/panelWindows"),
    app("harness.canvas.styleCollapsed", "frontend-canvas/view"),
    app("harness.canvas.recentIcons", "frontend-canvas/view"),
+   app("harness.canvas.sideChatSize", "frontend-canvas/side"),
    app("harness.commandOverlay.recent", "app/command-overlay"),
    session("harness.chat.layout.{session}", "frontend-chat/shell/dock"),
    session("harness.chat.dockPanels.{session}", "frontend-chat/shell/dock"),

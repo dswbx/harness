@@ -15,7 +15,7 @@ import { ChangesRow } from "./items/ChangesRow";
 import { AgentNotice, Notice } from "./items/Notices";
 import { UserMessage } from "./items/UserMessage";
 import { MessageFooter } from "./MessageFooter";
-import { SideReplyFooter } from "./SideReplyFooter";
+import { SendToMain } from "./SendToMain";
 import type { InlineView } from "./threadRows";
 
 type FrontendToolItem = Extract<Item, { type: "frontend_tool" }>;
@@ -119,16 +119,17 @@ function RowView({
                   </Anchored>
                )}
                {/* Only a Turn's final message (it carries the duration); the streaming one keeps the space. */}
-               {footer && (item.durationMs !== undefined || streaming) && !side && (
+               {footer && (item.durationMs !== undefined || streaming) && (
                   <MessageFooter
                      text={item.text}
                      ts={item.ts}
                      durationMs={item.durationMs}
                      hidden={streaming}
-                  />
-               )}
-               {footer && side && item.durationMs !== undefined && !streaming && (
-                  <SideReplyFooter sessionId={api.sessionId} text={item.text} />
+                  >
+                     {side && !streaming && (
+                        <SendToMain sessionId={api.sessionId} text={item.text} />
+                     )}
+                  </MessageFooter>
                )}
             </div>
          );

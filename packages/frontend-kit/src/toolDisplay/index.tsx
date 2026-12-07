@@ -24,5 +24,6 @@ export type ToolGroupProps = {
 };
 export { Diff } from "./blocks";
 export { CodeFrame } from "./CodeFrame";
+export { COMPACT_STEPS_CLASS, CompactSteps } from "./compact";
 export { placeSteps } from "./group";
 export { OpenStep, type OpenStepRequest } from "./openStep";

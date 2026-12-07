@@ -32,7 +32,7 @@ export function MessageFooter({
    return (
       <div
          className={cn(
-            "mt-1 flex h-6 items-center gap-1 text-xs text-muted-foreground opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100",
+            "mt-1 flex h-6 items-center gap-1 text-xs text-muted-foreground opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 has-data-open:opacity-100 has-data-[state=open]:opacity-100",
             align === "end" && "flex-row-reverse",
             hidden && "invisible",
          )}

@@ -94,7 +94,7 @@ export function PinComposer({
    return (
       <section
          aria-label="New side chat"
-         className="flex flex-col gap-2 rounded-xl border bg-background pt-2.5 text-foreground shadow-overlay [--background:var(--card)] dark:[--background:oklch(0.18_0_0)]"
+         className="flex flex-col gap-2 overflow-hidden rounded-xl border bg-background pt-2.5 text-foreground shadow-overlay [--background:var(--card)] dark:[--background:oklch(0.18_0_0)]"
          onKeyDown={(e) => {
             if (e.key !== "Escape" || prompt.current?.menuOpen()) return;
             e.stopPropagation();
@@ -130,6 +130,7 @@ export function PinComposer({
             onSend={send}
             onConfigChange={noop}
             contextRing={false}
+            tray
          />
       </section>
    );

@@ -541,3 +541,26 @@ svg.animate-spin > * {
          var(--a) var(--b) var(--s);
    }
 }
+
+/* Tool calls in a small floating window (`CompactSteps` in the kit's toolDisplay): smaller text,
+   tighter lines, smaller icons, less indent. Unlayered, so it wins over the Trace utilities. */
+.trace-compact [data-slot="trace"],
+.trace-compact [data-slot="trace-group"] {
+   font-size: calc(var(--chat-font-size, 14px) * 0.857);
+}
+.trace-compact [data-slot="trace"] {
+   row-gap: 0.125rem;
+}
+.trace-compact [data-slot="trace-icon"] {
+   width: 0.75rem;
+   height: 0.75rem;
+}
+.trace-compact [data-slot="trace-icon"] svg:not([class*="size-"]) {
+   width: 0.75rem;
+   height: 0.75rem;
+}
+.trace-compact [data-slot="trace-collapsible-content"] > div {
+   margin-top: 0.25rem;
+   margin-left: calc(0.375rem - 1px);
+   padding-left: 0.625rem;
+}

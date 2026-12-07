@@ -7,6 +7,7 @@ import {
 } from "@harness/frontend-kit/conversation";
 import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
 import { initialState, type ThreadState, threadState } from "@harness/frontend-kit/state";
+import { COMPACT_STEPS_CLASS, CompactSteps } from "@harness/frontend-kit/toolDisplay";
 import {
    Button,
    cn,
@@ -108,24 +109,30 @@ export function PinChat({
             onClose();
          }}
       >
-         <header className="flex h-10 shrink-0 items-center gap-2 border-b pr-1.5 pl-3.5">
+         {/* Only what you act on stays fixed; where the pin is and what is near it scroll with the chat. */}
+         <header className="flex h-9 shrink-0 items-center gap-2 border-b pr-1 pl-3.5">
             <span className={cn("size-2 shrink-0 rounded-full", DOT[status])} />
             <span
                className={cn("truncate text-sm font-medium", resolved && "text-muted-foreground")}
             >
                {title}
             </span>
-            <div className="ml-auto flex shrink-0 items-center gap-0.5">
-               <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 gap-1 px-2 text-xs"
-                  disabled={!found}
-                  onClick={() => resolve(!resolved)}
-               >
-                  {resolved ? <RotateCcw className="size-3.5" /> : <Check className="size-3.5" />}
-                  {resolved ? "Reopen" : "Resolve"}
-               </Button>
+            {sentToMain && (
+               <span className="shrink-0 text-xs text-muted-foreground">Added to Main</span>
+            )}
+            <div className="ml-auto flex shrink-0 items-center">
+               <Tooltip content={resolved ? "Reopen" : "Resolve"}>
+                  <Button
+                     variant="ghost"
+                     size="icon"
+                     aria-label={resolved ? "Reopen" : "Resolve"}
+                     className="size-7 text-muted-foreground [&_svg]:size-4"
+                     disabled={!found}
+                     onClick={() => resolve(!resolved)}
+                  >
+                     {resolved ? <RotateCcw /> : <Check />}
+                  </Button>
+               </Tooltip>
                <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                      <Button
@@ -173,51 +180,59 @@ export function PinChat({
                </Tooltip>
             </div>
          </header>
-         <div className="flex shrink-0 flex-wrap items-center gap-1 border-b px-3 py-1.5 text-[11px]">
-            <Chip strong>{anchorLabel(doc, pin.anchor)}</Chip>
-            {near.slice(0, CHIPS).map((i) => (
-               <Chip key={i.el.id} title={i.why}>
-                  {elementName(i.el)}
-               </Chip>
-            ))}
-            {near.length > CHIPS && <Chip>+{near.length - CHIPS}</Chip>}
-            {found && (
-               <span className="ml-auto text-muted-foreground">
-                  {found.forkedFrom ? "fork" : "fresh"}
-               </span>
+         <div
+            className={cn(
+               "flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-xl",
+               COMPACT_STEPS_CLASS,
             )}
-            {sentToMain && <span className="text-muted-foreground">Added to Main</span>}
-         </div>
-         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-xl" inert={inert}>
-            <ScrollUnder
-               bottom={
-                  <PromptBox
-                     ref={prompt}
-                     api={api}
-                     state={thread}
-                     threadId={pin.threadId}
-                     commands={thread.commands.length ? thread.commands : main.commands}
-                     contextRing={false}
-                  />
-               }
-            >
-               {(inset) => (
-                  <TranscriptList
-                     api={api}
-                     state={thread}
-                     threadId={pin.threadId}
-                     side
-                     rows={rows}
-                     subagents={subagents}
-                     slots={slots}
-                     // The canvas has no diff view yet.
-                     onOpenDiff={noDiff}
-                     empty={found ? "Ask about this spot. The Main Thread never sees this." : null}
-                     inset={inset}
-                     columnClassName="px-4"
-                  />
-               )}
-            </ScrollUnder>
+            inert={inert}
+         >
+            <CompactSteps value>
+               <ScrollUnder
+                  docked
+                  bottom={
+                     <PromptBox
+                        ref={prompt}
+                        api={api}
+                        state={thread}
+                        threadId={pin.threadId}
+                        commands={thread.commands.length ? thread.commands : main.commands}
+                        contextRing={false}
+                        tray
+                     />
+                  }
+               >
+                  {(inset) => (
+                     <TranscriptList
+                        api={api}
+                        state={thread}
+                        threadId={pin.threadId}
+                        side
+                        rows={rows}
+                        subagents={subagents}
+                        slots={slots}
+                        // The canvas has no diff view yet.
+                        onOpenDiff={noDiff}
+                        empty={
+                           found ? "Ask about this spot. The Main Thread never sees this." : null
+                        }
+                        inset={inset}
+                        columnClassName="px-4"
+                        lead={
+                           <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                              <Chip strong>{anchorLabel(doc, pin.anchor)}</Chip>
+                              {near.slice(0, CHIPS).map((i) => (
+                                 <Chip key={i.el.id} title={i.why}>
+                                    {elementName(i.el)}
+                                 </Chip>
+                              ))}
+                              {near.length > CHIPS && <Chip>+{near.length - CHIPS}</Chip>}
+                           </div>
+                        }
+                     />
+                  )}
+               </ScrollUnder>
+            </CompactSteps>
          </div>
       </section>
    );

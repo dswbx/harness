@@ -26,7 +26,7 @@ import {
 import { PrRefProvider } from "@harness/frontend-kit/prRefs";
 import { useSessionLog } from "@harness/frontend-kit/state";
 import { OpenTask } from "@harness/frontend-kit/tasks";
-import { OpenStep } from "@harness/frontend-kit/toolDisplay";
+import { COMPACT_STEPS_CLASS, CompactSteps, OpenStep } from "@harness/frontend-kit/toolDisplay";
 import { MenuButton, Portal, type VirtualListHandle } from "@harness/ui";
 import { RotateCcw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -408,6 +408,8 @@ function ChatBody({
          onSideThread={btw}
          agentSwitch={agentSwitch}
          elevated={overlay}
+         // The Quick overlay's chat card: the prompt box is its footer (the draft is a box alone).
+         tray={overlay && !overlayDraft}
          menuSide={overlayDraft ? "bottom" : "top"}
          context={overlay ? context : undefined}
       />
@@ -446,53 +448,58 @@ function ChatBody({
             />
          )}
          <SlotStrip slots={ui.slots.top} env={env} className="border-b pt-3" />
-         <ScrollUnder
-            bottom={
-               <>
-                  <SlotStrip slots={ui.slots.bottom} env={env} className="pt-1" />
-                  {side.error && (
-                     <p role="alert" className="px-6 pb-2 text-xs text-destructive">
-                        {side.error}
-                     </p>
-                  )}
-                  {state.archived ? <ArchivedNotice api={api} /> : promptBox}
-               </>
-            }
-         >
-            {(inset) => {
-               const messages = (
-                  <MessageList
-                     handle={list}
-                     api={api}
-                     state={state}
-                     threadId={state.mainThreadId ?? ""}
-                     side={false}
-                     env={env}
-                     ui={ui}
-                     rows={rows}
-                     subagents={subagents}
-                     onOpenDiff={openDiff}
-                     onOpenPlan={overlay ? undefined : openPlan}
-                     // Not before the log is here: a Session with messages showed this for a moment.
-                     empty={state.loaded ? "Send a message to start." : null}
-                     inset={inset}
-                  />
-               );
-               return (
-                  <ShareBlock.Provider value={overlay ? null : shareBlock}>
-                     <OpenStep value={openStep}>
-                        {overlay ? (
-                           messages
-                        ) : (
-                           <InlineAnchorsProvider inline={inline} registry={anchors}>
-                              {messages}
-                           </InlineAnchorsProvider>
+         <CompactSteps value={overlay}>
+            <div className={overlay ? `contents ${COMPACT_STEPS_CLASS}` : "contents"}>
+               <ScrollUnder
+                  docked={overlay}
+                  bottom={
+                     <>
+                        <SlotStrip slots={ui.slots.bottom} env={env} className="pt-1" />
+                        {side.error && (
+                           <p role="alert" className="px-6 pb-2 text-xs text-destructive">
+                              {side.error}
+                           </p>
                         )}
-                     </OpenStep>
-                  </ShareBlock.Provider>
-               );
-            }}
-         </ScrollUnder>
+                        {state.archived ? <ArchivedNotice api={api} /> : promptBox}
+                     </>
+                  }
+               >
+                  {(inset) => {
+                     const messages = (
+                        <MessageList
+                           handle={list}
+                           api={api}
+                           state={state}
+                           threadId={state.mainThreadId ?? ""}
+                           side={false}
+                           env={env}
+                           ui={ui}
+                           rows={rows}
+                           subagents={subagents}
+                           onOpenDiff={openDiff}
+                           onOpenPlan={overlay ? undefined : openPlan}
+                           // Not before the log is here: a Session with messages showed this for a moment.
+                           empty={state.loaded ? "Send a message to start." : null}
+                           inset={inset}
+                        />
+                     );
+                     return (
+                        <ShareBlock.Provider value={overlay ? null : shareBlock}>
+                           <OpenStep value={openStep}>
+                              {overlay ? (
+                                 messages
+                              ) : (
+                                 <InlineAnchorsProvider inline={inline} registry={anchors}>
+                                    {messages}
+                                 </InlineAnchorsProvider>
+                              )}
+                           </OpenStep>
+                        </ShareBlock.Provider>
+                     );
+                  }}
+               </ScrollUnder>
+            </div>
+         </CompactSteps>
       </>
    );
 

@@ -1366,6 +1366,10 @@ function elementStylePatch(el: CanvasElement, patch: StylePatch): Record<string,
          setStyle("strokeWidth", patch.strokeWidth);
          setStyle("size", patch.size);
          break;
+      case "frame":
+         setStyle("color", patch.color);
+         setStyle("fill", patch.fill);
+         break;
       case "rect":
       case "ellipse":
          setStyle("color", patch.color);

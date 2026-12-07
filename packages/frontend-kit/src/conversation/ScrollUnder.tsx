@@ -4,14 +4,17 @@ import { flushSync } from "react-dom";
 /**
  * A message list that scrolls under its bottom bar (the prompt box), which fades the content out
  * above it so wide artifacts never show around its corners. `children` gets the bar's height, to
- * keep as space at the end of the list.
+ * keep as space at the end of the list. `docked`: the bar sits under the list instead (an opaque
+ * footer, e.g. a `PromptBox` `tray`): no fade, no space to keep.
  */
 export function ScrollUnder({
    bottom,
    children,
+   docked = false,
 }: {
    bottom: ReactNode;
    children: (inset: number) => ReactNode;
+   docked?: boolean;
 }) {
    const bar = useRef<HTMLDivElement>(null);
    const [inset, setInset] = useState(0);
@@ -24,6 +27,13 @@ export function ScrollUnder({
       ro.observe(el);
       return () => ro.disconnect();
    }, []);
+   if (docked)
+      return (
+         <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="relative flex min-h-0 flex-1 flex-col">{children(0)}</div>
+            <div className="shrink-0">{bottom}</div>
+         </div>
+      );
    return (
       <div className="relative flex min-h-0 flex-1 flex-col">
          {children(inset)}

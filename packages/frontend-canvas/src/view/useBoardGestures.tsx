@@ -48,7 +48,7 @@ const GESTURE_TOOLS = new Set<Tool>([
 ]);
 /** The board's fold: arrows drawn here never bind to members of collapsed frames. */
 const BOARD_FOLD: Fold = { open: null };
-/** An area for a side chat smaller than this (canvas px, each side) is a click: nothing happens. */
+/** An area for a side chat smaller than this (canvas px, each side) is a click: pins to a point or element. */
 const AREA_MIN = 8;
 /** Under this many screen px a press is a click, not a drag. */
 const DRAG_MIN = 4;
@@ -171,8 +171,12 @@ export function useBoardGestures(
       };
       if (g.tool === "area") {
          board.ui.set({ tool: "select" });
-         if (dragged && box.w >= AREA_MIN && box.h >= AREA_MIN) board.startSideChat({ area: box });
-         return;
+         if (dragged && box.w >= AREA_MIN && box.h >= AREA_MIN)
+            return board.startSideChat({ area: box });
+         // A click: on the element under the pointer, else on the point (as ⌘ + double-click).
+         const hit = hitTest(board.doc(), a, undefined, board.sizes, fold);
+         board.select([]);
+         return board.startSideChat(hit ? { element: hit } : { x: round(a.x), y: round(a.y) });
       }
       if (g.tool === "arrow" || g.tool === "line") {
          board.ui.set({ hoverTarget: null });

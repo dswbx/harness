@@ -225,9 +225,9 @@
 
 .harness-canvas .cv-frame-box {
    border-style: solid;
-   border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+   /* `--cv-frame-edge`: the frame's color, when it has one other than ink (`FrameNode`). */
+   border-color: var(--cv-frame-edge, color-mix(in oklab, var(--foreground) 18%, transparent));
    border-radius: 8px;
-   background: color-mix(in oklab, var(--foreground) 3%, transparent);
 }
 
 .harness-canvas .react-flow__node-frame .cv-frame-label,
@@ -244,7 +244,7 @@
 }
 
 .harness-canvas .react-flow__node-frame:hover .cv-frame-box {
-   border-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+   border-color: var(--cv-frame-edge, color-mix(in oklab, var(--foreground) 30%, transparent));
 }
 
 /* The open frame's own box draws the selection: no outline around the node. */
