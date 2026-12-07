@@ -12,12 +12,12 @@
 
 ## Observed
 
-| JS per step (ms, median / p90) | before | after |
-|---|---|---|
-| drag a shape in a frame | 5.5 / 10.3 | 1.8 / 2.3 |
-| drag a frame (12 members move) | 5.2 / 9.8 | 2.1 / 2.5 |
-| drag the big html element | 6.5 / 8.0 | 1.2 / 1.7 |
-| pan (wheel) | 0.8 / 0.9 | 0.5 / 0.7 |
+| JS per step (ms, median / p90) | before     | after     |
+| ------------------------------ | ---------- | --------- |
+| drag a shape in a frame        | 5.5 / 10.3 | 1.8 / 2.3 |
+| drag a frame (12 members move) | 5.2 / 9.8  | 2.1 / 2.5 |
+| drag the big html element      | 6.5 / 8.0  | 1.2 / 1.7 |
+| pan (wheel)                    | 0.8 / 0.9  | 0.5 / 0.7 |
 
 - Before: ~1100 component renders per drag step. `View` read the whole store snapshot (`useCanvas`), so each document change rendered the Master Chat (transcript, prompt editor), side chats, task panel, toolbar (~25 tooltips), style panel and every arrow. Arrows also got new edge objects from the flow mapper each time and read the whole document.
 - After: 18 renders per step: the dragged node, the arrow attached to it, its resize handles.
