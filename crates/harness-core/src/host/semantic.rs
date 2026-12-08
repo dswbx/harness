@@ -123,7 +123,7 @@ impl SemanticControl {
         let _ops = self.ops.lock().await;
         anyhow::ensure!(!self.want.borrow().on, "turn semantic search off before removing its downloads");
         let dir = self.data_dir.clone();
-        tokio::task::spawn_blocking(move || install::remove(&dir, &Pins::current())).await?
+        tokio::task::spawn_blocking(move || install::remove(&dir)).await?
     }
 
     /// Stops the thread and the helper; waits at most `timeout`. Blocking.
