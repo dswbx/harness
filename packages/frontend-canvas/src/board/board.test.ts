@@ -668,16 +668,30 @@ describe("Board: frame overlay", () => {
       expect(els().some((e) => e.id === m.id)).toBe(true);
    });
 
-   it("the overlay has no frame or area tool; opening it leaves them", () => {
+   it("the overlay has no frame tool; opening it leaves it; the side chat tool works", () => {
       const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
       add(f);
       board.setTool("frame");
       board.openFrame(f.id);
       expect(board.ui.get().tool).toBe("select");
-      board.setTool("area");
+      board.setTool("frame");
       expect(board.ui.get().tool).toBe("select");
+      board.setTool("area");
+      expect(board.ui.get().tool).toBe("area");
       board.setTool("rect");
       expect(board.ui.get().tool).toBe("rect");
+   });
+
+   it("a side chat started in the overlay is in it, and goes when it closes", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.openFrame(f.id);
+      board.startSideChat({ x: 10, y: 10 });
+      expect(board.ui.get().side).toEqual({ kind: "draft", anchor: { x: 10, y: 10 }, in: f.id });
+      board.closeFrame();
+      expect(board.ui.get().side).toBeNull();
+      board.startSideChat({ x: 10, y: 10 });
+      expect(board.ui.get().side).toEqual({ kind: "draft", anchor: { x: 10, y: 10 } });
    });
 
    it("a shape drawn in the overlay goes in the frame, where it was drawn", () => {

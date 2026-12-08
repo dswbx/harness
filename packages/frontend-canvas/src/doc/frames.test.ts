@@ -4,6 +4,7 @@ import v1Frames from "./fixtures/v1-frames.json?raw";
 import {
    captureOps,
    clipInset,
+   collapseOps,
    expandOps,
    foldedMembers,
    frameAt,
@@ -394,5 +395,66 @@ describe("frames: subcanvas bounds and expand", () => {
       expect(get(out, "f_shut")).toMatchObject({ x: 600, y: 0, w: 80, h: 110 });
       expect(get(out, "f_shut")).not.toHaveProperty("collapsed");
       expect(get(out, "m_b")).toMatchObject({ x: 640, y: 40, frameId: "f_shut" });
+   });
+});
+
+describe("frames: side chat pins in a subcanvas", () => {
+   const pin = (id: string, anchor: object, frameId?: string): CanvasElement =>
+      ({
+         id,
+         type: "pin",
+         x: 0,
+         y: 0,
+         w: 24,
+         h: 24,
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         threadId: `t-${id}`,
+         title: id,
+         anchor,
+         ...(frameId ? { frameId } : {}),
+      }) as CanvasElement;
+
+   it("turning a frame into a subcanvas takes the pins on points and areas inside it", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("f", 0, 0),
+            rect("m", 20, 20, "f"),
+            pin("in", { x: 100, y: 100 }),
+            pin("area", { area: { x: 300, y: 200, w: 80, h: 80 } }),
+            pin("out", { x: 900, y: 100 }),
+            pin("el", { element: "m" }),
+         ],
+      };
+      const next = applyOps(doc, collapseOps(doc, "f")).doc;
+      expect((get(next, "f") as FrameElement).collapsed).toBe(true);
+      expect(fid(next, "in")).toBe("f");
+      expect(fid(next, "area")).toBe("f");
+      expect(fid(next, "out")).toBeUndefined();
+      expect(fid(next, "el")).toBeUndefined();
+      expect(collapseOps(next, "f")).toEqual([]);
+   });
+
+   it("moving the card and turning back into a frame carry those pins with the members", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("f", 0, 0, true),
+            rect("m", 1000, 1000, "f"),
+            pin("p", { x: 1050, y: 990 }, "f"),
+         ],
+      };
+      const movedDoc = applyOps(doc, [{ op: "move", ids: ["f"], dx: 10, dy: 20 }]).doc;
+      expect((get(movedDoc, "p") as { anchor: object }).anchor).toEqual({ x: 1060, y: 1010 });
+      const open = applyOps(doc, expandOps(doc, "f")).doc;
+      // The members' box starts at the pad; the pin moved by the same offset.
+      const m = get(open, "m");
+      expect([m.x, m.y]).toEqual([SUBCANVAS_PAD, SUBCANVAS_PAD]);
+      expect((get(open, "p") as { anchor: object }).anchor).toEqual({
+         x: 1050 - 1000 + SUBCANVAS_PAD,
+         y: 990 - 1000 + SUBCANVAS_PAD,
+      });
    });
 });

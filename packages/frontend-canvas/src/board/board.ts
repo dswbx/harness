@@ -12,6 +12,7 @@ import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
 import {
    captureOps,
+   collapseOps,
    expandOps,
    FRAME_PAD,
    foldedMembers,
@@ -58,7 +59,7 @@ import {
    type PinAnchor,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
-import type { CameraTarget } from "./camera";
+import { type CameraTarget, type SubView, Watched } from "./camera";
 import {
    type ClipOrigin,
    clipOrigin,
@@ -133,6 +134,8 @@ export class Board {
 
    /** The cameras the View registered (`pushCamera`): the board's, and an open subcanvas's. */
    private readonly cameras: CameraTarget[] = [];
+   /** The open subcanvas's view, set by its window: side chat pins inside it follow it. */
+   readonly subView = new Watched<SubView | null>(null);
    /** Elements to show when subcanvas `frame` opens (`openFrame`); its camera takes them. */
    private openFocus: { frame: string; ids: string[] } | null = null;
 
@@ -261,8 +264,7 @@ export class Board {
    };
 
    setTool = (tool: Tool) => {
-      // The frame overlay has no frame tool (frames do not nest) and no area side chat (its area
-      // would be hidden on the board).
+      // An open subcanvas has no frame tool: frames do not nest.
       if (this.ui.get().openFrame && !inOverlay(tool)) return;
       this.stopEditing();
       this.ui.set({
@@ -430,10 +432,14 @@ export class Board {
 
    // Side chats
 
-   /** Opens the composer of a new side chat pinned to `anchor`. */
+   /** Opens the composer of a new side chat pinned to `anchor`, in the open subcanvas if any. */
    startSideChat = (anchor: PinAnchor) => {
       this.stopEditing();
-      this.ui.set({ side: { kind: "draft", anchor }, tool: "select" });
+      const open = this.ui.get().openFrame;
+      this.ui.set({
+         side: { kind: "draft", anchor, ...(open ? { in: open } : {}) },
+         tool: "select",
+      });
    };
 
    /** A new side chat on the first selected element an arrow could bind to (not an arrow or pin). */
@@ -1112,7 +1118,7 @@ export class Board {
       const f = this.find(id);
       if (f?.type !== "frame" || f.collapsed) return;
       this.stopEditing();
-      this.apply([{ op: "update", id, patch: { collapsed: true } }]);
+      this.apply(collapseOps(this.doc(), id));
       const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
       this.select(this.ui.get().selection.filter((s) => !members.has(s)));
    };
@@ -1157,9 +1163,12 @@ export class Board {
       if (!id) return;
       this.stopEditing();
       const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
+      const side = this.ui.get().side;
       this.ui.set({
          openFrame: null,
          selection: this.ui.get().selection.filter((s) => !members.has(s)),
+         // A new side chat started inside goes with it (its spot is not on the board).
+         ...(side?.kind === "draft" && side.in === id ? { side: null } : {}),
       });
    };
 

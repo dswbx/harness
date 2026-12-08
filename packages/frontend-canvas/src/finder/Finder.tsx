@@ -47,6 +47,7 @@ import { useUi } from "../board/uiState";
 import { sameItems, useDocSelect } from "../board/useDocSelect";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
 import { foldedInto } from "../doc/frames";
+import { pinSpace } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import {
    FINDER_FILTERS,
@@ -245,6 +246,16 @@ function FinderPanel({
          if (board.ui.get().openFrame === card.id) board.reveal([el.id]);
          else board.openFrame(card.id, [el.id]);
          return board.select([el.id]);
+      }
+      // A side chat in a subcanvas: shown in it, next to what it is pinned to.
+      const space = el.type === "pin" ? pinSpace(board.doc(), el) : null;
+      if (el.type === "pin" && space) {
+         const focus = "element" in el.anchor ? [el.anchor.element] : [];
+         if (board.ui.get().openFrame === space) board.reveal(focus);
+         else board.openFrame(space, focus);
+         board.select([]);
+         if (resolved.has(el.id)) board.ui.set({ showResolved: true });
+         return board.openPin(el.id);
       }
       // On the board: an open subcanvas closes first.
       board.closeFrame();

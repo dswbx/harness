@@ -12,13 +12,16 @@ import {
    useMemo,
    useRef,
    useState,
+   useSyncExternalStore,
 } from "react";
 import { type Board, useBoard } from "../board/board";
+import { SUBCANVAS_INSET } from "../board/chrome";
 import { type SideOpen, useUi } from "../board/uiState";
 import { sameItems, useDocSelect } from "../board/useDocSelect";
+import { foldedMembers } from "../doc/frames";
 import type { Pt } from "../doc/geometry";
 import type { Op } from "../doc/ops";
-import { anchorSpot, isPin, type PinElement, pinSpot } from "../doc/pin";
+import { anchorSpace, anchorSpot, isPin, type PinElement, pinSpace, pinSpot } from "../doc/pin";
 import type { CanvasDoc, PinAnchor } from "../doc/schema";
 import { chatSizeStore, fitChatSize, type Size } from "./chatSize";
 import { nearbyOf } from "./nearby";
@@ -50,12 +53,19 @@ function cardPlace(tip: Pt, w: number, h: number, room: Size, side = cardSide(ti
    };
 }
 
-/** What the side chats read of the document: the pins, where they are, and the draft's place. */
+/**
+ * What the side chats read of the document: the pins, where they are, and the draft's place. A pin
+ * in the open subcanvas is at its place inside (drawn in its window); one in a closed subcanvas, on
+ * its card.
+ */
 type PinView = {
    pins: PinElement[];
    /** Each pin's tip, canvas px (`pinSpot`). */
    tips: Pt[];
+   /** Whether each pin is in the open subcanvas (drawn in its window). */
+   inside: boolean[];
    draftTip: Pt | null;
+   draftInside: boolean;
    /** What the draft takes as context. */
    nearIds: string[];
 };
@@ -67,17 +77,28 @@ const samePinView = (a: PinView, b: PinView) =>
    sameItems(a.pins, b.pins) &&
    a.tips.length === b.tips.length &&
    a.tips.every((t, i) => samePt(t, b.tips[i]!)) &&
+   sameItems(a.inside, b.inside) &&
    samePt(a.draftTip, b.draftTip) &&
+   a.draftInside === b.draftInside &&
    sameItems(a.nearIds, b.nearIds);
 
-function pinView(doc: CanvasDoc, side: SideOpen | null, sizes: Board["sizes"]): PinView {
+function pinView(
+   doc: CanvasDoc,
+   side: SideOpen | null,
+   sizes: Board["sizes"],
+   open: string | null,
+): PinView {
    const pins = doc.elements.filter(isPin);
-   const draft = side?.kind === "draft" ? side.anchor : null;
+   const folded = foldedMembers(doc);
+   const draft = side?.kind === "draft" ? side : null;
+   const draftSpace = draft ? anchorSpace(doc, draft.anchor, draft.in, folded) : null;
    return {
       pins,
-      tips: pins.map((p) => pinSpot(doc, p, sizes)),
-      draftTip: draft ? anchorSpot(doc, draft, sizes) : null,
-      nearIds: draft ? nearbyOf(doc, draft, sizes).map((i) => i.el.id) : [],
+      tips: pins.map((p) => pinSpot(doc, p, sizes, open)),
+      inside: pins.map((p) => open !== null && pinSpace(doc, p, folded) === open),
+      draftTip: draft ? anchorSpot(doc, draft.anchor, sizes, draftSpace) : null,
+      draftInside: open !== null && draftSpace === open,
+      nearIds: draft ? nearbyOf(doc, draft.anchor, sizes, draft.in).map((i) => i.el.id) : [],
    };
 }
 
@@ -106,12 +127,29 @@ export const SideChats = memo(function SideChats({
    const height = useViewportStore((s) => s.height);
    const room = { w: width, h: height };
    const screen = (p: Pt): Pt => ({ x: p.x * zoom + tx, y: p.y * zoom + ty });
+   // The open subcanvas: its pins are drawn in its window, with its view (`Board.subView`).
+   const open = useUi(board.ui, (s) => s.openFrame);
+   const subView = useSyncExternalStore(board.subView.subscribe, board.subView.get);
+   const sub = open && subView?.frame === open ? subView.transform : null;
+   const subZoom = sub?.[2] ?? 1;
+   /** A canvas point in the open subcanvas, in screen px from its window's top left. */
+   const inWindow = (p: Pt): Pt =>
+      sub ? { x: p.x * subZoom + sub[0], y: p.y * subZoom + sub[1] } : p;
+   /** A canvas point in screen px from the board's top left; `inside`: in the open subcanvas. */
+   const onScreen = (p: Pt, inside: boolean): Pt => {
+      if (!inside) return screen(p);
+      const w = inWindow(p);
+      return { x: w.x + SUBCANVAS_INSET.x, y: w.y + SUBCANVAS_INSET.top };
+   };
 
    // Only the pins and their places: a change elsewhere on the board does not render the side chats.
-   const { pins, tips, draftTip, nearIds } = useDocSelect(
+   const { pins, tips, inside, draftTip, draftInside, nearIds } = useDocSelect(
       board,
       // biome-ignore lint/correctness/useExhaustiveDependencies: `measureTick`: `board.sizes` changed
-      useCallback((doc: CanvasDoc) => pinView(doc, side, board.sizes), [board, side, measureTick]),
+      useCallback(
+         (doc: CanvasDoc) => pinView(doc, side, board.sizes, open),
+         [board, side, open, measureTick],
+      ),
       samePinView,
    );
    const infos = useMemo(
@@ -189,69 +227,94 @@ export const SideChats = memo(function SideChats({
 
    const anchor: PinAnchor | null =
       side?.kind === "draft" ? side.anchor : (openPin?.anchor ?? null);
-   const openTip = openPin ? tips[pins.indexOf(openPin)]! : null;
-   const dotOnly = zoom < DOT_ZOOM;
+   const openIndex = openPin ? pins.indexOf(openPin) : -1;
+   const openTip = openPin ? tips[openIndex]! : null;
+   const openInside = openPin ? inside[openIndex]! : false;
+   const anchorInside = side?.kind === "draft" ? draftInside : openInside;
 
-   // Two layers: pins under the Master Chat, the open card above it (and above the Finder).
+   /**
+    * The pins of one layer: the board's (`inLayer` false), or those in the open subcanvas, drawn in
+    * its window. `at` maps a canvas point to the layer; `z` is its zoom.
+    */
+   const pinLayer = (inLayer: boolean, at: (p: Pt) => Pt, z: number) => (
+      <>
+         {anchor && "area" in anchor && anchorInside === inLayer && (
+            <div
+               aria-hidden
+               className="absolute rounded-md border-[1.5px] border-dashed border-amber-400/70 bg-amber-400/5"
+               style={{
+                  left: at(anchor.area).x,
+                  top: at(anchor.area).y,
+                  width: anchor.area.w * z,
+                  height: anchor.area.h * z,
+               }}
+            />
+         )}
+         {pins.map((p, i) => {
+            if (inside[i] !== inLayer) return null;
+            const info = infos.get(p.threadId);
+            const open = openPin?.id === p.id;
+            if (info?.resolved && !showResolved && !open) return null;
+            return (
+               <PinMarker
+                  key={p.id}
+                  id={p.id}
+                  tip={at(tips[i]!)}
+                  zoom={z}
+                  dotOnly={z < DOT_ZOOM}
+                  title={info?.title ?? p.title}
+                  status={
+                     state.mainThreadId ? pinStatus(threadState(state, p.threadId), info) : "idle"
+                  }
+                  unread={unread[p.id] ?? 0}
+                  open={open}
+                  onClick={() => (open ? board.closeSide() : board.openPin(p.id))}
+               />
+            );
+         })}
+         {side?.kind === "draft" && draftTip && draftInside === inLayer && (
+            <PinMarker
+               tip={at(draftTip)}
+               zoom={z}
+               dotOnly={false}
+               title=""
+               status="idle"
+               unread={0}
+               open
+               onClick={board.closeSide}
+            />
+         )}
+      </>
+   );
+
+   // Three layers: pins under the Master Chat; the open subcanvas's pins over its window (clipped to
+   // it); the open card above the Master Chat (and above the Finder).
    return (
       <>
          <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
             <NearbyStyle ids={nearIds} />
-            {anchor && "area" in anchor && (
-               <div
-                  aria-hidden
-                  className="absolute rounded-md border-[1.5px] border-dashed border-amber-400/70 bg-amber-400/5"
-                  style={{
-                     left: anchor.area.x * zoom + tx,
-                     top: anchor.area.y * zoom + ty,
-                     width: anchor.area.w * zoom,
-                     height: anchor.area.h * zoom,
-                  }}
-               />
-            )}
-            {pins.map((p, i) => {
-               const info = infos.get(p.threadId);
-               const open = openPin?.id === p.id;
-               if (info?.resolved && !showResolved && !open) return null;
-               return (
-                  <PinMarker
-                     key={p.id}
-                     id={p.id}
-                     tip={screen(tips[i]!)}
-                     zoom={zoom}
-                     dotOnly={dotOnly}
-                     title={info?.title ?? p.title}
-                     status={
-                        state.mainThreadId
-                           ? pinStatus(threadState(state, p.threadId), info)
-                           : "idle"
-                     }
-                     unread={unread[p.id] ?? 0}
-                     open={open}
-                     onClick={() => (open ? board.closeSide() : board.openPin(p.id))}
-                  />
-               );
-            })}
-            {side?.kind === "draft" && draftTip && (
-               <PinMarker
-                  tip={screen(draftTip)}
-                  zoom={zoom}
-                  dotOnly={false}
-                  title=""
-                  status="idle"
-                  unread={0}
-                  open
-                  onClick={board.closeSide}
-               />
-            )}
+            {pinLayer(false, screen, zoom)}
          </div>
+         {sub && (
+            <div
+               className="pointer-events-none absolute z-[11] overflow-hidden"
+               style={{
+                  left: SUBCANVAS_INSET.x,
+                  right: `calc(${SUBCANVAS_INSET.x}px + var(--cv-chat-right, 0px))`,
+                  top: SUBCANVAS_INSET.top,
+                  bottom: SUBCANVAS_INSET.bottom,
+               }}
+            >
+               {pinLayer(true, inWindow, subZoom)}
+            </div>
+         )}
          <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
             {side?.kind === "draft" && draftTip && (
                <div
                   data-side-card
                   className="pointer-events-auto absolute"
                   style={{
-                     ...cardPlace(screen(draftTip), COMPOSER_W, COMPOSER_H, room),
+                     ...cardPlace(onScreen(draftTip, draftInside), COMPOSER_W, COMPOSER_H, room),
                      width: COMPOSER_W,
                   }}
                >
@@ -260,12 +323,13 @@ export const SideChats = memo(function SideChats({
                      api={api}
                      main={state}
                      anchor={side.anchor}
+                     space={side.in ?? null}
                      onClose={board.closeSide}
                   />
                </div>
             )}
             {openPin && openTip && !hideOpen && (
-               <ChatCard key={openPin.id} tip={screen(openTip)} room={room}>
+               <ChatCard key={openPin.id} tip={onScreen(openTip, openInside)} room={room}>
                   <PinChat
                      key={openPin.id}
                      api={api}

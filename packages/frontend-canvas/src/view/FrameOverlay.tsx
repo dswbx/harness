@@ -6,12 +6,14 @@ import {
    ReactFlow,
    ReactFlowProvider,
    SelectionMode,
+   useViewportStore,
 } from "@xyflow/react";
 import { ChevronRight, Frame, X } from "lucide-react";
 import {
    type MouseEvent as ReactMouseEvent,
    useCallback,
    useEffect,
+   useLayoutEffect,
    useMemo,
    useRef,
    useState,
@@ -260,6 +262,13 @@ function SubcanvasFlow({
       frame: frame.id,
    });
    useCameraTarget(board, wrap, frame.id);
+   // Side chat pins inside the window (`SideChats`) follow this view.
+   const transform = useViewportStore((s) => s.transform);
+   useLayoutEffect(
+      () => board.subView.set({ frame: frame.id, transform }),
+      [board, frame.id, transform],
+   );
+   useEffect(() => () => board.subView.set(null), [board]);
    const { initial, onInit, onMoveEnd } = useBoardCamera(board, sessionId, frame);
    const rect = preview ? wrap.current?.getBoundingClientRect() : undefined;
    const onNodeDoubleClick = (e: ReactMouseEvent, n: FlowNode) => {

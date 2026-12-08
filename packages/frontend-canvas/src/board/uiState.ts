@@ -14,18 +14,19 @@ export type Tool =
    | "brace"
    | "frame";
 
-/** Whether `tool` works in the frame overlay: all but the frame and area tools. */
-export const inOverlay = (tool: Tool) => tool !== "frame" && tool !== "area";
+/** Whether `tool` works in an open subcanvas: all but the frame tool (no nesting). */
+export const inOverlay = (tool: Tool) => tool !== "frame";
 
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
 
 /**
- * What the side area shows: a new side chat not started yet (its composer, at `anchor`), the chat of
- * a pin, or the task panel of task `id` (ADR 0041). One at a time.
+ * What the side area shows: a new side chat not started yet (its composer, at `anchor`; `in`: the
+ * subcanvas it is started in), the chat of a pin, or the task panel of task `id` (ADR 0041). One at
+ * a time.
  */
 export type SideOpen =
-   | { kind: "draft"; anchor: PinAnchor }
+   | { kind: "draft"; anchor: PinAnchor; in?: string }
    | { kind: "pin"; id: string }
    | { kind: "task"; id: string };
 

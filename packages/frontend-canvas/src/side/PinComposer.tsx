@@ -36,18 +36,24 @@ export function PinComposer({
    api,
    main,
    anchor,
+   space = null,
    onClose,
 }: {
    api: SessionApi;
    /** The Main Thread's state: its slash commands and what the Agent accepts. */
    main: ThreadState;
    anchor: PinAnchor;
+   /** The subcanvas it is started in (null: the board). */
+   space?: string | null;
    onClose: () => void;
 }) {
    const board = useBoard();
    const doc = useDoc(board);
    const [source, setSource] = useState<Source>("fresh");
-   const items = useMemo(() => nearbyOf(doc, anchor, board.sizes), [doc, anchor, board]);
+   const items = useMemo(
+      () => nearbyOf(doc, anchor, board.sizes, space),
+      [doc, anchor, board, space],
+   );
    const [dropped, setDropped] = useState(false);
    const context = useMemo<PromptContext | undefined>(() => {
       if (dropped) return undefined;
@@ -56,11 +62,11 @@ export function PinComposer({
          detail: `${items.map((i) => `${i.why}: ${elementName(i.el)}`).join("\n")}${items.length ? "\n\n" : ""}Sent with the first message: where the pin is, and these elements with their text, bounds and arrows.`,
          get attachment() {
             const d = board.doc();
-            return nearbyAttachment(d, anchor, nearbyOf(d, anchor, board.sizes));
+            return nearbyAttachment(d, anchor, nearbyOf(d, anchor, board.sizes, space), space);
          },
          onRemove: () => setDropped(true),
       };
-   }, [items, dropped, anchor, board]);
+   }, [items, dropped, anchor, board, space]);
    const state = useMemo(
       () => ({ ...initialState(), commands: main.commands, promptCaps: main.promptCaps }),
       [main.commands, main.promptCaps],
@@ -85,6 +91,7 @@ export function PinComposer({
          threadId,
          threadTitle(text) ?? "Side chat",
          board.sizes,
+         space,
       );
       board.apply([{ op: "create", element: pin }], { undoKey: newGestureKey("pin") });
       board.openPin(pin.id);

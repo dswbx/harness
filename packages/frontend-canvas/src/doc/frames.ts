@@ -151,8 +151,30 @@ export function expandOps(doc: CanvasDoc, id: string): Op[] {
    const ops: Op[] = [{ op: "update", id, patch: { w, h }, unset: ["collapsed"] }];
    const dx = Math.round(f.x + SUBCANVAS_PAD - b.x);
    const dy = Math.round(f.y + SUBCANVAS_PAD - b.y);
-   const ids = frameMembers(doc, id).map((e) => e.id);
+   // The members, and the side chat pins on points and areas in it (`subcanvasPins`).
+   const ids = [...frameMembers(doc, id), ...subcanvasPins(doc, id)].map((e) => e.id);
    if ((dx || dy) && ids.length) ops.push({ op: "move", ids, dx, dy });
+   return ops;
+}
+
+/** Pins (side chats) on a point or an area that are in frame `id`: they have its `frameId`. */
+const subcanvasPins = (doc: CanvasDoc, id: string) =>
+   doc.elements.filter((e) => e.type === "pin" && frameIdOf(e) === id);
+
+/**
+ * The ops that turn frame `id` into a subcanvas: `collapsed`, and the side chat pins on a point or an
+ * area inside the frame join it (`frameId`), so they show on its card and inside it. Empty when `id`
+ * is no open frame.
+ */
+export function collapseOps(doc: CanvasDoc, id: string): Op[] {
+   const f = doc.elements.find((e) => e.id === id);
+   if (!f || !isFrame(f) || f.collapsed) return [];
+   const ops: Op[] = [{ op: "update", id, patch: { collapsed: true } }];
+   for (const e of doc.elements) {
+      if (e.type !== "pin" || frameIdOf(e) || "element" in e.anchor) continue;
+      const spot = "area" in e.anchor ? center(e.anchor.area) : e.anchor;
+      if (contains(boxOf(f), spot)) ops.push({ op: "update", id: e.id, patch: { frameId: id } });
+   }
    return ops;
 }
 

@@ -1,5 +1,29 @@
 import { codec, type Stored, storedValue } from "@harness/api";
 
+/**
+ * The open subcanvas's view, for layers drawn over its window (side chat pins): which subcanvas, and
+ * its React Flow transform (screen offset in the window and zoom).
+ */
+export type SubView = { frame: string; transform: readonly [number, number, number] };
+
+/** One value the View watches (`useSyncExternalStore`). */
+export class Watched<T> {
+   private readonly listeners = new Set<() => void>();
+   constructor(private value: T) {}
+   get = (): T => this.value;
+   set(value: T) {
+      if (value === this.value) return;
+      this.value = value;
+      for (const l of [...this.listeners]) l();
+   }
+   subscribe = (l: () => void) => {
+      this.listeners.add(l);
+      return () => {
+         this.listeners.delete(l);
+      };
+   };
+}
+
 /** The board's camera: React Flow's viewport (screen offset and zoom). */
 export type Camera = { x: number; y: number; zoom: number };
 

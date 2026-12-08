@@ -50,6 +50,8 @@ It looks as in ADR 0042: name, member count and a map of all members. The map co
 - Errors point to `in`: an id of a folded member, a `frameId` that names a subcanvas, or an `in` that names no collapsed frame.
 - `update` with `collapsed: false` runs `expandOps`. The Agent and the user get the same result.
 - A side chat uses the space of its anchor (`side/nearby.ts`). A pin on a member gets only its siblings, in local coordinates, with a note to use `in`. A pin on the board gets no folded members.
+- Side chats work inside an open subcanvas: ⌘ + double-click and the side chat tool start one there, and the window stays open. A pin on a member is in the subcanvas by its element. A pin on a point or an area there stores the subcanvas in `frameId` (`makePin`, `anchorSpace` in `doc/pin.ts`); no format change, pins are still in no plain frame. "Turn into subcanvas" (`collapseOps`) gives that `frameId` to the point and area pins inside the frame, and moving the card and "Turn back into frame" carry them with the members.
+- Closed, a subcanvas's pins sit on its card. Open, they draw in a layer over the window (`SideChats`), placed with the window's view (`Board.subView`, set by `FrameOverlay`). The Main Thread's chip names the open subcanvas when nothing is selected, and its file gives local coordinates and `in` (`doc/selection.ts`).
 
 ## Not in this ADR
 

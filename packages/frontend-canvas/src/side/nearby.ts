@@ -2,7 +2,7 @@ import type { AttachmentInput } from "@harness/api";
 import { touches } from "../agent/area";
 import { foldedMembers, subcanvasDoc } from "../doc/frames";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
-import { anchorBox, isPin } from "../doc/pin";
+import { anchorBox, anchorSpace, isPin } from "../doc/pin";
 import {
    type CanvasDoc,
    type CanvasElement,
@@ -34,26 +34,19 @@ export function boxGap(a: Box, b: Box): number {
    return Math.hypot(dx, dy);
 }
 
-/** The subcanvas a pin on `anchor` is in: the one its element is folded into, or null (the board). */
-function anchorSpace(
-   doc: CanvasDoc,
-   anchor: PinAnchor,
-   folded = foldedMembers(doc),
-): string | null {
-   return "element" in anchor ? (folded.get(anchor.element) ?? null) : null;
-}
-
 /**
  * What is near a pin on `anchor`: the pinned element (or the elements in the pinned area), the
  * elements within `radius` of it (nearest first), and the elements an arrow connects to any of
  * those. Each element once; arrows and pins are not listed (each listed element names its arrows).
- * Only what is in the anchor's space: on a member of a subcanvas (a collapsed frame), its fellow
- * members; else the board, without the members of subcanvases.
+ * Only what is in the anchor's space (`anchorSpace`; `frameId`: the pin's, or the subcanvas a new
+ * one is made in): in a subcanvas (a collapsed frame), its members; else the board, without the
+ * members of subcanvases.
  */
 export function nearbyOf(
    doc: CanvasDoc,
    anchor: PinAnchor,
    sizes?: Sizes,
+   frameId?: string | null,
    radius = NEARBY_RADIUS,
 ): NearbyItem[] {
    const items: NearbyItem[] = [];
@@ -64,12 +57,12 @@ export function nearbyOf(
       items.push({ el, why });
    };
    const folded = foldedMembers(doc);
-   const space = anchorSpace(doc, anchor, folded);
+   const space = anchorSpace(doc, anchor, frameId, folded);
    const here = (e: CanvasElement) => (folded.get(e.id) ?? null) === space;
    const shapes = doc.elements.filter((e) => !isPin(e) && !isArrow(e) && here(e));
    // In a subcanvas the pinned member's own box (the board draws the pin at its card).
    const pinned = space && "element" in anchor ? shapes.find((e) => e.id === anchor.element) : null;
-   const box = pinned ? liveBox(pinned, sizes) : anchorBox(doc, anchor, sizes);
+   const box = pinned ? liveBox(pinned, sizes) : anchorBox(doc, anchor, sizes, space);
    if (!box) return items;
    if ("element" in anchor) {
       const el = shapes.find((e) => e.id === anchor.element);
@@ -108,34 +101,37 @@ export function anchorLabel(doc: CanvasDoc, anchor: PinAnchor): string {
    return "area" in anchor ? "on an area" : "on a point";
 }
 
-/** Where a pin is, for the Agent. */
-function anchorPlace(doc: CanvasDoc, anchor: PinAnchor): string {
+/** Where a pin is, for the Agent; a point or an area shifted by `-o` (a subcanvas's origin). */
+function anchorPlace(doc: CanvasDoc, anchor: PinAnchor, o = { x: 0, y: 0 }): string {
    if ("element" in anchor) {
       const el = doc.elements.find((e) => e.id === anchor.element);
       return el ? `to the element \`${el.id}\` (${el.type})` : "to an element that is gone";
    }
-   if ("area" in anchor) return `to the area ${areaText(anchor.area)}`;
-   return `at the point x ${Math.round(anchor.x)}, y ${Math.round(anchor.y)}`;
+   if ("area" in anchor)
+      return `to the area ${areaText({ ...anchor.area, x: anchor.area.x - o.x, y: anchor.area.y - o.y })}`;
+   return `at the point x ${Math.round(anchor.x - o.x)}, y ${Math.round(anchor.y - o.y)}`;
 }
 
-/** The context file of a new side chat. */
+/** The context file of a new side chat (`frameId`: as in `nearbyOf`). */
 export function nearbyMarkdown(
    doc: CanvasDoc,
    anchor: PinAnchor,
    items: readonly NearbyItem[],
+   frameId?: string | null,
 ): string {
-   // A pin on a member of a subcanvas: the subcanvas's members, in its local coordinates.
-   const space = anchorSpace(doc, anchor);
+   // A pin in a subcanvas: the subcanvas's members, in its local coordinates.
+   const space = anchorSpace(doc, anchor, frameId);
    const local = space ? subcanvasDoc(doc, space) : doc;
+   const origin = (space && doc.elements.find((e) => e.id === space)) || { x: 0, y: 0 };
    const byId = new Map(local.elements.map((e) => [e.id, e]));
    const where = space
-      ? `The pinned element is in subcanvas \`${space}\` (a collapsed frame): its members are not on the board. Positions and sizes are its local canvas px (0, 0 is the frame's top-left corner). Give \`in: "${space}"\` to \`canvas_get\`, \`canvas_edit\` and \`canvas_view\` to work in it.`
+      ? `The pin is in subcanvas \`${space}\` (a collapsed frame): its members are not on the board. Positions and sizes are its local canvas px (0, 0 is the frame's top-left corner). Give \`in: "${space}"\` to \`canvas_get\`, \`canvas_edit\` and \`canvas_view\` to work in it.`
       : "Positions and sizes are canvas px.";
    const read = space ? `\`canvas_get\` with \`in: "${space}"\`` : "`canvas_get`";
    const lines = [
       "# Canvas side chat",
       "",
-      `The user started this side chat from a pin on the board, ${anchorPlace(doc, anchor)}. ${where}`,
+      `The user started this side chat from a pin ${space ? "in the subcanvas" : "on the board"}, ${anchorPlace(doc, anchor, origin)}. ${where}`,
       "",
       items.length
          ? `Below: what the pin is on, the elements within ${NEARBY_RADIUS} px of it, and the elements an arrow connects to them. Later messages carry no board context: use ${read} to read more.`
@@ -151,11 +147,12 @@ export function nearbyAttachment(
    doc: CanvasDoc,
    anchor: PinAnchor,
    items: readonly NearbyItem[],
+   frameId?: string | null,
 ): AttachmentInput {
    return {
       type: "data",
       name: "canvas-side-chat.md",
       mime: "text/markdown",
-      data: base64(nearbyMarkdown(doc, anchor, items)),
+      data: base64(nearbyMarkdown(doc, anchor, items, frameId)),
    };
 }

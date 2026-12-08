@@ -80,7 +80,7 @@ describe("nearbyOf", () => {
          "a:nearby",
          "far:arrow",
       ]);
-      expect(summary(nearbyOf(doc, { x: 700, y: 25 }, undefined, 150))).toEqual([
+      expect(summary(nearbyOf(doc, { x: 700, y: 25 }, undefined, null, 150))).toEqual([
          "b:nearby",
          "a:arrow",
          "far:arrow",
@@ -167,6 +167,24 @@ describe("nearby in a subcanvas", () => {
       const md2 = nearbyMarkdown(moved, { element: "m2" }, nearbyOf(moved, { element: "m2" }));
       expect(md2).toContain("x 1000, y -450");
       expect(md2).not.toContain("`out`");
+   });
+   it("a pin on a point in the subcanvas: its members, the point in local coordinates", () => {
+      expect(summary(nearbyOf(sdoc, { x: 60, y: 60 }, undefined, "sub"))).toEqual([
+         "m1:nearby",
+         "m2:arrow",
+      ]);
+      const moved: CanvasDoc = {
+         ...sdoc,
+         elements: sdoc.elements.map((e) =>
+            e.id === "sub" ? { ...e, x: 1000, y: 500 } : e.id === "out" ? e : e,
+         ),
+      };
+      const at = { x: 1060, y: 560 };
+      const md = nearbyMarkdown(moved, at, nearbyOf(moved, at, undefined, "sub"), "sub");
+      expect(md).toContain("from a pin in the subcanvas, at the point x 60, y 60");
+      expect(md).toContain('`in: "sub"`');
+      // A frame id that is no subcanvas: the board.
+      expect(nearbyMarkdown(sdoc, at, [], "out")).toContain("from a pin on the board");
    });
 });
 

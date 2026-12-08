@@ -3,6 +3,7 @@ import { countChanges, receiptLabel } from "../doc/changes";
 import { defaultSize, fileElement, isImage } from "../doc/files";
 import {
    captureOps,
+   collapseOps,
    expandOps,
    FRAME_SIZE,
    foldedMembers,
@@ -571,6 +572,11 @@ export function planEdit(
             if (set.collapsed === false) {
                delete patch.collapsed;
                if (el!.type === "frame" && el!.collapsed) after.push((d) => expandOps(d, el!.id));
+            }
+            // Turning a frame into a subcanvas takes the side chat pins inside it, as the user's does.
+            if (set.collapsed === true && el!.type === "frame" && !el!.collapsed) {
+               delete patch.collapsed;
+               after.push((d) => collapseOps(d, el!.id));
             }
             // Membership follows the place: a frame's new box takes what is wholly inside it; an
             // element moved or resized joins the frame its center is in (unless it names one).
