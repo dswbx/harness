@@ -229,6 +229,9 @@ fn run(shared: Weak<Shared>, data_dir: PathBuf, backend: SemanticBackend, mut rx
             a.stop();
         }
     });
+    // Dropping the runtime would wait for a helper start or install step still in flight (up to
+    // 30 s), past the shutdown deadline; left alone, it ends by itself and drops what it made.
+    rt.shutdown_background();
 }
 
 /// Installs (if needed) and starts the embedder, then hands it to the index.

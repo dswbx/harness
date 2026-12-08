@@ -190,9 +190,15 @@ impl SearchIndex {
     }
 
     /// Semantic search state: the host's install state if set, else `Off` without an embedder,
-    /// `Failed` after the embedder failed, `Embedding` while documents are pending, `Ready`.
+    /// `Failed` after the embedder failed or while the index is not open (nothing to embed into),
+    /// `Embedding` while documents are pending, `Ready`.
     pub fn semantic_progress(&self) -> SemanticState {
-        self.inner.semantic.state()
+        match self.inner.semantic.state() {
+            SemanticState::Embedding { .. } if !self.inner.open.load(Ordering::SeqCst) => {
+                SemanticState::Failed { error: "the search index could not be opened".into() }
+            }
+            state => state,
+        }
     }
 
     /// Whether the embed worker's last batch failed (the embedder's own error, not the host's

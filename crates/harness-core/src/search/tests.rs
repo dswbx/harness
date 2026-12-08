@@ -523,6 +523,22 @@ fn a_failing_embedder_reports_failed_and_retries_on_wake() {
 }
 
 #[test]
+fn without_an_index_file_semantic_search_says_failed_not_embedding() {
+    let dir = tempfile::tempdir().unwrap();
+    // A file where the index folder should be: the index cannot be opened.
+    std::fs::write(dir.path().join(DIR), "").unwrap();
+    let ix = SearchIndex::open(dir.path());
+    ix.start(Arc::new(Fake::default()));
+    ix.set_embedder(Some(fake_embedder("fake")));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(matches!(ix.semantic_progress(), SemanticState::Failed { error } if error.contains("could not be opened")));
+    // The host's install state still shows while set.
+    ix.set_semantic_install(Some(SemanticState::Loading));
+    assert_eq!(ix.semantic_progress(), SemanticState::Loading);
+    ix.shutdown(Duration::from_secs(5));
+}
+
+#[test]
 fn shutdown_joins_the_worker_during_a_slow_batch() {
     let log: String = (0..40).map(|i| line(i, turn(&format!("message number {i} about a slow embedding model")))).collect();
     let (_dir, _, ix) = semantic_setup(&[("s", &log)]);

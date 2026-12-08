@@ -10,6 +10,9 @@
 //!   mutex (the embed worker may hold it for a batch) and `query_timeout` for its answer, and is
 //!   not repeated; the search then finds by full text only. A query that gets no answer in time
 //!   does not count as a crash (a late answer is skipped by its id).
+//! - A query never starts the helper and waits for it: when no process runs (idle stop, crash),
+//!   it starts one in the background and fails at once (full text only); a later request takes
+//!   that process over. A batch waits for a start in flight, or starts the helper itself.
 //! - Idle: `stop_if_idle` ends the process after `idle` without a request; the next request
 //!   starts it again (model load is about 50 ms). `close` and drop kill it: `close` also ends a
 //!   request in flight at once (it kills the process outside the mutex), and nothing starts again.
@@ -20,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -85,9 +88,13 @@ pub struct HelperEmbedder {
     closed: AtomicBool,
     /// The running process, outside `state`: `close` kills it while a request holds `state`.
     child: Mutex<Option<SharedChild>>,
+    /// A start in the background (a query's): its process once ready. Locked after `state`.
+    starting: Mutex<Option<Receiver<Started>>>,
 }
 
 type SharedChild = Arc<Mutex<Child>>;
+/// A started process and the dimension it reported.
+type Started = anyhow::Result<(Proc, usize)>;
 
 struct State {
     proc: Option<Proc>,
@@ -117,7 +124,56 @@ impl HelperEmbedder {
         let (proc, dim) = Proc::spawn(&cfg)?;
         let child = Some(proc.child.clone());
         let state = State { proc: Some(proc), next_id: 1, last_used: Instant::now(), failed: None, spawns: 1 };
-        Ok(Self { cfg, dim, state: Mutex::new(state), closed: AtomicBool::new(false), child: Mutex::new(child) })
+        Ok(Self { cfg, dim, state: Mutex::new(state), closed: AtomicBool::new(false), child: Mutex::new(child), starting: Mutex::new(None) })
+    }
+
+    /// For a query: the process a start in the background made, or `None` while one is on its
+    /// way (a new one is started when none is).
+    fn start_in_background(&self, s: &mut State) -> Option<Started> {
+        let mut starting = self.starting.lock();
+        if let Some(rx) = starting.as_ref() {
+            match rx.try_recv() {
+                Ok(started) => {
+                    *starting = None;
+                    return Some(started);
+                }
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => *starting = None,
+            }
+        }
+        s.spawns += 1;
+        let (tx, rx) = sync_channel::<Started>(1);
+        let cfg = self.cfg.clone();
+        let spawned = std::thread::Builder::new().name("embed-helper-start".into()).spawn(move || {
+            // Nobody takes it anymore (closed or dropped): end it.
+            if let Err(TrySendError::Full(Ok((p, _))) | TrySendError::Disconnected(Ok((p, _)))) = tx.try_send(Proc::spawn(&cfg)) {
+                p.kill();
+            }
+        });
+        match spawned {
+            Ok(_) => {
+                *starting = Some(rx);
+                None
+            }
+            Err(e) => Some(Err(anyhow::anyhow!("embed helper start thread: {e}"))),
+        }
+    }
+
+    /// For a batch: waits for a start in the background, else starts the helper here.
+    fn start_now(&self, s: &mut State) -> Started {
+        let pending = self.starting.lock().take();
+        if let Some(Ok(started)) = pending.map(|rx| rx.recv()) {
+            return started;
+        }
+        s.spawns += 1;
+        Proc::spawn(&self.cfg)
+    }
+
+    /// Ends a process a start in the background made and nobody took (`close`, drop).
+    fn drop_started(&self) {
+        if let Some(Ok(Ok((p, _)))) = self.starting.lock().take().map(|rx| rx.try_recv()) {
+            p.kill();
+        }
     }
 
     /// Takes the process out of `s` and kills it (waits for it to end).
@@ -151,6 +207,7 @@ impl HelperEmbedder {
         if let Some(mut s) = self.state.try_lock() {
             self.kill_proc(&mut s);
         }
+        self.drop_started();
     }
 
     fn is_closed(&self) -> bool {
@@ -186,8 +243,13 @@ impl HelperEmbedder {
         for attempt in 0..attempts {
             if s.proc.is_none() {
                 anyhow::ensure!(!self.is_closed(), STOPPED);
-                s.spawns += 1;
-                match Proc::spawn(&self.cfg) {
+                let started = if query {
+                    // The user waits: full text now, the helper for the next query.
+                    self.start_in_background(&mut s).ok_or_else(|| anyhow::anyhow!("the embed helper is starting"))?
+                } else {
+                    self.start_now(&mut s)
+                };
+                match started {
                     Ok((p, dim)) if dim == self.dim => {
                         *self.child.lock() = Some(p.child.clone());
                         s.proc = Some(p);
@@ -280,6 +342,7 @@ impl Drop for HelperEmbedder {
         if let Some(p) = self.state.get_mut().proc.take() {
             p.kill();
         }
+        self.drop_started();
     }
 }
 
@@ -421,11 +484,12 @@ mod tests {
     /// A fake helper in sh: ready with dim 3, then one vector per request (it embeds a single
     /// text). `slow` answers after 1 s, `hang` never (until killed). The text `crash-once` exits the first time (a marker file in the model dir says it
     /// happened), `crash` always, `fail` answers an error. Each start appends a line to `spawns`
-    /// in the model dir.
+    /// in the model dir; a file `slow-start` there makes it ready only after 2 s.
     const FAKE: &str = r#"#!/bin/sh
 dir="$2"
 echo started >> "$dir/spawns"
 if [ -e "$dir/broken" ]; then echo '{"error":"made-up load failure"}'; exit 1; fi
+if [ -e "$dir/slow-start" ]; then sleep 2; fi
 echo '{"ready":true,"dim":3}'
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9]*\).*/\1/p')
@@ -493,7 +557,7 @@ done
         std::thread::sleep(Duration::from_millis(80));
         assert!(e.stop_if_idle());
         assert_eq!(e.processes(), (false, 1));
-        assert!(e.query("y").is_ok());
+        assert!(e.passages(&["y"]).is_ok());
         assert_eq!(e.processes(), (true, 2));
         assert_eq!(spawns(dir.path()), 2);
         e.close();
@@ -533,8 +597,58 @@ done
         // A query to a crashed helper fails alone; the next request starts it again.
         assert!(e.query("crash").is_err());
         assert!(e.failed().is_none());
-        assert!(e.query("ok").is_ok());
+        assert!(e.passages(&["ok"]).is_ok());
         assert_eq!(spawns(dir.path()), 2);
+    }
+
+    /// Asks `query` until it gets a vector (the helper started in the background).
+    fn query_until_ok(e: &HelperEmbedder, text: &str) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while e.query(text).is_err() {
+            assert!(Instant::now() < until, "the helper never started");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn a_query_does_not_wait_for_a_start_but_starts_the_helper_for_the_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = HelperEmbedder::start(HelperConfig { idle: Duration::ZERO, ..fake(dir.path()) }).unwrap();
+        assert!(e.stop_if_idle());
+        std::fs::write(dir.path().join("slow-start"), "").unwrap();
+        let started = Instant::now();
+        let err = e.query("which port").unwrap_err().to_string();
+        assert!(started.elapsed() < Duration::from_millis(1500), "{:?}", started.elapsed());
+        assert!(err.contains("starting"), "{err}");
+        // Asked again while it starts: still at once, and no second start.
+        assert!(e.query("which port").unwrap_err().to_string().contains("starting"));
+        query_until_ok(&e, "which port");
+        assert_eq!((spawns(dir.path()), e.processes(), e.failed()), (2, (true, 2), None));
+    }
+
+    #[test]
+    fn a_batch_takes_over_the_start_a_query_began() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = HelperEmbedder::start(HelperConfig { idle: Duration::ZERO, ..fake(dir.path()) }).unwrap();
+        assert!(e.stop_if_idle());
+        std::fs::write(dir.path().join("slow-start"), "").unwrap();
+        assert!(e.query("which port").is_err());
+        // Waits for that start instead of starting a second helper.
+        assert_eq!(e.passages(&["a passage"]).unwrap(), vec![vec![0.6, 0.8, 0.0]]);
+        assert_eq!((spawns(dir.path()), e.processes()), (2, (true, 2)));
+    }
+
+    #[test]
+    fn close_ends_a_start_in_the_background() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = HelperEmbedder::start(HelperConfig { idle: Duration::ZERO, ..fake(dir.path()) }).unwrap();
+        assert!(e.stop_if_idle());
+        std::fs::write(dir.path().join("slow-start"), "").unwrap();
+        assert!(e.query("which port").is_err());
+        e.close();
+        assert!(e.query("which port").unwrap_err().to_string().contains("stopped"));
+        assert!(e.passages(&["a passage"]).unwrap_err().to_string().contains("stopped"));
+        assert_eq!(e.processes(), (false, 2));
     }
 
     #[test]
