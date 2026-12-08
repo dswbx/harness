@@ -176,7 +176,7 @@ export function Shell({ transport }: { transport: Transport }) {
    const TasksView = tasksView();
    const update = useUpdate();
 
-   // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog, Cmd+B toggles the sidebar. Capture phase, so the terminal or an editor never eats it.
+   // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog, Cmd+B toggles the sidebar (not in a rich-text editor: there it makes text bold). Capture phase, so the terminal or an editor never eats it.
    useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
          let run: (() => void) | undefined;

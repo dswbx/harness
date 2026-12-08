@@ -258,7 +258,7 @@ fn step(inner: &Inner, embedder: &dyn Embedder, sources: &dyn Sources) -> anyhow
     let mut at = 0;
     for p in &batch {
         let n = p.chunks.len();
-        index::store_chunks(&tx, p.doc_id, p.version, embedder.model_id(), &p.chunks, &vectors[at..at + n])?;
+        index::store_chunks(&tx, p.doc_id, p.version, p.hash, embedder.model_id(), &p.chunks, &vectors[at..at + n])?;
         at += n;
     }
     index::commit(tx)?;

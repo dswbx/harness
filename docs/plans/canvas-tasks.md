@@ -46,7 +46,7 @@ Facts from the code (2026-12-04):
 
 ## Steps
 
-Each step is one PR with its tests. Run `bun run check` and the package tests before each merge.
+Each step is one PR with its tests. Run `bun run lint`, `bun run typecheck` and `bun run test` (plus `bun run check:rust` and `bun run check:generated` when Rust changed) before each merge.
 
 ### 1. Task card element
 

@@ -377,6 +377,12 @@ function FolderLine({ account: acc }: { account: AccountInfo }) {
             {path} <span className="text-muted-foreground">Managed by Harness</span>
          </>
       );
+   if (acc.home.type === "unknown")
+      return (
+         <span className="text-muted-foreground">
+            Set up by a newer version of Harness; update Harness to use it
+         </span>
+      );
    return path;
 }
 

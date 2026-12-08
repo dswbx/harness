@@ -215,6 +215,42 @@ fn rebuild_reports_indexing_at_once() {
 }
 
 #[test]
+fn a_damaged_file_is_found_by_the_indexer_not_by_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = session(dir.path(), "s");
+    append(&log_path(&s), &line(0, chunk("tamarind")));
+    let fake = Arc::new(Fake::default());
+    fake.sessions.lock().push(s);
+    let ix = SearchIndex::open(dir.path());
+    ix.start(fake.clone());
+    assert!(ix.flush(Duration::from_secs(10)));
+    ix.shutdown(Duration::from_secs(5));
+    drop(ix);
+    // Junk over the `chunks` table's root page: the header and `meta` still read fine, and the
+    // pass never reads it (no embedder), so only a check of the whole file finds it.
+    let file = index::path(&dir.path().join(DIR));
+    let (root, page): (i64, i64) = {
+        let conn = rusqlite::Connection::open(&file).unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        let root = conn.query_row("SELECT rootpage FROM sqlite_master WHERE name = 'chunks'", [], |r| r.get(0)).unwrap();
+        (root, conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap())
+    };
+    let mut bytes = std::fs::read(&file).unwrap();
+    let (root, page) = (usize::try_from(root).unwrap(), usize::try_from(page).unwrap());
+    bytes[(root - 1) * page..root * page].fill(0xa5);
+    std::fs::write(&file, bytes).unwrap();
+    let broken = || std::fs::read_dir(dir.path().join(DIR)).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".broken-"));
+
+    let ix = SearchIndex::open(dir.path());
+    assert!(!broken(), "open checked the whole file");
+    ix.start(fake);
+    assert!(ix.flush(Duration::from_secs(10)));
+    assert!(broken(), "the indexer did not find the damage");
+    assert_eq!(hits(&ix, "tamarind"), [(SearchKind::AgentMessage, Some(0))]);
+    ix.shutdown(Duration::from_secs(5));
+}
+
+#[test]
 fn a_session_deleted_during_a_pass_gets_no_rows_back() {
     let dir = tempfile::tempdir().unwrap();
     let s = session(dir.path(), "s");
