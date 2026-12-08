@@ -96,13 +96,21 @@ const namesIcon = (o: unknown) => {
 };
 
 /**
+ * Time a `canvas_edit` keeps before its request expires: it is applied only when at least this much
+ * is left, so the change and its answer reach the core while it still waits.
+ */
+const EDIT_EXPIRY_MARGIN_MS = 5000;
+
+/**
  * Answers one canvas tool call through the Session's store, with or without the View on screen.
  * `canvas_edit` applies as one change with the calling Thread as origin and its Turn as `turn` (the
- * Turn's undo step and receipt), and is written before the answer. `canvas_view` draws the area off screen with `shoot`.
+ * Turn's undo step and receipt), and is written before the answer; not once the request is about to
+ * expire (`expires_at_ms`), since the Agent is then told no window answered and may make it again.
+ * `canvas_view` draws the area off screen with `shoot`.
  */
 export async function answerCanvas(
    store: CanvasStore,
-   request: Pick<FrontendRequest, "tool" | "input" | "thread_id" | "turn_id">,
+   request: Pick<FrontendRequest, "tool" | "input" | "thread_id" | "turn_id" | "expires_at_ms">,
    shoot: Shoot,
 ): Promise<FrontendAnswer> {
    await store.load();
@@ -181,6 +189,11 @@ export async function answerCanvas(
             added,
             tasks,
          );
+         const expires = request.expires_at_ms;
+         if (expires != null && Date.now() > expires - EDIT_EXPIRY_MARGIN_MS)
+            throw new EditError(
+               "canvas_edit: the request expired before the board could change. Nothing was changed.",
+            );
          // New files first: when one cannot be made, the board does not change.
          for (const f of plan.files) await store.notes.create(f.content, f.path);
          for (const f of plan.writes) await store.notes.replace(f.path, f.content);

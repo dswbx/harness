@@ -262,13 +262,23 @@ impl Session {
             self.frontend_rewatch.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         self.stop_processes("archived");
-        if let Some(wt) = self.meta().workspace.worktree {
-            if wt.path.exists() && crate::git::is_dirty(&wt.path).await? {
-                crate::git::wip_commit(&wt.path).await?;
+        let archived = async {
+            if let Some(wt) = self.meta().workspace.worktree {
+                if wt.path.exists() && crate::git::is_dirty(&wt.path).await? {
+                    crate::git::wip_commit(&wt.path).await?;
+                }
+                crate::git::remove_worktree(&wt).await?;
             }
-            crate::git::remove_worktree(&wt).await?;
+            self.update_meta(|m| m.archived = true)
         }
-        self.update_meta(|m| m.archived = true)?;
+        .await;
+        if let Err(e) = archived {
+            // Still a live Session: windows that read `frontend/` keep hearing of its changes.
+            if self.frontend_rewatch.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                self.watch_frontend();
+            }
+            return Err(e);
+        }
         self.shared.app_events.emit(crate::api::AppEvent::SessionsChanged);
         // The Session is archived by now: a log that cannot be written is reported, not an error here.
         self.log.append_or_report(None, EventKind::SessionArchived { archived: true });

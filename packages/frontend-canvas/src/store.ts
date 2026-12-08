@@ -120,8 +120,8 @@ function byTask(effects: TaskEffect[]): Map<string, TaskEffect[]> {
 
 /**
  * The Canvas Document of one Session in this webview: the View and the canvas tools both use it.
- * Holds the document in memory and writes it to `frontend/canvas.json` ~300 ms after the last change,
- * with `base_hash` so it never overwrites a change made elsewhere: on `conflict` it reloads the file,
+ * Holds the document in memory and writes it to `frontend/canvas.json` ~300 ms after the last change
+ * (at once while there is no file yet), with `base_hash` so it never overwrites a change made elsewhere: on `conflict` it reloads the file,
  * applies its unwritten ops again, and writes again. A change from outside (`FrontendFileChanged`,
  * hash not the one it last wrote or read) reloads the document the same way. A missing file is an
  * empty document. A broken file is never overwritten silently: `recover` first keeps a copy
@@ -613,6 +613,14 @@ export class CanvasStore {
       this.pending.push(ops);
       this.set({ doc });
       clearTimeout(this.timer);
+      // No file yet: the first change is written at once. A new Quick Session the user leaves right
+      // after drawing is then not empty when the app asks the core to discard it. Only the first:
+      // with changes unwritten (a write running or failed) the quiet time applies again.
+      if (!this.baseHash && this.pending.length === 1 && !this.snap.saveFailed) {
+         this.timer = undefined;
+         void this.run(() => this.write());
+         return;
+      }
       this.timer = setTimeout(() => {
          this.timer = undefined;
          void this.run(() => this.write());
