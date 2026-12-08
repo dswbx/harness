@@ -332,6 +332,8 @@ pub enum AccountHome {
     Managed,
     /// A folder the user chose (`~` is home).
     Folder { path: String },
+    /// A kind a newer build stored: kept in the file as written, and a Session cannot start on it here.
+    Unknown,
 }
 
 /// One named sign-in of an Agent with its own config folder and env (Agent Account).

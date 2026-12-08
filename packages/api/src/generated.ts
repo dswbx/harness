@@ -11,7 +11,9 @@ export type AccountHome =
 /**  A folder the Harness makes: `<data dir>/agent-homes/<agent id>/<account id>/`. */
 { type: "managed" } | 
 /**  A folder the user chose (`~` is home). */
-{ type: "folder"; path: string };
+{ type: "folder"; path: string } | 
+/**  A kind a newer build stored: kept in the file as written, and a Session cannot start on it here. */
+{ type: "unknown" };
 
 /**
  *  The sign-in an Agent's config files name for an account. A hint next to the user's name for
