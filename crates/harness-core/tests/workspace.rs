@@ -781,6 +781,40 @@ async fn unarchive_restarts_the_frontend_watch() {
     assert!(!*seen.lock().unwrap(), "no watch without a read");
 }
 
+/// An archive whose git step fails leaves a live Session: the watch it stopped first is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_archive_keeps_the_frontend_watch() {
+    use harness_core::api::AppEvent;
+    use std::sync::Mutex;
+    let (_dir, repo, data) = repo();
+    let h = harness(&data);
+    let sid = create(&h, &repo, None, true).await.unwrap();
+    let fe = data.join("sessions").join(&sid).join("frontend");
+    let changed = Arc::new(Mutex::new(Vec::new()));
+    let c = changed.clone();
+    let s = sid.clone();
+    h.subscribe_app(Box::new(move |e: &AppEvent| {
+        if let AppEvent::FrontendFileChanged { session_id, path } = e
+            && *session_id == s
+        {
+            c.lock().unwrap().push(path.clone());
+        }
+        true
+    }));
+    h.execute(Command::FrontendRead { session_id: sid.clone(), path: "canvas.json".into() }).await.unwrap();
+
+    // A locked Worktree is not removed by `git worktree remove --force`.
+    let wt = summary(&h, &sid).await.unwrap().folder;
+    sh(&repo, &["worktree", "lock", &wt]);
+    assert!(h.execute(Command::ArchiveSession { session_id: sid.clone() }).await.is_err());
+    assert!(!summary(&h, &sid).await.unwrap().archived);
+
+    std::thread::sleep(Duration::from_millis(150));
+    std::fs::write(fe.join("canvas.json"), "{}").unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(*changed.lock().unwrap(), vec!["canvas.json".to_owned()], "still watched without a new read");
+}
+
 #[tokio::test]
 async fn frontend_copy_files_copies_added_files_from_another_session() {
     use harness_core::api::ErrorCode;
