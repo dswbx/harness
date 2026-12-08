@@ -172,11 +172,13 @@ impl Apps {
         self.inner.apps.lock().remove(&(session_id.to_owned(), id.to_owned()));
     }
 
-    /// Stops every App of the Session (archive) and starts none of its Apps until `open_session`.
-    pub async fn stop_session(&self, session_id: &str) {
-        self.inner.closed.lock().insert(session_id.to_owned());
+    /// Stops every App of the Session (archive, delete) and starts none of its Apps until
+    /// `open_session`. Whether this call closed it (it was open).
+    pub async fn stop_session(&self, session_id: &str) -> bool {
+        let closed = self.inner.closed.lock().insert(session_id.to_owned());
         let apps: Vec<Arc<App>> = self.inner.apps.lock().values().filter(|a| a.session_id == session_id).cloned().collect();
         futures_util::future::join_all(apps.iter().map(|a| run::stop(&self.inner.config, a, run::GRACE))).await;
+        closed
     }
 
     /// Starts the Session's Apps again after `stop_session` (unarchive, or an archive or delete that failed).
@@ -184,9 +186,9 @@ impl Apps {
         self.inner.closed.lock().remove(session_id);
     }
 
-    /// Stops every App of the Session and forgets them, logs too (delete). Its Apps never start again.
-    pub async fn forget_session(&self, session_id: &str) {
-        self.stop_session(session_id).await;
+    /// Forgets the Apps of a deleted Session, logs too; `stop_session` stopped them. The id stays in
+    /// `closed`: a start that looked the Session up before the delete must still be refused.
+    pub fn forget_session(&self, session_id: &str) {
         self.inner.apps.lock().retain(|(s, _), _| s != session_id);
     }
 

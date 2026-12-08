@@ -353,10 +353,9 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_refused_delete_stops_nothing_and_a_delete_forgets_the_apps() {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("proj");
+/// A Session in a new Worktree of a repo with one commit; its id and the Worktree.
+async fn worktree_session(h: &Harness, dir: &Path) -> (String, std::path::PathBuf) {
+    let repo = dir.join("proj");
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["config", "user.email", "t@example.com"]);
@@ -365,7 +364,6 @@ async fn a_refused_delete_stops_nothing_and_a_delete_forgets_the_apps() {
     std::fs::write(repo.join("README.md"), "hi\n").unwrap();
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-q", "-m", "init"]);
-    let h = harness(&dir.path().join("data"), WAIT);
     let cmd = Command::CreateSession {
         folder: repo.display().to_string(),
         agent_id: "fake".into(),
@@ -380,12 +378,20 @@ async fn a_refused_delete_stops_nothing_and_a_delete_forgets_the_apps() {
         account_id: None,
     };
     let CommandResult::SessionCreated { session_id: sid } = h.execute(cmd).await.unwrap() else { panic!() };
+    let CommandResult::Sessions { sessions } = h.execute(Command::ListSessions).await.unwrap() else { panic!() };
+    let worktree = std::path::PathBuf::from(&sessions.iter().find(|s| s.id == sid).unwrap().folder);
+    (sid, worktree)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_delete_stops_nothing_and_a_delete_forgets_the_apps() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), WAIT);
+    let (sid, worktree) = worktree_session(&h, dir.path()).await;
     let id = define(&h, &sid, "Todo", "").await;
     h.execute(Command::AppStart { session_id: sid.clone(), app_id: id.clone() }).await.unwrap();
     wait_state(&h, &sid, &id, |s| *s == AppState::Running).await;
     let child = grandchild(&h, &sid, &id).await;
-    let CommandResult::Sessions { sessions } = h.execute(Command::ListSessions).await.unwrap() else { panic!() };
-    let worktree = std::path::PathBuf::from(&sessions.iter().find(|s| s.id == sid).unwrap().folder);
     std::fs::write(worktree.join("draft.txt"), "unsaved\n").unwrap();
 
     let err = h.execute(Command::DeleteSession { session_id: sid.clone(), force: false }).await.unwrap_err();
@@ -396,6 +402,50 @@ async fn a_refused_delete_stops_nothing_and_a_delete_forgets_the_apps() {
     h.execute(Command::DeleteSession { session_id: sid.clone(), force: true }).await.unwrap();
     wait_until("delete stops the App", WAIT, || !alive(child)).await;
     assert!(h.apps().read_log(&sid, &id, 0).0.is_empty(), "the deleted Session's App log is dropped");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_written_while_a_delete_stops_the_session_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), WAIT);
+    let (sid, worktree) = worktree_session(&h, dir.path()).await;
+    // Clean when the delete starts; dirty once its App is stopped.
+    let late = worktree.join("late.txt");
+    let command = format!("trap 'echo saved > \"{}\"; exit 0' TERM; '{}' & wait", late.display(), fake_app_bin().display());
+    let reply = mcp(&h, &sid, "app_create", serde_json::json!({ "name": "Saver", "command": command })).await;
+    assert!(reply.contains("\"id\": \"saver\""), "{reply}");
+    h.execute(Command::AppStart { session_id: sid.clone(), app_id: "saver".into() }).await.unwrap();
+    wait_state(&h, &sid, "saver", |s| *s == AppState::Running).await;
+
+    let err = h.execute(Command::DeleteSession { session_id: sid.clone(), force: false }).await.unwrap_err();
+    assert!(err.message.contains("uncommitted"), "{err:?}");
+    assert_eq!(std::fs::read_to_string(&late).unwrap(), "saved\n", "the late write is kept");
+    assert!(worktree.join("README.md").exists(), "the Worktree is kept");
+    assert!(h.session_events(&sid).is_ok(), "the Session is kept");
+    h.execute(Command::AppStart { session_id: sid.clone(), app_id: "saver".into() }).await.unwrap();
+    wait_state(&h, &sid, "saver", |s| *s == AppState::Running).await;
+    h.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_an_archived_session_keeps_its_apps_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = harness(&dir.path().join("data"), WAIT);
+    let sid = session(&h, dir.path()).await;
+    let id = define(&h, &sid, "Todo", "").await;
+    h.execute(Command::ArchiveSession { session_id: sid.clone() }).await.unwrap();
+    assert!(h.execute(Command::ArchiveSession { session_id: sid.clone() }).await.is_err(), "already archived");
+    let def = harness_core::api::AppDef {
+        id: id.clone(),
+        name: "Todo".into(),
+        command: Some(format!("'{}'", fake_app_bin().display())),
+        folder: harness_core::api::AppFolder::Session { path: String::new() },
+        port: None,
+        env: Default::default(),
+    };
+    let refused = h.apps().start(&sid, &def, dir.path()).await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(h.apps().info(&sid, &id).state, AppState::Stopped);
 }
 
 #[tokio::test(flavor = "multi_thread")]

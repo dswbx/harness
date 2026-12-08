@@ -310,18 +310,15 @@ impl Session {
         Ok(())
     }
 
-    /// Stops the Session's processes, removes the Worktree and its branch; the caller removes the
-    /// Session Directory. `check_delete` comes first.
+    /// Removes the Worktree and its branch; the caller removes the Session Directory. The caller
+    /// stops what writes into the Worktree (`stop_processes`, Terminals, Apps), then `check_delete`.
     pub async fn delete_workspace(&self) -> anyhow::Result<()> {
         if let Some(wt) = self.meta().workspace.worktree {
-            self.stop_processes("deleted");
             crate::git::remove_worktree(&wt).await?;
             crate::git::delete_branch(&wt.repo_root, &wt.branch).await?;
             if let Some(parent) = wt.path.parent() {
                 let _ = std::fs::remove_dir(parent);
             }
-        } else {
-            self.stop_processes("deleted");
         }
         Ok(())
     }
