@@ -1,7 +1,7 @@
 import type { ThreadInfo } from "@harness/api";
 import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { describe, expect, it } from "vitest";
-import { lastReply, pinSize, pinStatus, replyCount } from "./pinState";
+import { lastReply, pinSize, pinStatus, replyCount, stackRanks } from "./pinState";
 
 const info = (resolved: boolean): ThreadInfo => ({
    id: "side-1",
@@ -39,5 +39,13 @@ describe("pin state", () => {
       expect(pinSize(2)).toBe(24);
       expect(pinSize(0.8)).toBe(19);
       expect(pinSize(0.3)).toBe(18);
+   });
+});
+
+describe("stackRanks", () => {
+   it("lists pins at one spot top down; other spots and hidden pins do not count", () => {
+      expect(stackRanks(["a", "b", "a", "a", "b"], [true, true, false, true, true])).toEqual([
+         0, 0, 0, 1, 1,
+      ]);
    });
 });

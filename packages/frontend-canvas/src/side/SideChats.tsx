@@ -27,7 +27,15 @@ import { chatSizeStore, fitChatSize, type Size } from "./chatSize";
 import { nearbyOf } from "./nearby";
 import { PinChat } from "./PinChat";
 import { PinComposer } from "./PinComposer";
-import { DOT_ZOOM, type PinStatus, pinSize, pinStatus, replyCount } from "./pinState";
+import {
+   DOT_ZOOM,
+   type PinStatus,
+   pinSize,
+   pinStatus,
+   replyCount,
+   STACK_GAP,
+   stackRanks,
+} from "./pinState";
 
 /** Gap to the board's edges for the side chat card. */
 const EDGE = 12;
@@ -232,6 +240,20 @@ export const SideChats = memo(function SideChats({
    const openInside = openPin ? inside[openIndex]! : false;
    const anchorInside = side?.kind === "draft" ? draftInside : openInside;
 
+   // Pins at one spot (on a subcanvas card, or on one element) stack down into a list.
+   const shown = pins.map((p) => {
+      const info = infos.get(p.threadId);
+      return !(info?.resolved && !showResolved && openPin?.id !== p.id);
+   });
+   const ranks = stackRanks(
+      pins.map((_, i) => `${inside[i]}:${tips[i]!.x},${tips[i]!.y}`),
+      shown,
+   );
+   /** How far down a pin of rank `r` sits in its stack, screen px, at zoom `z`. */
+   const stackDown = (r: number, z: number) =>
+      r * (z < DOT_ZOOM ? 10 + STACK_GAP : pinSize(z) + STACK_GAP);
+   const down = (p: Pt, r: number, z: number): Pt => ({ x: p.x, y: p.y + stackDown(r, z) });
+
    /**
     * The pins of one layer: the board's (`inLayer` false), or those in the open subcanvas, drawn in
     * its window. `at` maps a canvas point to the layer; `z` is its zoom.
@@ -251,15 +273,14 @@ export const SideChats = memo(function SideChats({
             />
          )}
          {pins.map((p, i) => {
-            if (inside[i] !== inLayer) return null;
+            if (inside[i] !== inLayer || !shown[i]) return null;
             const info = infos.get(p.threadId);
             const open = openPin?.id === p.id;
-            if (info?.resolved && !showResolved && !open) return null;
             return (
                <PinMarker
                   key={p.id}
                   id={p.id}
-                  tip={at(tips[i]!)}
+                  tip={down(at(tips[i]!), ranks[i]!, z)}
                   zoom={z}
                   dotOnly={z < DOT_ZOOM}
                   title={info?.title ?? p.title}
@@ -329,7 +350,15 @@ export const SideChats = memo(function SideChats({
                </div>
             )}
             {openPin && openTip && !hideOpen && (
-               <ChatCard key={openPin.id} tip={onScreen(openTip, openInside)} room={room}>
+               <ChatCard
+                  key={openPin.id}
+                  tip={down(
+                     onScreen(openTip, openInside),
+                     ranks[openIndex]!,
+                     openInside ? subZoom : zoom,
+                  )}
+                  room={room}
+               >
                   <PinChat
                      key={openPin.id}
                      api={api}
