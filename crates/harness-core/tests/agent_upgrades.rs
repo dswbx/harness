@@ -16,6 +16,10 @@ use harness_core::host::Options;
 use sha2::{Digest, Sha256};
 
 const BAD_PROTOCOL: &str = "@bad-protocol";
+/// Writes its pid to `Env::hang_pid` and never answers, so its conformance check waits.
+const HANGS: &str = "@hangs";
+/// Runs the fake agent, except in a conformance check once `Env::hang_mark` exists: then `HANGS`.
+const CHECK_HANGS_ONCE_MARKED: &str = "@check-hangs-once-marked";
 
 struct Env {
     dir: tempfile::TempDir,
@@ -39,6 +43,14 @@ impl Env {
         self.dir.path().join("data")
     }
 
+    fn hang_pid(&self) -> PathBuf {
+        self.dir.path().join("hang.pid")
+    }
+
+    fn hang_mark(&self) -> PathBuf {
+        self.dir.path().join("hang.mark")
+    }
+
     /// Publishes `version` of `fake-acp`, whose binary runs the fake agent with `flags`.
     /// `listed_sha` false leaves the sha256 out of the registry. Returns the archive's sha256.
     async fn publish(&self, version: &str, flags: &str, listed_sha: bool) -> String {
@@ -51,7 +63,17 @@ impl Env {
         let src = root.join("src/bin");
         std::fs::create_dir_all(&src).unwrap();
         let script = src.join("run");
-        let body = if flags == BAD_PROTOCOL {
+        let body = if flags == HANGS {
+            format!("echo $$ > '{}'\nexec sleep 600", self.hang_pid().display())
+        } else if flags == CHECK_HANGS_ONCE_MARKED {
+            // The check gives the Agent a HOME under its `harness-check-*` folder.
+            format!(
+                "if [ -e '{mark}' ]; then case \"$HOME\" in *harness-check-*) echo $$ > '{pid}'; exec sleep 600;; esac; fi\nexec '{bin}' \"$@\"",
+                mark = self.hang_mark().display(),
+                pid = self.hang_pid().display(),
+                bin = fake_agent_bin().display()
+            )
+        } else if flags == BAD_PROTOCOL {
             // Answers `initialize` with protocol version 0 (the ACP crate does not let the fake agent).
             r#"read line; id=$(printf '%s' "$line" | sed -n 's/.*"id":\("[^"]*"\).*/\1/p'); printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":0,"agentCapabilities":{}}}\n' "$id"; sleep 10"#.to_owned()
         } else {
@@ -463,6 +485,59 @@ async fn update_waits_for_working_sessions_unless_now_and_keeps_files_in_use() {
     wait_until("the Turn ends", Duration::from_secs(20), || env.h.busy_sessions() == 0).await;
     env.h.execute(Command::DeleteSession { session_id: sid, force: true }).await.unwrap();
     wait_until("the unused version is removed", Duration::from_secs(20), || env.installed_dirs() == vec!["2.0.0", "3.0.0"]).await;
+}
+
+/// Whether process `pid` runs (a zombie waiting to be reaped does not count).
+fn running(pid: &str) -> bool {
+    let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", pid]).output().unwrap();
+    let stat = String::from_utf8_lossy(&out.stdout);
+    !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quit_stops_an_update_in_flight() {
+    let env = Env::new();
+    env.publish("1.0.0", "", true).await;
+    env.install(false).await.unwrap();
+    env.publish("2.0.0", HANGS, true).await;
+    env.updates(Command::UpdateAgents { agent_ids: vec!["fake-acp".into()], now: true }).await;
+    wait_until("the new version's check runs", Duration::from_secs(30), || std::fs::read_to_string(env.hang_pid()).is_ok_and(|p| p.ends_with('\n'))).await;
+    let pid = std::fs::read_to_string(env.hang_pid()).unwrap().trim().to_owned();
+    assert!(running(&pid));
+
+    let started = std::time::Instant::now();
+    env.h.shutdown().await;
+    assert!(started.elapsed() <= env.h.shutdown_timeout() + Duration::from_secs(1), "took {:?}", started.elapsed());
+    wait_until("the check's Agent is gone", Duration::from_secs(5), || !running(&pid)).await;
+    assert_eq!(env.installed_dirs(), vec!["1.0.0"], "the half-done version is removed");
+    let installed = std::fs::read_to_string(env.data().join("agents.json")).unwrap();
+    assert!(installed.contains("\"1.0.0\"") && !installed.contains("\"2.0.0\""), "{installed}");
+    let state = std::fs::read_to_string(env.data().join("agent-state.json")).unwrap_or_default();
+    assert!(!state.contains("2.0.0"), "a stopped update is not recorded as failed: {state}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quit_during_the_check_of_a_reused_version_keeps_its_files() {
+    let env = Env::new();
+    env.publish("1.0.0", "", true).await;
+    env.install(false).await.unwrap();
+    env.publish("2.0.0", CHECK_HANGS_ONCE_MARKED, true).await;
+    env.install(false).await.unwrap();
+    let sid = env.session().await;
+    env.work(&sid, &env.dir.path().join("gate")).await;
+    // Back to 1.0.0 while the Session's process runs 2.0.0: reinstalling 2.0.0 reuses its files.
+    env.h.execute(Command::RollbackAgent { agent_id: "fake-acp".into() }).await.unwrap();
+    env.h.execute(Command::HoldAgentVersion { agent_id: "fake-acp".into(), hold: false }).await.unwrap();
+    std::fs::write(env.hang_mark(), b"").unwrap();
+    let h = env.h.clone();
+    let install = tokio::spawn(async move { h.execute(Command::InstallAgent { registry_id: "fake-acp".into(), allow_unverified: false }).await });
+    wait_until("the reused version's check runs", Duration::from_secs(30), || std::fs::read_to_string(env.hang_pid()).is_ok_and(|p| p.ends_with('\n'))).await;
+
+    env.h.shutdown().await;
+    assert!(install.await.unwrap().is_err());
+    assert!(exists(&env.data().join("agents/fake-acp/2.0.0/bin/run")), "the rollback files stay after the Session's process exits");
+    let installed = std::fs::read_to_string(env.data().join("agents.json")).unwrap();
+    assert!(installed.contains("\"2.0.0\""), "2.0.0 is still the rollback target: {installed}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
