@@ -89,6 +89,8 @@ pub struct Harness {
     prs_refreshed: parking_lot::Mutex<Option<std::time::Instant>>,
     /// Background fetches that refresh a Worktree's base; stopped by `shutdown`.
     base_fetches: crate::git::BaseFetches,
+    /// Agent Accounts of Sessions being created, and accounts being removed.
+    account_claims: create::AccountClaims,
     /// Set once `shutdown` is done, so a second call returns at once.
     shut_down: tokio::sync::OnceCell<()>,
     shutdown_timeout: std::time::Duration,
@@ -220,6 +222,7 @@ impl Harness {
             semantic,
             prs_refreshed: Default::default(),
             base_fetches: Default::default(),
+            account_claims: Default::default(),
             shut_down: Default::default(),
             shutdown_timeout,
             _lock: lock,

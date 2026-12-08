@@ -1,7 +1,10 @@
 //! Creating Sessions: `create_session` and the Workspace it needs, and Quick Sessions.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
+
+use parking_lot::Mutex;
 
 use crate::api::*;
 use crate::git::WorktreeMeta;
@@ -21,12 +24,10 @@ impl Harness {
         // Folder Rules match the user's folder, not the Worktree made below.
         let account = match account {
             AccountPick::Resolve => Some(self.shared.agent_prefs.resolve(&agent_id, Some(Path::new(&folder)))),
-            AccountPick::Given(Some(id)) => {
-                self.shared.agent_prefs.check_account(&agent_id, &id)?;
-                Some(id)
-            }
-            AccountPick::Given(None) => None,
+            AccountPick::Given(id) => id,
         };
+        // Held until the Session is listed: the account cannot be removed meanwhile.
+        let _claim = account.as_deref().map(|id| self.claim_account(&agent_id, id)).transpose()?;
         if !self.shared.frontends.read().iter().any(|f| f.id == frontend_id) {
             return Err(crate::error::not_found(format!("unknown frontend {frontend_id}")));
         }
@@ -189,13 +190,8 @@ impl Harness {
         account_id: Option<String>,
     ) -> anyhow::Result<CommandResult> {
         let agent = self.agent(&agent_id)?;
-        let account = match account_id {
-            Some(id) => {
-                self.shared.agent_prefs.check_account(&agent_id, &id)?;
-                id
-            }
-            None => self.quick_account(&agent_id),
-        };
+        let account = account_id.unwrap_or_else(|| self.quick_account(&agent_id));
+        let _claim = self.claim_account(&agent_id, &account)?;
         if !self.shared.frontends.read().iter().any(|f| f.id == frontend_id) {
             return Err(crate::error::not_found(format!("unknown frontend {frontend_id}")));
         }
@@ -228,7 +224,86 @@ impl Harness {
     }
 }
 
+/// Agent Accounts that Sessions being created will use, and accounts being removed. A Session is
+/// listed only at the end of its creation (after its Workspace is made), so a removal checks these
+/// too: neither waits for the other, one of them fails.
+#[derive(Default)]
+pub(crate) struct AccountClaims(Arc<Mutex<Claims>>);
+
+#[derive(Default)]
+struct Claims {
+    /// (Agent id, account id) -> Sessions being created on it.
+    creating: HashMap<(String, String), usize>,
+    removing: HashSet<(String, String)>,
+}
+
+/// An account a Session being created holds; let go when dropped.
+pub(crate) struct AccountClaim {
+    claims: Arc<Mutex<Claims>>,
+    key: (String, String),
+}
+
+impl Drop for AccountClaim {
+    fn drop(&mut self) {
+        let mut c = self.claims.lock();
+        if let Some(n) = c.creating.get_mut(&self.key) {
+            *n -= 1;
+            if *n == 0 {
+                c.creating.remove(&self.key);
+            }
+        }
+    }
+}
+
+/// An account being removed; no Session can be created on it until this is dropped.
+pub(crate) struct AccountRemoval {
+    claims: Arc<Mutex<Claims>>,
+    key: (String, String),
+}
+
+impl Drop for AccountRemoval {
+    fn drop(&mut self) {
+        self.claims.lock().removing.remove(&self.key);
+    }
+}
+
+impl AccountClaims {
+    /// Claims `account` of `agent_id` for a Session being created, once `check` (that it exists)
+    /// passes. Fails while it is being removed.
+    fn claim(&self, agent_id: &str, account: &str, check: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<AccountClaim> {
+        let key = (agent_id.to_owned(), account.to_owned());
+        let mut c = self.0.lock();
+        if c.removing.contains(&key) {
+            return Err(crate::error::conflict(format!("the account {account} is being removed")));
+        }
+        check()?;
+        *c.creating.entry(key.clone()).or_default() += 1;
+        Ok(AccountClaim { claims: self.0.clone(), key })
+    }
+
+    /// Marks `account` of `agent_id` as being removed, unless Sessions use it: `used` (the listed
+    /// ones) plus those being created.
+    pub(crate) fn begin_removal(&self, agent_id: &str, account: &str, used: impl FnOnce() -> usize) -> anyhow::Result<AccountRemoval> {
+        let key = (agent_id.to_owned(), account.to_owned());
+        let mut c = self.0.lock();
+        let used = used() + c.creating.get(&key).copied().unwrap_or(0);
+        if used > 0 {
+            return Err(crate::error::conflict(format!("{used} Session(s) use this account; archive or delete them first")));
+        }
+        if !c.removing.insert(key.clone()) {
+            return Err(crate::error::conflict(format!("the account {account} is being removed")));
+        }
+        Ok(AccountRemoval { claims: self.0.clone(), key })
+    }
+}
+
 impl Harness {
+    /// Claims an account for a Session being created (see [`AccountClaims`]); errors when it is gone
+    /// or this build cannot use it.
+    fn claim_account(&self, agent_id: &str, account: &str) -> anyhow::Result<AccountClaim> {
+        self.account_claims.claim(agent_id, account, || self.shared.agent_prefs.check_account(agent_id, account))
+    }
+
     /// The account a Quick Session of `agent_id` gets with none asked: the quick default's
     /// (`quick-agent.json`) when it names this Agent, else the Agent's default. No Folder Rules: a
     /// Quick Session has no folder of the user's.

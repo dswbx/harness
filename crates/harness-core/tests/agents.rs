@@ -604,6 +604,35 @@ async fn an_account_in_use_cannot_be_removed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_account_cannot_be_removed_while_a_session_on_it_is_being_created() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("proj");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "init"]);
+    // Holds the Worktree's checkout (the slow part of creating a Session) until the gate opens (60 s at most).
+    let (started, gate) = (dir.path().join("started"), dir.path().join("gate"));
+    let hook = repo.join(".git/hooks/post-checkout");
+    let script =
+        format!("#!/bin/sh\ntouch '{}'\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\n", started.display(), gate.display());
+    std::fs::write(&hook, script).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let h = harness(&dir.path().join("data"), &dir.path().join("none.json"), vec![fake_with(&["--resume"])]);
+    let work = add_account(&h, "Work", AccountHome::Inherit).await;
+    let creating = tokio::spawn({
+        let (h, repo, work) = (h.clone(), repo.clone(), work.clone());
+        async move { create_on(&h, &repo, Some(&work), true).await }
+    });
+    wait_until("the Worktree checkout", Duration::from_secs(30), || started.exists()).await;
+    let e = h.execute(Command::RemoveAgentAccount { agent_id: "fake".into(), account_id: work.clone() }).await.unwrap_err();
+    assert!(e.message.contains("1 Session"), "{e}");
+    std::fs::write(&gate, "").unwrap();
+    let sid = creating.await.unwrap();
+    assert_eq!(account_of(&h, &sid).await.as_deref(), Some(work.as_str()));
+    assert!(!reply(&h, &sid, "hi").await.is_empty(), "the Session starts on its account");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_seen_in_a_session_marks_its_account() {
     let dir = tempfile::tempdir().unwrap();
     let h = harness(&dir.path().join("data"), &dir.path().join("none.json"), vec![fake_with(&["--auth"])]);

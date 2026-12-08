@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::api::{
     AccountAuth, AccountHome, AccountIdentity, AccountInfo, AccountRule, AgentAccount, AgentAccountsInfo, AgentInfo, AgentOptionDef, AgentOptionKind,
-    AgentSource, EnvVar, EnvVarView, UpdatePrefs,
+    AgentSource, AutoInstall, CheckEvery, EnvVar, EnvVarView, UpdateNotify, UpdatePrefs,
 };
 use crate::library::Secrets;
 use crate::persist::JsonFile;
@@ -30,7 +30,7 @@ pub const HOMES_DIR: &str = "agent-homes";
 #[serde(default)]
 pub struct AgentSettingsFile {
     pub v: u32,
-    pub updates: UpdatePrefs,
+    pub updates: StoredUpdatePrefs,
     /// By Agent id. Kept when the Agent is removed, so a reinstall gets them back.
     pub agents: BTreeMap<String, AgentPrefs>,
     #[serde(flatten)]
@@ -39,7 +39,120 @@ pub struct AgentSettingsFile {
 
 impl Default for AgentSettingsFile {
     fn default() -> Self {
-        Self { v: VERSION, updates: UpdatePrefs::default(), agents: BTreeMap::new(), extra: BTreeMap::new() }
+        Self { v: VERSION, updates: StoredUpdatePrefs::default(), agents: BTreeMap::new(), extra: BTreeMap::new() }
+    }
+}
+
+/// A stored value of an enum a newer build may extend. A value this build does not know loads as
+/// `T::fallback()` and is written back as it was, until it is set to another value; so one new
+/// value does not make the whole file unreadable.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Lenient<T> {
+    value: T,
+    /// The value as written, when this build does not know it.
+    unknown: Option<Value>,
+}
+
+/// How a [`Lenient`] value reads a value this build does not know.
+pub trait Fallback: Sized {
+    fn fallback() -> Self;
+    /// Whether this value stands for one this build does not know.
+    fn is_unknown(&self) -> bool {
+        false
+    }
+}
+
+impl Fallback for CheckEvery {
+    fn fallback() -> Self {
+        Self::default()
+    }
+}
+
+impl Fallback for UpdateNotify {
+    fn fallback() -> Self {
+        Self::default()
+    }
+}
+
+impl Fallback for AutoInstall {
+    fn fallback() -> Self {
+        Self::default()
+    }
+}
+
+impl Fallback for AccountAuth {
+    fn fallback() -> Self {
+        Self::Unknown
+    }
+}
+
+/// Never another kind of account: that would point the Agent at another folder.
+impl Fallback for AccountHome {
+    fn fallback() -> Self {
+        Self::Unknown
+    }
+    fn is_unknown(&self) -> bool {
+        *self == Self::Unknown
+    }
+}
+
+impl<T: PartialEq> Lenient<T> {
+    pub fn new(value: T) -> Self {
+        Self { value, unknown: None }
+    }
+
+    pub fn get(&self) -> &T {
+        &self.value
+    }
+
+    /// Sets `value`; a value this build does not know stays while `value` is what it reads as.
+    pub fn set(&mut self, value: T) {
+        if value != self.value {
+            self.value = value;
+            self.unknown = None;
+        }
+    }
+}
+
+impl<T: Serialize> Serialize for Lenient<T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match &self.unknown {
+            Some(v) => v.serialize(s),
+            None => self.value.serialize(s),
+        }
+    }
+}
+
+impl<'de, T: serde::de::DeserializeOwned + Fallback> Deserialize<'de> for Lenient<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = Value::deserialize(d)?;
+        Ok(match serde_json::from_value::<T>(raw.clone()) {
+            Ok(value) if !value.is_unknown() => Self { value, unknown: None },
+            _ => Self { value: T::fallback(), unknown: Some(raw) },
+        })
+    }
+}
+
+/// The user's choices for Agent updates as stored (`UpdatePrefs`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoredUpdatePrefs {
+    pub check_every: Lenient<CheckEvery>,
+    pub notify: Lenient<UpdateNotify>,
+    pub auto_install: Lenient<AutoInstall>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+impl StoredUpdatePrefs {
+    pub fn prefs(&self) -> UpdatePrefs {
+        UpdatePrefs { check_every: *self.check_every.get(), notify: *self.notify.get(), auto_install: *self.auto_install.get() }
+    }
+
+    fn set(&mut self, prefs: UpdatePrefs) {
+        self.check_every.set(prefs.check_every);
+        self.notify.set(prefs.notify);
+        self.auto_install.set(prefs.auto_install);
     }
 }
 
@@ -102,14 +215,14 @@ impl AgentPrefs {
 pub struct StoredAccount {
     pub id: String,
     pub name: String,
-    pub home: AccountHome,
+    pub home: Lenient<AccountHome>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
 
 impl StoredAccount {
     fn implicit() -> Self {
-        Self { id: DEFAULT_ACCOUNT.to_owned(), name: "Default".to_owned(), home: AccountHome::Inherit, extra: BTreeMap::new() }
+        Self { id: DEFAULT_ACCOUNT.to_owned(), name: "Default".to_owned(), home: Lenient::new(AccountHome::Inherit), extra: BTreeMap::new() }
     }
 }
 
@@ -127,7 +240,7 @@ pub struct StoredRule {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AuthSeen {
-    pub state: AccountAuth,
+    pub state: Lenient<AccountAuth>,
     pub at_ms: i64,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
@@ -213,6 +326,11 @@ pub fn account_identity(spec: &AgentInfo, acc: &AccountInfo) -> Option<AccountId
     crate::agent_quirks::account_identity(registry_id(spec)?, folder.as_deref(), &user_home)
 }
 
+/// The error for an account whose `home` kind this build does not know.
+fn unknown_home(name: &str) -> anyhow::Error {
+    crate::error::invalid(format!("The account {name} was set up by a newer version of Harness; update Harness to use it"))
+}
+
 /// An id safe in a path and a Keychain key: lowercase letters, digits and `-`.
 fn valid_account_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -230,21 +348,12 @@ pub fn rule_matches(glob: &str, folder: &Path) -> bool {
     let pattern = crate::permissions::expand_home(glob.trim()).display().to_string();
     let inside = pattern.ends_with("/**");
     let folders: Vec<PathBuf> = [Some(folder.to_owned()), std::fs::canonicalize(folder).ok()].into_iter().flatten().collect();
-    [Some(pattern.clone()), real_base(&pattern)].into_iter().flatten().any(|p| {
-        let Ok(g) = globset::GlobBuilder::new(&p).literal_separator(true).build() else { return false };
+    let resolved = crate::permissions::resolved_glob(&pattern);
+    [pattern.clone(), resolved].iter().any(|p| {
+        let Ok(g) = globset::GlobBuilder::new(p).literal_separator(true).build() else { return false };
         let m = g.compile_matcher();
         folders.iter().any(|f| m.is_match(f) || (inside && m.is_match(f.join("_"))))
     })
-}
-
-/// `pattern` with its leading folder (the part before the first glob character) replaced by its
-/// real path; `None` when that folder does not exist or is already real.
-fn real_base(pattern: &str) -> Option<String> {
-    let first = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
-    let cut = pattern[..first].rfind('/')?;
-    let base = &pattern[..cut];
-    let real = std::fs::canonicalize(if base.is_empty() { "/" } else { base }).ok()?.display().to_string();
-    (real != base).then(|| format!("{real}{}", &pattern[cut..]))
 }
 
 /// The option catalog of `spec` (registry Agents only).
@@ -358,7 +467,7 @@ impl Prefs {
 
     /// The folder `acc` sets in the Agent's folder var; `None` for `Inherit`.
     fn home_folder(&self, spec: &AgentInfo, acc: &StoredAccount) -> anyhow::Result<Option<PathBuf>> {
-        Ok(match &acc.home {
+        Ok(match acc.home.get() {
             AccountHome::Inherit => None,
             AccountHome::Managed => {
                 let safe = |s: &str| !s.is_empty() && s != ".." && s != "." && !s.contains('/');
@@ -370,6 +479,7 @@ impl Prefs {
                 anyhow::ensure!(folder.is_absolute(), crate::error::invalid(format!("the account folder {path:?} is not an absolute path")));
                 Some(folder)
             }
+            AccountHome::Unknown => return Err(unknown_home(&acc.name)),
         })
     }
 
@@ -389,9 +499,10 @@ impl Prefs {
             .unwrap_or_else(|| p.default_id())
     }
 
-    /// Errors unless `agent_id` has account `id`.
+    /// Errors unless `agent_id` has account `id` and this build can use it.
     pub fn check_account(&self, agent_id: &str, id: &str) -> anyhow::Result<()> {
-        anyhow::ensure!(self.accounts(agent_id).iter().any(|a| a.id == id), crate::error::not_found(format!("no account {id}")));
+        let acc = self.accounts(agent_id).into_iter().find(|a| a.id == id).ok_or_else(|| crate::error::not_found(format!("no account {id}")))?;
+        anyhow::ensure!(!acc.home.get().is_unknown(), unknown_home(&acc.name));
         Ok(())
     }
 
@@ -417,36 +528,41 @@ impl Prefs {
             }
             h => h,
         };
-        if home != AccountHome::Inherit && home_env_of(spec).is_none() {
+        if home.is_unknown() && account.id.is_empty() {
+            return Err(crate::error::invalid("pick a folder for the account"));
+        }
+        if home != AccountHome::Inherit && !home.is_unknown() && home_env_of(spec).is_none() {
             return Err(crate::error::invalid(format!("{} has no known config folder: its accounts can only set env vars", spec.name)));
         }
-        let accounts = self.accounts(&spec.id);
-        let removed = self.agent(&spec.id).removed_accounts;
-        let id = if account.id.is_empty() {
-            let base = crate::git::slug(&name);
-            let base = if base == "session" && !name.to_lowercase().starts_with("session") { "account".to_owned() } else { base };
-            (1..)
-                .map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
-                .find(|c| c != DEFAULT_ACCOUNT && !accounts.iter().any(|a| &a.id == c) && !removed.contains(c))
-                .unwrap_or(base)
-        } else {
-            anyhow::ensure!(accounts.iter().any(|a| a.id == account.id), crate::error::not_found(format!("no account {}", account.id)));
-            account.id
-        };
-        self.edit_settings(|s| {
+        // Decided on the accounts as they are in the edit, so a removal meanwhile is not undone.
+        self.try_edit_settings(|s| {
             let p = s.agents.entry(spec.id.clone()).or_default();
+            let accounts = p.accounts();
+            let id = if account.id.is_empty() {
+                let base = crate::git::slug(&name);
+                let base = if base == "session" && !name.to_lowercase().starts_with("session") { "account".to_owned() } else { base };
+                (1..)
+                    .map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
+                    .find(|c| c != DEFAULT_ACCOUNT && !accounts.iter().any(|a| &a.id == c) && !p.removed_accounts.contains(c))
+                    .unwrap_or(base)
+            } else {
+                let old = accounts.iter().find(|a| a.id == account.id).ok_or_else(|| crate::error::not_found(format!("no account {}", account.id)))?;
+                // Only an account that has the unknown kind keeps it (a rename); it is never chosen.
+                anyhow::ensure!(!home.is_unknown() || old.home.get().is_unknown(), crate::error::invalid("pick a folder for the account"));
+                account.id
+            };
             if p.accounts.is_empty() {
-                p.accounts.push(StoredAccount::implicit());
+                p.accounts = accounts;
             }
             match p.accounts.iter_mut().find(|a| a.id == id) {
                 Some(a) => {
                     a.name = name;
-                    a.home = home;
+                    a.home.set(home);
                 }
-                None => p.accounts.push(StoredAccount { id: id.clone(), name, home, extra: BTreeMap::new() }),
+                None => p.accounts.push(StoredAccount { id: id.clone(), name, home: Lenient::new(home), extra: BTreeMap::new() }),
             }
-        })?;
-        Ok(id)
+            Ok(id)
+        })
     }
 
     /// Removes an account with its Folder Rules and env rows (and their Keychain entries). The
@@ -529,12 +645,12 @@ impl Prefs {
     /// Agent's own folder, which may not be the folder of any account.
     pub fn note_auth(&self, agent_id: &str, account: Option<&str>, state: AccountAuth) -> anyhow::Result<bool> {
         let Some(id) = account.map(str::to_owned) else { return Ok(false) };
-        if self.state.read().auth.get(agent_id).and_then(|a| a.get(&id)).is_some_and(|s| s.state == state) {
+        if self.state.read().auth.get(agent_id).and_then(|a| a.get(&id)).is_some_and(|s| *s.state.get() == state) {
             return Ok(false);
         }
         self.edit_state(|st| {
             let seen = st.auth.entry(agent_id.to_owned()).or_default().entry(id).or_default();
-            seen.state = state;
+            seen.state.set(state);
             seen.at_ms = crate::log::now_ms();
         })?;
         Ok(true)
@@ -550,21 +666,21 @@ impl Prefs {
             .into_iter()
             .map(|a| {
                 let seen = auth.get(&a.id);
-                let home_path = match &a.home {
+                let home_path = match a.home.get() {
                     AccountHome::Inherit => default_home_of(spec).map(str::to_owned),
                     _ => self.home_folder(spec, &a).ok().flatten().map(|f| f.display().to_string()),
                 };
                 AccountInfo {
                     is_default: a.id == default,
                     implicit: p.accounts.is_empty(),
-                    auth: seen.map(|s| s.state).unwrap_or_default(),
+                    auth: seen.map(|s| *s.state.get()).unwrap_or_default(),
                     auth_ms: seen.map(|s| s.at_ms),
                     sessions: sessions.get(&a.id).copied().unwrap_or(0),
                     env_rows: u32::try_from(p.env.iter().filter(|r| r.account.as_deref() == Some(a.id.as_str())).count()).unwrap_or(u32::MAX),
                     home_path,
                     id: a.id,
                     name: a.name,
-                    home: a.home,
+                    home: a.home.get().clone(),
                     identity: None,
                 }
             })
@@ -685,7 +801,7 @@ impl Prefs {
     }
 
     pub fn update_prefs(&self) -> UpdatePrefs {
-        self.settings.read().updates
+        self.settings.read().updates.prefs()
     }
 
     /// Skipped versions of every Agent that has some.
@@ -698,15 +814,23 @@ impl Prefs {
     }
 
     pub fn edit_settings(&self, f: impl FnOnce(&mut AgentSettingsFile)) -> anyhow::Result<()> {
+        self.try_edit_settings(|s| {
+            f(s);
+            Ok(())
+        })
+    }
+
+    /// [`Self::edit_settings`] with an edit that can refuse: nothing is saved then.
+    fn try_edit_settings<R>(&self, f: impl FnOnce(&mut AgentSettingsFile) -> anyhow::Result<R>) -> anyhow::Result<R> {
         let mut cur = self.settings.write();
         let mut next = cur.clone();
-        f(&mut next);
+        let r = f(&mut next)?;
         next.agents.retain(|_, p| !p.is_empty());
         if next != *cur {
             self.settings_file.save(&next)?;
             *cur = next;
         }
-        Ok(())
+        Ok(r)
     }
 
     pub fn edit_state(&self, f: impl FnOnce(&mut AgentStateFile)) -> anyhow::Result<()> {
@@ -721,7 +845,7 @@ impl Prefs {
     }
 
     pub fn set_update_prefs(&self, prefs: UpdatePrefs) -> anyhow::Result<()> {
-        self.edit_settings(|s| s.updates = prefs)
+        self.edit_settings(|s| s.updates.set(prefs))
     }
 
     pub fn skip(&self, agent_id: &str, version: &str, skip: bool) -> anyhow::Result<()> {
@@ -940,11 +1064,11 @@ mod tests {
         let own = crate::agent_quirks::default_home("claude-acp").unwrap();
         for path in [own.to_owned(), format!("{own}/"), crate::permissions::expand_home(own).display().to_string()] {
             let id = p.save_account(&a, account("", "Mine", AccountHome::Folder { path })).unwrap();
-            assert_eq!(p.accounts("a").into_iter().find(|x| x.id == id).unwrap().home, AccountHome::Inherit);
+            assert_eq!(p.accounts("a").into_iter().find(|x| x.id == id).unwrap().home.get(), &AccountHome::Inherit);
             p.remove_account("a", &id).unwrap();
         }
         let id = p.save_account(&a, account("", "Other", AccountHome::Folder { path: "~/elsewhere/".into() })).unwrap();
-        assert_eq!(p.accounts("a").into_iter().find(|x| x.id == id).unwrap().home, AccountHome::Folder { path: "~/elsewhere".into() });
+        assert_eq!(p.accounts("a").into_iter().find(|x| x.id == id).unwrap().home.get(), &AccountHome::Folder { path: "~/elsewhere".into() });
     }
 
     #[test]
@@ -990,8 +1114,118 @@ mod tests {
         assert!(rule_matches(&format!("{}/**", real.display()), &link.join("proj")));
         assert!(rule_matches(&format!("{}/pro?", link.display()), &real.join("proj")));
         assert!(!rule_matches(&format!("{}/other/**", link.display()), &real.join("proj")));
-        assert_eq!(real_base("relative/**"), None);
-        assert_eq!(real_base(&format!("{}/missing/**", d.path().display())), None);
+        assert_eq!(crate::permissions::resolved_glob("relative/**"), "relative/**");
+    }
+
+    #[test]
+    fn a_rule_through_a_symlink_to_a_folder_with_glob_characters_matches() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("we[ir]d");
+        std::fs::create_dir_all(real.join("proj")).unwrap();
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(rule_matches(&format!("{}/**", link.display()), &real.join("proj")));
+        // Not read as a class: `wei` is another folder.
+        std::fs::create_dir_all(d.path().join("wei/proj")).unwrap();
+        assert!(!rule_matches(&format!("{}/**", link.display()), &d.path().join("wei/proj")));
+    }
+
+    #[test]
+    fn a_rule_through_a_symlink_matches_below_a_folder_that_does_not_exist_yet() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        // The rule's fixed folder `link/later` does not exist: its existing part is still resolved.
+        assert!(rule_matches(&format!("{}/later/**", link.display()), &real.join("later/proj")));
+        assert!(!rule_matches(&format!("{}/later/**", link.display()), &real.join("other/proj")));
+    }
+
+    #[test]
+    fn update_prefs_a_newer_build_wrote_load_and_are_kept_until_changed() {
+        let d = tempfile::tempdir().unwrap();
+        let file = serde_json::json!({
+            "v": 1,
+            "updates": { "check_every": "weekly", "notify": "pager", "auto_install": "nightly", "quiet": true },
+            "agents": { "a": {
+                "accounts": [{ "id": "default", "name": "D" }, { "id": "work", "name": "Work", "home": { "type": "managed" } }],
+                "rules": [{ "glob": "/made-up/**", "account_id": "work" }],
+                "env": [{ "name": "X", "value": "1", "account": "work" }],
+            } },
+        });
+        std::fs::write(d.path().join(SETTINGS_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
+        let p = open(d.path());
+        assert_eq!(p.update_prefs(), UpdatePrefs::default());
+        assert_eq!(p.accounts("a").len(), 2, "the rest of the file loads");
+        assert_eq!(p.resolve("a", Some(Path::new("/made-up/x"))), "work");
+        assert!(crate::persist::take_problems(d.path()).is_empty(), "the file is not moved aside");
+        // Another change saves the file: the unknown values stay. A changed value replaces one.
+        p.save_account(&spec("a", Some("claude-acp")), account("", "Side", AccountHome::Managed)).unwrap();
+        p.set_update_prefs(UpdatePrefs { notify: UpdateNotify::System, ..p.update_prefs() }).unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(d.path().join(SETTINGS_FILE)).unwrap()).unwrap();
+        assert_eq!(saved["updates"], serde_json::json!({ "check_every": "weekly", "notify": "system", "auto_install": "nightly", "quiet": true }));
+        assert_eq!(saved["agents"]["a"]["accounts"].as_array().unwrap().len(), 3);
+        assert_eq!(saved["agents"]["a"]["rules"][0]["account_id"], "work");
+        assert_eq!(saved["agents"]["a"]["env"][0]["name"], "X");
+        let p = open(d.path());
+        assert_eq!(p.update_prefs().notify, UpdateNotify::System);
+        assert_eq!(p.accounts("a").len(), 3);
+    }
+
+    #[test]
+    fn an_account_of_a_kind_a_newer_build_wrote_is_kept_and_not_used() {
+        let d = tempfile::tempdir().unwrap();
+        let cloud = serde_json::json!({ "type": "cloud", "bucket": "made-up" });
+        let file = serde_json::json!({ "agents": { "a": {
+            "accounts": [
+                { "id": "default", "name": "D", "home": { "type": "inherit" } },
+                { "id": "cloud", "name": "Cloud", "home": cloud },
+                { "id": "broken", "name": "Broken", "home": { "type": "folder" } },
+            ],
+            "default_account": "cloud",
+            "env": [{ "name": "X", "value": "1", "account": "cloud" }],
+        } } });
+        std::fs::write(d.path().join(SETTINGS_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
+        let p = open(d.path());
+        let a = spec("a", Some("claude-acp"));
+        let info = p.accounts_info(&a, &BTreeMap::new());
+        let shown: Vec<_> = info.accounts.iter().map(|x| (x.id.as_str(), x.home.clone(), x.home_path.is_some())).collect();
+        assert_eq!(shown, [("default", AccountHome::Inherit, true), ("cloud", AccountHome::Unknown, false), ("broken", AccountHome::Unknown, false)]);
+        // Never started as another kind of account (another folder).
+        for id in ["cloud", "broken"] {
+            assert!(p.layers(&a, Some(id)).unwrap_err().to_string().contains("newer version"), "{id}");
+            assert!(p.check_account("a", id).unwrap_err().to_string().contains("newer version"), "{id}");
+        }
+        // A rename keeps the kind as written; a new account or another account cannot take it.
+        p.save_account(&a, account("cloud", "Cloud 2", AccountHome::Unknown)).unwrap();
+        assert!(p.save_account(&a, account("", "New", AccountHome::Unknown)).is_err());
+        assert!(p.save_account(&a, account("default", "D", AccountHome::Unknown)).is_err());
+        let read = || serde_json::from_slice::<Value>(&std::fs::read(d.path().join(SETTINGS_FILE)).unwrap()).unwrap();
+        let saved = read();
+        assert_eq!(saved["agents"]["a"]["accounts"][1], serde_json::json!({ "id": "cloud", "name": "Cloud 2", "home": cloud }));
+        assert_eq!(saved["agents"]["a"]["accounts"][2]["home"], serde_json::json!({ "type": "folder" }));
+        assert_eq!(saved["agents"]["a"]["default_account"], "cloud");
+        assert_eq!(saved["agents"]["a"]["env"][0]["account"], "cloud");
+        // Choosing a kind this build knows replaces it.
+        p.save_account(&a, account("cloud", "Cloud 2", AccountHome::Managed)).unwrap();
+        assert_eq!(read()["agents"]["a"]["accounts"][1]["home"], serde_json::json!({ "type": "managed" }));
+        assert!(p.layers(&a, Some("cloud")).is_ok());
+    }
+
+    #[test]
+    fn a_sign_in_state_a_newer_build_wrote_loads_and_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join(STATE_FILE), r#"{"v":1,"checked_ms":5,"auth":{"a":{"default":{"state":"expired","at_ms":3}}}}"#).unwrap();
+        let p = open(d.path());
+        assert_eq!(p.state().checked_ms, Some(5), "the rest of the file loads");
+        let info = p.accounts_info(&spec("a", Some("claude-acp")), &BTreeMap::new());
+        assert_eq!(info.accounts[0].auth, AccountAuth::Unknown);
+        p.edit_state(|s| s.checked_ms = Some(6)).unwrap();
+        let read = || serde_json::from_slice::<Value>(&std::fs::read(d.path().join(STATE_FILE)).unwrap()).unwrap();
+        assert_eq!(read()["auth"]["a"]["default"]["state"], "expired");
+        assert!(p.note_auth("a", Some("default"), AccountAuth::Ready).unwrap());
+        assert_eq!(read()["auth"]["a"]["default"]["state"], "ready");
     }
 
     #[test]
@@ -1030,7 +1264,7 @@ mod tests {
         let p = open(d.path());
         assert!(p.note_auth("a", Some("default"), AccountAuth::NeedsSignIn).unwrap());
         assert!(!p.note_auth("a", Some("default"), AccountAuth::NeedsSignIn).unwrap());
-        assert_eq!(p.state().auth["a"]["default"].state, AccountAuth::NeedsSignIn);
+        assert_eq!(p.state().auth["a"]["default"].state.get(), &AccountAuth::NeedsSignIn);
         assert!(p.note_auth("a", Some("default"), AccountAuth::Ready).unwrap());
         let info = p.accounts_info(&spec("a", Some("claude-acp")), &BTreeMap::new());
         assert_eq!((info.accounts[0].auth, info.accounts[0].implicit, info.home_env.is_some()), (AccountAuth::Ready, true, true));
