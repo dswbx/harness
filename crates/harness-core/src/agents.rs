@@ -337,6 +337,7 @@ impl Agents {
             None
         };
         self.in_use.orphans.lock().remove(&key);
+        let reused = reuse.is_some();
         let installed = match reuse {
             Some(r) => r,
             None => {
@@ -372,9 +373,12 @@ impl Agents {
         let path = self.toolchain.path();
         let check = async { Ok(crate::conformance::check(&agent, &path, crate::conformance::CHECK_TIMEOUT).await) };
         let Ok(check) = self.unless_stopped(check).await else {
-            self.discard(&key, &dir);
-            if dir_was_previous {
-                self.drop_previous(&entry.id);
+            // Reused files were whole before and still are: only a fresh install is half done.
+            if !reused {
+                self.discard(&key, &dir);
+                if dir_was_previous {
+                    self.drop_previous(&entry.id);
+                }
             }
             return Err(stopping());
         };
@@ -589,8 +593,23 @@ impl Agents {
     }
 }
 
+/// Marks the error of an install that `Agents::stop_installs` ended.
+#[derive(Debug)]
+struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the Harness is shutting down")
+    }
+}
+
 fn stopping() -> anyhow::Error {
-    crate::error::unavailable("the Harness is shutting down")
+    crate::error::unavailable("the Harness is shutting down").context(Stopped)
+}
+
+/// Whether `e` ends an install that `Agents::stop_installs` stopped (not one that failed).
+pub(crate) fn is_stopped(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Stopped>().is_some()
 }
 
 /// Whether version `a` is newer than `b`: dotted numbers compared in order (`1.10.0` > `1.9.2`); a
@@ -733,6 +752,16 @@ mod tests {
 
     fn open(dir: &Path) -> Agents {
         Agents::open(dir, REGISTRY_URL.to_owned(), vec![]).unwrap()
+    }
+
+    #[test]
+    fn only_the_stop_signal_counts_as_stopped() {
+        let stopped = stopping().context("installing Made-up Agent");
+        assert!(is_stopped(&stopped));
+        assert_eq!(crate::error::code_of(&stopped), Some(crate::api::ErrorCode::Unavailable), "the code stays");
+        let failed = crate::error::unavailable("the Harness is shutting down").context("installing Made-up Agent");
+        assert!(!is_stopped(&failed), "an error with the same code and text is a failure");
+        assert!(!is_stopped(&crate::error::agent_unavailable("failed the conformance check")));
     }
 
     #[test]

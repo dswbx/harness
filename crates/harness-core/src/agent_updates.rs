@@ -339,7 +339,7 @@ impl AgentUpdater {
                 self.state.lock().jobs.remove(&id);
             }
             // Stopped by quit: not a failure, so the next run may update again.
-            Err(_) if shared.closing.load(std::sync::atomic::Ordering::SeqCst) => {}
+            Err(e) if crate::agents::is_stopped(e) => {}
             Err(e) => {
                 let error = format!("{e:#}");
                 {
