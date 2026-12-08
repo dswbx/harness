@@ -196,15 +196,14 @@ function Bar({ board, frame }: { board: Board; frame: FrameElement }) {
                {count}
             </span>
          </div>
-         <span className="flex-1" />
-         {/* Right: the style panel starts below the bar while a subcanvas is open (`StylePanel`). */}
-         <div className="pointer-events-auto flex items-center rounded-md bg-background/90 p-0.5 shadow-sm">
+         {/* Left, next to the name: the style panel covers the window's top right. Same height as the name. */}
+         <div className="pointer-events-auto flex items-center rounded-md bg-background/90 px-0.5 py-0.5 shadow-sm">
             <Tooltip content="Close" shortcut={["Esc"]}>
                <Button
                   size="icon"
                   variant="ghost"
                   aria-label="Close"
-                  className="size-6"
+                  className="size-5 rounded"
                   onClick={board.closeFrame}
                >
                   <X className="size-3.5" />
