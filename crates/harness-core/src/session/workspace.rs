@@ -262,13 +262,23 @@ impl Session {
             self.frontend_rewatch.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         self.stop_processes("archived");
-        if let Some(wt) = self.meta().workspace.worktree {
-            if wt.path.exists() && crate::git::is_dirty(&wt.path).await? {
-                crate::git::wip_commit(&wt.path).await?;
+        let archived = async {
+            if let Some(wt) = self.meta().workspace.worktree {
+                if wt.path.exists() && crate::git::is_dirty(&wt.path).await? {
+                    crate::git::wip_commit(&wt.path).await?;
+                }
+                crate::git::remove_worktree(&wt).await?;
             }
-            crate::git::remove_worktree(&wt).await?;
+            self.update_meta(|m| m.archived = true)
         }
-        self.update_meta(|m| m.archived = true)?;
+        .await;
+        if let Err(e) = archived {
+            // Still a live Session: windows that read `frontend/` keep hearing of its changes.
+            if self.frontend_rewatch.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                self.watch_frontend();
+            }
+            return Err(e);
+        }
         self.shared.app_events.emit(crate::api::AppEvent::SessionsChanged);
         // The Session is archived by now: a log that cannot be written is reported, not an error here.
         self.log.append_or_report(None, EventKind::SessionArchived { archived: true });
@@ -293,26 +303,32 @@ impl Session {
         Ok(())
     }
 
-    /// Removes the Worktree and its branch; the caller removes the Session Directory.
-    pub async fn delete_workspace(&self, force: bool) -> anyhow::Result<()> {
-        if let Some(wt) = self.meta().workspace.worktree {
-            if !force {
-                if wt.path.exists() && crate::git::is_dirty(&wt.path).await? {
-                    return Err(crate::error::conflict("the Worktree has uncommitted changes"));
-                }
-                let n = crate::git::unmerged_count(&wt.repo_root, &wt.base, &wt.branch).await?;
-                if n != 0 {
-                    return Err(crate::error::conflict(format!("branch {} has {n} commit(s) not on {}", wt.branch, wt.base)));
-                }
+    /// Refuses a delete without `force` that would lose work: uncommitted changes in the Worktree,
+    /// or commits of its branch not on the base. Stops nothing.
+    pub async fn check_delete(&self, force: bool) -> anyhow::Result<()> {
+        if let Some(wt) = self.meta().workspace.worktree
+            && !force
+        {
+            if wt.path.exists() && crate::git::is_dirty(&wt.path).await? {
+                return Err(crate::error::conflict("the Worktree has uncommitted changes"));
             }
-            self.stop_processes("deleted");
+            let n = crate::git::unmerged_count(&wt.repo_root, &wt.base, &wt.branch).await?;
+            if n != 0 {
+                return Err(crate::error::conflict(format!("branch {} has {n} commit(s) not on {}", wt.branch, wt.base)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes the Worktree and its branch; the caller removes the Session Directory. The caller
+    /// stops what writes into the Worktree (`stop_processes`, Terminals, Apps), then `check_delete`.
+    pub async fn delete_workspace(&self) -> anyhow::Result<()> {
+        if let Some(wt) = self.meta().workspace.worktree {
             crate::git::remove_worktree(&wt).await?;
             crate::git::delete_branch(&wt.repo_root, &wt.branch).await?;
             if let Some(parent) = wt.path.parent() {
                 let _ = std::fs::remove_dir(parent);
             }
-        } else {
-            self.stop_processes("deleted");
         }
         Ok(())
     }

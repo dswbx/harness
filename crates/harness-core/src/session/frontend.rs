@@ -137,6 +137,8 @@ impl Session {
                     tool: tool.to_owned(),
                     input,
                     last_seq,
+                    // Before the wait starts: the core stops waiting a little after this, never before.
+                    expires_at_ms: Some(crate::log::now_ms().saturating_add(FRONTEND_REQUEST_TIMEOUT.as_millis() as i64)),
                 });
             })
             .await

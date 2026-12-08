@@ -143,17 +143,19 @@ impl Harness {
     }
 
     pub(in crate::host) async fn cmd_remove_agent_account(&self, agent_id: String, account_id: String) -> anyhow::Result<CommandResult> {
-        let used = self
-            .sessions
-            .read()
-            .values()
-            .filter(|s| s.meta().agent.id == agent_id && s.meta().account.as_deref() == Some(account_id.as_str()) && !s.meta().archived)
-            .count();
-        if used > 0 {
-            return Err(crate::error::conflict(format!("{used} Session(s) use this account; archive or delete them first")));
-        }
+        let removal = self.account_claims.begin_removal(&agent_id, &account_id, || {
+            self.sessions
+                .read()
+                .values()
+                .filter(|s| s.meta().agent.id == agent_id && s.meta().account.as_deref() == Some(account_id.as_str()) && !s.meta().archived)
+                .count()
+        })?;
         let shared = self.shared.clone();
-        tokio::task::spawn_blocking(move || shared.agent_prefs.remove_account(&agent_id, &account_id)).await??;
+        tokio::task::spawn_blocking(move || {
+            let _removal = removal;
+            shared.agent_prefs.remove_account(&agent_id, &account_id)
+        })
+        .await??;
         Ok(CommandResult::AgentAccounts { agents: self.agent_accounts().await })
     }
 
