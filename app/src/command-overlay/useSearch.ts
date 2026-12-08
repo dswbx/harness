@@ -20,6 +20,8 @@ export type SearchOptions = {
    sessionId?: string | null;
    /** Also find by meaning (Smart mode). */
    semantic?: boolean;
+   /** False: no request at all (the overlay is closed); the last result stays. */
+   enabled?: boolean;
 };
 
 /** Wait after the last keystroke before asking the core. */
@@ -107,9 +109,10 @@ export function useSearch(
 ): SearchResult {
    const [result, setResult] = useState<SearchResult>(NONE);
    const latest = useRef(0);
-   const { currentFolder = null, sessionId = null, semantic = false } = opts;
+   const { currentFolder = null, sessionId = null, semantic = false, enabled = true } = opts;
    useEffect(() => {
       const id = ++latest.current;
+      if (!enabled) return;
       const scopes = scopesOf(scope);
       if (scopes === null || !query.trim()) {
          setResult(NONE);
@@ -158,6 +161,6 @@ export function useSearch(
          // A reply still on its way belongs to this request: drop it.
          if (latest.current === id) latest.current++;
       };
-   }, [client, query, scope, currentFolder, sessionId, semantic]);
+   }, [client, query, scope, currentFolder, sessionId, semantic, enabled]);
    return result;
 }

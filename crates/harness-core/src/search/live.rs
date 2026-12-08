@@ -15,26 +15,10 @@ pub struct LiveMatch {
     pub ranges: Vec<[u32; 2]>,
 }
 
-/// The words and `"phrases"` of a query, lowercased (ASCII). Empty: no live search.
+/// The words and `"phrases"` of a query (`query::terms`, the split the index uses too),
+/// lowercased (ASCII). Empty: no live search.
 pub fn needles(query: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = query;
-    loop {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        if let Some(after) = rest.strip_prefix('"') {
-            let end = after.find('"').unwrap_or(after.len());
-            out.push(after[..end].to_owned());
-            rest = after.get(end + 1..).unwrap_or("");
-        } else {
-            let end = rest.find(|c: char| c.is_whitespace() || c == '"').unwrap_or(rest.len());
-            out.push(rest[..end].to_owned());
-            rest = &rest[end..];
-        }
-    }
-    out.into_iter().map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty() && !n.chars().any(char::is_control)).collect()
+    super::query::terms(query).into_iter().map(|(t, _)| t.trim().to_ascii_lowercase()).collect()
 }
 
 /// Terminal output as lines: ANSI codes stripped, a `\r` progress line keeps its last part.
@@ -147,6 +131,19 @@ mod tests {
     fn terminal_bytes_lose_colors_and_carriage_returns() {
         let lines = terminal_lines(b"\x1b[31mred\x1b[0m line\r\n10%\r100%\r\nlast");
         assert_eq!(lines, ["red line", "100%", "last"]);
+    }
+
+    #[test]
+    fn needles_are_the_words_the_index_query_looks_for() {
+        // `&` has no token: the index does not ask for it, so a live line need not hold it.
+        assert_eq!(needles("a & b"), ["a", "b"]);
+        assert_eq!(super::super::query::fts_query("a & b").as_deref(), Some(r#""a" "b""#));
+        assert_eq!(scan(&["a and b"], &needles("a & b"), 5).len(), 1);
+        // A control character splits words, as in the index query; no word is lost.
+        assert_eq!(needles("port\u{1}5173"), ["port", "5173"]);
+        assert_eq!(super::super::query::fts_query("port\u{1}5173").as_deref(), Some(r#""port" "5173"*"#));
+        assert_eq!(needles("\"Dev  Server\" -- PORT"), ["dev  server", "port"]);
+        assert!(needles("&& ::").is_empty());
     }
 
     #[test]

@@ -330,6 +330,7 @@ impl Indexer {
         }
         *store = index::open(&self.dir).map_err(|e| tracing::warn!("search index could not be opened again: {e:#}")).ok();
         self.inner.open.store(store.is_some(), Ordering::SeqCst);
+        self.inner.open_failed.store(store.is_none(), Ordering::SeqCst);
         self.inner.generation.fetch_add(1, Ordering::SeqCst);
     }
 

@@ -174,8 +174,8 @@ pub fn cap(s: &str) -> &str {
     if s.len() <= MAX_FILE_BYTES { s } else { &s[..s.floor_char_boundary(MAX_FILE_BYTES)] }
 }
 
-/// The text of an HTML document: tags removed, `script` and `style` content dropped, common
-/// entities decoded, whitespace runs folded.
+/// The text of an HTML document: tags removed, `script` and `style` content dropped, character
+/// references decoded (`html::decode_entities`), whitespace runs folded.
 pub fn strip_html(html: &str) -> String {
     let mut out = String::with_capacity(html.len() / 2);
     let lower = html.to_ascii_lowercase();
@@ -208,24 +208,11 @@ pub fn strip_html(html: &str) -> String {
             }
         } else {
             let next = rest.find('<').unwrap_or(rest.len());
-            out.push_str(&decode_entities(&rest[..next]));
+            out.push_str(&crate::html::decode_entities(&rest[..next]));
             i += next;
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn decode_entities(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_owned();
-    }
-    s.replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
 }
 
 /// The string values of a JSON document, one per line; keys and the values of `type`, `id`
@@ -307,6 +294,8 @@ mod tests {
     fn html_loses_tags_scripts_and_styles() {
         let html = "<html><head><style>.a{color:red}</style><script>var port = 1;</script></head><body><h1>Port&nbsp;map</h1><!-- note --><p>a &amp; b</p></body></html>";
         assert_eq!(strip_html(html), "Port map a & b");
+        // Every character reference, numeric ones too, not only a fixed few.
+        assert_eq!(strip_html("<p>caf&#233; &#x2192; port&ndash;map &hellip; it&rsquo;s</p>"), "café → port–map … it’s");
     }
 
     #[test]

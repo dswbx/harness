@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use reqwest::Url;
 
 use crate::api::LinkPreview;
+use crate::html::decode_entities;
 use crate::http::{self, Opts};
 
 /// How much of a page is read: the `<head>` is near the start.
@@ -187,7 +188,7 @@ pub fn parse_head(html: &str, page: &Url) -> LinkPreview {
     }
     let base = base.as_ref().unwrap_or(page);
     let pick = |keys: &[&str], max: usize| keys.iter().find_map(|k| meta.get(*k).map(|v| clean(v, max)).filter(|v| !v.is_empty()));
-    let resolve = |raw: &str| base.join(decode(raw.trim()).trim()).ok().filter(|u| matches!(u.scheme(), "http" | "https")).map(String::from);
+    let resolve = |raw: &str| base.join(decode_entities(raw.trim()).trim()).ok().filter(|u| matches!(u.scheme(), "http" | "https")).map(String::from);
     icons.sort_by_key(|(rank, _)| *rank);
     LinkPreview {
         url: page.to_string(),
@@ -276,61 +277,13 @@ fn attr<'a>(attrs: &'a [(String, &'a str)], name: &str) -> Option<&'a str> {
 
 /// Decodes entities, joins whitespace and cuts to `max` characters (with "…").
 fn clean(raw: &str, max: usize) -> String {
-    let text = decode(raw).split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = decode_entities(raw).split_whitespace().collect::<Vec<_>>().join(" ");
     if text.chars().count() <= max {
         return text;
     }
     let mut cut: String = text.chars().take(max - 1).collect();
     cut.push('…');
     cut
-}
-
-/// HTML character references: the common named ones and numeric ones. Others stay as written.
-fn decode(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_owned();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(at) = rest.find('&') {
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let end = rest[1..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '#')).map(|e| e + 1);
-        let decoded = end.filter(|e| rest[*e..].starts_with(';')).and_then(|e| {
-            let name = &rest[1..e];
-            let ch = match name {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" => Some('\''),
-                "nbsp" => Some(' '),
-                "ndash" => Some('–'),
-                "mdash" => Some('—'),
-                "hellip" => Some('…'),
-                "rsquo" => Some('’'),
-                "lsquo" => Some('‘'),
-                "rdquo" => Some('”'),
-                "ldquo" => Some('“'),
-                n if n.starts_with("#x") || n.starts_with("#X") => u32::from_str_radix(&n[2..], 16).ok().and_then(char::from_u32),
-                n if n.starts_with('#') => n[1..].parse().ok().and_then(char::from_u32),
-                _ => None,
-            };
-            ch.map(|c| (c, e + 1))
-        });
-        match decoded {
-            Some((c, used)) => {
-                out.push(c);
-                rest = &rest[used..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]

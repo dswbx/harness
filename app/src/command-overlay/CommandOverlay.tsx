@@ -167,7 +167,12 @@ export function CommandOverlay({
    const modes = modesFor(semanticState);
    const mode = picked && modes.includes(picked) ? picked : defaultMode(modes);
    const smart = mode === "smart";
-   const search = useSearch(client, query, scope, { currentFolder, semantic: smart });
+   // Closed: no requests (it stays mounted).
+   const search = useSearch(client, query, scope, {
+      currentFolder,
+      semantic: smart,
+      enabled: open,
+   });
    useEffect(() => setReplied(search.semantic), [search.semantic]);
    // A hit's "+N more" opened: that Session's own search, in place of its collapsed hits.
    const [expanded, setExpanded] = useState<string | null>(null);
@@ -175,6 +180,7 @@ export function CommandOverlay({
       currentFolder,
       sessionId: expanded,
       semantic: smart,
+      enabled: open,
    });
    const hits = useMemo(
       () => mergeExpanded(search.hits, more.hits, expanded),
