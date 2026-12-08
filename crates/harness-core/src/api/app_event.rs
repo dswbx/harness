@@ -37,7 +37,9 @@ pub enum AppEvent {
     /// `last_seq` is the newest Session Log event at request time, so a UI can replay the log up to
     /// it. `thread_id`: the Thread whose Agent called the tool. `turn_id`: that Thread's running Turn
     /// (null when none runs), e.g. one undo step and receipt per Turn on the canvas. `frontend_id`:
-    /// the Session's Frontend, whose `Request` answers. Live only and not logged: Views still render
+    /// the Session's Frontend, whose `Request` answers. `expires_at_ms`: when the core stops waiting
+    /// (Unix ms); the Agent is then told that no window answered, and a later answer is dropped, so a
+    /// handler checks it before it changes anything. Live only and not logged: Views still render
     /// only from the Session Log.
     FrontendRequest {
         session_id: SessionId,
@@ -50,6 +52,9 @@ pub enum AppEvent {
         input: Json,
         #[specta(type = specta_typescript::Number)]
         last_seq: u64,
+        #[serde(default)]
+        #[specta(type = Option<specta_typescript::Number>)]
+        expires_at_ms: Option<i64>,
     },
     /// A Session's Apps started, stopped, changed state, or were defined or removed: re-list them.
     AppsChanged { session_id: SessionId },

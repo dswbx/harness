@@ -153,6 +153,41 @@ describe("canvas tools through the store", () => {
       expect(store.agentGroupsAfter(0)).toEqual([]);
    });
 
+   it("a canvas_edit whose request expires while it copies changes nothing", async () => {
+      await store.load();
+      const before = store.getSnapshot().doc;
+      const file = mock.frontendFiles.get(sid)?.get(CANVAS_FILE);
+      const now = Date.now();
+      const copy = { path: "canvas/files/pic.png", name: "pic.png", size: 3, mime: "image/png" };
+      // The copy ends after the core stopped waiting (its 60 s).
+      const later = vi.spyOn(Date, "now").mockReturnValue(now);
+      vi.spyOn(store, "addSources").mockImplementation(async () => {
+         later.mockReturnValue(now + 61_000);
+         return [{ ...copy, natural_w: 10, natural_h: 10 }];
+      });
+      const image = { op: "create", type: "image", source: "pic.png", x: 0, y: 200 };
+      const edit = (expires_at_ms: number) =>
+         answerCanvas(
+            store,
+            {
+               tool: "canvas_edit",
+               input: { ops: [image] },
+               thread_id: THREAD,
+               turn_id: TURN,
+               expires_at_ms,
+            },
+            noShoot,
+         );
+      await expect(edit(now + 60_000)).rejects.toThrow(/expired.*Nothing was changed/);
+      expect(store.getSnapshot().doc).toBe(before);
+      expect(mock.frontendFiles.get(sid)?.get(CANVAS_FILE)).toBe(file);
+      expect(store.agentGroupsAfter(0)).toEqual([]);
+      // With time left, it applies.
+      await edit(now + 200_000);
+      later.mockRestore();
+      expect(store.getSnapshot().doc.elements.some((e) => e.type === "image")).toBe(true);
+   });
+
    it("canvas_edit copies no file for invalid input, and plans on the board after the copy", async () => {
       await store.load();
       const copy = {
