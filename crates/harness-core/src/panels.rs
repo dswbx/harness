@@ -161,7 +161,6 @@ pub fn watch_with(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
     use super::*;
     use std::sync::{Arc, Mutex};
 

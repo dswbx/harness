@@ -421,7 +421,6 @@ pub(super) async fn run_task_get(session: &Arc<Session>, _: &ThreadId, args: &Va
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
     use super::*;
 
     #[test]
