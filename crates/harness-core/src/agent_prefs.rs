@@ -1162,7 +1162,9 @@ mod tests {
     #[test]
     fn a_rule_through_a_symlink_matches_below_a_folder_that_does_not_exist_yet() {
         let d = tempfile::tempdir().unwrap();
-        let real = d.path().join("real");
+        // The physical path: a Session's folder is stored that way, and the temp folder itself is
+        // behind a symlink on macOS.
+        let real = std::fs::canonicalize(d.path()).unwrap().join("real");
         std::fs::create_dir_all(&real).unwrap();
         let link = d.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
