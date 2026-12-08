@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode, useCallback, useState } from "react";
 import type { Board, StylePatch } from "../board/board";
-import { PANEL } from "../board/chrome";
+import { PANEL, SUBCANVAS_INSET } from "../board/chrome";
 import { useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
 import { labelAtOf } from "../doc/brace";
@@ -299,11 +299,20 @@ function IconButton({ board, els }: { board: Board; els: CanvasElement[] }) {
 /** The panel shows only its title row (for all canvases, across windows). */
 const collapsedPref = localPref("harness.canvas.styleCollapsed", false);
 
+/** The panel's place while a subcanvas is open: from the window's top, below its bar. */
+const SUB_PLACE = {
+   top: SUBCANVAS_INSET.top,
+   maxHeight: `calc(100% - ${SUBCANVAS_INSET.top}px - 4.5rem)`,
+};
+
 /** Style of the selection; with nothing selected, the style of new elements. Collapsible to its title row. */
 export const StylePanel = memo(function StylePanel({ board }: { board: Board }) {
    const collapsed = collapsedPref.use();
    const minimap = useUi(board.ui, (s) => s.minimap);
    const [low, setLow] = useState(false);
+   // An open subcanvas: the panel starts at the window's top, clear of its bar (and its close button).
+   const sub = useUi(board.ui, (s) => s.openFrame !== null);
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `sub` moves the panel: measure again
    const clearRef = useCallback(
       (el: HTMLDivElement | null) => {
          const a = keepFinderClear(el, minimap);
@@ -313,7 +322,7 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
             b?.();
          };
       },
-      [minimap],
+      [minimap, sub],
    );
    const selection = useUi(board.ui, (s) => s.selection);
    const defaults = useUi(board.ui, (s) => s.style);
@@ -345,9 +354,14 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
             PANEL,
             "absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] z-[12] flex flex-col gap-3",
             // Below the toolbar's row when beside it would touch; scrolls when the board is short.
-            low ? "top-[3.75rem] max-h-[calc(100%-7.5rem)]" : "top-3 max-h-[calc(100%-4.5rem)]",
+            sub
+               ? ""
+               : low
+                 ? "top-[3.75rem] max-h-[calc(100%-7.5rem)]"
+                 : "top-3 max-h-[calc(100%-4.5rem)]",
             collapsed ? "w-auto p-1" : "w-52 p-3 pt-1",
          )}
+         style={sub ? SUB_PLACE : undefined}
       >
          <button
             type="button"

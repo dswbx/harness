@@ -1,10 +1,12 @@
 import { type AttachmentInput, baseName } from "@harness/api";
+import { frameMembers, isFrame, subcanvasDoc } from "./frames";
 import { linkName } from "./link";
 import {
    type ArrowEnd,
    boxOf,
    type CanvasDoc,
    type CanvasElement,
+   type FrameElement,
    isArrow,
    isBound,
 } from "./schema";
@@ -127,25 +129,67 @@ export function elementLines(doc: CanvasDoc, el: CanvasElement, tag?: string): s
    return lines;
 }
 
+/** Collapsed frame `id`: a subcanvas. Null when `id` is no subcanvas (or null). */
+export function openSubcanvas(doc: CanvasDoc, id: string | null): FrameElement | null {
+   const f = id ? doc.elements.find((e) => e.id === id) : undefined;
+   return f && isFrame(f) && f.collapsed ? f : null;
+}
+
+/** Shifts board px into subcanvas `f`'s local px (its top left is 0, 0). */
+const local = (a: Area, f: FrameElement): Area => ({ ...a, x: a.x - f.x, y: a.y - f.y });
+
+/** What the Agent needs to know about the open subcanvas: what it is, its space, and `in`. */
+const subcanvasText = (f: FrameElement) =>
+   `Subcanvas \`${f.id}\` ${quoted(f.name || "Frame")} is open: a collapsed frame shown in its own window over the board. The user sees only its elements, not the board. Positions and sizes are local to it (its top left is 0, 0): pass "in": "${f.id}" to canvas_get, canvas_view and canvas_edit.`;
+
 /**
  * The selection as a Markdown file for the Agent: each element (id, type, text or label, bounds,
- * the arrows connected to it) and the part of the board on screen. Positions are canvas px.
+ * the arrows connected to it) and the part of the board on screen (`visible`). Positions are canvas
+ * px; with subcanvas `sub` open, local to it (as `in` reads them).
  */
 export function selectionMarkdown(
    doc: CanvasDoc,
    els: readonly CanvasElement[],
    visible: Area,
+   sub: FrameElement | null = null,
 ): string {
+   const count = els.length === 1 ? "1 element" : `${els.length} elements`;
+   let space = doc;
+   let shown = els;
+   if (sub) {
+      space = subcanvasDoc(doc, sub.id);
+      const byId = new Map(space.elements.map((e) => [e.id, e]));
+      shown = els.map((e) => byId.get(e.id) ?? e);
+   }
    const lines = [
       "# Canvas selection",
       "",
-      `The user has ${els.length === 1 ? "1 element" : `${els.length} elements`} selected on the board. Positions and sizes are canvas px.`,
+      sub
+         ? `The user has ${count} selected in the open subcanvas. ${subcanvasText(sub)}`
+         : `The user has ${count} selected on the board. Positions and sizes are canvas px.`,
       "",
-      `Visible area: ${areaText(visible)}`,
+      `Visible area: ${areaText(sub ? local(visible, sub) : visible)}`,
       "",
-      ...els.flatMap((el) => elementLines(doc, el)),
+      ...shown.flatMap((el) => elementLines(space, el)),
    ];
    return `${lines.join("\n").trimEnd()}\n`;
+}
+
+/**
+ * The open subcanvas as a Markdown file for the Agent, when nothing is selected: what it is, how many
+ * elements it holds, and the part of it on screen (`visible`, board px; written local).
+ */
+export function subcanvasMarkdown(doc: CanvasDoc, sub: FrameElement, visible: Area): string {
+   const n = frameMembers(doc, sub.id).length;
+   const lines = [
+      "# Open subcanvas",
+      "",
+      subcanvasText(sub),
+      "",
+      `Elements: ${n}`,
+      `Visible area: ${areaText(local(visible, sub))}`,
+   ];
+   return `${lines.join("\n")}\n`;
 }
 
 /** Base64 of a string's UTF-8 bytes. */
@@ -160,11 +204,26 @@ export function selectionAttachment(
    doc: CanvasDoc,
    els: readonly CanvasElement[],
    visible: Area,
+   sub: FrameElement | null = null,
 ): AttachmentInput {
    return {
       type: "data",
       name: "canvas-selection.md",
       mime: "text/markdown",
-      data: base64(selectionMarkdown(doc, els, visible)),
+      data: base64(selectionMarkdown(doc, els, visible, sub)),
+   };
+}
+
+/** The open subcanvas file, as a pasted Markdown attachment. */
+export function subcanvasAttachment(
+   doc: CanvasDoc,
+   sub: FrameElement,
+   visible: Area,
+): AttachmentInput {
+   return {
+      type: "data",
+      name: "canvas-subcanvas.md",
+      mime: "text/markdown",
+      data: base64(subcanvasMarkdown(doc, sub, visible)),
    };
 }

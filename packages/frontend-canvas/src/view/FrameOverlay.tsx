@@ -196,7 +196,8 @@ function Bar({ board, frame }: { board: Board; frame: FrameElement }) {
                {count}
             </span>
          </div>
-         {/* Left, next to the name: the style panel covers the window's top right. */}
+         <span className="flex-1" />
+         {/* Right: the style panel starts below the bar while a subcanvas is open (`StylePanel`). */}
          <div className="pointer-events-auto flex items-center rounded-md bg-background/90 p-0.5 shadow-sm">
             <Tooltip content="Close" shortcut={["Esc"]}>
                <Button

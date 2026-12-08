@@ -25,9 +25,11 @@ import { useUi } from "../board/uiState";
 import {
    type Area,
    elementName,
+   openSubcanvas,
    selectedElements,
    selectionAttachment,
    selectionLabel,
+   subcanvasAttachment,
 } from "../doc/selection";
 import {
    type ChatLayout,
@@ -178,15 +180,18 @@ export function MasterChat({
    const slots = useReceiptSlots(state.mainThreadId, rows, turnId);
 
    const rf = useReactFlow();
-   /** The part of the board on screen, in canvas px. */
+   const board = useBoard();
+   /** The part of the board on screen, in canvas px: in the open subcanvas's window when one is open. */
    const visibleArea = useCallback((): Area => {
+      const cam = board.camera();
+      if (cam) return cam.visible();
       const width = layer.current?.clientWidth ?? 0;
       const height = layer.current?.clientHeight ?? 0;
       const { x, y, zoom } = rf.getViewport();
       return { x: -x / zoom, y: -y / zoom, w: width / zoom, h: height / zoom };
-   }, [rf]);
+   }, [rf, board]);
 
-   const context = useSelectionContext(visibleArea);
+   const context = useBoardContext(visibleArea);
 
    // Move (header) and resize (free edges); the stored layout changes when the gesture ends.
    const [live, setLive] = useState<{ w: number; h: number } | null>(null);
@@ -364,32 +369,55 @@ const noDiff = () => {};
 const frameStyle = (f: Frame) => ({ left: f.left, top: f.top, width: f.width, height: f.height });
 
 /**
- * The selection chip: while elements are selected, a removable chip whose Markdown file goes with
- * each message (built when the message is sent, so it has the board as it is then). Removed, it stays
- * away until the selection changes.
+ * The board chip: while elements are selected, a removable chip whose Markdown file goes with each
+ * message (built when the message is sent, so it has the board as it is then). With nothing selected
+ * and a subcanvas open, the chip names the subcanvas instead. Removed, it stays away until the
+ * selection or the open subcanvas changes. Inside a subcanvas the file uses its local px and says to
+ * pass `in`.
  */
-function useSelectionContext(visibleArea: () => Area): PromptContext | undefined {
+function useBoardContext(visibleArea: () => Area): PromptContext | undefined {
    const board = useBoard();
    // A new array on every change (`UiStore.select`), so the identity says whether it changed.
    const selection = useUi(board.ui, (s) => s.selection);
+   const openFrame = useUi(board.ui, (s) => s.openFrame);
    const label = useSyncExternalStore(board.store.subscribe, () =>
       selectionLabel(selectedElements(board.doc(), selection)),
    );
-   const [removed, setRemoved] = useState<readonly string[] | null>(null);
+   const subName = useSyncExternalStore(board.store.subscribe, () => {
+      const f = openSubcanvas(board.doc(), openFrame);
+      return f ? f.name || "Frame" : null;
+   });
+   const [removed, setRemoved] = useState<unknown>(null);
    return useMemo(() => {
-      if (!label || removed === selection) return undefined;
-      const els = () => selectedElements(board.doc(), board.ui.get().selection);
+      const sub = () => openSubcanvas(board.doc(), board.ui.get().openFrame);
+      if (label) {
+         if (removed === selection) return undefined;
+         const els = () => selectedElements(board.doc(), board.ui.get().selection);
+         return {
+            label,
+            detail: `${els()
+               .map((e) => `${e.type}: ${elementName(e)}`)
+               .join(
+                  "\n",
+               )}\n\nSent with each message: ids, text, bounds, arrows and the visible area.`,
+            get attachment() {
+               return selectionAttachment(board.doc(), els(), visibleArea(), sub());
+            },
+            onRemove: () => setRemoved(selection),
+         };
+      }
+      if (!subName || !openFrame || removed === openFrame) return undefined;
       return {
-         label,
-         detail: `${els()
-            .map((e) => `${e.type}: ${elementName(e)}`)
-            .join(
-               "\n",
-            )}\n\nSent with each message: ids, text, bounds, arrows and the visible area.`,
+         label: `Subcanvas: ${subName}`,
+         detail: "Sent with each message: the open subcanvas, its size and the visible area.",
          get attachment() {
-            return selectionAttachment(board.doc(), els(), visibleArea());
+            const f = sub();
+            const doc = board.doc();
+            return f
+               ? subcanvasAttachment(doc, f, visibleArea())
+               : selectionAttachment(doc, [], visibleArea());
          },
-         onRemove: () => setRemoved(selection),
+         onRemove: () => setRemoved(openFrame),
       };
-   }, [label, removed, selection, board, visibleArea]);
+   }, [label, subName, openFrame, removed, selection, board, visibleArea]);
 }
