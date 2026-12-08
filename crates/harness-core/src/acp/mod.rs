@@ -82,7 +82,7 @@ pub async fn prompt(
         fork_note.then(|| crate::harness_context::fork_note(&session, &thread))
     };
     let errors = crate::harness_context::frontend_errors(&session, &thread).unwrap_or_default();
-    let from = origin.as_ref().map(crate::harness_context::origin_note);
+    let from = origin.as_ref().map(|o| crate::harness_context::origin_note(&session.shared().prompts_dir, o));
     let context = [context, errors, from].into_iter().flatten().reduce(|a, b| format!("{a}\n\n{b}"));
     let turn_id = uuid::Uuid::now_v7().to_string();
     session.log().append(
