@@ -122,6 +122,7 @@ struct Indexer {
 
 pub(super) fn run(inner: Arc<Inner>, rx: Receiver<Signal>, sources: Arc<dyn Sources>, dir: PathBuf) {
     let mut ix = Indexer { inner, sources, dir, work: Work::default() };
+    ix.check();
     ix.plan_catchup();
     loop {
         if ix.stopping() {
@@ -293,6 +294,18 @@ impl Indexer {
         self.work.catchup_files = true;
         self.work.meta_all = true;
         self.work.mark();
+    }
+
+    /// Checks the whole file once per start, here and not in `SearchIndex::open` (app start would
+    /// wait for it). A damaged file is moved aside and a new one made; the pass then fills it.
+    fn check(&mut self) {
+        if !self.inner.open.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Err(e) = index::check(&self.dir) {
+            tracing::warn!("search index is broken ({e:#}); moving it aside and rebuilding");
+            self.replace_file();
+        }
     }
 
     fn rebuild(&mut self) {
