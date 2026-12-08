@@ -76,19 +76,20 @@ impl Toolchain {
         // A copy that lost Node's `bin/npm` symlinks runs `require('../lib/cli.js')` from `bin/`.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&self.root)?;
-        let staging = self.root.join(format!(".staging-{}", uuid::Uuid::now_v7()));
+        // Left by a quit or crash mid-install; none can be in use while we hold the lock.
+        crate::fsutil::sweep_staging(&self.root);
         let result = async {
-            std::fs::create_dir_all(&staging)?;
-            let archive = staging.join("archive.tar.gz");
+            // Removed when this future ends or is dropped.
+            let staging = crate::fsutil::Staging::new(&self.root)?;
+            let archive = staging.0.join("archive.tar.gz");
             crate::http::download(&pin.url, &archive, &crate::http::Opts::download().sha256(Some(pin.sha256)))
                 .await
                 .map_err(|e| crate::error::from_http(&e, format!("download {}: {e}", pin.url)))?;
-            unpack(&archive, &staging).await?;
-            std::fs::rename(staging.join(&pin.top), &dir)?;
+            unpack(&archive, &staging.0).await?;
+            std::fs::rename(staging.0.join(&pin.top), &dir)?;
             anyhow::Ok(())
         }
         .await;
-        let _ = std::fs::remove_dir_all(&staging);
         result.map_err(|e| crate::error::reword(&e, format!("installing {}: {e:#}", pin.name)))?;
         Ok(bin)
     }
@@ -143,5 +144,44 @@ mod tests {
         std::os::unix::fs::symlink("../lib/npm-cli.js", bin.join("npm")).unwrap();
         assert!(intact(&node_pin().unwrap(), &bin));
         assert!(intact(&uv_pin().unwrap(), &bin));
+    }
+
+    #[tokio::test]
+    async fn staging_goes_with_a_dropped_install_and_leftovers_are_swept() {
+        let data = tempfile::tempdir().unwrap();
+        let tc = Toolchain::new(data.path());
+        let left = tc.root().join(".staging-left-by-a-crash");
+        std::fs::create_dir_all(left.join("made-up-runtime/bin")).unwrap();
+        // Accepts and never answers, so the download waits until the install is dropped.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("https://127.0.0.1:{}/made-up-runtime.tar.gz", listener.local_addr().unwrap().port());
+        let server = tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        let staging = || -> Vec<PathBuf> {
+            std::fs::read_dir(tc.root()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".staging-")).map(|e| e.path()).collect()
+        };
+        let pin = Pin { name: "made-up", url, sha256: "00", top: "made-up-runtime".into(), bin: "bin" };
+        {
+            let install = tc.ensure(pin);
+            tokio::pin!(install);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                tokio::select! {
+                    r = &mut install => panic!("the install ended: {r:?}"),
+                    () = tokio::time::sleep(std::time::Duration::from_millis(10)) => {}
+                }
+                let now = staging();
+                if now.len() == 1 && now[0] != left {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "staging dirs: {now:?}");
+            }
+        }
+        assert_eq!(staging(), Vec::<PathBuf>::new(), "the leftover is swept and the dropped install's staging removed");
+        server.abort();
     }
 }

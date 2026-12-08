@@ -338,6 +338,8 @@ impl AgentUpdater {
             Err(e) if crate::error::code_of(e) == Some(crate::api::ErrorCode::Conflict) && shared.agents.get(&id).is_some_and(|a| a.install.held) => {
                 self.state.lock().jobs.remove(&id);
             }
+            // Stopped by quit: not a failure, so the next run may update again.
+            Err(_) if shared.closing.load(std::sync::atomic::Ordering::SeqCst) => {}
             Err(e) => {
                 let error = format!("{e:#}");
                 {

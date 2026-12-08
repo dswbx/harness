@@ -92,6 +92,8 @@ pub struct Agents {
     refresh_lock: tokio::sync::Mutex<()>,
     /// Versions running Agent processes use: not removed until the last one exits.
     in_use: Arc<InUse>,
+    /// Set by `stop_installs` (quit): an install in flight stops and no new one starts.
+    stop: tokio::sync::watch::Sender<bool>,
 }
 
 /// A step of `Agents::install_with`.
@@ -149,6 +151,7 @@ impl Agents {
             install_lock: Default::default(),
             refresh_lock: Default::default(),
             in_use: Default::default(),
+            stop: tokio::sync::watch::Sender::new(false),
         })
     }
 
@@ -297,6 +300,9 @@ impl Agents {
             .find(|e| e.id == registry_id)
             .ok_or_else(|| crate::error::not_found(format!("{registry_id} is not in the ACP Registry")))?;
         let _guard = self.install_lock.lock().await;
+        if *self.stop.borrow() {
+            return Err(stopping());
+        }
         let existing = self.installed_agent(&entry.id);
         if let Some(cur) = &existing {
             if cur.version.as_deref() == Some(entry.version.as_str()) {
@@ -339,7 +345,7 @@ impl Agents {
                 }
                 std::fs::create_dir_all(&dir)?;
                 on_step(InstallStep::Download { percent: None });
-                match self.install_into(&entry, &dir, allow_unverified, &on_step).await {
+                match self.unless_stopped(self.install_into(&entry, &dir, allow_unverified, &on_step)).await {
                     Ok(r) => r,
                     Err(e) => {
                         self.discard(&key, &dir);
@@ -363,7 +369,15 @@ impl Agents {
             install: InstallInfo { sha256: installed.sha256, unverified: installed.unverified, ..Default::default() },
         };
         on_step(InstallStep::Check);
-        let check = crate::conformance::check(&agent, &self.toolchain.path(), crate::conformance::CHECK_TIMEOUT).await;
+        let path = self.toolchain.path();
+        let check = async { Ok(crate::conformance::check(&agent, &path, crate::conformance::CHECK_TIMEOUT).await) };
+        let Ok(check) = self.unless_stopped(check).await else {
+            self.discard(&key, &dir);
+            if dir_was_previous {
+                self.drop_previous(&entry.id);
+            }
+            return Err(stopping());
+        };
         if !check.passed {
             self.discard(&key, &dir);
             let why = check.error.clone().unwrap_or_default();
@@ -387,6 +401,22 @@ impl Agents {
         // Versions older than the previous one go; versions running Agents use go when they exit.
         self.prune(&entry.id, &keep);
         Ok(agent)
+    }
+
+    /// Runs `work` until it ends or `stop_installs` is called; then drops it, which ends the
+    /// processes it runs (`proc::run`, the conformance check's Agent) and removes its staging dirs.
+    async fn unless_stopped<T>(&self, work: impl std::future::Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
+        let mut stop = self.stop.subscribe();
+        tokio::select! {
+            r = work => r,
+            _ = stop.wait_for(|s| *s) => Err(stopping()),
+        }
+    }
+
+    /// Stops an install or update in flight and refuses new ones (quit); returns once none runs.
+    pub async fn stop_installs(&self) {
+        self.stop.send_replace(true);
+        drop(self.install_lock.lock().await);
     }
 
     fn drop_previous(&self, id: &str) {
@@ -557,6 +587,10 @@ impl Agents {
         let _ = std::fs::remove_dir_all(self.data_dir.join("agents").join(id));
         Ok(())
     }
+}
+
+fn stopping() -> anyhow::Error {
+    crate::error::unavailable("the Harness is shutting down")
 }
 
 /// Whether version `a` is newer than `b`: dotted numbers compared in order (`1.10.0` > `1.9.2`); a

@@ -282,7 +282,8 @@ impl Harness {
     /// Stops everything the Harness runs, then returns; at most `Options::shutdown_timeout`. Commands
     /// fail from the first call on. Per Session: its job watchers stop, its Agent process (group)
     /// is stopped and a Turn that was running ends in the log as `cancelled`, the Session Log is
-    /// written to disk and closed. Terminals, Apps and the Harness MCP stop too. Safe to call again:
+    /// written to disk and closed. Terminals, Apps, the Harness MCP and an Agent install or update
+    /// in flight stop too. Safe to call again:
     /// later calls wait for the first and return.
     pub async fn shutdown(&self) {
         self.shared.closing.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -333,7 +334,9 @@ impl Harness {
         let stopping = futures_util::future::join_all(sessions.iter().map(|s| s.shutdown_stop(grace)));
         // Apps get SIGKILL before the grace ends.
         let apps = self.apps.stop_everything(grace * 4 / 5);
-        if tokio::time::timeout(grace, futures_util::future::join(stopping, apps)).await.is_err() {
+        // An Agent install or update in flight: its npm, uv or check process group is killed.
+        let installs = self.shared.agents.stop_installs();
+        if tokio::time::timeout(grace, futures_util::future::join3(stopping, apps, installs)).await.is_err() {
             tracing::warn!("shutdown: an Agent did not stop within {grace:?}");
         }
         let left = self.shutdown_timeout.saturating_sub(started.elapsed()).max(std::time::Duration::from_millis(500));
