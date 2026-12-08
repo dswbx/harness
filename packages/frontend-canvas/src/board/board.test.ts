@@ -694,6 +694,24 @@ describe("Board: frame overlay", () => {
       expect(board.ui.get().side).toEqual({ kind: "draft", anchor: { x: 10, y: 10 } });
    });
 
+   it("a side chat draft goes when its space goes by any path: another subcanvas, expand, undo", () => {
+      const a = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      const b = makeFrame({ x: 1000, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(a);
+      add(b);
+      board.openFrame(a.id);
+      board.startSideChat({ x: 10, y: 10 });
+      board.openFrame(b.id);
+      expect(board.ui.get().side).toBeNull();
+      board.startSideChat({ x: 10, y: 10 });
+      board.expandFrame(b.id);
+      expect(board.ui.get().side).toBeNull();
+      // A board draft goes when a subcanvas opens over it.
+      board.startSideChat({ x: 10, y: 10 });
+      board.openFrame(a.id);
+      expect(board.ui.get().side).toBeNull();
+   });
+
    it("a shape drawn in the overlay goes in the frame, where it was drawn", () => {
       const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
       add(f);

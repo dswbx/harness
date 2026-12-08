@@ -1,4 +1,4 @@
-import { elementBounds } from "./geometry";
+import { elementBounds, union } from "./geometry";
 import { newId } from "./make";
 import { moved, type Op } from "./ops";
 import { boxOf, type CanvasDoc, type CanvasElement, type FrameElement } from "./schema";
@@ -144,17 +144,28 @@ export function mapBox(doc: CanvasDoc, f: FrameElement): Box {
 export function expandOps(doc: CanvasDoc, id: string): Op[] {
    const f = doc.elements.find((e) => e.id === id);
    if (!f || !isFrame(f) || !f.collapsed) return [];
-   const b = subcanvasBounds(doc, id);
-   if (!b) return [{ op: "update", id, patch: {}, unset: ["collapsed"] }];
+   // The side chat pins on points and areas in it (`subcanvasPins`): the frame holds their spots
+   // too, and they leave it (pins are in no plain frame; `collapseOps` takes them again by place).
+   const pins = subcanvasPins(doc, id);
+   const leave: Op[] = pins.map((p) => ({ op: "update", id: p.id, patch: {}, unset: ["frameId"] }));
+   const boxes = [subcanvasBounds(doc, id), ...pins.flatMap(pinSpotBox)];
+   const b = union(boxes.filter((x): x is Box => !!x));
+   if (!b) return [{ op: "update", id, patch: {}, unset: ["collapsed"] }, ...leave];
    const w = Math.round(b.w + SUBCANVAS_PAD * 2);
    const h = Math.round(b.h + SUBCANVAS_PAD * 2);
    const ops: Op[] = [{ op: "update", id, patch: { w, h }, unset: ["collapsed"] }];
    const dx = Math.round(f.x + SUBCANVAS_PAD - b.x);
    const dy = Math.round(f.y + SUBCANVAS_PAD - b.y);
-   // The members, and the side chat pins on points and areas in it (`subcanvasPins`).
-   const ids = [...frameMembers(doc, id), ...subcanvasPins(doc, id)].map((e) => e.id);
+   const ids = [...frameMembers(doc, id), ...pins].map((e) => e.id);
    if ((dx || dy) && ids.length) ops.push({ op: "move", ids, dx, dy });
-   return ops;
+   return [...ops, ...leave];
+}
+
+/** A pin's point (as an empty box) or area; none for a pin on an element. */
+function pinSpotBox(e: CanvasElement): Box[] {
+   if (e.type !== "pin" || "element" in e.anchor) return [];
+   const a = e.anchor;
+   return ["area" in a ? a.area : { x: a.x, y: a.y, w: 0, h: 0 }];
 }
 
 /** Pins (side chats) on a point or an area that are in frame `id`: they have its `frameId`. */

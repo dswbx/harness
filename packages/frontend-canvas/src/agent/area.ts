@@ -1,9 +1,9 @@
 import { foldedMembers, isFrame, subcanvasDoc } from "../doc/frames";
-import { type Box, elementBounds as boundsOf, type Fold } from "../doc/geometry";
+import { type Box, elementBounds as boundsOf, type Fold, union } from "../doc/geometry";
 import type { CanvasDoc, FrameElement } from "../doc/schema";
 import type { Area } from "../tools";
 
-export { boundsOf };
+export { boundsOf, union };
 
 /** As the board shows it: members of subcanvases folded into their cards (arrows end there). */
 export const BOARD_FOLD: Fold = { open: null };
@@ -37,16 +37,6 @@ export const inSubcanvasHint = (id: string, f: string) =>
 /** Whether two boxes overlap or touch. */
 export const touches = (a: Box, b: Box) =>
    a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
-
-/** The box around boxes; null for none. */
-export function union(boxes: Box[]): Box | null {
-   if (!boxes.length) return null;
-   const x = Math.min(...boxes.map((b) => b.x));
-   const y = Math.min(...boxes.map((b) => b.y));
-   const r = Math.max(...boxes.map((b) => b.x + b.w));
-   const btm = Math.max(...boxes.map((b) => b.y + b.h));
-   return { x, y, w: r - x, h: btm - y };
-}
 
 /** Room around elements `canvas_view` shows by id or whole. */
 export const VIEW_MARGIN = 40;

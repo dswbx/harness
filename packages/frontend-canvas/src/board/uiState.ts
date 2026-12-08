@@ -132,7 +132,12 @@ export class UiStore {
    readonly get = () => this.state;
 
    set(patch: Partial<UiState>) {
-      this.state = { ...this.state, ...patch };
+      const next = { ...this.state, ...patch };
+      // A new side chat belongs to the space it was started in (the board or a subcanvas): when
+      // another subcanvas opens or it closes, by any path (close, expand, undo, the Agent), it goes.
+      const side = next.side;
+      if (side?.kind === "draft" && (side.in ?? null) !== next.openFrame) next.side = null;
+      this.state = next;
       for (const l of this.listeners) l();
    }
 

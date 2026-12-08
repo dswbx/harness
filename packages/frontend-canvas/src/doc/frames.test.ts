@@ -448,13 +448,42 @@ describe("frames: side chat pins in a subcanvas", () => {
       };
       const movedDoc = applyOps(doc, [{ op: "move", ids: ["f"], dx: 10, dy: 20 }]).doc;
       expect((get(movedDoc, "p") as { anchor: object }).anchor).toEqual({ x: 1060, y: 1010 });
-      const open = applyOps(doc, expandOps(doc, "f")).doc;
-      // The members' box starts at the pad; the pin moved by the same offset.
+      const { doc: open, inverse } = applyOps(doc, expandOps(doc, "f"));
+      // The box around the members and the pin (10 px above them) starts at the pad.
       const m = get(open, "m");
-      expect([m.x, m.y]).toEqual([SUBCANVAS_PAD, SUBCANVAS_PAD]);
+      expect([m.x, m.y]).toEqual([SUBCANVAS_PAD, SUBCANVAS_PAD + 10]);
       expect((get(open, "p") as { anchor: object }).anchor).toEqual({
-         x: 1050 - 1000 + SUBCANVAS_PAD,
-         y: 990 - 1000 + SUBCANVAS_PAD,
+         x: 50 + SUBCANVAS_PAD,
+         y: SUBCANVAS_PAD,
       });
+      // The pin leaves the frame (pins are in no plain frame); undo gives it back.
+      expect(fid(open, "p")).toBeUndefined();
+      expect(fid(applyOps(open, inverse).doc, "p")).toBe("f");
+   });
+
+   it("turning back into a frame keeps a pin far from the members inside the frame", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("f", 0, 0, true),
+            rect("m", 300, 200, "f"),
+            pin("p", { x: 20, y: 20 }, "f"),
+            pin("a", { area: { x: 500, y: 400, w: 50, h: 50 } }, "f"),
+         ],
+      };
+      const open = applyOps(doc, expandOps(doc, "f")).doc;
+      const f = get(open, "f");
+      const inFrame = (x: number, y: number) =>
+         x >= f.x && y >= f.y && x <= f.x + f.w && y <= f.y + f.h;
+      const p = (get(open, "p") as { anchor: { x: number; y: number } }).anchor;
+      const a = (
+         get(open, "a") as { anchor: { area: { x: number; y: number; w: number; h: number } } }
+      ).anchor.area;
+      expect(inFrame(p.x, p.y)).toBe(true);
+      expect(inFrame(a.x + a.w, a.y + a.h)).toBe(true);
+      expect(fid(open, "p")).toBeUndefined();
+      // Collapsed again, both join by their place.
+      const again = applyOps(open, collapseOps(open, "f")).doc;
+      expect([fid(again, "p"), fid(again, "a")]).toEqual(["f", "f"]);
    });
 });

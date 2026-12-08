@@ -388,6 +388,12 @@ function useBoardContext(visibleArea: () => Area): PromptContext | undefined {
       return f ? f.name || "Frame" : null;
    });
    const [removed, setRemoved] = useState<unknown>(null);
+   // Closing or opening a subcanvas brings a removed chip back (also when the same one opens again).
+   const [lastOpen, setLastOpen] = useState(openFrame);
+   if (lastOpen !== openFrame) {
+      setLastOpen(openFrame);
+      setRemoved(null);
+   }
    return useMemo(() => {
       const sub = () => openSubcanvas(board.doc(), board.ui.get().openFrame);
       if (label) {

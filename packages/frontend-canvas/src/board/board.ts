@@ -1163,12 +1163,10 @@ export class Board {
       if (!id) return;
       this.stopEditing();
       const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
-      const side = this.ui.get().side;
+      // A new side chat started inside goes with it (`UiStore.set`).
       this.ui.set({
          openFrame: null,
          selection: this.ui.get().selection.filter((s) => !members.has(s)),
-         // A new side chat started inside goes with it (its spot is not on the board).
-         ...(side?.kind === "draft" && side.in === id ? { side: null } : {}),
       });
    };
 

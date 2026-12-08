@@ -209,6 +209,16 @@ export function elementBounds(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes, 
    return liveBox(el, sizes);
 }
 
+/** The box around boxes; null for none. */
+export function union(boxes: Box[]): Box | null {
+   if (!boxes.length) return null;
+   const x = Math.min(...boxes.map((b) => b.x));
+   const y = Math.min(...boxes.map((b) => b.y));
+   const r = Math.max(...boxes.map((b) => b.x + b.w));
+   const btm = Math.max(...boxes.map((b) => b.y + b.h));
+   return { x, y, w: r - x, h: btm - y };
+}
+
 /** The bend for a dragged middle handle at `p`: 0 (straight) near the straight line. */
 export function bendFromPoint(a: Pt, b: Pt, p: Pt): number {
    const d = sub(b, a);
