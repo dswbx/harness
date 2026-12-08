@@ -344,13 +344,18 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 /// Whether Folder Rule `glob` (`~` is home) matches `folder`. Both sides are also tried by their
 /// real path: the folder, and the glob's fixed leading folder (`/tmp/**` on macOS is
 /// `/private/tmp/**`; Session folders are stored by their real path). `dir/**` also matches `dir`.
+/// On macOS and Windows letter case is ignored, as the volumes do (`~/Work/**` matches `~/work`).
 pub fn rule_matches(glob: &str, folder: &Path) -> bool {
+    rule_matches_case(glob, folder, cfg!(any(target_os = "macos", target_os = "windows")))
+}
+
+fn rule_matches_case(glob: &str, folder: &Path, ignore_case: bool) -> bool {
     let pattern = crate::permissions::expand_home(glob.trim()).display().to_string();
     let inside = pattern.ends_with("/**");
     let folders: Vec<PathBuf> = [Some(folder.to_owned()), std::fs::canonicalize(folder).ok()].into_iter().flatten().collect();
     let resolved = crate::permissions::resolved_glob(&pattern);
     [pattern.clone(), resolved].iter().any(|p| {
-        let Ok(g) = globset::GlobBuilder::new(p).literal_separator(true).build() else { return false };
+        let Ok(g) = globset::GlobBuilder::new(p).literal_separator(true).case_insensitive(ignore_case).build() else { return false };
         let m = g.compile_matcher();
         folders.iter().any(|f| m.is_match(f) || (inside && m.is_match(f.join("_"))))
     })
@@ -1125,9 +1130,33 @@ mod tests {
         let link = d.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert!(rule_matches(&format!("{}/**", link.display()), &real.join("proj")));
-        // Not read as a class: `wei` is another folder.
-        std::fs::create_dir_all(d.path().join("wei/proj")).unwrap();
-        assert!(!rule_matches(&format!("{}/**", link.display()), &d.path().join("wei/proj")));
+        // Not read as a class: `weid` is another folder.
+        std::fs::create_dir_all(d.path().join("weid/proj")).unwrap();
+        assert!(!rule_matches(&format!("{}/**", link.display()), &d.path().join("weid/proj")));
+    }
+
+    #[test]
+    fn a_rule_ignores_letter_case_only_where_the_volume_does() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("work/proj");
+        std::fs::create_dir_all(&folder).unwrap();
+        let rule = format!("{}/Work/**", d.path().display());
+        assert!(rule_matches_case(&rule, &folder, true));
+        assert!(!rule_matches_case(&rule, &folder, false));
+        #[cfg(target_os = "linux")]
+        assert!(!rule_matches(&rule, &folder), "case-sensitive on Linux");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_rule_with_other_letter_case_matches_the_folder_on_macos() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("work/proj");
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(rule_matches(&format!("{}/Work/**", d.path().display()), &folder));
+        // Through a symlink as well (`/var` is `/private/var`).
+        let real = std::fs::canonicalize(&folder).unwrap();
+        assert!(rule_matches(&format!("{}/Work/**", d.path().display()), &real));
     }
 
     #[test]

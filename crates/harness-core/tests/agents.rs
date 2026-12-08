@@ -612,7 +612,11 @@ async fn an_account_cannot_be_removed_while_a_session_on_it_is_being_created() {
     git(&repo, &["-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-q", "--allow-empty", "-m", "init"]);
     // Holds the Worktree's checkout (the slow part of creating a Session) until the gate opens (60 s at most).
     let (started, gate) = (dir.path().join("started"), dir.path().join("gate"));
-    let hook = repo.join(".git/hooks/post-checkout");
+    // Its own hooks folder, also when the machine sets a global `core.hooksPath`.
+    let hooks = dir.path().join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    git(&repo, &["config", "core.hooksPath", &hooks.display().to_string()]);
+    let hook = hooks.join("post-checkout");
     let script =
         format!("#!/bin/sh\ntouch '{}'\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\n", started.display(), gate.display());
     std::fs::write(&hook, script).unwrap();
