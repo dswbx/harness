@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandOverlay } from "./CommandOverlay";
 import { HitRow, type RowContext } from "./HitRow";
 import { hit } from "./testData";
+import { DEBOUNCE_MS, INDEXING_POLL_MS } from "./useSearch";
 
 afterEach(cleanup);
 
@@ -146,6 +147,48 @@ describe("CommandOverlay: selection while typing", () => {
       await waitFor(() => expect(selectedTitle()).toContain("One"));
       fireEvent.keyDown(input, { key: "ArrowDown" });
       await waitFor(() => expect(selectedTitle()).toContain("Two"));
+   });
+});
+
+describe("CommandOverlay: closed", () => {
+   it("sends no search while closed, also while the index builds; reopens empty", async () => {
+      const client = new HarnessClient(new MockTransport([], []));
+      const queries: string[] = [];
+      client.search = vi.fn(async ({ query }: { query: string }) => {
+         queries.push(query);
+         return {
+            hits: [],
+            counts: [],
+            index: { type: "Indexing" as const, done: 1, total: 4 },
+            semantic: { type: "Off" as const },
+         };
+      }) as unknown as HarnessClient["search"];
+      const overlay = (open: boolean) => (
+         <CommandOverlay
+            open={open}
+            onOpenChange={() => {}}
+            client={client}
+            sessions={[]}
+            current={null}
+            panels={[]}
+            commands={[]}
+            onAction={() => {}}
+         />
+      );
+      const { rerender } = render(overlay(true));
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "made-up" } });
+      await waitFor(() => expect(queries.filter((q) => q === "made-up").length).toBeGreaterThan(0));
+      rerender(overlay(false));
+      const sent = queries.length;
+      // Longer than the poll while the index builds.
+      await new Promise((r) => setTimeout(r, INDEXING_POLL_MS + 300));
+      expect(queries.length).toBe(sent);
+      rerender(overlay(true));
+      await waitFor(() =>
+         expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe(""),
+      );
+      await new Promise((r) => setTimeout(r, DEBOUNCE_MS + 50));
+      expect(queries.slice(sent).filter((q) => q !== "")).toEqual([]);
    });
 });
 

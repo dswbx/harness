@@ -167,6 +167,28 @@ describe("useSearch", () => {
       expect(f.calls).toHaveLength(4);
    });
 
+   it("disabled: stops asking and the state reads, keeps the last hits, asks again when enabled", async () => {
+      const f = fakeClient();
+      const { result, rerender } = renderHook(
+         ({ enabled }) => useSearch(f.client, "port", "all", { semantic: true, enabled }),
+         { initialProps: { enabled: true } },
+      );
+      await tick(DEBOUNCE_MS);
+      f.calls[0]!.reply({
+         ...ready("a"),
+         index: { type: "Indexing", done: 1, total: 4 },
+         semantic: { type: "Embedding", done: 1, total: 4 },
+      });
+      await settle();
+      rerender({ enabled: false });
+      await tick(INDEXING_POLL_MS * 3);
+      expect(f.calls).toHaveLength(1);
+      expect(result.current.hits.map((h) => h.title)).toEqual(["a"]);
+      rerender({ enabled: true });
+      await tick(DEBOUNCE_MS);
+      expect(f.calls.map((c) => c.q.query)).toEqual(["port", "port"]);
+   });
+
    it("a reply after unmount is dropped", async () => {
       const f = fakeClient();
       const { result, unmount } = renderHook(() => useSearch(f.client, "port", "all"));
