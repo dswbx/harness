@@ -150,6 +150,8 @@ async fn spawn(config: &Config, app: &Arc<App>, def: &AppDef, folder: &Path, run
         return Ok(());
     };
     let port = match def.port {
+        // Another server on the port would answer the ready check in the App's place.
+        Some(p) if proxy::connect(p).await.is_ok() => anyhow::bail!("port {p} is already in use"),
         Some(p) => p,
         None => free_port(app.st.lock().app_port)?,
     };

@@ -11,7 +11,7 @@ mod run;
 pub mod supervisor;
 
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,6 +42,8 @@ pub struct Apps {
 
 struct Inner {
     apps: Mutex<HashMap<(SessionId, String), Arc<App>>>,
+    /// Sessions being archived or deleted: no App of theirs starts. Locked before `apps`.
+    closed: Mutex<HashSet<SessionId>>,
     emit: Emit,
     config: Config,
 }
@@ -103,15 +105,19 @@ impl Apps {
             Ok(rt) => drop(rt.spawn(sweep)),
             Err(_) => drop(std::thread::spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().map(|rt| rt.block_on(sweep)))),
         }
-        Self { inner: Arc::new(Inner { apps: Default::default(), emit: Arc::new(emit), config }) }
+        Self { inner: Arc::new(Inner { apps: Default::default(), closed: Default::default(), emit: Arc::new(emit), config }) }
     }
 
     fn get(&self, session_id: &str, id: &str) -> Option<Arc<App>> {
         self.inner.apps.lock().get(&(session_id.to_owned(), id.to_owned())).cloned()
     }
 
-    fn get_or_add(&self, session_id: &str, id: &str) -> Arc<App> {
-        self.inner
+    /// The App's entry, added when missing; an error once the Session is closed (`stop_session`).
+    fn get_or_add(&self, session_id: &str, id: &str) -> anyhow::Result<Arc<App>> {
+        let closed = self.inner.closed.lock();
+        anyhow::ensure!(!closed.contains(session_id), crate::error::conflict("the Session is being archived or deleted"));
+        Ok(self
+            .inner
             .apps
             .lock()
             .entry((session_id.to_owned(), id.to_owned()))
@@ -125,7 +131,7 @@ impl Apps {
                     emit: self.inner.emit.clone(),
                 })
             })
-            .clone()
+            .clone())
     }
 
     /// The state of each defined App, in the order of `defs`.
@@ -143,8 +149,13 @@ impl Apps {
     /// Starts the App in `folder` (a no-op while it starts or runs). Returns at once; the state
     /// moves to `Running`, `Failed` or `Exited` in the background (`AppsChanged`).
     pub async fn start(&self, session_id: &str, def: &AppDef, folder: &std::path::Path) -> anyhow::Result<AppInfo> {
-        let app = self.get_or_add(session_id, &def.id);
+        let app = self.get_or_add(session_id, &def.id)?;
         run::start(&self.inner.config, &app, def, folder).await?;
+        // Closed while it started: `stop_session` may have run before this run began.
+        if self.inner.closed.lock().contains(session_id) {
+            run::stop(&self.inner.config, &app, run::GRACE).await;
+            anyhow::bail!(crate::error::conflict("the Session is being archived or deleted"));
+        }
         Ok(app.info())
     }
 
@@ -161,10 +172,22 @@ impl Apps {
         self.inner.apps.lock().remove(&(session_id.to_owned(), id.to_owned()));
     }
 
-    /// Stops every App of the Session (archive, delete).
+    /// Stops every App of the Session (archive) and starts none of its Apps until `open_session`.
     pub async fn stop_session(&self, session_id: &str) {
+        self.inner.closed.lock().insert(session_id.to_owned());
         let apps: Vec<Arc<App>> = self.inner.apps.lock().values().filter(|a| a.session_id == session_id).cloned().collect();
         futures_util::future::join_all(apps.iter().map(|a| run::stop(&self.inner.config, a, run::GRACE))).await;
+    }
+
+    /// Starts the Session's Apps again after `stop_session` (unarchive, or an archive or delete that failed).
+    pub fn open_session(&self, session_id: &str) {
+        self.inner.closed.lock().remove(session_id);
+    }
+
+    /// Stops every App of the Session and forgets them, logs too (delete). Its Apps never start again.
+    pub async fn forget_session(&self, session_id: &str) {
+        self.stop_session(session_id).await;
+        self.inner.apps.lock().retain(|(s, _), _| s != session_id);
     }
 
     /// Stops every App (Harness shutdown); SIGKILL after `grace` at most.

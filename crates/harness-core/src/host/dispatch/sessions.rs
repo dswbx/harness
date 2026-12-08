@@ -204,11 +204,17 @@ impl Harness {
         for child in self.children(&session_id).into_iter().filter(|c| !c.meta().archived) {
             self.terminals.kill_all(&child.id());
             self.apps.stop_session(&child.id()).await;
-            child.archive().await?;
+            if let Err(e) = child.archive().await {
+                self.apps.open_session(&child.id());
+                return Err(e);
+            }
         }
         self.terminals.kill_all(&session_id);
         self.apps.stop_session(&session_id).await;
-        session.archive().await?;
+        if let Err(e) = session.archive().await {
+            self.apps.open_session(&session_id);
+            return Err(e);
+        }
         Ok(CommandResult::Ok)
     }
 
@@ -229,8 +235,10 @@ impl Harness {
 
     pub(in crate::host) async fn cmd_unarchive_session(&self, session_id: SessionId) -> anyhow::Result<CommandResult> {
         self.session(&session_id)?.unarchive().await?;
+        self.apps.open_session(&session_id);
         for child in self.children(&session_id).into_iter().filter(|c| c.meta().archived) {
             child.unarchive().await?;
+            self.apps.open_session(&child.id());
         }
         Ok(CommandResult::Ok)
     }

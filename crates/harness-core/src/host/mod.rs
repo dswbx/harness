@@ -255,15 +255,19 @@ impl Harness {
     }
 
     /// Deletes a Session and, first, its Sub Sessions. A child that cannot be deleted (unmerged
-    /// work, without `force`) stops it before the parent is touched.
+    /// work, without `force`) stops it before the parent is touched. A refused delete stops nothing.
     pub(crate) async fn delete_session(&self, session_id: &SessionId, force: bool) -> anyhow::Result<()> {
         for child in self.children(session_id) {
             Box::pin(self.delete_session(&child.id(), force)).await?;
         }
         let session = self.session(session_id)?;
+        session.check_delete(force).await?;
         self.terminals.kill_all(session_id);
-        self.apps.stop_session(session_id).await;
-        session.delete_workspace(force).await?;
+        self.apps.forget_session(session_id).await;
+        if let Err(e) = session.delete_workspace().await {
+            self.apps.open_session(session_id);
+            return Err(e);
+        }
         self.sessions.write().remove(session_id);
         session.remove_files()?;
         let shared = self.shared.clone();
