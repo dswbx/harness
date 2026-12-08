@@ -20,14 +20,11 @@ pub const COUNT_CAP: usize = 5000;
 pub const DEFAULT_LIMIT: u32 = 40;
 pub const MAX_LIMIT: u32 = 200;
 
-/// The FTS5 query for the user's `input`, or `None` when no word is left (then only live hits).
-///
-/// Words are split on whitespace and each one is quoted, so no FTS5 operator (`AND`, `NEAR`,
-/// `-`, `:`, `^`, `*`, parentheses) works. `"quoted phrases"` stay phrases. The last word, when
-/// not quoted, at least 2 characters long and not followed by a space, matches as a prefix. All
-/// words must match.
-pub fn fts_query(input: &str) -> Option<String> {
-    let trailing_space = input.ends_with(char::is_whitespace);
+/// The words and `"quoted phrases"` of the user's query, with whether each was quoted: the one
+/// split of the index query (`fts_query`) and the live scan (`live::needles`), so both look for
+/// the same words. Control characters count as spaces; a word or phrase with no letter or digit
+/// is dropped (the index has no token for it).
+pub fn terms(input: &str) -> Vec<(String, bool)> {
     let input: String = input.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let mut terms: Vec<(String, bool)> = Vec::new();
     let mut rest = input.as_str();
@@ -46,8 +43,19 @@ pub fn fts_query(input: &str) -> Option<String> {
             rest = &rest[end..];
         }
     }
-    // A word with no letter or digit has no token: FTS5 would refuse the empty phrase.
+    // FTS5 would refuse the empty phrase of a word with no token.
     terms.retain(|(t, _)| t.chars().any(char::is_alphanumeric));
+    terms
+}
+
+/// The FTS5 query for the user's `input`, or `None` when no word is left (then only live hits).
+///
+/// Words (`terms`) are each quoted, so no FTS5 operator (`AND`, `NEAR`, `-`, `:`, `^`, `*`,
+/// parentheses) works. `"quoted phrases"` stay phrases. The last word, when not quoted, at least
+/// 2 characters long and not followed by a space, matches as a prefix. All words must match.
+pub fn fts_query(input: &str) -> Option<String> {
+    let trailing_space = input.ends_with(char::is_whitespace);
+    let terms = terms(input);
     let n = terms.len();
     let parts: Vec<String> = terms
         .into_iter()
@@ -315,10 +323,12 @@ pub fn rrf(lists: &[&[i64]]) -> Vec<(i64, f64)> {
     out
 }
 
-/// The words of the query, lowercased, for literal highlights in semantic hits (2 or more
-/// characters; quotes removed).
+/// The words of the query (`terms`, phrases split into words), lowercased, for literal
+/// highlights in semantic hits (2 or more characters).
 fn query_words(text: &str) -> Vec<Vec<char>> {
-    text.split(|c: char| c.is_whitespace() || c == '"')
+    terms(text)
+        .iter()
+        .flat_map(|(t, _)| t.split_whitespace())
         .map(|w| w.chars().flat_map(char::to_lowercase).collect::<Vec<char>>())
         .filter(|w| w.len() >= 2 && w.iter().any(|c| c.is_alphanumeric()))
         .collect()
