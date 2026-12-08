@@ -1,6 +1,8 @@
 import type { TaskDep, TaskStatus, TaskSummary } from "@harness/api";
 import { describe, expect, it } from "vitest";
+import v1Frames from "../doc/fixtures/v1-frames.json?raw";
 import { makeTaskCard } from "../doc/make";
+import { parse } from "../doc/parse";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import { getSchema } from "../tools";
 import { CONTENT_MAX_CHARS, canvasGet } from "./get";
@@ -180,7 +182,7 @@ describe("canvas_get", () => {
       );
    });
 
-   it("gives frames their name, member count and card; members their frameId (only a real one)", () => {
+   it("gives frames their name and member count, a subcanvas its card; members their frameId (only a real one)", () => {
       const frame = (id: string, x: number, collapsed?: boolean): CanvasElement => ({
          ...base,
          id,
@@ -209,15 +211,141 @@ describe("canvas_get", () => {
       expect(by("f2")).toEqual({
          ...frame("f2", 1000, true),
          members: 1,
+         subcanvas: true,
          card: { w: 240, h: 120 },
       });
       expect(by("a").frameId).toBe("f1");
-      expect(by("c").frameId).toBe("f2");
+      // A member of a subcanvas is not on the board: not in the answer, total or bounds.
+      expect(by("c")).toBeUndefined();
+      expect(r.total).toBe(5);
       // An id that names no frame is read as absent.
       expect(by("d")).not.toHaveProperty("frameId");
       // Found by name; a collapsed frame's area is its card.
       expect(ids(JSON.parse(canvasGet(d, { query: "trip f2" })))).toEqual(["f2"]);
       expect(ids(JSON.parse(canvasGet(d, { area: { x: 1300, y: 0, w: 10, h: 10 } })))).toEqual([]);
+      // Nor found by area or query; by id it is missing, with its subcanvas.
+      expect(ids(JSON.parse(canvasGet(d, { area: { x: 1020, y: 20, w: 10, h: 10 } })))).toEqual([
+         "f2",
+      ]);
+      expect(ids(JSON.parse(canvasGet(d, { query: "faro" })))).toEqual([]);
+      const r2 = JSON.parse(canvasGet(d, { ids: ["c", "a", "zz"] }));
+      expect(ids(r2)).toEqual(["a"]);
+      expect(r2.missing).toEqual(["c", "zz"]);
+      expect(r2.inSubcanvas).toEqual({ c: "f2" });
+      expect(r2.hint).toBe(
+         'c is in subcanvas f2 (a collapsed frame), not on the board: use "in": "f2".',
+      );
+   });
+
+   describe("in a subcanvas (`in`)", () => {
+      const f = (id: string, x: number, y: number, collapsed: boolean): CanvasElement => ({
+         ...base,
+         id,
+         type: "frame",
+         x,
+         y,
+         w: 600,
+         h: 300,
+         name: `Trip ${id}`,
+         ...(collapsed ? { collapsed } : {}),
+      });
+      const arrow = (id: string, from: object, to: object): CanvasElement =>
+         ({
+            ...base,
+            id,
+            type: "arrow",
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+            from,
+            to,
+            bend: 0,
+            heads: "end",
+            label: "",
+         }) as CanvasElement;
+      // sub (collapsed, at 1000, 500) holds c and d and two arrows; e is on the board, an arrow from
+      // e to c crosses the edge (on the board, drawn to the card).
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [
+            f("sub", 1000, 500, true),
+            f("open", 0, 0, false),
+            { ...rect("c", 1020, 520, "Faro"), frameId: "sub" },
+            { ...rect("d", 1300, 700, "Lagos"), frameId: "sub" },
+            { ...arrow("cd", { element: "c" }, { element: "d" }), frameId: "sub" },
+            { ...arrow("pt", { element: "c" }, { x: 1100, y: 900 }), frameId: "sub" },
+            rect("e", 3000, 0, "Braga"),
+            arrow("ec", { element: "e" }, { element: "c" }),
+         ],
+      };
+      const read = (input: object) => JSON.parse(canvasGet(d, input as never));
+
+      it("gives only its members, in local coordinates, with the subcanvas", () => {
+         const r = read({ in: "sub" });
+         expect(r.subcanvas).toEqual({ id: "sub", name: "Trip sub" });
+         expect(ids(r)).toEqual(["c", "d", "cd", "pt"]);
+         expect(r.total).toBe(4);
+         const by = (id: string) => r.elements.find((e: { id: string }) => e.id === id);
+         expect(by("c")).toMatchObject({ x: 20, y: 20, label: "Faro" });
+         expect(by("d")).toMatchObject({ x: 300, y: 200 });
+         // Point ends move with it; bound ends follow their elements.
+         expect(by("pt")).toMatchObject({ from: { element: "c" }, to: { x: 100, y: 400 } });
+         // Its frame is not in its document: members show no frameId.
+         expect(by("c")).not.toHaveProperty("frameId");
+         // The arrow from the board is not inside.
+         expect(by("c").arrows.map((a: { id: string }) => a.id)).toEqual(["cd", "pt"]);
+         expect(r.bounds.x).toBe(20);
+      });
+
+      it("applies ids, area and query inside it", () => {
+         expect(ids(read({ in: "sub", area: { x: 0, y: 0, w: 50, h: 50 } }))).toContain("c");
+         expect(ids(read({ in: "sub", area: { x: 0, y: 0, w: 50, h: 50 } }))).not.toContain("d");
+         expect(ids(read({ in: "sub", query: "lagos" }))).toEqual(["d"]);
+         const r = read({ in: "sub", ids: ["d", "e"] });
+         expect(ids(r)).toEqual(["d"]);
+         expect(r.missing).toEqual(["e"]);
+         expect(r).not.toHaveProperty("inSubcanvas");
+      });
+
+      it("the board leaves its members out, but keeps an arrow that crosses its edge", () => {
+         const r = read({});
+         expect(ids(r)).toEqual(["sub", "open", "e", "ec"]);
+         // The crossing arrow ends at the card: the board's bounds do not reach the hidden member.
+         const ec = r.elements.find((e: { id: string }) => e.id === "ec");
+         expect(ec.to).toEqual({ element: "c" });
+      });
+
+      it("fails for an in that is no subcanvas", () => {
+         expect(() => read({ in: "zz" })).toThrow(
+            "No element zz: `in` takes the id of a subcanvas (a collapsed frame).",
+         );
+         expect(() => read({ in: "e" })).toThrow(
+            "Element e is a rect, not a subcanvas: `in` takes the id of a subcanvas (a collapsed frame).",
+         );
+         expect(() => read({ in: "open" })).toThrow(
+            "Frame open is not collapsed, so it is no subcanvas: its members are on the board, leave out `in`.",
+         );
+         expect(getSchema.validate({ in: "" }).valid).toBe(false);
+         expect(getSchema.validate({ in: "sub", ids: ["c"] }).valid).toBe(true);
+      });
+
+      it("reads the collapsed frame of a stored v1 board", () => {
+         const r = parse(v1Frames);
+         if (!r.ok) throw new Error("fixture does not parse");
+         const board = JSON.parse(canvasGet(r.doc, {}));
+         expect(ids(board)).not.toContain("m_b");
+         expect(board.elements.find((e: { id: string }) => e.id === "f_shut")).toMatchObject({
+            subcanvas: true,
+            collapsed: true,
+            members: 1,
+         });
+         const inside = JSON.parse(canvasGet(r.doc, { in: "f_shut" }));
+         expect(inside.subcanvas).toEqual({ id: "f_shut", name: "Later" });
+         expect(inside.elements).toEqual([
+            expect.objectContaining({ id: "m_b", type: "text", x: 40, y: 40, text: "Soil" }),
+         ]);
+      });
    });
 
    it("a task card gives its Task's title, status and open blockers; deps link the returned cards", () => {

@@ -24,7 +24,7 @@ import {
    useSyncExternalStore,
 } from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
-import { panToShow, viewCenter } from "../board/camera";
+import { viewCenter } from "../board/camera";
 import { depEdges, isDepLine } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
@@ -32,7 +32,6 @@ import type { Insertable } from "../board/keys";
 import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
-import { liveBox } from "../doc/geometry";
 import { showsAsChip } from "../doc/link";
 import { boxOf } from "../doc/schema";
 import { Finder, FinderButton } from "../finder/Finder";
@@ -41,7 +40,7 @@ import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
-import { FrameOverlay } from "./FrameOverlay";
+import { FrameOverlay, type OverlaySlots } from "./FrameOverlay";
 import { GroupBoxes } from "./GroupBoxes";
 import { LinkToolbar } from "./LinkToolbar";
 import { Minimap, MinimapButton } from "./Minimap";
@@ -53,10 +52,8 @@ import { useBoardCamera } from "./useBoardCamera";
 import { useBoardDrop } from "./useBoardDrop";
 import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 import { useBoardKeys } from "./useBoardKeys";
+import { useCameraTarget } from "./useCameraTarget";
 import { ZoomBar } from "./ZoomBar";
-
-/** Screen px kept between a revealed element and the edge of the free board. */
-const REVEAL_PAD = 48;
 
 /**
  * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
@@ -82,15 +79,25 @@ export function BoardView({
       return b;
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
-   // Where the frame overlay is drawn: in the board, under its toolbar and panels.
-   const [overlaySlot, setOverlaySlot] = useState<HTMLElement | null>(null);
+   // Where an open subcanvas (`FrameOverlay`) draws its window, zoom bar and minimap: in the board.
+   const [windowSlot, setWindowSlot] = useState<HTMLElement | null>(null);
+   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
+   const [minimapSlot, setMinimapSlot] = useState<HTMLElement | null>(null);
+   const slots = useMemo<OverlaySlots>(
+      () => ({ window: windowSlot, zoom: zoomSlot, minimap: minimapSlot }),
+      [windowSlot, zoomSlot, minimapSlot],
+   );
+   const slotRefs = useMemo(
+      () => ({ window: setWindowSlot, zoom: setZoomSlot, minimap: setMinimapSlot }),
+      [],
+   );
    useEffect(() => board.watchAgent(), [board]);
    useEffect(() => board.watchNotices(), [board]);
    return (
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
-            <BoardInner board={board} sessionId={sessionId} overlaySlot={setOverlaySlot} />
-            <FrameOverlay board={board} slot={overlaySlot} />
+            <BoardInner board={board} sessionId={sessionId} slots={slotRefs} />
+            <FrameOverlay board={board} sessionId={sessionId} slots={slots} />
             {children}
          </ReactFlowProvider>
       </BoardContext.Provider>
@@ -100,11 +107,11 @@ export function BoardView({
 const BoardInner = memo(function BoardInner({
    board,
    sessionId,
-   overlaySlot,
+   slots,
 }: {
    board: Board;
    sessionId: string;
-   overlaySlot: (el: HTMLElement | null) => void;
+   slots: { [K in keyof OverlaySlots]: (el: HTMLElement | null) => void };
 }) {
    const snap = useSyncExternalStore(board.store.subscribe, board.store.getSnapshot);
    const doc = snap.doc;
@@ -114,6 +121,8 @@ const BoardInner = memo(function BoardInner({
    const space = useUi(board.ui, (s) => s.space);
    const shift = useUi(board.ui, (s) => s.shift);
    const marquee = useUi(board.ui, (s) => s.marquee);
+   // An open subcanvas draws its own group boxes, line toolbar, zoom bar and minimap.
+   const subcanvas = useUi(board.ui, (s) => s.openFrame !== null);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
    const toFlow = useMemo(createFlowMapper, []);
@@ -142,46 +151,38 @@ const BoardInner = memo(function BoardInner({
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs on document change
    useEffect(() => board.dropGone(), [board, doc]);
 
-   // Notes and terminals go in the middle of the view.
+   // Notes, terminals, icons and task cards go in the middle of the view on screen: the open
+   // subcanvas's, else the board's (`Board.camera`).
+   const center = useCallback(
+      () => board.camera()?.center() ?? viewCenter(rf, wrap.current),
+      [board, rf],
+   );
    const insertRef = useRef<(what: Insertable) => void>(() => {});
    insertRef.current = (what) => {
-      const at = viewCenter(rf, wrap.current);
+      const at = center();
       void (what === "note" ? board.insertNote(at) : board.insertTerminal(at));
    };
    const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
-   const pickIcon = useCallback(
-      (name: string) => board.pickIcon(name, viewCenter(rf, wrap.current)),
-      [board, rf],
-   );
+   const pickIcon = useCallback((name: string) => board.pickIcon(name, center()), [board, center]);
    const addTask = useCallback(
-      (taskId: string) => board.addTaskCard(taskId, viewCenter(rf, wrap.current)),
-      [board, rf],
+      (taskId: string) => board.addTaskCard(taskId, center()),
+      [board, center],
    );
    const newTask = useCallback(
-      (title: string) => void board.createTaskCard(title, viewCenter(rf, wrap.current)),
-      [board, rf],
+      (title: string) => void board.createTaskCard(title, center()),
+      [board, center],
    );
 
-   // Cards placed off screen ("+N not on board", the task panel's Add to board, a task already on
-   // the board): the view pans to them, in the part of the board the Master Chat leaves free.
-   useLayoutEffect(() => {
-      board.revealer = (ids) => {
-         const r = wrap.current?.getBoundingClientRect();
-         if (!r) return;
-         const boxes = ids.flatMap((id) => {
-            const el = board.find(id);
-            return el ? [liveBox(el, board.sizes)] : [];
-         });
-         const room = { w: r.width, h: r.height };
+   // The board's camera. Cards placed off screen ("+N not on board", the task panel's Add to board,
+   // a task already on the board) are revealed in the part of the board the Master Chat leaves free.
+   const freeRoom = useCallback(
+      (room: { w: number; h: number }) => {
          const chat = chatLayoutStore(sessionId).get();
-         const free = freeArea(room, chat.minimized ? null : frameOf(chat, room));
-         const cam = panToShow(rf.getViewport(), boxes, free, REVEAL_PAD);
-         if (cam) void rf.setViewport(cam, { duration: 300 });
-      };
-      return () => {
-         board.revealer = null;
-      };
-   }, [board, rf, sessionId]);
+         return freeArea(room, chat.minimized ? null : frameOf(chat, room));
+      },
+      [sessionId],
+   );
+   useCameraTarget(board, wrap, null, freeRoom);
 
    const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
       useBoardGestures(board, wrap, tool, space);
@@ -258,18 +259,18 @@ const BoardInner = memo(function BoardInner({
                   edgesFocusable={false}
                   disableKeyboardA11y
                >
-                  <GroupBoxes board={board} />
-                  <LinkToolbar board={board} />
+                  {!subcanvas && <GroupBoxes board={board} />}
+                  {!subcanvas && <LinkToolbar board={board} />}
                </ReactFlow>
                {preview && rect && (
                   <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
                )}
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
-               {/* The frame overlay (`FrameOverlay`), drawn here. Layers: side chat pins z-10, the
-                   overlay z-11, the toolbar, style panel and zoom row z-12, the Master Chat z-20,
-                   side chat cards and the Finder z-30. */}
-               <div ref={overlaySlot} className="contents" />
+               {/* An open subcanvas's window (`FrameOverlay`), drawn here. Layers: side chat pins
+                   z-10, the subcanvas z-11, the toolbar, style panel and zoom row z-12, the Master
+                   Chat z-20, side chat cards and the Finder z-30. */}
+               <div ref={slots.window} className="contents" />
                <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar
                      board={board}
@@ -284,14 +285,18 @@ const BoardInner = memo(function BoardInner({
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
                      <MinimapButton board={board} />
                      <FinderButton board={board} />
-                     <ZoomBar />
+                     {!subcanvas && <ZoomBar />}
+                     {/* An open subcanvas's zoom bar. */}
+                     <div ref={slots.zoom} className="contents" />
                   </div>
                   {/* Above that row: the Finder (or "Show resolved") over the minimap. Clear of the style panel: below it,
                       or left of it (`keepFinderClear` in the style panel sets the two variables). */}
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[var(--cv-finder-max,calc(100%-5rem))] flex-col items-end gap-2">
                      <Finder board={board} sessionId={sessionId} />
                      <ResolvedToggle board={board} />
-                     <Minimap board={board} sessionId={sessionId} />
+                     {!subcanvas && <Minimap board={board} sessionId={sessionId} />}
+                     {/* An open subcanvas's minimap. */}
+                     <div ref={slots.minimap} className="contents" />
                   </div>
                </div>
             </div>

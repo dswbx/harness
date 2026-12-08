@@ -13,7 +13,6 @@ import { Board } from "../board/board";
 import { boardTasks } from "../board/tasks";
 import { makeTaskCard } from "../doc/make";
 import { CanvasStore } from "../store";
-import { drag } from "./FrameOverlay";
 import { useBoardGestures } from "./useBoardGestures";
 
 // Screen px are canvas px here: the board is not mounted.
@@ -116,22 +115,5 @@ describe("a cancelled pointer ends a board drag without applying it", () => {
       fire("pointerup", end.x, end.y);
       await new Promise((r) => setTimeout(r, 0));
       expect(calls).toEqual([]);
-   });
-
-   it("moving or resizing a frame overlay", () => {
-      const moves: number[][] = [];
-      const ends: string[] = [];
-      drag(
-         press(wrap, 0, 0),
-         (dx, dy) => moves.push([dx, dy]),
-         () => ends.push("end"),
-         () => ends.push("cancel"),
-      );
-      fire("pointermove", 10, 20);
-      fire("pointercancel", 10, 20);
-      fire("pointermove", 30, 40);
-      fire("pointerup", 30, 40);
-      expect(moves).toEqual([[10, 20]]);
-      expect(ends).toEqual(["cancel"]);
    });
 });

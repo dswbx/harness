@@ -3,7 +3,10 @@ import { countChanges, receiptLabel } from "../doc/changes";
 import { defaultSize, fileElement, isImage } from "../doc/files";
 import {
    captureOps,
+   collapseOps,
+   expandOps,
    FRAME_SIZE,
+   foldedMembers,
    framable,
    frameIdOf,
    isFrame,
@@ -12,7 +15,7 @@ import {
    refitOps,
 } from "../doc/frames";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
-import { groupOps, ungroupOps } from "../doc/groups";
+import { groupOps, membersOf, ungroupOps } from "../doc/groups";
 import { linkSize, makeLink, webUrl } from "../doc/link";
 import { DEFAULT_STYLE, FONT, LEADING, STROKE, styleOf } from "../doc/look";
 import {
@@ -40,6 +43,7 @@ import {
 import { similarNames } from "../elements/iconLib";
 import { newNotePath } from "../notes";
 import { EDIT_OPS, type EditOp } from "../tools";
+import { inSubcanvasHint, subcanvasError } from "./area";
 
 /** A `canvas_edit` call that cannot apply: nothing changed. */
 export class EditError extends Error {
@@ -131,6 +135,19 @@ export function sourceOps(ops: readonly unknown[]): { index: number; source: str
    });
 }
 
+/** `op` with its x, y (create, update) moved by `dx`, `dy`: from a subcanvas's local coordinates to the board's. */
+function toBoard(op: EditOp, dx: number, dy: number): EditOp {
+   if (!dx && !dy) return op;
+   const at = <T extends { x?: number; y?: number }>(o: T): T => ({
+      ...o,
+      ...(o.x !== undefined ? { x: o.x + dx } : {}),
+      ...(o.y !== undefined ? { y: o.y + dy } : {}),
+   });
+   if (op.op === "create") return at(op);
+   if (op.op === "update") return { ...op, set: at(op.set) };
+   return op;
+}
+
 /** Stands in for a copied file while a call is only checked (`planEdit` with `added: "dry"`). */
 const DRY: AddedFile = {
    path: "canvas/files/dry",
@@ -145,10 +162,15 @@ const DRY: AddedFile = {
  * Turns a `canvas_edit` call into ops on `doc`, checked by applying them in order: all or nothing.
  * `ref`s name new elements; later ops use them wherever an id goes. New elements get `createdBy`
  * `origin`. Throws `EditError` with the op's index when an op is invalid or cannot apply.
+ *
+ * Members of subcanvases (collapsed frames) are not on the board: ops reach them only with `in`, the
+ * subcanvas's id. Then x, y and arrow points are local (0, 0 is the frame's top-left corner), new
+ * elements go in it, ops reach only its members and this call's refs, and a z-order index counts its
+ * members only.
  */
 export function planEdit(
    doc: CanvasDoc,
-   input: { ops: unknown[] },
+   input: { ops: unknown[]; in?: string },
    origin: string,
    now = Date.now(),
    /** Lucide's icon names, to check `name` against (the caller loads them when an op names an icon). */
@@ -170,8 +192,22 @@ export function planEdit(
    const ops: Op[] = [];
    let cur = doc;
    const id = (x: string) => refs.get(x) ?? x;
-   const target = (end: ArrowEnd): ArrowEnd =>
-      "element" in end ? { element: id(end.element) } : { x: end.x, y: end.y };
+   // The subcanvas the call works in: its frame's corner is the origin of the call's coordinates.
+   const sub = input.in;
+   let ox = 0;
+   let oy = 0;
+   if (sub !== undefined) {
+      const error = subcanvasError(doc, sub);
+      if (error) throw new EditError(`canvas_edit: ${error}. Nothing was changed.`);
+      const f = doc.elements.find((e) => e.id === sub)!;
+      ox = f.x;
+      oy = f.y;
+   }
+   /** The ids of the members of `sub` in `d`, in z-order. */
+   const membersIn = (d: CanvasDoc, except?: ReadonlySet<string>) => {
+      const folded = foldedMembers(d);
+      return d.elements.filter((e) => folded.get(e.id) === sub && !except?.has(e.id));
+   };
 
    for (const [i, raw] of input.ops.entries()) {
       const fail = (msg: string): never => {
@@ -182,15 +218,56 @@ export function planEdit(
       };
       const bad = schemaError(raw);
       if (bad) fail(bad);
-      const op = raw as EditOp;
+      const op = toBoard(raw as EditOp, ox, oy);
       const step: Op[] = [];
-      /** Ops that follow from the step, on the board after it (frame membership by place). */
-      let after: ((d: CanvasDoc) => Op[]) | undefined;
+      /** Ops that follow from the step, in order, each on the board after the ones before. */
+      const after: ((d: CanvasDoc) => Op[])[] = [];
+      let folded: Map<string, string> | undefined;
+      /**
+       * The element id an op names (id or ref), when the op may reach it: with `in` a member of the
+       * subcanvas, else one on the board (not folded into a subcanvas). Unknown ids pass (the op fails).
+       */
+      const reach = (x: string): string => {
+         const el = id(x);
+         folded ??= foldedMembers(cur);
+         const f = folded.get(el);
+         if (sub !== undefined) {
+            if (f !== sub && cur.elements.some((e) => e.id === el))
+               fail(
+                  `${x} is not in subcanvas ${sub}: with "in", ops reach only its members and the refs of this call`,
+               );
+         } else if (f) fail(`${inSubcanvasHint(x, f)} and its local coordinates`);
+         return el;
+      };
+      /**
+       * A z-order index of the call on the board. With `in` it counts only the subcanvas's members
+       * (but `except`, the ones that move): the board index of the member at that place, or
+       * undefined (on top) past the last one.
+       */
+      const boardIndex = (k: number, except?: ReadonlySet<string>): number | undefined => {
+         if (sub === undefined) return k;
+         const at = membersIn(cur, except)[k];
+         if (!at) return undefined;
+         return (except ? cur.elements.filter((e) => !except.has(e.id)) : cur.elements).indexOf(at);
+      };
+      const target = (end: ArrowEnd): ArrowEnd =>
+         "element" in end ? { element: reach(end.element) } : { x: end.x + ox, y: end.y + oy };
       /** The frame a `frameId` names (id or ref); null for "" or null: in none. */
       const frameTarget = (v: string | null): string | null => {
+         if (sub !== undefined) {
+            if (v === null || id(v) !== sub)
+               fail(
+                  `with "in", elements stay in subcanvas ${sub}: frameId can only be ${sub} (or left out)`,
+               );
+            return sub;
+         }
          if (v === null || v === "") return null;
          const f = cur.elements.find((e) => e.id === id(v));
          if (!f || !isFrame(f)) fail(`frameId ${v} is not a frame`);
+         if (isFrame(f!) && f.collapsed)
+            fail(
+               `frameId ${v} is a subcanvas (a collapsed frame): make new elements in it with "in": "${f.id}"; board elements cannot move into it`,
+            );
          return f!.id;
       };
       const iconName = (name: string) => {
@@ -229,6 +306,8 @@ export function planEdit(
                fail(`source is for images and files, not a ${op.type}`);
             if (op.taskId !== undefined && op.type !== "task")
                fail(`taskId is for task cards, not a ${op.type}`);
+            if (sub !== undefined && op.type === "frame")
+               fail(`subcanvas ${sub} cannot hold a frame: frames do not nest`);
             allowed(op.type, o, SET_FIELDS);
             if (op.ref !== undefined) {
                if (refs.has(op.ref)) fail(`ref ${op.ref} is used twice`);
@@ -404,7 +483,7 @@ export function planEdit(
                      h: op.h ?? FRAME_SIZE[1],
                   };
                   el = { ...makeFrame(box, { name: op.name, collapsed: op.collapsed }), ...base };
-                  after = (d) => captureOps(d, newIdOf);
+                  after.push((d) => captureOps(d, newIdOf));
                } else if (op.type === "task") {
                   el = {
                      ...base,
@@ -443,8 +522,9 @@ export function planEdit(
                   };
                }
             }
-            // In the frame it names, else in the open frame its center is in.
-            const inFrame = op.frameId === undefined ? undefined : frameTarget(op.frameId);
+            // In the frame it names, else in the open frame its center is in; with `in`, in the subcanvas.
+            const named = op.frameId !== undefined ? op.frameId : sub;
+            const inFrame = named === undefined ? undefined : frameTarget(named);
             if (inFrame) el = { ...el, frameId: inFrame };
             if (op.ref !== undefined) refs.set(op.ref, newIdOf);
             created.push({
@@ -452,16 +532,17 @@ export function planEdit(
                id: newIdOf,
                type: op.type,
             });
+            const index = op.index === undefined ? undefined : boardIndex(op.index);
             const create: Op = {
                op: "create",
                element: el,
-               ...(op.index !== undefined ? { index: op.index } : {}),
+               ...(index !== undefined ? { index } : {}),
             };
-            step.push(...(op.frameId === undefined ? placeCreates(cur, [create]) : [create]));
+            step.push(...(named === undefined ? placeCreates(cur, [create]) : [create]));
             break;
          }
          case "update": {
-            const el = cur.elements.find((e) => e.id === id(op.id));
+            const el = cur.elements.find((e) => e.id === reach(op.id));
             if (!el) fail(`no element ${op.id}`);
             const set = op.set as Record<string, unknown>;
             const keys = Object.keys(set);
@@ -487,15 +568,34 @@ export function planEdit(
                if (to && to !== frameIdOf(el!)) patch.frameId = to;
                if (!to && frameIdOf(el!)) unset.push("frameId");
             }
+            // Opening a subcanvas is the user's Turn back into frame: its members move inside it.
             if (set.collapsed === false) {
                delete patch.collapsed;
-               if (el!.type === "frame" && el!.collapsed) unset.push("collapsed");
+               if (el!.type === "frame" && el!.collapsed) after.push((d) => expandOps(d, el!.id));
+            }
+            // Turning a frame into a subcanvas takes the side chat pins inside it, as the user's does.
+            if (set.collapsed === true && el!.type === "frame" && !el!.collapsed) {
+               delete patch.collapsed;
+               after.push((d) => collapseOps(d, el!.id));
+            }
+            // A subcanvas's card moves as the user drags it: its members go with it (`move`), so
+            // their local coordinates stay.
+            if (el!.type === "frame" && el!.collapsed && set.collapsed !== false) {
+               const dx = (set.x as number | undefined) ?? el!.x;
+               const dy = (set.y as number | undefined) ?? el!.y;
+               delete patch.x;
+               delete patch.y;
+               if (dx !== el!.x || dy !== el!.y)
+                  after.push(() => [{ op: "move", ids: [el!.id], dx: dx - el!.x, dy: dy - el!.y }]);
             }
             // Membership follows the place: a frame's new box takes what is wholly inside it; an
             // element moved or resized joins the frame its center is in (unless it names one).
+            // Turning back into a frame takes nothing (`expandOps`).
             const placed = keys.some((k) => PLACE.includes(k));
-            if (placed && isFrame(el!)) after = (d) => captureOps(d, el!.id);
-            else if (placed && set.frameId === undefined) after = (d) => refitOps(d, [el!.id]);
+            if (placed && isFrame(el!)) {
+               if (set.collapsed !== false) after.push((d) => captureOps(d, el!.id));
+            } else if (placed && set.frameId === undefined)
+               after.push((d) => refitOps(d, [el!.id]));
             if (el!.type === "task" && (set.w !== undefined || set.h !== undefined))
                Object.assign(
                   patch,
@@ -546,7 +646,7 @@ export function planEdit(
             break;
          }
          case "move": {
-            const ids = op.ids.map(id);
+            const ids = op.ids.map(reach);
             step.push({ op: "move", ids, dx: op.dx, dy: op.dy });
             // Moved elements join the frame they land in; a moved frame's members go with it.
             const frames = new Set(
@@ -556,20 +656,24 @@ export function planEdit(
                const e = cur.elements.find((y) => y.id === x);
                return e && !frames.has(frameIdOf(e) ?? "");
             });
-            after = (d) => refitOps(d, loose);
+            after.push((d) => refitOps(d, loose));
             break;
          }
          case "connect": {
             if (!op.from && !op.to) fail("give from, to or both");
             for (const end of ["from", "to"] as const) {
                const t = op[end];
-               if (t) step.push({ op: "connect", id: id(op.id), end, target: target(t) });
+               if (t) step.push({ op: "connect", id: reach(op.id), end, target: target(t) });
             }
             break;
          }
-         case "delete":
-            step.push({ op: "delete", ids: op.ids.map(id) });
+         case "delete": {
+            const ids = op.ids.map(reach);
+            // A subcanvas's members stay (in no frame) where its card is, as the user's Remove frame.
+            for (const id of ids) step.push(...expandOps(cur, id));
+            step.push({ op: "delete", ids });
             break;
+         }
          case "group": {
             if (
                op.ref !== undefined &&
@@ -578,7 +682,7 @@ export function planEdit(
                fail(`ref ${op.ref} is already used`);
             let made: ReturnType<typeof groupOps>;
             try {
-               made = groupOps(cur, op.ids.map(id));
+               made = groupOps(cur, op.ids.map(reach));
             } catch (e) {
                if (e instanceof OpError) return fail(e.message);
                throw e;
@@ -589,6 +693,7 @@ export function planEdit(
             break;
          }
          case "ungroup":
+            for (const m of membersOf(cur, id(op.group))) reach(m.id);
             try {
                step.push(...ungroupOps(cur, id(op.group)));
             } catch (e) {
@@ -596,13 +701,16 @@ export function planEdit(
                throw e;
             }
             break;
-         case "reorder":
-            step.push({
-               op: "reorder",
-               ids: op.ids.map(id),
-               to: op.to as "front" | "back" | number,
-            });
+         case "reorder": {
+            const ids = op.ids.map(reach);
+            // With `in`, an index counts the subcanvas's other members (see `boardIndex`).
+            const to =
+               typeof op.to === "number" && sub !== undefined
+                  ? (boardIndex(op.to, new Set(ids)) ?? "front")
+                  : (op.to as "front" | "back" | number);
+            step.push({ op: "reorder", ids, to });
             break;
+         }
       }
       const apply = (list: Op[]) => {
          for (const o of list) {
@@ -616,7 +724,7 @@ export function planEdit(
          ops.push(...list);
       };
       apply(step);
-      if (after) apply(after(cur));
+      for (const next of after) apply(next(cur));
    }
    const changes = receiptLabel(countChanges(ops))?.replace(/^Canvas: /, "");
    const wrote = writes.length ? `wrote ${writes.length} file${writes.length > 1 ? "s" : ""}` : "";

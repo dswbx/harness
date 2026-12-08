@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { expandOps, subcanvasDoc } from "../doc/frames";
 import { groupOps } from "../doc/groups";
 import { DEFAULT_STYLE } from "../doc/look";
 import { makeBrace, makeIcon } from "../doc/make";
@@ -477,6 +478,10 @@ describe("frames through canvas_edit", () => {
       ],
    };
    const frameOf = (d: CanvasDoc, id: string) => find(d, id).frameId;
+   const plan2 = (input: { ops: unknown[]; in?: string }, d = framed) =>
+      planEdit(d, input, "thread-1", 42);
+   const run2 = (input: { ops: unknown[]; in?: string }, d = framed) =>
+      applyOps(d, plan2(input, d).ops).doc;
 
    it("creates a frame like the frame tool: defaults, and what lies wholly inside joins", () => {
       const p = plan([{ op: "create", type: "frame", ref: "f", x: -20, y: -20, w: 200, h: 100 }]);
@@ -530,15 +535,13 @@ describe("frames through canvas_edit", () => {
    it("sets and removes frameId on update; refuses it on frames and for ids that are not frames", () => {
       const d = run(
          [
-            { op: "update", id: "b", set: { frameId: "f2" } },
+            { op: "update", id: "b", set: { frameId: "f1" } },
             { op: "update", id: "a", set: { frameId: null } },
-            { op: "update", id: "c", set: { frameId: "" } },
          ],
          framed,
       );
-      expect(frameOf(d, "b")).toBe("f2");
+      expect(frameOf(d, "b")).toBe("f1");
       expect(find(d, "a")).not.toHaveProperty("frameId");
-      expect(find(d, "c")).not.toHaveProperty("frameId");
       // Already there: no change.
       expect(plan([{ op: "update", id: "a", set: { frameId: "f1" } }], framed).ops).toEqual([]);
 
@@ -555,6 +558,12 @@ describe("frames through canvas_edit", () => {
             /collapsed cannot be set on a rect/,
          ],
          [[{ op: "create", type: "rect", x: 0, y: 0, name: "x" }], /name cannot be set on a rect/],
+         // A subcanvas takes no board element: its space is its own.
+         [
+            [{ op: "update", id: "b", set: { frameId: "f2" } }],
+            /frameId f2 is a subcanvas \(a collapsed frame\): make new elements in it with "in": "f2"/,
+         ],
+         [[{ op: "create", type: "rect", x: 0, y: 0, frameId: "f2" }], /frameId f2 is a subcanvas/],
       ];
       for (const [ops, msg] of bad)
          expect(() => plan(ops, framed), JSON.stringify(ops)).toThrow(msg);
@@ -600,8 +609,10 @@ describe("frames through canvas_edit", () => {
       const carried = run([{ op: "move", ids: ["f1", "a"], dx: 600, dy: 0 }], framed);
       expect(find(carried, "a")).toMatchObject({ x: 600, frameId: "f1" });
       expect(frameOf(carried, "b")).toBeUndefined();
-      // A member of a collapsed frame stays in it (it is not on the board).
-      expect(frameOf(run([{ op: "move", ids: ["c"], dx: 5000, dy: 0 }], framed), "c")).toBe("f2");
+      // A member of a subcanvas is moved with `in`, and stays in it (it is not on the board).
+      expect(
+         frameOf(run2({ in: "f2", ops: [{ op: "move", ids: ["c"], dx: 5000, dy: 0 }] }), "c"),
+      ).toBe("f2");
    });
 
    it("puts links and files in a frame by update; a file changes nothing else", () => {
@@ -633,9 +644,186 @@ describe("frames through canvas_edit", () => {
       expect(find(run([{ op: "update", id: "l", set: { x: 3 } }], d), "l")).toMatchObject({ x: 3 });
    });
 
+   describe("in a subcanvas (`in`)", () => {
+      // f2 (collapsed) is at 1000, -50: c at 1050, 0 is at 50, 50 inside it.
+      const local = (d: CanvasDoc) => subcanvasDoc(d, "f2").elements;
+
+      it("takes local x, y and points, and puts new elements in the subcanvas", () => {
+         const p = plan2({
+            in: "f2",
+            ops: [
+               { op: "create", type: "rect", ref: "r", x: 10, y: 20 },
+               {
+                  op: "create",
+                  type: "arrow",
+                  ref: "ar",
+                  from: { element: "c" },
+                  to: { x: 300, y: 100 },
+               },
+               { op: "update", id: "c", set: { x: 100 } },
+               { op: "connect", id: "ar", to: { x: 5, y: 6 } },
+               { op: "update", id: "r", set: { y: 70 } },
+            ],
+         });
+         const d = applyOps(framed, p.ops).doc;
+         const [r, ar] = p.created.map((c) => c.id);
+         expect(find(d, r!)).toMatchObject({ x: 1010, y: 20, frameId: "f2" });
+         expect(find(d, ar!)).toMatchObject({ frameId: "f2", to: { x: 1005, y: -44 } });
+         expect(find(d, "c")).toMatchObject({ x: 1100, frameId: "f2" });
+         // As the Agent reads it back with `in`: the same local numbers.
+         expect(local(d).find((e) => e.id === r)).toMatchObject({ x: 10, y: 70 });
+         expect(local(d).find((e) => e.id === ar)).toMatchObject({ to: { x: 5, y: 6 } });
+         expect(local(d).map((e) => e.id)).toEqual(["c", r, ar]);
+         // Nothing else moved.
+         expect(find(d, "f2")).toEqual(find(framed, "f2"));
+         expect(find(d, "a")).toEqual(find(framed, "a"));
+      });
+
+      it("reaches only its members and the refs of the call", () => {
+         const p = plan2({
+            in: "f2",
+            ops: [
+               { op: "create", type: "rect", ref: "r", x: 10, y: 20 },
+               { op: "group", ids: ["c", "r"], ref: "g" },
+               { op: "ungroup", group: "g" },
+               { op: "move", ids: ["r"], dx: 5, dy: 0 },
+               { op: "delete", ids: ["r"] },
+            ],
+         });
+         // Made, grouped, ungrouped, moved and deleted: the board is as before.
+         expect(applyOps(framed, p.ops).doc).toEqual(framed);
+         const bad: [object, RegExp][] = [
+            [
+               { op: "update", id: "a", set: { x: 1 } },
+               /op 0 \(update\): a is not in subcanvas f2: with "in", ops reach only its members and the refs of this call/,
+            ],
+            [{ op: "move", ids: ["c", "b"], dx: 1, dy: 0 }, /b is not in subcanvas f2/],
+            [{ op: "delete", ids: ["f2"] }, /f2 is not in subcanvas f2/],
+            [{ op: "reorder", ids: ["a"], to: "front" }, /a is not in subcanvas f2/],
+            [{ op: "group", ids: ["c", "a"] }, /a is not in subcanvas f2/],
+            [
+               { op: "create", type: "arrow", from: { element: "c" }, to: { element: "a" } },
+               /a is not in subcanvas f2/,
+            ],
+            [{ op: "connect", id: "c", to: { element: "a" } }, /a is not in subcanvas f2/],
+            [
+               { op: "create", type: "frame", x: 0, y: 0 },
+               /subcanvas f2 cannot hold a frame: frames do not nest/,
+            ],
+            [
+               { op: "create", type: "rect", x: 0, y: 0, frameId: "f1" },
+               /with "in", elements stay in subcanvas f2: frameId can only be f2/,
+            ],
+            [{ op: "create", type: "rect", x: 0, y: 0, frameId: null }, /frameId can only be f2/],
+            [{ op: "update", id: "c", set: { frameId: "" } }, /frameId can only be f2/],
+         ];
+         for (const [op, msg] of bad)
+            expect(() => plan2({ in: "f2", ops: [op] }), JSON.stringify(op)).toThrow(msg);
+         // A frameId of the subcanvas itself is fine.
+         const ok = plan2({
+            in: "f2",
+            ops: [{ op: "create", type: "rect", x: 0, y: 0, frameId: "f2" }],
+         });
+         expect(frameOf(applyOps(framed, ok.ops).doc, ok.created[0]!.id)).toBe("f2");
+      });
+
+      it("fails for an in that is no subcanvas", () => {
+         const ops = [{ op: "move", ids: ["a"], dx: 1, dy: 0 }];
+         expect(() => plan2({ in: "f1", ops })).toThrow(
+            "canvas_edit: frame f1 is not collapsed, so it is no subcanvas: its members are on the board, leave out `in`. Nothing was changed.",
+         );
+         expect(() => plan2({ in: "zz", ops })).toThrow(
+            "canvas_edit: no element zz: `in` takes the id of a subcanvas (a collapsed frame). Nothing was changed.",
+         );
+         expect(() => plan2({ in: "b", ops })).toThrow(/element b is a rect, not a subcanvas/);
+      });
+
+      it("without in, its members are out of reach", () => {
+         const hint =
+            /c is in subcanvas f2 \(a collapsed frame\), not on the board: use "in": "f2" and its local coordinates/;
+         const ops: object[] = [
+            { op: "update", id: "c", set: { x: 1 } },
+            { op: "move", ids: ["c"], dx: 1, dy: 0 },
+            { op: "delete", ids: ["a", "c"] },
+            { op: "reorder", ids: ["c"], to: "back" },
+            { op: "group", ids: ["a", "c"] },
+            { op: "create", type: "arrow", from: { element: "a" }, to: { element: "c" } },
+         ];
+         for (const op of ops) expect(() => plan2({ ops: [op] }), JSON.stringify(op)).toThrow(hint);
+         // The subcanvas itself is on the board: it moves (with its members) and renames.
+         const d = run2({
+            ops: [
+               { op: "move", ids: ["f2"], dx: 10, dy: 0 },
+               { op: "update", id: "f2", set: { name: "Later" } },
+            ],
+         });
+         expect(find(d, "c")).toMatchObject({ x: 1060 });
+         expect(find(d, "f2")).toMatchObject({ x: 1010, name: "Later", collapsed: true });
+      });
+
+      it("a z-order index counts its members only", () => {
+         const two: CanvasDoc = {
+            ...framed,
+            elements: [...framed.elements, { ...rect("d", 1200), frameId: "f2" }],
+         };
+         const order = (d: CanvasDoc) => d.elements.map((e) => e.id);
+         // d below c: before c on the board, the rest stays.
+         const back = run2({ in: "f2", ops: [{ op: "reorder", ids: ["d"], to: 0 }] }, two);
+         expect(order(back)).toEqual(["f1", "f2", "a", "b", "d", "c"]);
+         expect(local(back).map((e) => e.id)).toEqual(["d", "c"]);
+         // Past the last member: on top.
+         const top = run2({ in: "f2", ops: [{ op: "reorder", ids: ["d"], to: 1 }] }, back);
+         expect(local(top).map((e) => e.id)).toEqual(["c", "d"]);
+         // A create at index 1: between c and d.
+         const p = plan2(
+            { in: "f2", ops: [{ op: "create", type: "rect", x: 0, y: 0, index: 1 }] },
+            two,
+         );
+         const made = applyOps(two, p.ops).doc;
+         expect(local(made).map((e) => e.id)).toEqual(["c", p.created[0]!.id, "d"]);
+      });
+
+      it("collapsed: false turns it back into a frame as the user's action does; true only sets the flag", () => {
+         const p = plan2({ ops: [{ op: "update", id: "f2", set: { collapsed: false } }] });
+         const agent = applyOps(framed, p.ops);
+         expect(agent.doc).toEqual(applyOps(framed, expandOps(framed, "f2")).doc);
+         expect(find(agent.doc, "f2")).not.toHaveProperty("collapsed");
+         // Its member now lies SUBCANVAS_PAD inside its corner.
+         expect(find(agent.doc, "c")).toMatchObject({ x: 1040, y: -10 });
+         expect(applyOps(agent.doc, agent.inverse).doc).toEqual(framed);
+         expect(plan2({ ops: [{ op: "update", id: "f1", set: { collapsed: true } }] }).ops).toEqual(
+            [{ op: "update", id: "f1", patch: { collapsed: true } }],
+         );
+      });
+   });
+
    it("deleting a frame keeps its members, in no frame", () => {
       const d = run([{ op: "delete", ids: ["f1"] }], framed);
       expect(find(d, "a")).not.toHaveProperty("frameId");
       expect(d.elements.map((e) => e.id)).toEqual(["f2", "a", "b", "c"]);
+   });
+
+   it("deleting a subcanvas first turns it back into a frame: its members land at its card", () => {
+      const far: CanvasDoc = {
+         ...framed,
+         elements: framed.elements.map((e) => (e.id === "c" ? { ...e, x: 5000, y: 3000 } : e)),
+      };
+      const d = run([{ op: "delete", ids: ["f2"] }], far);
+      expect(find(d, "c")).toMatchObject({ x: 1040, y: -10 });
+      expect(find(d, "c")).not.toHaveProperty("frameId");
+   });
+
+   it("x and y of a subcanvas move its card with its members, so their local places stay", () => {
+      const d = run2({ ops: [{ op: "update", id: "f2", set: { x: 1500, name: "Later" } }] });
+      expect(find(d, "f2")).toMatchObject({ x: 1500, y: -50, name: "Later", collapsed: true });
+      expect(find(d, "c")).toMatchObject({ x: 1550, frameId: "f2" });
+   });
+
+   it("collapsed: false with a new box takes nothing that lies under it", () => {
+      const d = run2({
+         ops: [{ op: "update", id: "f2", set: { collapsed: false, x: 500 } }],
+      });
+      expect(find(d, "f2")).not.toHaveProperty("collapsed");
+      expect(find(d, "b")).not.toHaveProperty("frameId");
    });
 });

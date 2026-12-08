@@ -19,7 +19,7 @@ import {
    Scaling,
    Scan,
    Square,
-   SquareDashed,
+   SquareArrowOutUpRight,
    SquareX,
    Trash,
    Type,
@@ -201,8 +201,8 @@ export const ELEMENT_MENU: MenuEntry[] = [
    {
       id: "open-frame",
       group: "frame",
-      label: "Open",
-      icon: SquareDashed,
+      label: "Open subcanvas",
+      icon: SquareArrowOutUpRight,
       shortcut: "double-click",
       when: (b) => !!b.selectedFrame()?.collapsed,
       run: onFrame((b, id) => b.openFrame(id)),
@@ -219,21 +219,21 @@ export const ELEMENT_MENU: MenuEntry[] = [
    {
       id: "collapse-frame",
       group: "frame",
-      label: "Collapse frame",
+      label: "Turn into subcanvas",
       icon: Minimize2,
       when: (b) => {
          const f = b.selectedFrame();
          return !!f && !f.collapsed;
       },
-      run: onFrame((b, id) => b.setCollapsed(id, true)),
+      run: onFrame((b, id) => b.collapseFrame(id)),
    },
    {
       id: "expand-frame",
       group: "frame",
-      label: "Expand frame",
+      label: "Turn back into frame",
       icon: Maximize2,
       when: (b) => !!b.selectedFrame()?.collapsed,
-      run: onFrame((b, id) => b.setCollapsed(id, false)),
+      run: onFrame((b, id) => b.expandFrame(id)),
    },
    {
       id: "fit-frame",

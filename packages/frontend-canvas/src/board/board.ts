@@ -12,9 +12,12 @@ import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
 import {
    captureOps,
+   collapseOps,
+   expandOps,
    FRAME_PAD,
    foldedMembers,
    framable,
+   frameIdOf,
    frameMembers,
    isFrame,
    placeCreates,
@@ -56,6 +59,7 @@ import {
    type PinAnchor,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
+import { type CameraTarget, type SubView, Watched } from "./camera";
 import {
    type ClipOrigin,
    clipOrigin,
@@ -90,6 +94,8 @@ const MEASURE_MS = 400;
 const FLASH_MS = 3000;
 /** How long a notice stays. */
 const NOTICE_MS = 5000;
+/** New elements in a subcanvas stay where they are when inside its view less this part of each side. */
+const PLACE_MARGIN = 0.1;
 /** How long a new task's card waits for the task to show in the task list (else it shows as deleted). */
 const NEW_TASK_MS = 3000;
 
@@ -126,11 +132,12 @@ export class Board {
    /** The live task list (ADR 0041), kept current by the View: dependency changes read it. */
    tasks: Pick<BoardTasks, "list" | "byId"> = { list: [], byId: null };
 
-   /**
-    * Pans the view so elements `ids` are on screen when they are not (set by the View; none off
-    * screen). See `reveal`.
-    */
-   revealer: ((ids: readonly string[]) => void) | null = null;
+   /** The cameras the View registered (`pushCamera`): the board's, and an open subcanvas's. */
+   private readonly cameras: CameraTarget[] = [];
+   /** The open subcanvas's view, set by its window: side chat pins inside it follow it. */
+   readonly subView = new Watched<SubView | null>(null);
+   /** Elements to show when subcanvas `frame` opens (`openFrame`); its camera takes them. */
+   private openFocus: { frame: string; ids: string[] } | null = null;
 
    constructor(readonly store: CanvasStore) {}
 
@@ -257,8 +264,7 @@ export class Board {
    };
 
    setTool = (tool: Tool) => {
-      // The frame overlay has no frame tool (frames do not nest) and no area side chat (its area
-      // would be hidden on the board).
+      // An open subcanvas has no frame tool: frames do not nest.
       if (this.ui.get().openFrame && !inOverlay(tool)) return;
       this.stopEditing();
       this.ui.set({
@@ -348,9 +354,9 @@ export class Board {
    }
 
    /**
-    * Create ops with `frameId` by place (`placeCreates`). While the frame overlay is open, new
-    * elements (a copy, a paste, an insert) go in the open frame, moved into its box when they would
-    * land outside it, so they show in the overlay.
+    * Create ops with `frameId` by place (`placeCreates`). While a subcanvas is open, new elements (a
+    * copy, a paste, an insert) go in it, moved to the middle of its view when they would land off
+    * screen (`camera`), so they show.
     */
    private placeOps(ops: Op[]): Op[] {
       const doc = this.doc();
@@ -364,13 +370,20 @@ export class Board {
          return { ...op, element };
       });
       const box = boundsOf(made);
-      if (!box) return out;
+      const cam = this.camera();
+      if (!box || cam?.frame !== f.id) return out;
+      // Off screen (or at its edge): moved to the middle of the view, so they show.
       const cx = box.x + box.w / 2;
       const cy = box.y + box.h / 2;
-      const inBox = cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
-      if (inBox) return out;
-      const dx = Math.round(f.x + f.w / 2 - cx);
-      const dy = Math.round(f.y + f.h / 2 - cy);
+      const v = cam.visible();
+      const mx = v.w * PLACE_MARGIN;
+      const my = v.h * PLACE_MARGIN;
+      const inView =
+         cx >= v.x + mx && cx <= v.x + v.w - mx && cy >= v.y + my && cy <= v.y + v.h - my;
+      if (inView) return out;
+      const c = cam.center();
+      const dx = Math.round(c.x - cx);
+      const dy = Math.round(c.y - cy);
       return [...out, { op: "move", ids: made.map((e) => e.id), dx, dy }];
    }
 
@@ -419,10 +432,14 @@ export class Board {
 
    // Side chats
 
-   /** Opens the composer of a new side chat pinned to `anchor`. */
+   /** Opens the composer of a new side chat pinned to `anchor`, in the open subcanvas if any. */
    startSideChat = (anchor: PinAnchor) => {
       this.stopEditing();
-      this.ui.set({ side: { kind: "draft", anchor }, tool: "select" });
+      const open = this.ui.get().openFrame;
+      this.ui.set({
+         side: { kind: "draft", anchor, ...(open ? { in: open } : {}) },
+         tool: "select",
+      });
    };
 
    /** A new side chat on the first selected element an arrow could bind to (not an arrow or pin). */
@@ -1094,28 +1111,43 @@ export class Board {
    };
 
    /**
-    * Collapses frame `id` to its card, or opens it on the board again. Members leave the selection
-    * while hidden; expanding closes the overlay of that frame.
+    * Turns frame `id` into a subcanvas (collapses it to its card). Its members leave the selection
+    * while hidden.
     */
-   setCollapsed = (id: string, collapsed: boolean) => {
+   collapseFrame = (id: string) => {
       const f = this.find(id);
-      if (f?.type !== "frame" || !!f.collapsed === collapsed) return;
+      if (f?.type !== "frame" || f.collapsed) return;
       this.stopEditing();
-      this.apply([
-         collapsed
-            ? { op: "update", id, patch: { collapsed: true } }
-            : { op: "update", id, patch: {}, unset: ["collapsed"] },
-      ]);
-      if (!collapsed && this.ui.get().openFrame === id) this.ui.set({ openFrame: null });
+      this.apply(collapseOps(this.doc(), id));
       const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
       this.select(this.ui.get().selection.filter((s) => !members.has(s)));
    };
 
-   /** Shows collapsed frame `id` over the board (`FrameOverlay`). */
-   openFrame = (id: string) => {
+   /**
+    * Turns subcanvas `id` back into a frame around its members (`expandOps`, one undo step), closes
+    * it if it is open, and selects the frame.
+    */
+   expandFrame = (id: string) => {
       const f = this.find(id);
       if (f?.type !== "frame" || !f.collapsed) return;
       this.stopEditing();
+      if (this.ui.get().openFrame === id) this.ui.set({ openFrame: null });
+      if (this.apply(expandOps(this.doc(), id))) this.select([id]);
+   };
+
+   /**
+    * Opens subcanvas `id` over the board (`FrameOverlay`). Its camera shows elements `focus` when it
+    * opens (already open: they are revealed).
+    */
+   openFrame = (id: string, focus?: readonly string[]) => {
+      const f = this.find(id);
+      if (f?.type !== "frame" || !f.collapsed) return;
+      if (this.ui.get().openFrame === id) {
+         if (focus?.length) this.reveal(focus);
+         return;
+      }
+      this.stopEditing();
+      this.openFocus = focus?.length ? { frame: id, ids: [...focus] } : null;
       const tool = this.ui.get().tool;
       this.ui.set({
          openFrame: id,
@@ -1131,6 +1163,7 @@ export class Board {
       if (!id) return;
       this.stopEditing();
       const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
+      // A new side chat started inside goes with it (`UiStore.set`).
       this.ui.set({
          openFrame: null,
          selection: this.ui.get().selection.filter((s) => !members.has(s)),
@@ -1143,7 +1176,10 @@ export class Board {
       const members = frameMembers(this.doc(), id).map((e) => e.id);
       this.stopEditing();
       if (this.ui.get().openFrame === id) this.ui.set({ openFrame: null });
-      if (this.apply([{ op: "delete", ids: [id] }])) this.select(members);
+      // A subcanvas first turns back into a frame: its members land where its card is, not at their
+      // places in its infinite space.
+      const ops: Op[] = [...expandOps(this.doc(), id), { op: "delete", ids: [id] }];
+      if (this.apply(ops)) this.select(members);
    };
 
    /** Fits open frame `id` around its members with some room (members stay where they are). */
@@ -1162,26 +1198,6 @@ export class Board {
       this.apply([{ op: "update", id, patch }, ...captureOps(resized, id)]);
    };
 
-   /**
-    * Resizes frame `id` in the frame overlay to `w` × `h`. `left` and `top` are how far the left
-    * and top edges moved out (canvas px; less than 0: in). The frame keeps its place on the board
-    * (its card does not jump), so the members move by (`left`, `top`) and stay where they were in
-    * the window. Membership does not change (the frame is collapsed). One undo step.
-    */
-   resizeFrame = (id: string, r: { left: number; top: number; w: number; h: number }) => {
-      const f = this.find(id);
-      if (f?.type !== "frame") return;
-      const w = Math.max(1, Math.round(r.w));
-      const h = Math.max(1, Math.round(r.h));
-      const dx = Math.round(r.left);
-      const dy = Math.round(r.top);
-      if (w === f.w && h === f.h && !dx && !dy) return;
-      const ops: Op[] = [{ op: "update", id, patch: { w, h } }];
-      const members = frameMembers(this.doc(), id).map((e) => e.id);
-      if ((dx || dy) && members.length) ops.push({ op: "move", ids: members, dx, dy });
-      this.apply(ops);
-   };
-
    /** After a drag: the dragged elements join or leave frames by where they are (same undo step). */
    refit(ids: readonly string[], undoKey?: string) {
       const ops = refitOps(this.doc(), this.expand(ids));
@@ -1194,9 +1210,45 @@ export class Board {
       if (ops.length) this.apply(ops, { undoKey });
    }
 
-   /** Brings elements `ids` on screen: the view pans to them when they are off screen. */
+   /** What to show when subcanvas `frame` opens (`openFrame`'s `focus`), once; empty: nothing. */
+   takeOpenFocus(frame: string): string[] {
+      const f = this.openFocus;
+      if (f?.frame !== frame) return [];
+      this.openFocus = null;
+      return f.ids;
+   }
+
+   /** Registers a camera (the View: the board's, an open subcanvas's); returns the unregister. */
+   pushCamera(target: CameraTarget): () => void {
+      this.cameras.push(target);
+      return () => {
+         const i = this.cameras.lastIndexOf(target);
+         if (i >= 0) this.cameras.splice(i, 1);
+      };
+   }
+
+   /**
+    * The camera on screen: the open subcanvas's, else the board's (null: none registered). A
+    * subcanvas that just closed (or has not mounted yet) is skipped.
+    */
+   camera(): CameraTarget | null {
+      const open = this.ui.get().openFrame;
+      for (let i = this.cameras.length - 1; i >= 0; i--) {
+         const c = this.cameras[i]!;
+         if (c.frame === null || c.frame === open) return c;
+      }
+      return null;
+   }
+
+   /**
+    * Brings elements `ids` on screen: the view pans to them when they are off screen. An element not
+    * in the open subcanvas closes it first: it shows on the board.
+    */
    reveal = (ids: readonly string[]) => {
-      if (ids.length) this.revealer?.(ids);
+      if (!ids.length) return;
+      const open = this.ui.get().openFrame;
+      if (open && ids.some((id) => frameIdOf(this.find(id) ?? { id }) !== open)) this.closeFrame();
+      this.camera()?.reveal(ids);
    };
 
    /** Shows a short message over the board for a few seconds. */

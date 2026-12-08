@@ -7,7 +7,7 @@ import { File, FileCode, Frame, Image, StickyNote, Terminal } from "lucide-react
 import { depEdges, depLineTasks } from "../board/deps";
 import { externalSession } from "../board/tasks";
 import { labelAtOf } from "../doc/brace";
-import { clipInset, foldedMembers, frameMembers, frameOf, isFrame } from "../doc/frames";
+import { clipInset, foldedMembers, frameMembers, frameOf, isFrame, mapBox } from "../doc/frames";
 import { arrowGeo, arrowGeometry, type Fold, resolveEnd } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
@@ -255,6 +255,7 @@ function FrameBox({ el }: { el: FrameElement }) {
 /** A collapsed frame: a card with its name, member count and a small map of its members. */
 function FrameCard({ doc, el }: { doc: CanvasDoc; el: FrameElement }) {
    const members = frameMembers(doc, el.id);
+   const box = mapBox(doc, el);
    return (
       <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
          <div className="flex h-[34px] shrink-0 items-center gap-1.5 border-b px-2.5">
@@ -268,7 +269,7 @@ function FrameCard({ doc, el }: { doc: CanvasDoc; el: FrameElement }) {
          </div>
          <svg
             className="min-h-0 w-full flex-1 bg-muted/40"
-            viewBox={`${el.x} ${el.y} ${Math.max(1, el.w)} ${Math.max(1, el.h)}`}
+            viewBox={`${box.x} ${box.y} ${Math.max(1, box.w)} ${Math.max(1, box.h)}`}
             preserveAspectRatio="xMidYMid meet"
             aria-hidden
          >

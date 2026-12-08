@@ -14,6 +14,7 @@ import type { ArrowElement, CanvasDoc, CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { ELEMENT_MENU } from "../view/menu";
 import { Board, measuredOps, newGestureKey } from "./board";
+import type { CameraTarget } from "./camera";
 import { depsNotOnBoard } from "./deps";
 import { boardTasks } from "./tasks";
 
@@ -42,6 +43,21 @@ afterEach(() => {
 const box = { x: 0, y: 0, w: 100, h: 80 };
 const add = (el: CanvasElement) => board.apply([{ op: "create", element: el }]);
 const els = () => store.getSnapshot().doc.elements;
+
+/** A camera on `visible` (canvas px) for the board (`frame` null) or a subcanvas; records reveals. */
+const fakeCamera = (frame: string | null, visible = { x: 0, y: 0, w: 1000, h: 800 }) => {
+   const revealed: string[][] = [];
+   const target: CameraTarget = {
+      frame,
+      center: () => ({ x: visible.x + visible.w / 2, y: visible.y + visible.h / 2 }),
+      visible: () => visible,
+      fit: vi.fn(),
+      zoom100: vi.fn(),
+      reveal: (ids) => revealed.push([...ids]),
+   };
+   const off = board.pushCamera(target);
+   return { target, revealed, off };
+};
 
 describe("Hide from board", () => {
    const entry = ELEMENT_MENU.find((e) => e.id === "hide-from-board")!;
@@ -113,8 +129,7 @@ describe("Board", () => {
    });
 
    it("cards placed next to a card are revealed: the view pans to them when off screen", () => {
-      const revealed: string[][] = [];
-      board.revealer = (ids) => revealed.push([...ids]);
+      const { revealed } = fakeCamera(null);
       const card = makeTaskCard("t1", 400, 0);
       add(card);
       board.placeTaskCards(card.id, ["t2"]);
@@ -127,8 +142,7 @@ describe("Board", () => {
    });
 
    it("Task tool, add existing: a card centered on the point, selected, one undo step; a task on the board selects its card", () => {
-      const revealed: string[][] = [];
-      board.revealer = (ids) => revealed.push([...ids]);
+      const { revealed } = fakeCamera(null);
       board.ui.set({ taskPicker: true, tool: "rect" });
       const id = board.addTaskCard("t4", { x: 500, y: 300 });
       const card = els().find((e) => e.id === id);
@@ -555,25 +569,8 @@ describe("Board groups", () => {
    });
 });
 
-describe("Board: frame overlay resize", () => {
-   it("stores the new size; the frame keeps its place, members move with the left and top edges; one undo step", () => {
-      const f = makeFrame({ x: 100, y: 100, w: 400, h: 300 }, { collapsed: true });
-      const m = {
-         ...makeShape("rect", { x: 150, y: 150, w: 50, h: 50 }, DEFAULT_STYLE),
-         frameId: f.id,
-      };
-      add(f);
-      add(m as CanvasElement);
-      board.resizeFrame(f.id, { left: 40, top: 0, w: 440, h: 360 });
-      const get = (id: string) => els().find((e) => e.id === id);
-      expect(get(f.id)).toMatchObject({ x: 100, y: 100, w: 440, h: 360, collapsed: true });
-      expect(get(m.id)).toMatchObject({ x: 190, y: 150, frameId: f.id });
-      board.undo();
-      expect(get(f.id)).toMatchObject({ w: 400, h: 300 });
-      expect(get(m.id)).toMatchObject({ x: 150, y: 150 });
-   });
-
-   it("in the overlay, a copy joins the open frame and lands in its box; wrap is off", () => {
+describe("Board: frame overlay", () => {
+   it("in a subcanvas, a copy off its view joins it and moves to the view's middle; wrap is off", () => {
       const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
       add(f);
       const m = {
@@ -581,12 +578,80 @@ describe("Board: frame overlay resize", () => {
          frameId: f.id,
       };
       add(m as CanvasElement);
+      fakeCamera(null);
+      fakeCamera(f.id, { x: 0, y: 0, w: 400, h: 300 });
       const far = makeShape("rect", { x: 2000, y: 2000, w: 50, h: 50 }, DEFAULT_STYLE);
       board.openFrame(f.id);
       board.apply([{ op: "create", element: far }]);
       expect(els().find((e) => e.id === far.id)).toMatchObject({ frameId: f.id, x: 175, y: 125 });
       board.select([m.id]);
       expect(board.canWrap()).toBe(false);
+   });
+
+   it("in a subcanvas, new elements in its view stay; near its edge or with no camera they are not lost", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.openFrame(f.id);
+      // No subcanvas camera yet (not mounted): placed as made.
+      const a = makeShape("rect", { x: 3000, y: 3000, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: a }]);
+      expect(els().find((e) => e.id === a.id)).toMatchObject({ frameId: f.id, x: 3000 });
+      // The camera looks at 1000..2000 x 1000..1800: inside stays, at the edge moves to the middle.
+      fakeCamera(f.id, { x: 1000, y: 1000, w: 1000, h: 800 });
+      const inside = makeShape("rect", { x: 1200, y: 1200, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: inside }]);
+      expect(els().find((e) => e.id === inside.id)).toMatchObject({ x: 1200, y: 1200 });
+      const edge = makeShape("rect", { x: 1010, y: 1200, w: 50, h: 50 }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: edge }]);
+      expect(els().find((e) => e.id === edge.id)).toMatchObject({ x: 1475, y: 1375 });
+   });
+
+   it("camera() is the open subcanvas's while it is open, else the board's", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      expect(board.camera()).toBeNull();
+      const main = fakeCamera(null);
+      const sub = fakeCamera(f.id);
+      expect(board.camera()).toBe(main.target);
+      board.openFrame(f.id);
+      expect(board.camera()).toBe(sub.target);
+      board.closeFrame();
+      expect(board.camera()).toBe(main.target);
+      sub.off();
+      board.openFrame(f.id);
+      expect(board.camera()).toBe(main.target);
+   });
+
+   it("openFrame with focus: the subcanvas camera takes it once; already open, it reveals", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      const m = {
+         ...makeShape("rect", { x: 20, y: 20, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(m as CanvasElement);
+      board.openFrame(f.id, [m.id]);
+      expect(board.takeOpenFocus("other")).toEqual([]);
+      expect(board.takeOpenFocus(f.id)).toEqual([m.id]);
+      expect(board.takeOpenFocus(f.id)).toEqual([]);
+      const sub = fakeCamera(f.id);
+      board.openFrame(f.id, [m.id]);
+      expect(sub.revealed).toEqual([[m.id]]);
+      expect(board.ui.get().openFrame).toBe(f.id);
+   });
+
+   it("revealing a board element closes the open subcanvas and pans the board", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      const other = makeShape("rect", { x: 900, y: 0, w: 50, h: 50 }, DEFAULT_STYLE);
+      add(other);
+      const main = fakeCamera(null);
+      const sub = fakeCamera(f.id);
+      board.openFrame(f.id);
+      board.reveal([other.id]);
+      expect(board.ui.get().openFrame).toBeNull();
+      expect(sub.revealed).toEqual([]);
+      expect(main.revealed).toEqual([[other.id]]);
    });
 
    it("members hidden by a collapse leave the selection", () => {
@@ -603,16 +668,48 @@ describe("Board: frame overlay resize", () => {
       expect(els().some((e) => e.id === m.id)).toBe(true);
    });
 
-   it("the overlay has no frame or area tool; opening it leaves them", () => {
+   it("the overlay has no frame tool; opening it leaves it; the side chat tool works", () => {
       const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
       add(f);
       board.setTool("frame");
       board.openFrame(f.id);
       expect(board.ui.get().tool).toBe("select");
-      board.setTool("area");
+      board.setTool("frame");
       expect(board.ui.get().tool).toBe("select");
+      board.setTool("area");
+      expect(board.ui.get().tool).toBe("area");
       board.setTool("rect");
       expect(board.ui.get().tool).toBe("rect");
+   });
+
+   it("a side chat started in the overlay is in it, and goes when it closes", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.openFrame(f.id);
+      board.startSideChat({ x: 10, y: 10 });
+      expect(board.ui.get().side).toEqual({ kind: "draft", anchor: { x: 10, y: 10 }, in: f.id });
+      board.closeFrame();
+      expect(board.ui.get().side).toBeNull();
+      board.startSideChat({ x: 10, y: 10 });
+      expect(board.ui.get().side).toEqual({ kind: "draft", anchor: { x: 10, y: 10 } });
+   });
+
+   it("a side chat draft goes when its space goes by any path: another subcanvas, expand, undo", () => {
+      const a = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      const b = makeFrame({ x: 1000, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(a);
+      add(b);
+      board.openFrame(a.id);
+      board.startSideChat({ x: 10, y: 10 });
+      board.openFrame(b.id);
+      expect(board.ui.get().side).toBeNull();
+      board.startSideChat({ x: 10, y: 10 });
+      board.expandFrame(b.id);
+      expect(board.ui.get().side).toBeNull();
+      // A board draft goes when a subcanvas opens over it.
+      board.startSideChat({ x: 10, y: 10 });
+      board.openFrame(a.id);
+      expect(board.ui.get().side).toBeNull();
    });
 
    it("a shape drawn in the overlay goes in the frame, where it was drawn", () => {
@@ -622,5 +719,64 @@ describe("Board: frame overlay resize", () => {
       const r = makeShape("rect", { x: 100, y: 100, w: 50, h: 50 }, DEFAULT_STYLE);
       board.apply([{ op: "create", element: r }]);
       expect(els().find((e) => e.id === r.id)).toMatchObject({ frameId: f.id, x: 100, y: 100 });
+   });
+});
+
+describe("Board: expandFrame", () => {
+   const setup = () => {
+      const f = makeFrame({ x: 100, y: 100, w: 400, h: 300 }, { collapsed: true });
+      const m = {
+         ...makeShape("rect", { x: 300, y: 250, w: 50, h: 50 }, DEFAULT_STYLE),
+         frameId: f.id,
+      };
+      add(f);
+      add(m as CanvasElement);
+      return { f, m };
+   };
+   const get = (id: string) => els().find((e) => e.id === id);
+
+   it("turns the subcanvas back into a frame around its members in one undo step; selects it", () => {
+      const { f, m } = setup();
+      board.expandFrame(f.id);
+      expect(get(f.id)).toMatchObject({ x: 100, y: 100, w: 130, h: 130 });
+      expect(get(f.id)).not.toHaveProperty("collapsed");
+      expect(get(m.id)).toMatchObject({ x: 140, y: 140, frameId: f.id });
+      expect(board.ui.get().selection).toEqual([f.id]);
+      board.undo();
+      expect(get(f.id)).toMatchObject({ w: 400, h: 300, collapsed: true });
+      expect(get(m.id)).toMatchObject({ x: 300, y: 250 });
+   });
+
+   it("Remove frame on a subcanvas puts its members at its card, in no frame (one undo step)", () => {
+      const { f, m } = setup();
+      board.removeFrame(f.id);
+      expect(get(f.id)).toBeUndefined();
+      expect(get(m.id)).toMatchObject({ x: 140, y: 140 });
+      expect(get(m.id)).not.toHaveProperty("frameId");
+      board.undo();
+      expect(get(f.id)).toMatchObject({ collapsed: true });
+      expect(get(m.id)).toMatchObject({ x: 300, y: 250, frameId: f.id });
+   });
+
+   it("closes the subcanvas when it is open", () => {
+      const { f } = setup();
+      board.openFrame(f.id);
+      expect(board.ui.get().openFrame).toBe(f.id);
+      board.expandFrame(f.id);
+      expect(board.ui.get().openFrame).toBeNull();
+      expect(board.ui.get().selection).toEqual([f.id]);
+   });
+
+   it("the menu entries turn a frame into a subcanvas and back", () => {
+      const { f } = setup();
+      const entry = (id: string) => ELEMENT_MENU.find((e) => e.id === id)!;
+      board.select([f.id]);
+      expect(entry("collapse-frame").when!(board)).toBe(false);
+      expect(entry("expand-frame").label).toBe("Turn back into frame");
+      entry("expand-frame").run(board);
+      expect(get(f.id)).not.toHaveProperty("collapsed");
+      expect(entry("collapse-frame").label).toBe("Turn into subcanvas");
+      entry("collapse-frame").run(board);
+      expect(get(f.id)).toMatchObject({ collapsed: true });
    });
 });

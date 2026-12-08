@@ -1,5 +1,6 @@
+import { elementBounds, union } from "./geometry";
 import { newId } from "./make";
-import type { Op } from "./ops";
+import { moved, type Op } from "./ops";
 import { boxOf, type CanvasDoc, type CanvasElement, type FrameElement } from "./schema";
 
 // Frames (GLOSSARY "Frame"): a `frame` element and `frameId` on each element in it. Pure functions
@@ -15,6 +16,10 @@ type Pt = { x: number; y: number };
 export const FRAME_PAD = 32;
 /** Size of a frame made by a click (no drag). */
 export const FRAME_SIZE: [number, number] = [480, 320];
+/** Space around the members of a subcanvas turned back into a frame, in canvas px. */
+export const SUBCANVAS_PAD = 40;
+/** Space around the members on a subcanvas card's map, in canvas px. */
+const MAP_PAD = 24;
 
 export const isFrame = (e: { type: string }): e is FrameElement => e.type === "frame";
 
@@ -78,6 +83,110 @@ export function foldedInto(
    const f = frameOf(doc, e);
    if (!f?.collapsed || f.id === open) return null;
    return staysIn(new Map(doc.elements.map((x) => [x.id, x])), e, f.id) ? f : null;
+}
+
+/**
+ * The box around the members of subcanvas `id` (a collapsed frame, GLOSSARY "Subcanvas"): the
+ * elements folded into it, arrows as drawn inside it. Null when it has none (or is no subcanvas).
+ */
+export function subcanvasBounds(doc: CanvasDoc, id: string): Box | null {
+   const folded = foldedMembers(doc);
+   const fold = { open: id };
+   let x0 = Infinity;
+   let y0 = Infinity;
+   let x1 = -Infinity;
+   let y1 = -Infinity;
+   for (const e of doc.elements) {
+      if (folded.get(e.id) !== id) continue;
+      const b = elementBounds(doc, e, undefined, fold);
+      x0 = Math.min(x0, b.x);
+      y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w);
+      y1 = Math.max(y1, b.y + b.h);
+   }
+   return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Subcanvas `id` as a document of its own: the elements folded into it, in z-order, in its local
+ * coordinates (the frame's top-left corner is 0, 0). Arrow points move with them; bound ends follow
+ * their elements. The Agent reads and sees a subcanvas through it (`in`). Empty when `id` is no
+ * subcanvas.
+ */
+export function subcanvasDoc(doc: CanvasDoc, id: string): CanvasDoc {
+   const f = doc.elements.find((e) => e.id === id);
+   if (!f || !isFrame(f) || !f.collapsed) return { ...doc, elements: [] };
+   const folded = foldedMembers(doc);
+   return {
+      ...doc,
+      elements: doc.elements.flatMap((e) =>
+         folded.get(e.id) === id ? [moved(e, -f.x, -f.y)] : [],
+      ),
+   };
+}
+
+/**
+ * The part of the board a subcanvas card's map shows: its members with some room, or the frame's
+ * own box when it has none.
+ */
+export function mapBox(doc: CanvasDoc, f: FrameElement): Box {
+   const b = subcanvasBounds(doc, f.id);
+   if (!b) return { x: f.x, y: f.y, w: f.w, h: f.h };
+   return { x: b.x - MAP_PAD, y: b.y - MAP_PAD, w: b.w + MAP_PAD * 2, h: b.h + MAP_PAD * 2 };
+}
+
+/**
+ * The ops that turn subcanvas `id` back into a frame: the frame keeps its place, its members move
+ * so their box starts `SUBCANVAS_PAD` inside its top-left corner, and it takes their size plus the
+ * pad around. An empty subcanvas only opens (keeps its last size). No capture: what lies on the
+ * board under the new box stays out.
+ */
+export function expandOps(doc: CanvasDoc, id: string): Op[] {
+   const f = doc.elements.find((e) => e.id === id);
+   if (!f || !isFrame(f) || !f.collapsed) return [];
+   // The side chat pins on points and areas in it (`subcanvasPins`): the frame holds their spots
+   // too, and they leave it (pins are in no plain frame; `collapseOps` takes them again by place).
+   const pins = subcanvasPins(doc, id);
+   const leave: Op[] = pins.map((p) => ({ op: "update", id: p.id, patch: {}, unset: ["frameId"] }));
+   const boxes = [subcanvasBounds(doc, id), ...pins.flatMap(pinSpotBox)];
+   const b = union(boxes.filter((x): x is Box => !!x));
+   if (!b) return [{ op: "update", id, patch: {}, unset: ["collapsed"] }, ...leave];
+   const w = Math.round(b.w + SUBCANVAS_PAD * 2);
+   const h = Math.round(b.h + SUBCANVAS_PAD * 2);
+   const ops: Op[] = [{ op: "update", id, patch: { w, h }, unset: ["collapsed"] }];
+   const dx = Math.round(f.x + SUBCANVAS_PAD - b.x);
+   const dy = Math.round(f.y + SUBCANVAS_PAD - b.y);
+   const ids = [...frameMembers(doc, id), ...pins].map((e) => e.id);
+   if ((dx || dy) && ids.length) ops.push({ op: "move", ids, dx, dy });
+   return [...ops, ...leave];
+}
+
+/** A pin's point (as an empty box) or area; none for a pin on an element. */
+function pinSpotBox(e: CanvasElement): Box[] {
+   if (e.type !== "pin" || "element" in e.anchor) return [];
+   const a = e.anchor;
+   return ["area" in a ? a.area : { x: a.x, y: a.y, w: 0, h: 0 }];
+}
+
+/** Pins (side chats) on a point or an area that are in frame `id`: they have its `frameId`. */
+const subcanvasPins = (doc: CanvasDoc, id: string) =>
+   doc.elements.filter((e) => e.type === "pin" && frameIdOf(e) === id);
+
+/**
+ * The ops that turn frame `id` into a subcanvas: `collapsed`, and the side chat pins on a point or an
+ * area inside the frame join it (`frameId`), so they show on its card and inside it. Empty when `id`
+ * is no open frame.
+ */
+export function collapseOps(doc: CanvasDoc, id: string): Op[] {
+   const f = doc.elements.find((e) => e.id === id);
+   if (!f || !isFrame(f) || f.collapsed) return [];
+   const ops: Op[] = [{ op: "update", id, patch: { collapsed: true } }];
+   for (const e of doc.elements) {
+      if (e.type !== "pin" || frameIdOf(e) || "element" in e.anchor) continue;
+      const spot = "area" in e.anchor ? center(e.anchor.area) : e.anchor;
+      if (contains(boxOf(f), spot)) ops.push({ op: "update", id: e.id, patch: { frameId: id } });
+   }
+   return ops;
 }
 
 const center = (b: Box): Pt => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });

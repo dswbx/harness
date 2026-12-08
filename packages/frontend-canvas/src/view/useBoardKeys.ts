@@ -1,21 +1,18 @@
-import { useReactFlow } from "@xyflow/react";
 import { type RefObject, useEffect } from "react";
 import type { Board } from "../board/board";
-import { viewCenter } from "../board/camera";
-import { FIT_MAX_ZOOM, FIT_PADDING } from "../board/chrome";
-import type { FlowEdge, FlowNode } from "../board/flow";
 import { hasTextSelection, type Insertable, isTyping, shortcutFor } from "../board/keys";
 
 /**
  * Keyboard and clipboard for the board `wrap`: shortcuts, Space to pan, and the copy and paste
- * events. One effect, because a paste shortcut and the paste event share a fallback timer.
+ * events. One effect, because a paste shortcut and the paste event share a fallback timer. The
+ * zoom keys and a paste go to the camera on screen (`Board.camera`): an open subcanvas's, else the
+ * board's.
  */
 export function useBoardKeys(
    board: Board,
    wrap: RefObject<HTMLDivElement | null>,
    insert: (what: Insertable) => void,
 ) {
-   const rf = useReactFlow<FlowNode, FlowEdge>();
    useEffect(() => {
       /**
        * The board takes keys while the focus is in it, in its frame overlay, or nowhere; not in the
@@ -131,14 +128,10 @@ export function useBoardKeys(
             }
             case "zoomFit":
                prevent();
-               return void rf.fitView({
-                  padding: FIT_PADDING,
-                  maxZoom: FIT_MAX_ZOOM,
-                  duration: 200,
-               });
+               return board.camera()?.fit();
             case "zoom100":
                prevent();
-               return void rf.zoomTo(1, { duration: 200 });
+               return board.camera()?.zoom100();
          }
       };
       const keyup = (e: KeyboardEvent) => {
@@ -167,7 +160,8 @@ export function useBoardKeys(
          clearTimeout(pasteFallback);
          const text = e.clipboardData?.getData("text/plain");
          const files = [...(e.clipboardData?.files ?? [])];
-         if (board.pasteFrom(text, files, viewCenter(rf, wrap.current))) e.preventDefault();
+         const at = board.camera()?.center() ?? { x: 0, y: 0 };
+         if (board.pasteFrom(text, files, at)) e.preventDefault();
       };
       window.addEventListener("keydown", keydown, true);
       window.addEventListener("keyup", keyup);
@@ -186,5 +180,5 @@ export function useBoardKeys(
          document.removeEventListener("copy", copy);
          document.removeEventListener("paste", paste);
       };
-   }, [board, rf, insert, wrap]);
+   }, [board, insert, wrap]);
 }

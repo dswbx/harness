@@ -1,7 +1,8 @@
 import type { AttachmentInput } from "@harness/api";
 import { touches } from "../agent/area";
+import { foldedMembers, subcanvasDoc } from "../doc/frames";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
-import { anchorBox, isPin } from "../doc/pin";
+import { anchorBox, anchorSpace, isPin } from "../doc/pin";
 import {
    type CanvasDoc,
    type CanvasElement,
@@ -37,11 +38,15 @@ export function boxGap(a: Box, b: Box): number {
  * What is near a pin on `anchor`: the pinned element (or the elements in the pinned area), the
  * elements within `radius` of it (nearest first), and the elements an arrow connects to any of
  * those. Each element once; arrows and pins are not listed (each listed element names its arrows).
+ * Only what is in the anchor's space (`anchorSpace`; `frameId`: the pin's, or the subcanvas a new
+ * one is made in): in a subcanvas (a collapsed frame), its members; else the board, without the
+ * members of subcanvases.
  */
 export function nearbyOf(
    doc: CanvasDoc,
    anchor: PinAnchor,
    sizes?: Sizes,
+   frameId?: string | null,
    radius = NEARBY_RADIUS,
 ): NearbyItem[] {
    const items: NearbyItem[] = [];
@@ -51,8 +56,13 @@ export function nearbyOf(
       taken.add(el.id);
       items.push({ el, why });
    };
-   const shapes = doc.elements.filter((e) => !isPin(e) && !isArrow(e));
-   const box = anchorBox(doc, anchor, sizes);
+   const folded = foldedMembers(doc);
+   const space = anchorSpace(doc, anchor, frameId, folded);
+   const here = (e: CanvasElement) => (folded.get(e.id) ?? null) === space;
+   const shapes = doc.elements.filter((e) => !isPin(e) && !isArrow(e) && here(e));
+   // In a subcanvas the pinned member's own box (the board draws the pin at its card).
+   const pinned = space && "element" in anchor ? shapes.find((e) => e.id === anchor.element) : null;
+   const box = pinned ? liveBox(pinned, sizes) : anchorBox(doc, anchor, sizes, space);
    if (!box) return items;
    if ("element" in anchor) {
       const el = shapes.find((e) => e.id === anchor.element);
@@ -71,12 +81,12 @@ export function nearbyOf(
    const core = new Set(taken);
    const byId = new Map(doc.elements.map((e) => [e.id, e]));
    for (const a of doc.elements) {
-      if (!isArrow(a)) continue;
+      if (!isArrow(a) || !here(a)) continue;
       const ends = [a.from, a.to].flatMap((end) => (isBound(end) ? [end.element] : []));
       if (!ends.some((id) => core.has(id))) continue;
       for (const id of ends) {
          const el = byId.get(id);
-         if (el) add(el, "arrow");
+         if (el && here(el)) add(el, "arrow");
       }
    }
    return items;
@@ -91,32 +101,43 @@ export function anchorLabel(doc: CanvasDoc, anchor: PinAnchor): string {
    return "area" in anchor ? "on an area" : "on a point";
 }
 
-/** Where a pin is, for the Agent. */
-function anchorPlace(doc: CanvasDoc, anchor: PinAnchor): string {
+/** Where a pin is, for the Agent; a point or an area shifted by `-o` (a subcanvas's origin). */
+function anchorPlace(doc: CanvasDoc, anchor: PinAnchor, o = { x: 0, y: 0 }): string {
    if ("element" in anchor) {
       const el = doc.elements.find((e) => e.id === anchor.element);
       return el ? `to the element \`${el.id}\` (${el.type})` : "to an element that is gone";
    }
-   if ("area" in anchor) return `to the area ${areaText(anchor.area)}`;
-   return `at the point x ${Math.round(anchor.x)}, y ${Math.round(anchor.y)}`;
+   if ("area" in anchor)
+      return `to the area ${areaText({ ...anchor.area, x: anchor.area.x - o.x, y: anchor.area.y - o.y })}`;
+   return `at the point x ${Math.round(anchor.x - o.x)}, y ${Math.round(anchor.y - o.y)}`;
 }
 
-/** The context file of a new side chat. */
+/** The context file of a new side chat (`frameId`: as in `nearbyOf`). */
 export function nearbyMarkdown(
    doc: CanvasDoc,
    anchor: PinAnchor,
    items: readonly NearbyItem[],
+   frameId?: string | null,
 ): string {
+   // A pin in a subcanvas: the subcanvas's members, in its local coordinates.
+   const space = anchorSpace(doc, anchor, frameId);
+   const local = space ? subcanvasDoc(doc, space) : doc;
+   const origin = (space && doc.elements.find((e) => e.id === space)) || { x: 0, y: 0 };
+   const byId = new Map(local.elements.map((e) => [e.id, e]));
+   const where = space
+      ? `The pin is in subcanvas \`${space}\` (a collapsed frame): its members are not on the board. Positions and sizes are its local canvas px (0, 0 is the frame's top-left corner). Give \`in: "${space}"\` to \`canvas_get\`, \`canvas_edit\` and \`canvas_view\` to work in it.`
+      : "Positions and sizes are canvas px.";
+   const read = space ? `\`canvas_get\` with \`in: "${space}"\`` : "`canvas_get`";
    const lines = [
       "# Canvas side chat",
       "",
-      `The user started this side chat from a pin on the board, ${anchorPlace(doc, anchor)}. Positions and sizes are canvas px.`,
+      `The user started this side chat from a pin ${space ? "in the subcanvas" : "on the board"}, ${anchorPlace(doc, anchor, origin)}. ${where}`,
       "",
       items.length
-         ? `Below: what the pin is on, the elements within ${NEARBY_RADIUS} px of it, and the elements an arrow connects to them. Later messages carry no board context: use \`canvas_get\` to read more.`
-         : `Nothing is on the board within ${NEARBY_RADIUS} px of the pin. Use \`canvas_get\` to read the board.`,
+         ? `Below: what the pin is on, the elements within ${NEARBY_RADIUS} px of it, and the elements an arrow connects to them. Later messages carry no board context: use ${read} to read more.`
+         : `Nothing is ${space ? "in the subcanvas" : "on the board"} within ${NEARBY_RADIUS} px of the pin. Use ${read} to read ${space ? "it" : "the board"}.`,
       "",
-      ...items.flatMap((i) => elementLines(doc, i.el, i.why)),
+      ...items.flatMap((i) => elementLines(local, byId.get(i.el.id) ?? i.el, i.why)),
    ];
    return `${lines.join("\n").trimEnd()}\n`;
 }
@@ -126,11 +147,12 @@ export function nearbyAttachment(
    doc: CanvasDoc,
    anchor: PinAnchor,
    items: readonly NearbyItem[],
+   frameId?: string | null,
 ): AttachmentInput {
    return {
       type: "data",
       name: "canvas-side-chat.md",
       mime: "text/markdown",
-      data: base64(nearbyMarkdown(doc, anchor, items)),
+      data: base64(nearbyMarkdown(doc, anchor, items, frameId)),
    };
 }

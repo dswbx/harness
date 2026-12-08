@@ -4,12 +4,17 @@ import v1Frames from "./fixtures/v1-frames.json?raw";
 import {
    captureOps,
    clipInset,
+   collapseOps,
+   expandOps,
    foldedMembers,
    frameAt,
    frameMembers,
    frameOf,
+   mapBox,
    placeCreates,
    refitOps,
+   SUBCANVAS_PAD,
+   subcanvasBounds,
    withMembers,
    wrapOps,
 } from "./frames";
@@ -17,7 +22,14 @@ import { arrowGeo, hitTest } from "./geometry";
 import { boundsOf } from "./groups";
 import { applyOps } from "./ops";
 import { parse, serialize } from "./parse";
-import { boxOf, type CanvasDoc, type CanvasElement, collapsedSize } from "./schema";
+import {
+   type ArrowEnd,
+   boxOf,
+   type CanvasDoc,
+   type CanvasElement,
+   collapsedSize,
+   type FrameElement,
+} from "./schema";
 
 const load = (): CanvasDoc => {
    const r = parse(v1Frames);
@@ -295,5 +307,183 @@ describe("frames: review fixes", () => {
       const open = { open: "f" };
       expect(hitTest(doc, { x: 20, y: 20 }, undefined, undefined, open)).toBeNull();
       expect(hitTest(doc, { x: 210, y: 210 }, undefined, undefined, open)).toBe("m");
+   });
+});
+
+describe("frames: subcanvas bounds and expand", () => {
+   const line = (id: string, from: ArrowEnd, to: ArrowEnd): CanvasElement => ({
+      id,
+      type: "arrow",
+      x: 0,
+      y: 0,
+      w: 0,
+      h: 0,
+      style: {},
+      createdAt: 1,
+      createdBy: "user",
+      from,
+      to,
+      bend: 0,
+      heads: "end",
+      label: "",
+      frameId: "f",
+   });
+   // Subcanvas `f` at (0, 0): two members, an arrow from a point to `m2`, and an arrow from `m1`
+   // to `x` on the board (not folded: it is drawn to the card).
+   const doc: CanvasDoc = {
+      version: 1,
+      elements: [
+         frame("f", 0, 0, true),
+         rect("m1", 200, 200, "f"),
+         rect("m2", 400, 300, "f"),
+         rect("x", 2000, 2000),
+         line("a", { x: 150, y: 100 }, { element: "m2" }),
+         line("out", { element: "m1" }, { element: "x" }),
+      ],
+   };
+
+   it("the box of the folded members, arrows from their lines; empty or open frames have none", () => {
+      expect(subcanvasBounds(doc, "f")).toEqual({ x: 150, y: 100, w: 350, h: 260 });
+      const empty: CanvasDoc = { version: 1, elements: [frame("e", 0, 0, true)] };
+      expect(subcanvasBounds(empty, "e")).toBeNull();
+      const open: CanvasDoc = { version: 1, elements: [frame("o", 0, 0), rect("m", 10, 10, "o")] };
+      expect(subcanvasBounds(open, "o")).toBeNull();
+   });
+
+   it("the card's map shows the members with room, or the frame's box when there are none", () => {
+      const f = get(doc, "f") as FrameElement;
+      expect(mapBox(doc, f)).toEqual({ x: 126, y: 76, w: 398, h: 308 });
+      const e = frame("e", 50, 60, true) as FrameElement;
+      expect(mapBox({ version: 1, elements: [e] }, e)).toEqual({ x: 50, y: 60, w: 400, h: 300 });
+   });
+
+   it("moves the members to the pad inside the frame's corner; the frame keeps its place", () => {
+      const out = applyOps(doc, expandOps(doc, "f")).doc;
+      const pad = SUBCANVAS_PAD;
+      expect(get(out, "f")).toMatchObject({ x: 0, y: 0, w: 350 + pad * 2, h: 260 + pad * 2 });
+      expect(get(out, "f")).not.toHaveProperty("collapsed");
+      expect(get(out, "a")).toMatchObject({ from: { x: pad, y: pad }, to: { element: "m2" } });
+      expect(get(out, "m1")).toMatchObject({ x: 90, y: 140, frameId: "f" });
+      expect(get(out, "m2")).toMatchObject({ x: 290, y: 240, frameId: "f" });
+      // Not a member: it stays, and nothing on the board joins the frame.
+      expect(get(out, "x")).toMatchObject({ x: 2000, y: 2000 });
+      expect(fid(out, "x")).toBeUndefined();
+      // All members inside the new box, `SUBCANVAS_PAD` from its edges.
+      const box = boundsOf(["m1", "m2"].map((id) => get(out, id)))!;
+      expect(box.x + box.w).toBe(350 + pad);
+      expect(box.y + box.h).toBe(260 + pad);
+   });
+
+   it("is one change: its inverse gives back the subcanvas", () => {
+      const r = applyOps(doc, expandOps(doc, "f"));
+      expect(applyOps(r.doc, r.inverse).doc).toEqual(doc);
+   });
+
+   it("an empty subcanvas only opens; a frame that is no subcanvas gives no ops", () => {
+      const empty: CanvasDoc = { version: 1, elements: [frame("e", 0, 0, true)] };
+      expect(expandOps(empty, "e")).toEqual([
+         { op: "update", id: "e", patch: {}, unset: ["collapsed"] },
+      ]);
+      expect(expandOps({ version: 1, elements: [frame("o", 0, 0)] }, "o")).toEqual([]);
+      expect(expandOps(doc, "missing")).toEqual([]);
+   });
+
+   it("works on the collapsed frame of a v1 document", () => {
+      const v1 = load();
+      expect(subcanvasBounds(v1, "f_shut")).toEqual({ x: 640, y: 40, w: 0, h: 30 });
+      const out = applyOps(v1, expandOps(v1, "f_shut")).doc;
+      expect(get(out, "f_shut")).toMatchObject({ x: 600, y: 0, w: 80, h: 110 });
+      expect(get(out, "f_shut")).not.toHaveProperty("collapsed");
+      expect(get(out, "m_b")).toMatchObject({ x: 640, y: 40, frameId: "f_shut" });
+   });
+});
+
+describe("frames: side chat pins in a subcanvas", () => {
+   const pin = (id: string, anchor: object, frameId?: string): CanvasElement =>
+      ({
+         id,
+         type: "pin",
+         x: 0,
+         y: 0,
+         w: 24,
+         h: 24,
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         threadId: `t-${id}`,
+         title: id,
+         anchor,
+         ...(frameId ? { frameId } : {}),
+      }) as CanvasElement;
+
+   it("turning a frame into a subcanvas takes the pins on points and areas inside it", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("f", 0, 0),
+            rect("m", 20, 20, "f"),
+            pin("in", { x: 100, y: 100 }),
+            pin("area", { area: { x: 300, y: 200, w: 80, h: 80 } }),
+            pin("out", { x: 900, y: 100 }),
+            pin("el", { element: "m" }),
+         ],
+      };
+      const next = applyOps(doc, collapseOps(doc, "f")).doc;
+      expect((get(next, "f") as FrameElement).collapsed).toBe(true);
+      expect(fid(next, "in")).toBe("f");
+      expect(fid(next, "area")).toBe("f");
+      expect(fid(next, "out")).toBeUndefined();
+      expect(fid(next, "el")).toBeUndefined();
+      expect(collapseOps(next, "f")).toEqual([]);
+   });
+
+   it("moving the card and turning back into a frame carry those pins with the members", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("f", 0, 0, true),
+            rect("m", 1000, 1000, "f"),
+            pin("p", { x: 1050, y: 990 }, "f"),
+         ],
+      };
+      const movedDoc = applyOps(doc, [{ op: "move", ids: ["f"], dx: 10, dy: 20 }]).doc;
+      expect((get(movedDoc, "p") as { anchor: object }).anchor).toEqual({ x: 1060, y: 1010 });
+      const { doc: open, inverse } = applyOps(doc, expandOps(doc, "f"));
+      // The box around the members and the pin (10 px above them) starts at the pad.
+      const m = get(open, "m");
+      expect([m.x, m.y]).toEqual([SUBCANVAS_PAD, SUBCANVAS_PAD + 10]);
+      expect((get(open, "p") as { anchor: object }).anchor).toEqual({
+         x: 50 + SUBCANVAS_PAD,
+         y: SUBCANVAS_PAD,
+      });
+      // The pin leaves the frame (pins are in no plain frame); undo gives it back.
+      expect(fid(open, "p")).toBeUndefined();
+      expect(fid(applyOps(open, inverse).doc, "p")).toBe("f");
+   });
+
+   it("turning back into a frame keeps a pin far from the members inside the frame", () => {
+      const doc: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("f", 0, 0, true),
+            rect("m", 300, 200, "f"),
+            pin("p", { x: 20, y: 20 }, "f"),
+            pin("a", { area: { x: 500, y: 400, w: 50, h: 50 } }, "f"),
+         ],
+      };
+      const open = applyOps(doc, expandOps(doc, "f")).doc;
+      const f = get(open, "f");
+      const inFrame = (x: number, y: number) =>
+         x >= f.x && y >= f.y && x <= f.x + f.w && y <= f.y + f.h;
+      const p = (get(open, "p") as { anchor: { x: number; y: number } }).anchor;
+      const a = (
+         get(open, "a") as { anchor: { area: { x: number; y: number; w: number; h: number } } }
+      ).anchor.area;
+      expect(inFrame(p.x, p.y)).toBe(true);
+      expect(inFrame(a.x + a.w, a.y + a.h)).toBe(true);
+      expect(fid(open, "p")).toBeUndefined();
+      // Collapsed again, both join by their place.
+      const again = applyOps(open, collapseOps(open, "f")).doc;
+      expect([fid(again, "p"), fid(again, "a")]).toEqual(["f", "f"]);
    });
 });

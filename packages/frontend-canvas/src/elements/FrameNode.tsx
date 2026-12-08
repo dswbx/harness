@@ -1,11 +1,12 @@
 import { cn } from "@harness/ui";
 import { type NodeProps, NodeResizer, useViewportStore } from "@xyflow/react";
-import { Frame, Maximize2, Minimize2 } from "lucide-react";
+import { Frame, SquareArrowOutUpRight } from "lucide-react";
 import { type CSSProperties, useMemo, useSyncExternalStore } from "react";
 import { type Board, newGestureKey, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
-import { frameMembers } from "../doc/frames";
+import { frameMembers, mapBox } from "../doc/frames";
+import type { Box } from "../doc/geometry";
 import { fillColor, strokeColor, styleOf } from "../doc/look";
 import type { CanvasElement, FrameElement } from "../doc/schema";
 import { EditableText } from "./EditableText";
@@ -19,8 +20,9 @@ const EDGE = 6;
 /**
  * A frame (GLOSSARY "Frame"). Open: a box drawn behind its members, its name above the top-left
  * corner. Only the name and the edge take the pointer (a press inside starts a marquee), the whole
- * box once it is selected (to drag it). Collapsed: a card with the name, the member count and a
- * small map of the members; a double-click opens it over the board (`BoardView`).
+ * box once it is selected (to drag it). Collapsed (a subcanvas): a card with the name, the member
+ * count, an "Open subcanvas" button and a small map of the members; a double-click also opens it
+ * (`BoardView`).
  */
 export function FrameNode({ id, data, selected }: NodeProps<FlowNode>) {
    const board = useBoard();
@@ -69,20 +71,6 @@ export function FrameNode({ id, data, selected }: NodeProps<FlowNode>) {
                onChange={(name) => board.setText(id, "name", name)}
                className="max-w-80 truncate px-0.5 text-[13px] font-medium whitespace-pre text-muted-foreground"
             />
-            {!editing && (
-               <button
-                  type="button"
-                  aria-label="Collapse frame"
-                  title="Collapse frame"
-                  className="nodrag grid size-5 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                  onClick={(e) => {
-                     e.stopPropagation();
-                     board.setCollapsed(id, true);
-                  }}
-               >
-                  <Minimize2 className="size-3" />
-               </button>
-            )}
          </div>
          <NodeResizer
             isVisible={selected && single && !editing}
@@ -104,6 +92,9 @@ export function FrameNode({ id, data, selected }: NodeProps<FlowNode>) {
 /** A collapsed frame: its card. */
 function FrameCard({ board, el, editing }: { board: Board; el: FrameElement; editing: boolean }) {
    const members = useMembers(board, el.id);
+   // The members' box changes only with the members (or the frame's own box, when it has none).
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `members` stands for the doc's members
+   const box = useMemo(() => mapBox(board.doc(), el), [board, el, members]);
    return (
       <div className="cv-frame-card flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
          <HiddenHandle />
@@ -123,18 +114,18 @@ function FrameCard({ board, el, editing }: { board: Board; el: FrameElement; edi
             </span>
             <button
                type="button"
-               aria-label="Expand frame"
-               title="Expand frame"
+               aria-label="Open subcanvas"
+               title="Open subcanvas"
                className="nodrag grid size-6 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
                onClick={(e) => {
                   e.stopPropagation();
-                  board.setCollapsed(el.id, false);
+                  board.openFrame(el.id);
                }}
             >
-               <Maximize2 className="size-3.5" />
+               <SquareArrowOutUpRight className="size-3.5" />
             </button>
          </div>
-         <MemberMap frame={el} members={members} />
+         <MemberMap box={box} members={members} />
       </div>
    );
 }
@@ -156,12 +147,15 @@ function useMembers(board: Board, id: string): CanvasElement[] {
    return useSyncExternalStore(board.store.subscribe, read);
 }
 
-/** The members' boxes, scaled to the card's body: shapes in their color, the rest grey. */
-function MemberMap({ frame, members }: { frame: FrameElement; members: CanvasElement[] }) {
+/**
+ * The members' boxes, scaled to the card's body: shapes in their color, the rest grey. `box` is the
+ * part of the board it shows (`mapBox`).
+ */
+function MemberMap({ box, members }: { box: Box; members: CanvasElement[] }) {
    return (
       <svg
          className="min-h-0 w-full flex-1 bg-muted/40"
-         viewBox={`${frame.x} ${frame.y} ${Math.max(1, frame.w)} ${Math.max(1, frame.h)}`}
+         viewBox={`${box.x} ${box.y} ${Math.max(1, box.w)} ${Math.max(1, box.h)}`}
          preserveAspectRatio="xMidYMid meet"
          aria-hidden
       >

@@ -70,7 +70,8 @@ function shiftAnchor(a: PinAnchor, dx: number, dy: number): PinAnchor {
    return { ...a, x: a.x + dx, y: a.y + dy };
 }
 
-function moved(el: CanvasElement, dx: number, dy: number): CanvasElement {
+/** `el` moved by `dx`, `dy`: an arrow's loose ends and a pin's point or area too (bound ones follow). */
+export function moved(el: CanvasElement, dx: number, dy: number): CanvasElement {
    const next = { ...el, x: el.x + dx, y: el.y + dy };
    if (next.type === "arrow")
       return { ...next, from: shiftEnd(next.from, dx, dy), to: shiftEnd(next.to, dx, dy) };

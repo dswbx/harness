@@ -353,10 +353,6 @@ export function useBoardGestures(
          if (!inBoard(e.target)) return;
          const p = toFlowPt(e.clientX, e.clientY);
          const hit = hitTest(board.doc(), p, undefined, board.sizes, fold);
-         // In the overlay only on a member: a point there is hidden on the board. The overlay closes,
-         // so the side chat shows where the member is on the board: on its frame's card.
-         if (overlay && !hit) return;
-         if (overlay) board.closeFrame();
          board.select([]);
          return board.startSideChat(hit ? { element: hit } : { x: round(p.x), y: round(p.y) });
       }
