@@ -637,7 +637,6 @@ fn scan(dir: &Path) -> (BTreeMap<String, Task>, u64) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
     use super::*;
     use crate::api::{TaskDepKind, TaskSessionLink};
 

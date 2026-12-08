@@ -91,6 +91,8 @@ pub(crate) struct Inner {
     store: Mutex<Option<Connection>>,
     /// Whether `store` is `Some`: queries read it without waiting for the writer's lock.
     open: AtomicBool,
+    /// Whether the last open of the file failed (not set while the indexer swaps the file).
+    open_failed: AtomicBool,
     /// Sessions removed by `forget`. Changed and read under the `store` lock, so the indexer never
     /// writes rows again for a Session deleted after it read its sources.
     forgotten: Mutex<HashSet<SessionId>>,
@@ -138,6 +140,7 @@ impl SearchIndex {
         let (wake_tx, wake_rx) = sync_channel(1);
         let inner = Arc::new(Inner {
             open: AtomicBool::new(store.is_some()),
+            open_failed: AtomicBool::new(store.is_none()),
             forgotten: Mutex::new(HashSet::new()),
             store: Mutex::new(store),
             progress: Progress::default(),
@@ -190,9 +193,15 @@ impl SearchIndex {
     }
 
     /// Semantic search state: the host's install state if set, else `Off` without an embedder,
-    /// `Failed` after the embedder failed, `Embedding` while documents are pending, `Ready`.
+    /// `Failed` after the embedder failed or while the index is not open (nothing to embed into),
+    /// `Embedding` while documents are pending, `Ready`.
     pub fn semantic_progress(&self) -> SemanticState {
-        self.inner.semantic.state()
+        match self.inner.semantic.state() {
+            SemanticState::Embedding { .. } if self.inner.open_failed.load(Ordering::SeqCst) => {
+                SemanticState::Failed { error: "the search index could not be opened".into() }
+            }
+            state => state,
+        }
     }
 
     /// Whether the embed worker's last batch failed (the embedder's own error, not the host's

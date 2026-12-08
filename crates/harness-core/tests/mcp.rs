@@ -413,14 +413,19 @@ async fn frontend_answer_returns_to_the_agent_without_a_log_entry() {
     assert!(bad.starts_with("mcp error: invalid input for snapshot") && bad.contains("How to call snapshot:\nRender to an image"), "{bad}");
     assert!(seen.lock().unwrap().is_empty(), "invalid input asks no window");
 
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let before = now();
     let reply = ask(&h, &sid, r#"mcp snapshot {"id":"chart"}"#, None).await;
+    let after = now();
     assert_eq!(reply, "mcp: Rendered.\nimage image/png cG5n", "text, then the image; the second window does not answer");
 
     {
         let seen = seen.lock().unwrap();
-        let [(AppEvent::FrontendRequest { session_id, thread_id, turn_id, frontend_id, tool, input, last_seq, .. }, newest)] = seen.as_slice() else {
+        let [(AppEvent::FrontendRequest { session_id, thread_id, turn_id, frontend_id, tool, input, last_seq, expires_at_ms, .. }, newest)] = seen.as_slice()
+        else {
             panic!("{seen:?}")
         };
+        assert!(expires_at_ms.is_some_and(|t| (before + 60_000..=after + 60_000).contains(&t)), "the core waits 60 s: {expires_at_ms:?}");
         assert_eq!(turn_id.as_ref(), Some(&last_turn(&h, &sid)), "the Turn that called");
         assert_eq!((session_id, tool.as_str(), input), (&sid, "snapshot", &serde_json::json!({ "id": "chart" })));
         assert_eq!(last_seq, newest);

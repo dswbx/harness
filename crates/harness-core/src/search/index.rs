@@ -106,9 +106,10 @@ pub fn task_key(id: &str) -> String {
     format!("t:{id}")
 }
 
-/// Opens the index in `dir` (made when missing) for writing. A file that does not open or fails
-/// `quick_check` is moved aside (`index.sqlite.broken-<ts>`, one kept) and a new one made. A
-/// schema of another version is dropped and made again.
+/// Opens the index in `dir` (made when missing) for writing. A file that does not open is moved
+/// aside (`index.sqlite.broken-<ts>`, one kept) and a new one made. A schema of another version
+/// is dropped and made again. It reads only the header and `meta`: the whole file is checked
+/// later, off the launch path (`check`).
 pub fn open(dir: &Path) -> anyhow::Result<Connection> {
     std::fs::create_dir_all(dir)?;
     let file = path(dir);
@@ -134,10 +135,6 @@ fn try_open(file: &Path) -> anyhow::Result<Connection> {
     conn.pragma_update(None, "journal_size_limit", 4 << 20)?;
     // 8 MB page cache (negative: KiB).
     conn.pragma_update(None, "cache_size", -8192)?;
-    if existed {
-        let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
-        anyhow::ensure!(check == "ok", "quick_check: {check}");
-    }
     let version: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0)).optional().unwrap_or(None);
     if version.as_deref() != Some(SCHEMA_VERSION) {
         if existed {
@@ -159,6 +156,17 @@ fn remove(file: &Path) {
     for ext in ["-wal", "-shm"] {
         let _ = std::fs::remove_file(file.with_file_name(format!("{name}{ext}")));
     }
+}
+
+/// Runs `quick_check` over the whole index in `dir` on a connection of its own (it reads every
+/// page: slow on a large file, so never on the launch path). An error when the file is damaged.
+pub fn check(dir: &Path) -> anyhow::Result<()> {
+    let conn = Connection::open(path(dir))?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    conn.pragma_update(None, "query_only", true)?;
+    let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    anyhow::ensure!(check == "ok", "quick_check: {check}");
+    Ok(())
 }
 
 /// A connection for queries beside the writer (WAL lets them run at the same time).
@@ -329,7 +337,29 @@ pub fn delete_file(tx: &Transaction, key: &str) -> rusqlite::Result<()> {
 pub struct Pending {
     pub doc_id: i64,
     pub version: i64,
+    /// `doc_hash` of the document as read: the id and version of a removed document come back.
+    pub hash: u64,
     pub chunks: Vec<Chunk>,
+}
+
+const DOC_FOR_HASH: &str = "SELECT key, kind, title, path, body FROM docs WHERE id = ?1";
+
+/// A document's key and text, hashed: the same only for the same document with the same text.
+fn doc_hash(key: &str, kind: &str, title: &str, path: Option<&str>, body: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (key, kind, title, path, body).hash(&mut h);
+    h.finish()
+}
+
+/// `doc_hash` of the stored document `doc_id`, if there is one.
+pub fn stored_doc_hash(conn: &Connection, doc_id: i64) -> rusqlite::Result<Option<u64>> {
+    conn.prepare_cached(DOC_FOR_HASH)?
+        .query_row([doc_id], |r| {
+            let (key, kind, title, path, body): (String, String, String, Option<String>, String) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+            Ok(doc_hash(&key, &kind, &title, path.as_deref(), &body))
+        })
+        .optional()
 }
 
 /// Most documents in one embed batch (documents with no chunks count too).
@@ -344,19 +374,20 @@ pub fn pending_batch(conn: &Connection, cutoff_ms: i64, busy: &HashSet<String>, 
          WHERE p.changed_ms <= ?1 AND (d.session_id IS NULL OR d.session_id NOT IN (SELECT value FROM json_each(?2))) \
          ORDER BY p.ts_ms DESC, p.doc_id DESC LIMIT ?3",
     )?;
-    let mut doc = conn.prepare_cached("SELECT kind, title, path, body FROM docs WHERE id = ?1")?;
+    let mut doc = conn.prepare_cached(DOC_FOR_HASH)?;
     let (mut out, mut texts) = (Vec::new(), 0usize);
     let mut it = rows.query(params![cutoff_ms, busy_json(busy), PENDING_DOCS as i64])?;
     while let Some(r) = it.next()? {
         let (doc_id, version): (i64, i64) = (r.get(0)?, r.get(1)?);
-        let (kind, title, path, body): (String, String, Option<String>, String) =
-            doc.query_row([doc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let (key, kind, title, path, body): (String, String, String, Option<String>, String) =
+            doc.query_row([doc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+        let hash = doc_hash(&key, &kind, &title, path.as_deref(), &body);
         let chunks = Kind::parse(&kind).map(|k| chunk::chunks(k, &title, path.as_deref(), &body)).unwrap_or_default();
         if texts > 0 && texts + chunks.len() > max_texts {
             break;
         }
         texts += chunks.len();
-        out.push(Pending { doc_id, version, chunks });
+        out.push(Pending { doc_id, version, hash, chunks });
         if texts >= max_texts {
             break;
         }
@@ -375,10 +406,13 @@ pub fn next_settled(conn: &Connection, cutoff_ms: i64) -> rusqlite::Result<Optio
 }
 
 /// Replaces a document's chunks with `chunks` and their `vectors`, if it is still pending at
-/// `version` (not changed or removed since it was read). Returns whether it stored them.
-pub fn store_chunks(tx: &Transaction, doc_id: i64, version: i64, model: &str, chunks: &[Chunk], vectors: &[Vec<f32>]) -> rusqlite::Result<bool> {
+/// `version` and still the document read (`hash`): not changed or removed since, and its id not
+/// taken by another document (ids and versions start again after a delete). Returns whether it
+/// stored them.
+#[allow(clippy::too_many_arguments, reason = "one document's vectors and what they were read from")]
+pub fn store_chunks(tx: &Transaction, doc_id: i64, version: i64, hash: u64, model: &str, chunks: &[Chunk], vectors: &[Vec<f32>]) -> rusqlite::Result<bool> {
     let now: Option<i64> = tx.prepare_cached("SELECT version FROM embed_pending WHERE doc_id = ?1")?.query_row([doc_id], |r| r.get(0)).optional()?;
-    if now != Some(version) {
+    if now != Some(version) || stored_doc_hash(tx, doc_id)? != Some(hash) {
         return Ok(false);
     }
     tx.prepare_cached("DELETE FROM chunks WHERE doc_id = ?1")?.execute([doc_id])?;
@@ -549,8 +583,9 @@ mod tests {
         let id: i64 = conn.query_row("SELECT id FROM docs WHERE key = 'm:s:1'", [], |r| r.get(0)).unwrap();
         let c = chunk::chunks(Kind::AgentMessage, "", None, "binds to port 8787 on loopback");
         let tx = conn.transaction().unwrap();
-        assert!(!store_chunks(&tx, id, 1, "m", &c, &[vec![1.0]]).unwrap());
-        assert!(store_chunks(&tx, id, 2, "m", &c, &[vec![1.0]]).unwrap());
+        let hash = stored_doc_hash(&tx, id).unwrap().unwrap();
+        assert!(!store_chunks(&tx, id, 1, hash, "m", &c, &[vec![1.0]]).unwrap());
+        assert!(store_chunks(&tx, id, 2, hash, "m", &c, &[vec![1.0]]).unwrap());
         commit(tx).unwrap();
         assert_eq!(pending(&conn), [("t:x".to_owned(), 1)]);
         let all_settled = crate::log::now_ms() + 1000;
@@ -577,7 +612,8 @@ mod tests {
         let c = chunk::chunks(Kind::UserMessage, "", None, "a made-up question about ports");
         let tx = conn.transaction().unwrap();
         let version = pending(&tx)[0].1;
-        assert!(store_chunks(&tx, id, version, "a", &c, &[vec![0.5, 0.5]]).unwrap());
+        let hash = stored_doc_hash(&tx, id).unwrap().unwrap();
+        assert!(store_chunks(&tx, id, version, hash, "a", &c, &[vec![0.5, 0.5]]).unwrap());
         commit(tx).unwrap();
         assert!(!set_embed_model(&mut conn, "a").unwrap());
         assert_eq!(pending(&conn).len(), 0);
@@ -615,6 +651,31 @@ mod tests {
         conn.execute("UPDATE docs SET ts_ms = 9 WHERE key = 'm:s:1'", []).unwrap();
         let b3 = pending_batch(&conn, later, &busy, 16).unwrap();
         assert_eq!(keys(&b3), [b[2].doc_id, b[0].doc_id, b[1].doc_id]);
+    }
+
+    #[test]
+    fn vectors_are_not_stored_under_another_document_that_took_the_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open(dir.path()).unwrap();
+        write(&mut conn, |tx| {
+            upsert(tx, &Doc { ts_ms: 1, ..doc("m:a:1", Kind::AgentMessage, "an older made-up message about apples") }).unwrap();
+            upsert(tx, &Doc { ts_ms: 2, ..doc("m:a:2", Kind::AgentMessage, "a made-up message about the dev server port") }).unwrap();
+        });
+        let later = crate::log::now_ms() + 1000;
+        let read = pending_batch(&conn, later, &HashSet::new(), 1).unwrap().remove(0);
+        // While it is embedded: it is removed and another Session's message is indexed.
+        write(&mut conn, |tx| {
+            delete_doc(tx, "m:a:2").unwrap();
+            upsert(tx, &Doc { session_id: Some("b"), ..doc("m:b:1", Kind::AgentMessage, "a made-up recipe for bread") }).unwrap();
+        });
+        let id: i64 = conn.query_row("SELECT id FROM docs WHERE key = 'm:b:1'", [], |r| r.get(0)).unwrap();
+        let version: i64 = conn.query_row("SELECT version FROM embed_pending WHERE doc_id = ?1", [id], |r| r.get(0)).unwrap();
+        assert_eq!((id, version), (read.doc_id, read.version), "the id and version came back");
+        let tx = conn.transaction().unwrap();
+        assert!(!store_chunks(&tx, read.doc_id, read.version, read.hash, "m", &read.chunks, &[vec![1.0]]).unwrap());
+        commit(tx).unwrap();
+        let n: i64 = conn.query_row("SELECT count(*) FROM chunks", [], |r| r.get(0)).unwrap();
+        assert_eq!((n, pending(&conn).len()), (0, 2));
     }
 
     #[test]

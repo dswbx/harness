@@ -215,6 +215,42 @@ fn rebuild_reports_indexing_at_once() {
 }
 
 #[test]
+fn a_damaged_file_is_found_by_the_indexer_not_by_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = session(dir.path(), "s");
+    append(&log_path(&s), &line(0, chunk("tamarind")));
+    let fake = Arc::new(Fake::default());
+    fake.sessions.lock().push(s);
+    let ix = SearchIndex::open(dir.path());
+    ix.start(fake.clone());
+    assert!(ix.flush(Duration::from_secs(10)));
+    ix.shutdown(Duration::from_secs(5));
+    drop(ix);
+    // Junk over the `chunks` table's root page: the header and `meta` still read fine, and the
+    // pass never reads it (no embedder), so only a check of the whole file finds it.
+    let file = index::path(&dir.path().join(DIR));
+    let (root, page): (i64, i64) = {
+        let conn = rusqlite::Connection::open(&file).unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        let root = conn.query_row("SELECT rootpage FROM sqlite_master WHERE name = 'chunks'", [], |r| r.get(0)).unwrap();
+        (root, conn.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap())
+    };
+    let mut bytes = std::fs::read(&file).unwrap();
+    let (root, page) = (usize::try_from(root).unwrap(), usize::try_from(page).unwrap());
+    bytes[(root - 1) * page..root * page].fill(0xa5);
+    std::fs::write(&file, bytes).unwrap();
+    let broken = || std::fs::read_dir(dir.path().join(DIR)).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".broken-"));
+
+    let ix = SearchIndex::open(dir.path());
+    assert!(!broken(), "open checked the whole file");
+    ix.start(fake);
+    assert!(ix.flush(Duration::from_secs(10)));
+    assert!(broken(), "the indexer did not find the damage");
+    assert_eq!(hits(&ix, "tamarind"), [(SearchKind::AgentMessage, Some(0))]);
+    ix.shutdown(Duration::from_secs(5));
+}
+
+#[test]
 fn a_session_deleted_during_a_pass_gets_no_rows_back() {
     let dir = tempfile::tempdir().unwrap();
     let s = session(dir.path(), "s");
@@ -484,6 +520,32 @@ fn a_failing_embedder_reports_failed_and_retries_on_wake() {
     e.fail.store(false, Ordering::SeqCst);
     ix.wake_embed();
     wait_ready(&ix);
+}
+
+#[test]
+fn without_an_index_file_semantic_search_says_failed_not_embedding() {
+    let dir = tempfile::tempdir().unwrap();
+    // A file where the index folder should be: the index cannot be opened.
+    std::fs::write(dir.path().join(DIR), "").unwrap();
+    let ix = SearchIndex::open(dir.path());
+    ix.start(Arc::new(Fake::default()));
+    ix.set_embedder(Some(fake_embedder("fake")));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(matches!(ix.semantic_progress(), SemanticState::Failed { error } if error.contains("could not be opened")));
+    // The host's install state still shows while set.
+    ix.set_semantic_install(Some(SemanticState::Loading));
+    assert_eq!(ix.semantic_progress(), SemanticState::Loading);
+    ix.shutdown(Duration::from_secs(5));
+}
+
+#[test]
+fn a_file_swap_is_not_reported_as_an_index_that_could_not_be_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let ix = SearchIndex::open(dir.path());
+    ix.set_embedder(Some(fake_embedder("fake")));
+    // As while the indexer moves a broken file aside and opens a new one.
+    ix.inner.open.store(false, Ordering::SeqCst);
+    assert_eq!(ix.semantic_progress(), SemanticState::Embedding { done: 0, total: 0 });
 }
 
 #[test]

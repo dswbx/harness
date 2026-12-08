@@ -1,6 +1,7 @@
 import {
    type AppDef,
    type AppInfo,
+   errText,
    type SessionApi,
    storedValue,
    useStoredValue,
@@ -127,13 +128,16 @@ export function AppPanel({
    const lines = useAppLog(api, def.id);
    const [reloadKey, setReloadKey] = useState(0);
    const [, copy] = useCopied();
+   const [error, setError] = useState<string | null>(null);
 
-   const act = (what: string, f: (id: string) => Promise<void>) => () =>
-      void f(def.id).catch((e) => console.error(`${what} app failed`, e));
-   const start = act("start", api.appStart);
-   const stop = act("stop", api.appStop);
-   const restart = act("restart", api.appRestart);
-   const remove = act("remove", api.appRemove);
+   const act = (f: (id: string) => Promise<void>) => () => {
+      setError(null);
+      void f(def.id).catch((e) => setError(errText(e)));
+   };
+   const start = act(api.appStart);
+   const stop = act(api.appStop);
+   const restart = act(api.appRestart);
+   const remove = act(api.appRemove);
    const url = info?.url ?? null;
    const state = info?.state.type;
    const port = portOf(info, def);
@@ -170,6 +174,14 @@ export function AppPanel({
                </>
             }
          />
+         {error && (
+            <div
+               role="alert"
+               className="shrink-0 select-text border-b px-3 py-1.5 text-xs text-destructive"
+            >
+               {error}
+            </div>
+         )}
          <div className="relative flex min-h-0 flex-1 flex-col" data-app-body={body}>
             {body === "running" && url ? (
                <div className="relative min-h-0 flex-1">

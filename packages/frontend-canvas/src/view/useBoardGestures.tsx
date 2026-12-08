@@ -253,16 +253,22 @@ export function useBoardGestures(
          if (t?.id !== cur?.id || t?.loop !== cur?.loop) board.ui.set({ depTarget: t });
          setGesture({ ...g });
       };
-      const up = (ev: PointerEvent) => {
+      const stop = () => {
          window.removeEventListener("pointermove", move);
          window.removeEventListener("pointerup", up);
+         window.removeEventListener("pointercancel", stop);
          setGesture(null);
          board.ui.set({ depTarget: null });
+      };
+      const up = (ev: PointerEvent) => {
+         stop();
          swallowNextClick();
          void dropDep(board, from, toFlowPt(ev.clientX, ev.clientY), ev.altKey);
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      // A cancelled pointer (the system took it) ends the drag without a Dependency.
+      window.addEventListener("pointercancel", stop);
    };
 
    const inBoard = (t: EventTarget | null) =>
@@ -301,15 +307,25 @@ export function useBoardGestures(
             });
          setGesture({ ...g });
       };
-      const up = (ev: PointerEvent) => {
+      const stop = () => {
          window.removeEventListener("pointermove", move);
          window.removeEventListener("pointerup", up);
+         window.removeEventListener("pointercancel", cancel);
          setGesture(null);
+      };
+      const up = (ev: PointerEvent) => {
+         stop();
          swallowNextClick();
          finishGesture(g, ev.altKey);
       };
+      // A cancelled pointer (the system took it) ends the drag without drawing.
+      const cancel = () => {
+         stop();
+         if (g.tool === "arrow") board.ui.set({ hoverTarget: null });
+      };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
    };
    const onMouseDownCapture = (e: ReactMouseEvent) => {
       if (e.button !== 0) return;

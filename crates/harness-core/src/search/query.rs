@@ -13,21 +13,18 @@ const OPEN: char = '\u{1}';
 const CLOSE: char = '\u{2}';
 /// Candidates read before the rerank and collapse.
 const CANDIDATES: usize = 300;
-/// Matches ranked and counted at most, the newest first (highest rowid): a word in most documents
-/// would otherwise rank every one of them. Past it, `counts` are only a lower bound.
+/// Matches ranked and counted at most, the newest first (highest `ts_ms`): a word in most
+/// documents would otherwise rank every one of them. Past it, `counts` are only a lower bound.
 pub const COUNT_CAP: usize = 5000;
 /// Default and largest `limit`.
 pub const DEFAULT_LIMIT: u32 = 40;
 pub const MAX_LIMIT: u32 = 200;
 
-/// The FTS5 query for the user's `input`, or `None` when no word is left (then only live hits).
-///
-/// Words are split on whitespace and each one is quoted, so no FTS5 operator (`AND`, `NEAR`,
-/// `-`, `:`, `^`, `*`, parentheses) works. `"quoted phrases"` stay phrases. The last word, when
-/// not quoted, at least 2 characters long and not followed by a space, matches as a prefix. All
-/// words must match.
-pub fn fts_query(input: &str) -> Option<String> {
-    let trailing_space = input.ends_with(char::is_whitespace);
+/// The words and `"quoted phrases"` of the user's query, with whether each was quoted: the one
+/// split of the index query (`fts_query`) and the live scan (`live::needles`), so both look for
+/// the same words. Control characters count as spaces; a word or phrase with no letter or digit
+/// is dropped (the index has no token for it).
+pub fn terms(input: &str) -> Vec<(String, bool)> {
     let input: String = input.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let mut terms: Vec<(String, bool)> = Vec::new();
     let mut rest = input.as_str();
@@ -46,8 +43,19 @@ pub fn fts_query(input: &str) -> Option<String> {
             rest = &rest[end..];
         }
     }
-    // A word with no letter or digit has no token: FTS5 would refuse the empty phrase.
+    // FTS5 would refuse the empty phrase of a word with no token.
     terms.retain(|(t, _)| t.chars().any(char::is_alphanumeric));
+    terms
+}
+
+/// The FTS5 query for the user's `input`, or `None` when no word is left (then only live hits).
+///
+/// Words (`terms`) are each quoted, so no FTS5 operator (`AND`, `NEAR`, `-`, `:`, `^`, `*`,
+/// parentheses) works. `"quoted phrases"` stay phrases. The last word, when not quoted, at least
+/// 2 characters long and not followed by a space, matches as a prefix. All words must match.
+pub fn fts_query(input: &str) -> Option<String> {
+    let trailing_space = input.ends_with(char::is_whitespace);
+    let terms = terms(input);
     let n = terms.len();
     let parts: Vec<String> = terms
         .into_iter()
@@ -198,13 +206,19 @@ fn fts_candidates(conn: &Connection, fts: &str, kinds: &[Kind], filters: &Search
     let refs: Vec<&dyn ToSql> = params.iter().map(|p| p.as_ref()).collect();
 
     // Every match that passes the filters is ranked and counted, up to the `COUNT_CAP` newest of
-    // them (rowid order is index order, which follows the logs). Snippets and highlights come
-    // last, only for the hits kept (they read the text).
+    // them by `ts_ms` (not rowid: the start-up pass and a rebuild index the newest Sessions first,
+    // and a changed document keeps its id). Snippets and highlights come last, only for the hits
+    // kept (they read the text). BM25 only for the matches kept, in a second pass over the match
+    // (`rowid + 0`: a filter, not one FTS5 lookup per id): ranking every match costs more than
+    // finding the newest.
     const COLS: &str = "d.id, d.kind, d.session_id, d.thread_id, d.seq, d.path, d.ts_ms, d.folder";
-    let count_cols: Vec<String> = kinds.iter().map(|k| format!("sum(kind = '{}') OVER ()", k.as_str())).collect();
+    let count_cols: Vec<String> = kinds.iter().map(|k| format!("(SELECT count(*) FROM top WHERE kind = '{}')", k.as_str())).collect();
     let sql = format!(
-        "SELECT *, {} FROM (SELECT {COLS}, bm25(docs_fts, 8.0, 1.0) AS r FROM docs_fts JOIN docs d ON d.id = docs_fts.rowid \
-         WHERE docs_fts MATCH ?1 AND {cond} ORDER BY docs_fts.rowid DESC LIMIT {COUNT_CAP}) ORDER BY r LIMIT {CANDIDATES}",
+        "WITH top AS MATERIALIZED (SELECT d.id, d.kind FROM docs_fts JOIN docs d ON d.id = docs_fts.rowid \
+         WHERE docs_fts MATCH ?1 AND {cond} ORDER BY d.ts_ms DESC, d.id DESC LIMIT {COUNT_CAP}), \
+         ranked AS MATERIALIZED (SELECT rowid AS id, bm25(docs_fts, 8.0, 1.0) AS r FROM docs_fts \
+         WHERE docs_fts MATCH ?1 AND rowid + 0 IN (SELECT id FROM top) ORDER BY r LIMIT {CANDIDATES}) \
+         SELECT {COLS}, ranked.r, {} FROM ranked JOIN docs d ON d.id = ranked.id ORDER BY ranked.r",
         count_cols.join(", ")
     );
     let (mut cands, kind_counts) = candidates(conn, &sql, &refs, kinds, filters, now_ms)?;
@@ -309,10 +323,12 @@ pub fn rrf(lists: &[&[i64]]) -> Vec<(i64, f64)> {
     out
 }
 
-/// The words of the query, lowercased, for literal highlights in semantic hits (2 or more
-/// characters; quotes removed).
+/// The words of the query (`terms`, phrases split into words), lowercased, for literal
+/// highlights in semantic hits (2 or more characters).
 fn query_words(text: &str) -> Vec<Vec<char>> {
-    text.split(|c: char| c.is_whitespace() || c == '"')
+    terms(text)
+        .iter()
+        .flat_map(|(t, _)| t.split_whitespace())
         .map(|w| w.chars().flat_map(char::to_lowercase).collect::<Vec<char>>())
         .filter(|w| w.len() >= 2 && w.iter().any(|c| c.is_alphanumeric()))
         .collect()
@@ -624,6 +640,41 @@ mod tests {
         assert_eq!(chunk_snippet(&conn, 1, 1, 5).unwrap(), "ber");
         // An empty or reversed range: the body's start.
         assert_eq!(chunk_snippet(&conn, 1, 5, 5).unwrap(), "über die Brücke gehen");
+    }
+
+    #[test]
+    fn the_cap_keeps_the_newest_matches_by_time_not_by_rowid() {
+        use super::super::index::{self, Doc};
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = index::open(dir.path()).unwrap();
+        let tx = conn.transaction().unwrap();
+        // The newest are indexed first (lowest rowids), like the newest Session in the start-up
+        // pass. They say the word twice, so once kept they rank first on merit, whatever order
+        // the ties among the older ones take.
+        let newest = (0..20).map(|i| ("newest", i, 2_000_000, "the made-up dev server binds to a port, the port is free"));
+        let older = (0..COUNT_CAP as u64).map(|i| ("older", i, 1_000_000, "the made-up dev server binds to a free port"));
+        for (session, seq, ts_ms, body) in newest.chain(older) {
+            let key = index::message_key(session, seq);
+            let doc = Doc {
+                key: &key,
+                kind: Kind::AgentMessage,
+                session_id: Some(session),
+                thread_id: None,
+                seq: Some(seq),
+                path: None,
+                ts_ms,
+                folder: None,
+                archived: false,
+                title: "",
+                body,
+            };
+            index::upsert(&tx, &doc).unwrap();
+        }
+        index::commit(tx).unwrap();
+        let (cands, _) = fts_candidates(&conn, "\"port\"", &[Kind::AgentMessage], &SearchFilters::default(), 2_000_000).unwrap();
+        let newest: Vec<bool> = cands.iter().map(|c| c.session_id.as_deref() == Some("newest")).collect();
+        assert_eq!(newest.iter().filter(|n| **n).count(), 20, "the newest matches were cut");
+        assert!(newest[..20].iter().all(|n| *n), "the newest matches rank first");
     }
 
     #[test]

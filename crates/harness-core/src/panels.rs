@@ -136,32 +136,35 @@ pub fn watch_with(
         let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
         accept(&name)
     };
-    std::thread::Builder::new().name("panels-watch".into()).spawn(move || {
-        // Ends when the watcher (holding the sender) is dropped.
-        while let Ok(first) = rx.recv() {
-            let mut changed = BTreeSet::new();
-            changed.extend(name_of(&first));
-            let gone = loop {
-                match rx.recv_timeout(debounce) {
-                    Ok(p) => changed.extend(name_of(&p)),
-                    Err(mpsc::RecvTimeoutError::Timeout) => break false,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break true,
-                }
-            };
-            for name in changed {
-                on_change(name);
-            }
-            if gone {
-                break;
-            }
-        }
-    })?;
+    // Ends when the watcher (holding the sender) is dropped.
+    std::thread::Builder::new().name("panels-watch".into()).spawn(move || report_bursts(&rx, debounce, name_of, on_change))?;
     Ok(Watcher { _inner: inner })
+}
+
+/// Reads changed paths from `rx` until its senders are gone and calls `on_change` with each key
+/// once per burst: the paths that arrive with no gap of `debounce` between them.
+fn report_bursts(rx: &mpsc::Receiver<PathBuf>, debounce: Duration, name_of: impl Fn(&Path) -> Option<String>, on_change: impl Fn(String)) {
+    while let Ok(first) = rx.recv() {
+        let mut changed = BTreeSet::new();
+        changed.extend(name_of(&first));
+        let gone = loop {
+            match rx.recv_timeout(debounce) {
+                Ok(p) => changed.extend(name_of(&p)),
+                Err(mpsc::RecvTimeoutError::Timeout) => break false,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break true,
+            }
+        };
+        for name in changed {
+            on_change(name);
+        }
+        if gone {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests fail loudly")]
     use super::*;
     use std::sync::{Arc, Mutex};
 
@@ -212,8 +215,51 @@ mod tests {
         assert!(crate::fsutil::resolve_below_via_ancestor(&panels, &d.path().join("secret.md")).is_none());
     }
 
+    /// Waits until `seen` holds at least `n` names. The deadline only guards against a hang.
+    fn wait_for(seen: &Mutex<Vec<String>>, n: usize) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while seen.lock().unwrap().len() < n {
+            assert!(std::time::Instant::now() < deadline, "only saw {:?}", seen.lock().unwrap());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn one_event_per_burst_of_writes() {
+        let root = Path::new("/made-up/panels");
+        let name_of = move |p: &Path| p.strip_prefix(root).ok()?.to_str().filter(|n| is_source(n)).map(str::to_owned);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let start = |debounce: Duration| {
+            let (tx, rx) = mpsc::channel();
+            let s = seen.clone();
+            (tx, std::thread::spawn(move || report_bursts(&rx, debounce, name_of, move |n| s.lock().unwrap().push(n))))
+        };
+
+        // Changes closer together than the debounce are one burst; a debounce no test outlives keeps
+        // it open however slow the machine is, until the sender goes.
+        let (tx, reader) = start(Duration::from_secs(3600));
+        for name in ["p.md", "p.md", "notes.txt", "p.md"] {
+            tx.send(root.join(name)).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(tx);
+        reader.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), vec!["p.md".to_owned()]);
+
+        // Quiet for the debounce ends a burst, and the next change is a new event.
+        let (tx, reader) = start(DEBOUNCE);
+        tx.send(root.join("sub/q.md")).unwrap();
+        wait_for(&seen, 2);
+        assert_eq!(*seen.lock().unwrap(), vec!["p.md".to_owned(), "sub/q.md".to_owned()]);
+        tx.send(root.join("sub/board.html")).unwrap();
+        wait_for(&seen, 3);
+        drop(tx);
+        reader.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), vec!["p.md".to_owned(), "sub/q.md".to_owned(), "sub/board.html".to_owned()]);
+    }
+
+    #[test]
+    fn watch_reports_source_files_in_the_folder() {
         let d = tempfile::tempdir().unwrap();
         let panels = d.path().join("panels");
         std::fs::create_dir_all(panels.join("sub")).unwrap();
@@ -221,19 +267,22 @@ mod tests {
         let s = seen.clone();
         let _w = watch(&panels, DEBOUNCE, move |n| s.lock().unwrap().push(n)).unwrap();
         std::thread::sleep(Duration::from_millis(150));
-        for i in 0..3 {
-            std::fs::write(panels.join("p.md"), format!("v{i}")).unwrap();
-            std::thread::sleep(Duration::from_millis(20));
-        }
         std::fs::write(panels.join("notes.txt"), "ignored").unwrap();
-        std::thread::sleep(Duration::from_millis(900));
-        assert_eq!(*seen.lock().unwrap(), vec!["p.md".to_owned()]);
+        std::fs::write(panels.join("p.md"), "p").unwrap();
+        wait_for(&seen, 1);
         std::fs::write(panels.join("sub/q.md"), "q").unwrap();
-        std::thread::sleep(Duration::from_millis(900));
-        assert_eq!(*seen.lock().unwrap(), vec!["p.md".to_owned(), "sub/q.md".to_owned()]);
         std::fs::write(panels.join("sub/board.html"), "<p>b</p>").unwrap();
-        std::thread::sleep(Duration::from_millis(900));
-        assert_eq!(seen.lock().unwrap().last().map(String::as_str), Some("sub/board.html"));
+        let want = BTreeSet::from(["p.md".to_owned(), "sub/q.md".to_owned(), "sub/board.html".to_owned()]);
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let got: BTreeSet<String> = seen.lock().unwrap().iter().cloned().collect();
+            if got == want {
+                break;
+            }
+            assert!(got.is_subset(&want), "unexpected names in {got:?}");
+            assert!(std::time::Instant::now() < deadline, "only saw {got:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]

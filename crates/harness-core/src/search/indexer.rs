@@ -122,6 +122,7 @@ struct Indexer {
 
 pub(super) fn run(inner: Arc<Inner>, rx: Receiver<Signal>, sources: Arc<dyn Sources>, dir: PathBuf) {
     let mut ix = Indexer { inner, sources, dir, work: Work::default() };
+    ix.check();
     ix.plan_catchup();
     loop {
         if ix.stopping() {
@@ -295,6 +296,18 @@ impl Indexer {
         self.work.mark();
     }
 
+    /// Checks the whole file once per start, here and not in `SearchIndex::open` (app start would
+    /// wait for it). A damaged file is moved aside and a new one made; the pass then fills it.
+    fn check(&mut self) {
+        if !self.inner.open.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Err(e) = index::check(&self.dir) {
+            tracing::warn!("search index is broken ({e:#}); moving it aside and rebuilding");
+            self.replace_file();
+        }
+    }
+
     fn rebuild(&mut self) {
         let failed = match self.inner.store.lock().as_ref() {
             Some(conn) => index::recreate(conn).err(),
@@ -317,6 +330,7 @@ impl Indexer {
         }
         *store = index::open(&self.dir).map_err(|e| tracing::warn!("search index could not be opened again: {e:#}")).ok();
         self.inner.open.store(store.is_some(), Ordering::SeqCst);
+        self.inner.open_failed.store(store.is_none(), Ordering::SeqCst);
         self.inner.generation.fetch_add(1, Ordering::SeqCst);
     }
 

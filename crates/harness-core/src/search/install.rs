@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use crate::fsutil::Staging;
+
 /// Stored vectors carry this id: a new model or revision re-embeds everything.
 pub const MODEL_ID: &str = "bge-small-en-v1.5@5c38ec7";
 const MODEL_BASE: &str = "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a";
@@ -145,12 +147,7 @@ pub fn is_installed(data_dir: &Path, pins: &Pins) -> bool {
 /// `models/` and in the helper root. Only while no install runs.
 fn sweep_staging(data_dir: &Path) {
     for parent in [data_dir.join("models"), helper_root(data_dir)] {
-        let Ok(entries) = std::fs::read_dir(&parent) else { continue };
-        for e in entries.flatten() {
-            if e.file_name().to_string_lossy().starts_with(STAGING) {
-                let _ = std::fs::remove_dir_all(e.path());
-            }
-        }
+        crate::fsutil::sweep_staging(&parent);
     }
 }
 
@@ -199,14 +196,18 @@ pub async fn install(data_dir: &Path, pins: &Pins, progress: impl Fn(u64, u64) +
         let _ = std::fs::remove_dir_all(&model_dir);
         std::fs::rename(&staging.0, &model_dir)?;
     }
+    // Only now: a failed or cancelled install keeps the models there are.
+    prune_models(&model_dir);
     Ok(Installed { helper, model_dir })
 }
 
-/// Deletes the downloaded model and every downloaded helper. A local helper
+/// Deletes every downloaded model and every downloaded helper. A local helper
 /// (`HARNESS_EMBED_HELPER`) is not touched.
-pub fn remove(data_dir: &Path, pins: &Pins) -> anyhow::Result<()> {
+pub fn remove(data_dir: &Path) -> anyhow::Result<()> {
     sweep_staging(data_dir);
-    for dir in [model_dir(data_dir, &pins.model_id), helper_root(data_dir)] {
+    let models = data_dir.join("models");
+    let model_dirs = std::fs::read_dir(&models).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path());
+    for dir in model_dirs.chain([helper_root(data_dir)]) {
         match std::fs::remove_dir_all(&dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(anyhow::anyhow!("removing {}: {e}", dir.display())),
             _ => {}
@@ -260,24 +261,15 @@ fn prune_helpers(root: &Path, keep: &Path) {
     }
 }
 
-/// A staging dir, removed on drop: also when the install future is dropped (cancelled). After
-/// the rename there is nothing left to remove.
-struct Staging(PathBuf);
-
-/// The name prefix of staging dirs.
-const STAGING: &str = ".staging-";
-
-impl Staging {
-    fn new(parent: &Path) -> anyhow::Result<Self> {
-        let dir = parent.join(format!("{STAGING}{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(&dir)?;
-        Ok(Self(dir))
-    }
-}
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+/// Removes model folders other than `keep` (a new model pin leaves the old one behind), beside
+/// it in `models/`. Staging dirs are left to `sweep_staging`, files are left alone.
+fn prune_models(keep: &Path) {
+    let Some(Ok(entries)) = keep.parent().map(std::fs::read_dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        if path != keep && !e.file_name().to_string_lossy().starts_with('.') && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(&path);
+        }
     }
 }
 
@@ -431,7 +423,7 @@ mod tests {
         for dir in left(data.path()) {
             std::fs::create_dir_all(&dir).unwrap();
         }
-        remove(data.path(), &pins).unwrap();
+        remove(data.path()).unwrap();
         assert!(tree(data.path()).iter().all(|p| !p.contains(".staging")), "{:?}", tree(data.path()));
         assert!(!is_installed(data.path(), &pins));
     }
@@ -449,11 +441,34 @@ mod tests {
         assert_eq!(versions, vec![got.helper.parent().unwrap().file_name().unwrap().to_owned()]);
 
         std::fs::write(data.path().join("keep.json"), "{}").unwrap();
-        remove(data.path(), &pins).unwrap();
+        remove(data.path()).unwrap();
         assert!(!got.helper.exists() && !got.model_dir.exists());
         assert!(data.path().join("keep.json").exists());
         // Nothing to remove is fine.
-        remove(data.path(), &pins).unwrap();
+        remove(data.path()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_model_prunes_the_old_only_once_installed_and_remove_deletes_every_model() {
+        let data = tempfile::tempdir().unwrap();
+        let old = install(data.path(), &pins().await, |_, _| {}).await.unwrap().model_dir;
+        let models = data.path().join("models");
+        std::fs::write(models.join("notes.txt"), "made-up").unwrap();
+        // A new model whose download fails: the old one stays.
+        let mut pins = pins().await;
+        pins.model_id = "made-up-model@2".into();
+        pins.model_files[1].sha256 = sha(b"something else");
+        assert!(install(data.path(), &pins, |_, _| {}).await.is_err());
+        assert!(old.join("weights.bin").exists());
+        // Installed: the old model folder goes, a file beside it stays.
+        let pins = Pins { model_id: "made-up-model@2".into(), ..self::pins().await };
+        let new = install(data.path(), &pins, |_, _| {}).await.unwrap().model_dir;
+        assert_eq!(tree(&models), ["made-up-model@2", "made-up-model@2/tokenizer.json", "made-up-model@2/weights.bin", "notes.txt"]);
+        // Remove: every model folder, also one the current pins do not name.
+        std::fs::create_dir_all(models.join("made-up-model@0")).unwrap();
+        remove(data.path()).unwrap();
+        assert!(!new.exists());
+        assert_eq!(tree(&models), ["notes.txt"]);
     }
 
     #[test]

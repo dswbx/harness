@@ -2,7 +2,8 @@
 //! block before the user's text on the first prompt of each Agent Session, the way agent apps send
 //! their own instruction files. The texts are plain files: `prompts/harness.md` (built in) and the
 //! Frontend's `instructions.md` (in its manifest). `<data dir>/prompts/harness.md` and
-//! `<data dir>/prompts/<frontend id>.md` override them without a rebuild. The user's Custom
+//! `<data dir>/prompts/<frontend id>.md` override them without a rebuild. The notes without
+//! Session values (`side-thread-fresh.md`, `sub-session-news.md`) are overridable the same way. The user's Custom
 //! Instructions (`instructions.rs`) follow the Frontend's part.
 
 use std::path::Path;
@@ -12,6 +13,8 @@ use crate::session::Session;
 
 const HARNESS: &str = include_str!("../prompts/harness.md");
 const APPS: &str = include_str!("../prompts/apps.md");
+const SIDE_THREAD_FRESH: &str = include_str!("../prompts/side-thread-fresh.md");
+const SUB_SESSION_NEWS: &str = include_str!("../prompts/sub-session-news.md");
 
 /// The App build guide (`prompts/apps.md`, or `<data dir>/prompts/apps.md`), added to the `app_create` result.
 pub fn apps_guide(prompts_dir: &Path) -> String {
@@ -66,9 +69,7 @@ fn side_note(session: &Session, thread: &ThreadId, forked: bool) -> Option<Strin
     let meta = session.meta();
     let origin = meta.origins.get(thread)?;
     if origin.source == crate::api::ThreadStart::Fresh {
-        return Some(
-            "## Side Thread\n\nYou are in a Side Thread that the user started without the Main Thread's conversation, for an independent view. You work in the same Workspace. What you say here does not enter the Main Thread.".to_owned(),
-        );
+        return Some(fresh_side_note(&session.shared().prompts_dir));
     }
     let turn = origin.point.turn;
     let start = if forked {
@@ -81,13 +82,15 @@ fn side_note(session: &Session, thread: &ThreadId, forked: bool) -> Option<Strin
     ))
 }
 
+fn fresh_side_note(prompts_dir: &Path) -> String {
+    read(prompts_dir, "side-thread-fresh").unwrap_or_else(|| SIDE_THREAD_FRESH.trim().to_owned())
+}
+
 /// The note before a prompt that another Session's Agent sent (a parent prompting its Sub Session).
-pub fn origin_note(origin: &crate::api::PromptOrigin) -> String {
+pub fn origin_note(prompts_dir: &Path, origin: &crate::api::PromptOrigin) -> String {
     let from = match origin.kind {
         crate::api::PromptOriginKind::Parent => format!("This message comes from the agent of Session \"{}\", not from the user.", origin.title),
-        crate::api::PromptOriginKind::SubSession => {
-            "This message comes from the Harness, not from the user: news from your Sub Sessions. Tell the user what matters; give a Sub Session more work with session_send if the user's task needs it.".to_owned()
-        }
+        crate::api::PromptOriginKind::SubSession => read(prompts_dir, "sub-session-news").unwrap_or_else(|| SUB_SESSION_NEWS.trim().to_owned()),
     };
     format!("<harness_context>\n{from}\n</harness_context>")
 }
@@ -159,4 +162,50 @@ fn facts(session: &Session, instructions: Option<&Path>) -> String {
         }
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{PromptOrigin, PromptOriginKind};
+
+    fn origin(kind: PromptOriginKind) -> PromptOrigin {
+        PromptOrigin { session_id: "s1".into(), title: "Demo".into(), kind, reports: vec![] }
+    }
+
+    #[test]
+    fn sub_session_news_note_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            origin_note(dir.path(), &origin(PromptOriginKind::SubSession)),
+            "<harness_context>\nThis message comes from the Harness, not from the user: news from your Sub Sessions. Tell the user what matters; give a Sub Session more work with session_send if the user's task needs it.\n</harness_context>"
+        );
+    }
+
+    #[test]
+    fn parent_note_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            origin_note(dir.path(), &origin(PromptOriginKind::Parent)),
+            "<harness_context>\nThis message comes from the agent of Session \"Demo\", not from the user.\n</harness_context>"
+        );
+    }
+
+    #[test]
+    fn fresh_side_thread_note_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            fresh_side_note(dir.path()),
+            "## Side Thread\n\nYou are in a Side Thread that the user started without the Main Thread's conversation, for an independent view. You work in the same Workspace. What you say here does not enter the Main Thread."
+        );
+    }
+
+    #[test]
+    fn notes_can_be_overridden_from_the_data_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sub-session-news.md"), "Custom news.\n").unwrap();
+        std::fs::write(dir.path().join("side-thread-fresh.md"), "Custom side.").unwrap();
+        assert_eq!(origin_note(dir.path(), &origin(PromptOriginKind::SubSession)), "<harness_context>\nCustom news.\n</harness_context>");
+        assert_eq!(fresh_side_note(dir.path()), "Custom side.");
+    }
 }
