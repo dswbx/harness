@@ -112,7 +112,7 @@ impl AgentUpdater {
             });
         }
         AgentUpdates {
-            prefs: settings.updates,
+            prefs: settings.updates.prefs(),
             checked_ms: st.checked_ms,
             checking: s.checking,
             error: s.error.clone(),
