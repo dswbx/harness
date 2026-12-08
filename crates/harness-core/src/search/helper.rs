@@ -131,6 +131,10 @@ impl HelperEmbedder {
     /// way (a new one is started when none is).
     fn start_in_background(&self, s: &mut State) -> Option<Started> {
         let mut starting = self.starting.lock();
+        // Under the lock `close` takes after it set `closed`: no start is stored after it.
+        if self.is_closed() {
+            return Some(Err(anyhow::anyhow!(STOPPED)));
+        }
         if let Some(rx) = starting.as_ref() {
             match rx.try_recv() {
                 Ok(started) => {
@@ -188,12 +192,19 @@ impl HelperEmbedder {
     /// flight. Returns whether it stopped one.
     pub fn stop_if_idle(&self) -> bool {
         let Some(mut s) = self.state.try_lock() else { return false };
-        if s.proc.is_some() && s.last_used.elapsed() >= self.cfg.idle {
-            self.kill_proc(&mut s);
-            tracing::debug!("embed helper stopped after {:?} idle", self.cfg.idle);
-            return true;
+        if s.last_used.elapsed() < self.cfg.idle {
+            return false;
         }
-        false
+        if s.proc.is_some() {
+            self.kill_proc(&mut s);
+        } else if self.starting.lock().is_some() {
+            // A query's start nobody took over: ended once ready, or at once if it is.
+            self.drop_started();
+        } else {
+            return false;
+        }
+        tracing::debug!("embed helper stopped after {:?} idle", self.cfg.idle);
+        true
     }
 
     /// Kills the helper at once, also during a request (which then fails); later calls fail and
@@ -488,6 +499,7 @@ mod tests {
     const FAKE: &str = r#"#!/bin/sh
 dir="$2"
 echo started >> "$dir/spawns"
+echo $$ >> "$dir/pids"
 if [ -e "$dir/broken" ]; then echo '{"error":"made-up load failure"}'; exit 1; fi
 if [ -e "$dir/slow-start" ]; then sleep 2; fi
 echo '{"ready":true,"dim":3}'
@@ -510,6 +522,24 @@ done
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         HelperConfig { ready_timeout: Duration::from_secs(10), request_timeout: Duration::from_secs(10), ..HelperConfig::new(&exe, dir, "fake@1") }
+    }
+
+    /// The pid of each helper started so far.
+    fn pids(dir: &Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join("pids")).unwrap_or_default().lines().map(str::to_owned).collect()
+    }
+
+    fn alive(pid: &str) -> bool {
+        Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    }
+
+    /// Waits until `f` holds (at most 10 s).
+    fn until(what: &str, f: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !f() {
+            assert!(Instant::now() < end, "timed out: {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     fn spawns(dir: &Path) -> usize {
@@ -649,6 +679,32 @@ done
         assert!(e.query("which port").unwrap_err().to_string().contains("stopped"));
         assert!(e.passages(&["a passage"]).unwrap_err().to_string().contains("stopped"));
         assert_eq!(e.processes(), (false, 2));
+        until("the started helper wrote its pid", || pids(dir.path()).len() == 2);
+        let pid = pids(dir.path())[1].clone();
+        until("the started helper is gone", || !alive(&pid));
+    }
+
+    #[test]
+    fn a_helper_a_query_started_is_stopped_when_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = HelperEmbedder::start(HelperConfig { idle: Duration::ZERO, ..fake(dir.path()) }).unwrap();
+        assert!(e.stop_if_idle());
+        // Its start finished, and nobody asked again.
+        assert!(e.query("which port").is_err());
+        until("the started helper wrote its pid", || pids(dir.path()).len() == 2);
+        let pid = pids(dir.path())[1].clone();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(alive(&pid));
+        assert!(e.stop_if_idle());
+        until("the started helper is gone", || !alive(&pid));
+        // Its start still in flight: ended once ready.
+        std::fs::write(dir.path().join("slow-start"), "").unwrap();
+        assert!(e.query("which port").is_err());
+        assert!(e.stop_if_idle());
+        until("the second helper wrote its pid", || pids(dir.path()).len() == 3);
+        let pid = pids(dir.path())[2].clone();
+        until("the second helper is gone", || !alive(&pid));
+        assert_eq!(e.processes(), (false, 3));
     }
 
     #[test]
