@@ -802,4 +802,28 @@ describe("frames through canvas_edit", () => {
       expect(find(d, "a")).not.toHaveProperty("frameId");
       expect(d.elements.map((e) => e.id)).toEqual(["f2", "a", "b", "c"]);
    });
+
+   it("deleting a subcanvas first turns it back into a frame: its members land at its card", () => {
+      const far: CanvasDoc = {
+         ...framed,
+         elements: framed.elements.map((e) => (e.id === "c" ? { ...e, x: 5000, y: 3000 } : e)),
+      };
+      const d = run([{ op: "delete", ids: ["f2"] }], far);
+      expect(find(d, "c")).toMatchObject({ x: 1040, y: -10 });
+      expect(find(d, "c")).not.toHaveProperty("frameId");
+   });
+
+   it("x and y of a subcanvas move its card with its members, so their local places stay", () => {
+      const d = run2({ ops: [{ op: "update", id: "f2", set: { x: 1500, name: "Later" } }] });
+      expect(find(d, "f2")).toMatchObject({ x: 1500, y: -50, name: "Later", collapsed: true });
+      expect(find(d, "c")).toMatchObject({ x: 1550, frameId: "f2" });
+   });
+
+   it("collapsed: false with a new box takes nothing that lies under it", () => {
+      const d = run2({
+         ops: [{ op: "update", id: "f2", set: { collapsed: false, x: 500 } }],
+      });
+      expect(find(d, "f2")).not.toHaveProperty("collapsed");
+      expect(find(d, "b")).not.toHaveProperty("frameId");
+   });
 });

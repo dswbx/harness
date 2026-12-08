@@ -578,11 +578,24 @@ export function planEdit(
                delete patch.collapsed;
                after.push((d) => collapseOps(d, el!.id));
             }
+            // A subcanvas's card moves as the user drags it: its members go with it (`move`), so
+            // their local coordinates stay.
+            if (el!.type === "frame" && el!.collapsed && set.collapsed !== false) {
+               const dx = (set.x as number | undefined) ?? el!.x;
+               const dy = (set.y as number | undefined) ?? el!.y;
+               delete patch.x;
+               delete patch.y;
+               if (dx !== el!.x || dy !== el!.y)
+                  after.push(() => [{ op: "move", ids: [el!.id], dx: dx - el!.x, dy: dy - el!.y }]);
+            }
             // Membership follows the place: a frame's new box takes what is wholly inside it; an
             // element moved or resized joins the frame its center is in (unless it names one).
+            // Turning back into a frame takes nothing (`expandOps`).
             const placed = keys.some((k) => PLACE.includes(k));
-            if (placed && isFrame(el!)) after.push((d) => captureOps(d, el!.id));
-            else if (placed && set.frameId === undefined) after.push((d) => refitOps(d, [el!.id]));
+            if (placed && isFrame(el!)) {
+               if (set.collapsed !== false) after.push((d) => captureOps(d, el!.id));
+            } else if (placed && set.frameId === undefined)
+               after.push((d) => refitOps(d, [el!.id]));
             if (el!.type === "task" && (set.w !== undefined || set.h !== undefined))
                Object.assign(
                   patch,
@@ -654,9 +667,13 @@ export function planEdit(
             }
             break;
          }
-         case "delete":
-            step.push({ op: "delete", ids: op.ids.map(reach) });
+         case "delete": {
+            const ids = op.ids.map(reach);
+            // A subcanvas's members stay (in no frame) where its card is, as the user's Remove frame.
+            for (const id of ids) step.push(...expandOps(cur, id));
+            step.push({ op: "delete", ids });
             break;
+         }
          case "group": {
             if (
                op.ref !== undefined &&

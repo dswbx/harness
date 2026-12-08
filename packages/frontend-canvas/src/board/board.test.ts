@@ -747,6 +747,17 @@ describe("Board: expandFrame", () => {
       expect(get(m.id)).toMatchObject({ x: 300, y: 250 });
    });
 
+   it("Remove frame on a subcanvas puts its members at its card, in no frame (one undo step)", () => {
+      const { f, m } = setup();
+      board.removeFrame(f.id);
+      expect(get(f.id)).toBeUndefined();
+      expect(get(m.id)).toMatchObject({ x: 140, y: 140 });
+      expect(get(m.id)).not.toHaveProperty("frameId");
+      board.undo();
+      expect(get(f.id)).toMatchObject({ collapsed: true });
+      expect(get(m.id)).toMatchObject({ x: 300, y: 250, frameId: f.id });
+   });
+
    it("closes the subcanvas when it is open", () => {
       const { f } = setup();
       board.openFrame(f.id);

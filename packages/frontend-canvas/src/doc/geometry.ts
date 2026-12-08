@@ -209,6 +209,10 @@ export function elementBounds(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes, 
    return liveBox(el, sizes);
 }
 
+/** Whether two boxes overlap or touch. */
+export const touches = (a: Box, b: Box) =>
+   a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+
 /** The box around boxes; null for none. */
 export function union(boxes: Box[]): Box | null {
    if (!boxes.length) return null;

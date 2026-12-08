@@ -1,10 +1,11 @@
-import { useReactFlow, type Viewport } from "@xyflow/react";
+import { useReactFlow, useViewportStore, type Viewport } from "@xyflow/react";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { type Board, round } from "../board/board";
 import { type Camera, cameraStore, fromFrameCamera, toFrameCamera } from "../board/camera";
 import { FIT_PADDING } from "../board/chrome";
 import type { FlowEdge, FlowNode } from "../board/flow";
 import { SUBCANVAS_PAD, subcanvasBounds } from "../doc/frames";
+import { touches } from "../doc/geometry";
 
 type Origin = { id: string; x: number; y: number };
 
@@ -29,9 +30,28 @@ export function useBoardCamera(board: Board, sessionId: string, frame: Origin | 
       return { x: SUBCANVAS_PAD - o.x, y: SUBCANVAS_PAD - o.y, zoom: 1 };
    }, [saved]);
    // Stable: React Flow takes a changed handler as an option update.
+   // The flow's size, read when it inits (a ref keeps `onInit` stable).
+   const size = useRef({ width: 0, height: 0 });
+   size.current.width = useViewportStore((s) => s.width);
+   size.current.height = useViewportStore((s) => s.height);
    const onInit = useCallback(() => {
       const doc = board.doc();
-      const fit = !saved && (frameId ? !!subcanvasBounds(doc, frameId) : doc.elements.length > 0);
+      const members = frameId ? subcanvasBounds(doc, frameId) : null;
+      // A subcanvas's saved view that shows none of its members (they moved since: turned back
+      // into a frame and again into a subcanvas, the frame resized from its left): fit again.
+      const { width, height } = size.current;
+      const v = rf.getViewport();
+      const lost =
+         !!saved &&
+         !!members &&
+         width > 0 &&
+         !touches(members, {
+            x: -v.x / v.zoom,
+            y: -v.y / v.zoom,
+            w: width / v.zoom,
+            h: height / v.zoom,
+         });
+      const fit = lost || (!saved && (frameId ? !!members : doc.elements.length > 0));
       // Elements to show when a subcanvas opens (the Finder).
       const focus = frameId ? board.takeOpenFocus(frameId) : [];
       // A frame later: the subcanvas's camera is registered (`useCameraTarget`) by then.

@@ -1,9 +1,9 @@
 import { foldedMembers, isFrame, subcanvasDoc } from "../doc/frames";
-import { type Box, elementBounds as boundsOf, type Fold, union } from "../doc/geometry";
+import { type Box, elementBounds as boundsOf, type Fold, touches, union } from "../doc/geometry";
 import type { CanvasDoc, FrameElement } from "../doc/schema";
 import type { Area } from "../tools";
 
-export { boundsOf, union };
+export { boundsOf, touches, union };
 
 /** As the board shows it: members of subcanvases folded into their cards (arrows end there). */
 export const BOARD_FOLD: Fold = { open: null };
@@ -33,10 +33,6 @@ export function subcanvasOf(doc: CanvasDoc, id: string): { frame: FrameElement; 
 /** The hint for ids of elements folded into a subcanvas: read them with `in`. */
 export const inSubcanvasHint = (id: string, f: string) =>
    `${id} is in subcanvas ${f} (a collapsed frame), not on the board: use "in": "${f}"`;
-
-/** Whether two boxes overlap or touch. */
-export const touches = (a: Box, b: Box) =>
-   a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
 
 /** Room around elements `canvas_view` shows by id or whole. */
 export const VIEW_MARGIN = 40;

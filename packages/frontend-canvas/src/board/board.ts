@@ -1176,7 +1176,10 @@ export class Board {
       const members = frameMembers(this.doc(), id).map((e) => e.id);
       this.stopEditing();
       if (this.ui.get().openFrame === id) this.ui.set({ openFrame: null });
-      if (this.apply([{ op: "delete", ids: [id] }])) this.select(members);
+      // A subcanvas first turns back into a frame: its members land where its card is, not at their
+      // places in its infinite space.
+      const ops: Op[] = [...expandOps(this.doc(), id), { op: "delete", ids: [id] }];
+      if (this.apply(ops)) this.select(members);
    };
 
    /** Fits open frame `id` around its members with some room (members stay where they are). */
