@@ -74,20 +74,37 @@ export function FrameOverlay({ board, slot }: { board: Board; slot: HTMLElement 
    );
 }
 
-/** A pointer drag: calls `move` with the distance from the press (px), then `end`. */
-function drag(e: ReactPointerEvent, move: (dx: number, dy: number) => void, end?: () => void) {
+/**
+ * A pointer drag: calls `move` with the distance from the press (px), then `end`. A cancelled
+ * pointer (the system took it) calls `cancel` instead of `end`.
+ */
+export function drag(
+   e: ReactPointerEvent,
+   move: (dx: number, dy: number) => void,
+   end?: () => void,
+   cancel?: () => void,
+) {
    e.preventDefault();
    e.stopPropagation();
    const x0 = e.clientX;
    const y0 = e.clientY;
    const onMove = (ev: PointerEvent) => move(ev.clientX - x0, ev.clientY - y0);
-   const onUp = () => {
+   const stop = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+   };
+   const onUp = () => {
+      stop();
       end?.();
+   };
+   const onCancel = () => {
+      stop();
+      cancel?.();
    };
    window.addEventListener("pointermove", onMove);
    window.addEventListener("pointerup", onUp);
+   window.addEventListener("pointercancel", onCancel);
 }
 
 function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) {
@@ -136,7 +153,12 @@ function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) 
    const startMove = (e: ReactPointerEvent) => {
       if ((e.target as Element).closest("button")) return;
       const p0 = place;
-      drag(e, (dx, dy) => setPlace({ ...p0, x: p0.x + dx, y: p0.y + dy }));
+      drag(
+         e,
+         (dx, dy) => setPlace({ ...p0, x: p0.x + dx, y: p0.y + dy }),
+         undefined,
+         () => setPlace(p0),
+      );
    };
 
    const startResize = (dir: Dir) => (e: ReactPointerEvent) => {
@@ -163,6 +185,7 @@ function OverlayWindow({ board, frame }: { board: Board; frame: FrameElement }) 
             setPlace((p) => p && { ...p, x: p.x - last.left * zoom, y: p.y - last.top * zoom });
             board.resizeFrame(frame.id, last);
          },
+         () => setDraft(null),
       );
    };
 
