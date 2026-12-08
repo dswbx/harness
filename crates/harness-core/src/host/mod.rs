@@ -258,15 +258,28 @@ impl Harness {
     }
 
     /// Deletes a Session and, first, its Sub Sessions. A child that cannot be deleted (unmerged
-    /// work, without `force`) stops it before the parent is touched.
+    /// work, without `force`) stops it before the parent is touched; children deleted before it
+    /// stay deleted. A Session whose own check refuses at first is left running. Its Terminals,
+    /// Apps and Agent are then stopped and the check runs again, so work they wrote meanwhile is
+    /// never removed: a refusal then leaves the Session stopped, its Apps startable.
     pub(crate) async fn delete_session(&self, session_id: &SessionId, force: bool) -> anyhow::Result<()> {
         for child in self.children(session_id) {
             Box::pin(self.delete_session(&child.id(), force)).await?;
         }
         let session = self.session(session_id)?;
+        session.check_delete(force).await?;
         self.terminals.kill_all(session_id);
-        self.apps.stop_session(session_id).await;
-        session.delete_workspace(force).await?;
+        let closed = self.apps.stop_session(session_id).await;
+        session.stop_processes("deleted");
+        let removed = match session.check_delete(force).await {
+            Ok(()) => session.delete_workspace().await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = removed {
+            self.reopen_apps(&session, closed);
+            return Err(e);
+        }
+        self.apps.forget_session(session_id);
         self.sessions.write().remove(session_id);
         session.remove_files()?;
         let shared = self.shared.clone();
@@ -280,6 +293,15 @@ impl Harness {
             self.shared.tasks.emit_changed(&self.shared.app_events, ids);
         }
         self.shared.policy.forget_session(session_id)
+    }
+
+    /// After an archive or delete failed: lets the Session's Apps start again when this call closed
+    /// them (`closed`) and the Session is still there and not archived.
+    pub(in crate::host) fn reopen_apps(&self, session: &Session, closed: bool) {
+        let id = session.id();
+        if closed && self.sessions.read().contains_key(&id) && !session.meta().archived {
+            self.apps.open_session(&id);
+        }
     }
 
     /// Stops everything the Harness runs, then returns; at most `Options::shutdown_timeout`. Commands

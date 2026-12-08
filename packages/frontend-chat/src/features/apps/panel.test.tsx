@@ -222,6 +222,20 @@ describe("AppPanel body", () => {
       expect(f.raw.appStart).toHaveBeenCalledWith("todo");
    });
 
+   it("a failed Start shows its error until the next action", async () => {
+      const f = fakeApi([]);
+      f.raw.appStart.mockRejectedValueOnce({ code: "conflict", message: "port 3000 is in use" });
+      show(def("todo"), info("todo", { type: "stopped" }), f.api);
+      await act(
+         async () => void fireEvent.click(screen.getByRole("button", { name: /Start TODO/ })),
+      );
+      expect(screen.getByRole("alert").textContent).toBe("port 3000 is in use");
+      await act(
+         async () => void fireEvent.click(screen.getByRole("button", { name: /Start TODO/ })),
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+   });
+
    it("starting: waits for the port with the logs open", async () => {
       show(def("todo"), info("todo", { type: "starting" }));
       await act(async () => {});
