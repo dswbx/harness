@@ -638,9 +638,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = index::open(dir.path()).unwrap();
         let tx = conn.transaction().unwrap();
-        // Indexed first (lowest rowids), like the newest Session in the start-up pass.
-        let rows = (0..20).map(|i| ("newest", i, 2_000_000)).chain((0..COUNT_CAP as u64).map(|i| ("older", i, 1_000_000)));
-        for (session, seq, ts_ms) in rows {
+        // The newest are indexed first (lowest rowids), like the newest Session in the start-up
+        // pass. They say the word twice, so once kept they rank first on merit, whatever order
+        // the ties among the older ones take.
+        let newest = (0..20).map(|i| ("newest", i, 2_000_000, "the made-up dev server binds to a port, the port is free"));
+        let older = (0..COUNT_CAP as u64).map(|i| ("older", i, 1_000_000, "the made-up dev server binds to a free port"));
+        for (session, seq, ts_ms, body) in newest.chain(older) {
             let key = index::message_key(session, seq);
             let doc = Doc {
                 key: &key,
@@ -653,13 +656,15 @@ mod tests {
                 folder: None,
                 archived: false,
                 title: "",
-                body: "the made-up dev server binds to a port",
+                body,
             };
             index::upsert(&tx, &doc).unwrap();
         }
         index::commit(tx).unwrap();
         let (cands, _) = fts_candidates(&conn, "\"port\"", &[Kind::AgentMessage], &SearchFilters::default(), 2_000_000).unwrap();
-        assert!(cands.iter().any(|c| c.session_id.as_deref() == Some("newest")), "the newest matches were cut");
+        let newest: Vec<bool> = cands.iter().map(|c| c.session_id.as_deref() == Some("newest")).collect();
+        assert_eq!(newest.iter().filter(|n| **n).count(), 20, "the newest matches were cut");
+        assert!(newest[..20].iter().all(|n| *n), "the newest matches rank first");
     }
 
     #[test]
