@@ -20,6 +20,7 @@ pub mod git;
 mod github;
 mod harness_context;
 pub mod host;
+mod html;
 mod http;
 mod instructions;
 pub mod library;
