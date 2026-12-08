@@ -193,8 +193,9 @@ pub(crate) fn expand_home(path: &str) -> PathBuf {
 const GLOB_META: [char; 4] = ['*', '?', '[', '{'];
 
 /// `pattern` with the directory part before its first wildcard resolved (`/tmp/x/**` is
-/// `/private/tmp/x/**` on macOS), so it can be compared with a resolved path.
-fn resolved_glob(pattern: &str) -> String {
+/// `/private/tmp/x/**` on macOS), so it can be compared with a resolved path. The resolved part
+/// is escaped; a part that does not exist is kept as written. Also used by Folder Rules.
+pub(crate) fn resolved_glob(pattern: &str) -> String {
     let cut = pattern.find(GLOB_META).unwrap_or(pattern.len());
     let Some(slash) = pattern[..cut].rfind('/') else { return pattern.to_owned() };
     match crate::fsutil::resolve_physical(Path::new(&pattern[..slash.max(1)])) {

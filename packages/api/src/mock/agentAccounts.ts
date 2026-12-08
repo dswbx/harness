@@ -97,7 +97,9 @@ export function accountsSnapshot(mock: MockTransport): AgentAccountsInfo[] {
                      ? (h?.home ?? null)
                      : a.home.type === "managed"
                        ? `${HOME}/.harness/agent-homes/${agent.id}/${a.id}`
-                       : a.home.path,
+                       : a.home.type === "folder"
+                         ? a.home.path
+                         : null,
                is_default: a.id === def,
                implicit: s.accounts.length === 0,
                auth: seen?.state ?? "unknown",
