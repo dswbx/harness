@@ -9,7 +9,7 @@ Status: proposed. Design canvas: https://claude.ai/artifact/GxWhx3gG8poSGDXRUj1u
 - `crates/harness-tauri`: `lib.rs` (start the update loop, system notification).
 - `packages/api`: `client/app.ts`, `contract/frontend.ts` (`AgentSwitch`), `mock/*`, `platform/storageKeys.ts`.
 - `packages/ui`: new primitives `tabs`, `switch`, `table`, `breadcrumb`, `progress`.
-- `packages/frontend-chat`: `features/prompt/ConfigBar.tsx` (group headers in the Agent menu).
+- `packages/frontend-kit/src/prompt/ConfigBar.tsx` (group headers in the Agent menu).
 - `app/src`: `settings/` (Agents panel rewrite), `session-header/`, `platform/toast.tsx`, `shell/Shell.tsx`, `composer/`, `quick/`, `overlay/useQuickDraft.ts`, `platform/transport.ts`.
 - `docs/`: ADR 0034, ADR 0007 addendum, `GLOSSARY.md`, this plan.
 
@@ -18,7 +18,7 @@ Status: proposed. Design canvas: https://claude.ai/artifact/GxWhx3gG8poSGDXRUj1u
 Facts from the code (2026-12-01):
 
 - **Install records.** `agents.json` holds `AgentInfo` (`api/agents.rs:8-22`). `version` is the registry version written at install (`agents.rs:257`). `install()` (`agents.rs:211-285`) installs side by side, runs the conformance check, keeps `install.previous`, then prunes every other version dir (`agents.rs:280-283`). The comment says running Agents keep their files until they exit. That holds for an open binary, not for npx/uvx installs, which load files lazily.
-- **Registry.** `registry()` / `entries()` (`agents.rs:156-191`) read `registry-cache.json`. It is fetched only on `ListRegistry { refresh: true }` or when missing. Two refreshes at the same time write the same `.tmp` file. The UI marks an update as `reg.version !== a.version` (`settings/agents/InstalledList.tsx:41-42`).
+- **Registry.** `registry()` / `entries()` (`agents.rs:156-191`) read `registry-cache.json`. It is fetched only on `ListRegistry { refresh: true }` or when missing. Two refreshes at the same time write the same `.tmp` file. The UI marks an update as `reg.version !== a.version` (`settings/agents/status.ts:67`).
 - **Remembered config.** `agent-config.json` maps Agent id → ACP config option id → last value (`agents.rs:86-143`), applied on a new Agent Session (`acp/restore.rs:407-432`). It is ACP config, not env. Reuse its storage pattern (`persist::JsonFile`), not the file.
 - **Custom Agent env** lives in `AgentInfo.env`. A registry install overwrites `env` with the recipe's env (`agents.rs:255`), so user env cannot live there.
 - **Version of a running Session.** `spawn_agent` takes the current install record at every process start (`acp/process.rs:506-507`). `meta.agent` is only a fallback for a removed Agent. A running process keeps its version until it exits: idle stop (15 min with no View, `host/mod.rs:22`), crash, restart after sign-in (`process.rs:376`), archive, or app quit. The next prompt starts the new version and resumes the Agent Session.

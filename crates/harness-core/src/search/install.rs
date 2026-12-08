@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use crate::fsutil::Staging;
+
 /// Stored vectors carry this id: a new model or revision re-embeds everything.
 pub const MODEL_ID: &str = "bge-small-en-v1.5@5c38ec7";
 const MODEL_BASE: &str = "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a";
@@ -145,12 +147,7 @@ pub fn is_installed(data_dir: &Path, pins: &Pins) -> bool {
 /// `models/` and in the helper root. Only while no install runs.
 fn sweep_staging(data_dir: &Path) {
     for parent in [data_dir.join("models"), helper_root(data_dir)] {
-        let Ok(entries) = std::fs::read_dir(&parent) else { continue };
-        for e in entries.flatten() {
-            if e.file_name().to_string_lossy().starts_with(STAGING) {
-                let _ = std::fs::remove_dir_all(e.path());
-            }
-        }
+        crate::fsutil::sweep_staging(&parent);
     }
 }
 
@@ -273,27 +270,6 @@ fn prune_models(keep: &Path) {
         if path != keep && !e.file_name().to_string_lossy().starts_with('.') && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = std::fs::remove_dir_all(&path);
         }
-    }
-}
-
-/// A staging dir, removed on drop: also when the install future is dropped (cancelled). After
-/// the rename there is nothing left to remove.
-struct Staging(PathBuf);
-
-/// The name prefix of staging dirs.
-const STAGING: &str = ".staging-";
-
-impl Staging {
-    fn new(parent: &Path) -> anyhow::Result<Self> {
-        let dir = parent.join(format!("{STAGING}{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(&dir)?;
-        Ok(Self(dir))
-    }
-}
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

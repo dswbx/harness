@@ -78,7 +78,7 @@ describe("CanvasStore", () => {
    });
 
    it("writes once, 300 ms after the last change", async () => {
-      await open();
+      await open(serialize(emptyDoc()));
       store.apply(create("a"));
       await vi.advanceTimersByTimeAsync(200);
       store.apply(create("b"));
@@ -90,6 +90,46 @@ describe("CanvasStore", () => {
       expect(writes()).toBe(1);
       expect(file()).toEqual(docOf("a", "b", "c"));
       expect(mock.frontendFiles.get(sid)?.get(CANVAS_FILE)).toBe(serialize(docOf("a", "b", "c")));
+   });
+
+   it("without a file, writes the first change at once (a new Quick Session is then kept)", async () => {
+      await open();
+      store.apply(create("a"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(writes()).toBe(1);
+      expect(file()).toEqual(docOf("a"));
+      // From then on, changes wait for the quiet time again.
+      store.apply(create("b"));
+      await vi.advanceTimersByTimeAsync(299);
+      expect(writes()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(file()).toEqual(docOf("a", "b"));
+   });
+
+   it("without a file and a write that fails, quick changes wait for the quiet time", async () => {
+      const api = createSessionApi(mock, sid);
+      let tries = 0;
+      store = new CanvasStore({
+         ...api,
+         frontendWrite: async () => {
+            tries++;
+            throw new Error("disk full");
+         },
+      });
+      await store.load();
+      store.apply(create("a"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(tries).toBe(1);
+      expect(store.getSnapshot().saveFailed).toBe(true);
+      // A drag: many changes, 50 ms apart.
+      for (const id of ["b", "c", "d", "e", "f"]) {
+         store.apply(create(id));
+         await vi.advanceTimersByTimeAsync(50);
+      }
+      expect(tries).toBe(1);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(tries).toBe(2);
+      expect(idsOf(store.getSnapshot().doc)).toEqual(["a", "b", "c", "d", "e", "f"]);
    });
 
    it("ignores the change event of its own write", async () => {

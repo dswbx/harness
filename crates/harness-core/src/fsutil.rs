@@ -39,6 +39,38 @@ pub fn remove_dir_all(dir: &Path) -> std::io::Result<()> {
     }
 }
 
+/// A staging dir, removed on drop: also when the install future is dropped (cancelled). After
+/// the rename there is nothing left to remove.
+pub struct Staging(pub PathBuf);
+
+/// The name prefix of staging dirs.
+const STAGING: &str = ".staging-";
+
+impl Staging {
+    pub fn new(parent: &Path) -> anyhow::Result<Self> {
+        let dir = parent.join(format!("{STAGING}{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Removes the staging dirs in `parent` that a crash or kill left behind (a drop removes them
+/// otherwise). Only while no install into `parent` runs.
+pub fn sweep_staging(parent: &Path) {
+    let Ok(entries) = std::fs::read_dir(parent) else { return };
+    for e in entries.flatten() {
+        if e.file_name().to_string_lossy().starts_with(STAGING) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// `fsync` of a directory, which makes a rename or a new file in it durable.
 pub fn sync_dir(dir: &Path) -> anyhow::Result<()> {
     File::open(dir)?.sync_all()?;

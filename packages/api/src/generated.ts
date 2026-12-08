@@ -11,7 +11,9 @@ export type AccountHome =
 /**  A folder the Harness makes: `<data dir>/agent-homes/<agent id>/<account id>/`. */
 { type: "managed" } | 
 /**  A folder the user chose (`~` is home). */
-{ type: "folder"; path: string };
+{ type: "folder"; path: string } | 
+/**  A kind a newer build stored: kept in the file as written, and a Session cannot start on it here. */
+{ type: "unknown" };
 
 /**
  *  The sign-in an Agent's config files name for an account. A hint next to the user's name for
@@ -241,10 +243,12 @@ title_explicit: boolean } |
  *  `last_seq` is the newest Session Log event at request time, so a UI can replay the log up to
  *  it. `thread_id`: the Thread whose Agent called the tool. `turn_id`: that Thread's running Turn
  *  (null when none runs), e.g. one undo step and receipt per Turn on the canvas. `frontend_id`:
- *  the Session's Frontend, whose `Request` answers. Live only and not logged: Views still render
+ *  the Session's Frontend, whose `Request` answers. `expires_at_ms`: when the core stops waiting
+ *  (Unix ms); the Agent is then told that no window answered, and a later answer is dropped, so a
+ *  handler checks it before it changes anything. Live only and not logged: Views still render
  *  only from the Session Log.
  */
-{ type: "FrontendRequest"; session_id: string; request_id: string; thread_id: string; turn_id: string | null; frontend_id: string; tool: string; input: unknown; last_seq: number } | 
+{ type: "FrontendRequest"; session_id: string; request_id: string; thread_id: string; turn_id: string | null; frontend_id: string; tool: string; input: unknown; last_seq: number; expires_at_ms?: number | null } | 
 /**  A Session's Apps started, stopped, changed state, or were defined or removed: re-list them. */
 { type: "AppsChanged"; session_id: string } | 
 /**  An App has new log lines: read from the last cursor. At most one per 200 ms; live only. */
