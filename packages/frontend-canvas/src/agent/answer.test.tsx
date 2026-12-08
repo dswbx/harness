@@ -4,7 +4,7 @@ import type { Shoot } from "@harness/frontend-kit/artifacts";
 import { lineTone } from "@harness/frontend-kit/tasks";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { receiptsOf } from "../chat/receipts";
 import { fileElements } from "../doc/files";
 import { parse, serialize } from "../doc/parse";
@@ -161,6 +161,8 @@ describe("canvas tools through the store", () => {
       const copy = { path: "canvas/files/pic.png", name: "pic.png", size: 3, mime: "image/png" };
       // The copy ends after the core stopped waiting (its 60 s).
       const later = vi.spyOn(Date, "now").mockReturnValue(now);
+      // Restored also when an assertion below fails.
+      onTestFinished(() => later.mockRestore());
       vi.spyOn(store, "addSources").mockImplementation(async () => {
          later.mockReturnValue(now + 61_000);
          return [{ ...copy, natural_w: 10, natural_h: 10 }];
@@ -184,7 +186,6 @@ describe("canvas tools through the store", () => {
       expect(store.agentGroupsAfter(0)).toEqual([]);
       // With time left, it applies.
       await edit(now + 200_000);
-      later.mockRestore();
       expect(store.getSnapshot().doc.elements.some((e) => e.type === "image")).toBe(true);
    });
 

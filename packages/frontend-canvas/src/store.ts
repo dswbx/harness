@@ -614,8 +614,9 @@ export class CanvasStore {
       this.set({ doc });
       clearTimeout(this.timer);
       // No file yet: the first change is written at once. A new Quick Session the user leaves right
-      // after drawing is then not empty when the app asks the core to discard it.
-      if (!this.baseHash) {
+      // after drawing is then not empty when the app asks the core to discard it. Only the first:
+      // with changes unwritten (a write running or failed) the quiet time applies again.
+      if (!this.baseHash && this.pending.length === 1 && !this.snap.saveFailed) {
          this.timer = undefined;
          void this.run(() => this.write());
          return;
