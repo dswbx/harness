@@ -331,6 +331,25 @@ export function seedCanvas(mock: MockTransport): void {
    const tabs = mock.tabs(sid);
    while (tabs.next < TERMINAL_ID) tabs.ids.push(++tabs.next);
 
+   // A Codex-style mode option: a new side chat's mode picker has values (it starts in Read-only).
+   mock.emit(sid, {
+      type: "ConfigOptionsChanged",
+      options: [
+         {
+            id: "mode",
+            name: "Mode",
+            category: "mode",
+            type: "select",
+            currentValue: "auto",
+            options: [
+               { value: "read-only", name: "Read-only" },
+               { value: "auto", name: "Auto" },
+               { value: "full", name: "Full access" },
+            ],
+         },
+      ],
+   });
+
    // The Master Chat: one Turn.
    mock.emit(sid, {
       type: "TurnStarted",
