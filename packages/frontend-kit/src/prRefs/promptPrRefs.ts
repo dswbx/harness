@@ -310,7 +310,9 @@ export function $caretToken(): CaretToken | null {
    const before = text.slice(0, end);
    const start = Math.max(before.search(/[^\s(]*$/), 0);
    const token = before.slice(start);
-   return token.includes("#") ? { nodeKey: node.getKey(), start, end, text: token } : null;
+   return token.includes("#") || token.startsWith("/")
+      ? { nodeKey: node.getKey(), start, end, text: token }
+      : null;
 }
 
 /**

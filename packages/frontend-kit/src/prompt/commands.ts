@@ -10,10 +10,10 @@ export function matchCommands(commands: SlashCommand[], text: string): SlashComm
    return [...prefix, ...rest].slice(0, 8);
 }
 
-/** The command a prompt starts with (`/name`, then whitespace or the end), only when it is one of `commands`. `/api/users` is not one. */
-export function leadingCommand(commands: SlashCommand[], text: string): SlashCommand | null {
-   const m = /^\/(\S+)(?:\s|$)/.exec(text);
-   return (m && commands.find((c) => c.name === m[1])) ?? null;
+/** The known commands referenced anywhere in the text (`/name` after the start or whitespace, then whitespace or the end), once each. */
+export function usedCommands(commands: SlashCommand[], text: string): SlashCommand[] {
+   const names = new Set([...text.matchAll(/(?:^|\s)\/(\S+)(?=\s|$)/g)].map((m) => m[1]));
+   return commands.filter((c) => names.has(c.name));
 }
 
 /**

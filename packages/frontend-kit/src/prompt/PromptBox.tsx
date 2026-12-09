@@ -367,7 +367,7 @@ export function PromptBox({
                          ? "Ask in this side thread"
                          : "Message the Agent. Type / for commands."
                }
-               command={used}
+               commands={used}
                menuOpen={count > 0}
                onMenuKey={onMenuKey}
                onToken={onToken}
