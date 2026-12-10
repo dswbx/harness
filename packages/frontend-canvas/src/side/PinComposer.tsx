@@ -17,6 +17,7 @@ import { groupConfigOptions, initialState, type ThreadState } from "@harness/fro
 import { ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { newGestureKey, useBoard, useDoc } from "../board/board";
+import { CANVAS_VOICE } from "../chat/voice";
 import { makePin } from "../doc/pin";
 import type { PinAnchor } from "../doc/schema";
 import { elementName } from "../doc/selection";
@@ -149,6 +150,7 @@ export function PinComposer({
             onSend={send}
             onConfigChange={(_, value) => setPicked(value)}
             contextRing={false}
+            voice={CANVAS_VOICE}
             tray
          />
       </section>

@@ -2,6 +2,7 @@ import type { AttachmentInput } from "@harness/api";
 import type { SerializedEditorState } from "lexical";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ReviewComment } from "../review/reviewComments";
+import type { VoiceChipItem } from "../voice/chips";
 import type { PendingAttachment } from "./attachments";
 
 /**
@@ -16,6 +17,8 @@ export type PendingMessage = {
    inputs: AttachmentInput[];
    files: PendingAttachment[];
    comments: ReviewComment[];
+   /** Voice Recordings it carries (ADR 0044): their timelines go with it. */
+   voice?: VoiceChipItem[];
    snap: SerializedEditorState;
    status: "sending" | "sent" | "failed";
    /** It is in the list once the Thread has more user messages than this. */

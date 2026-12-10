@@ -34,6 +34,11 @@ export type PromptEditorHandle = {
    getMarkdown(): string;
    /** Replace content with plain text (`owner/repo#N` becomes a chip), caret at end, focus. */
    setText(text: string): void;
+   /**
+    * Insert plain text at the caret (a space before it when it would touch a word), else at the end; caret
+    * after it, focus.
+    */
+   insertText(text: string): void;
    /** Exact current content (for `restore`). */
    snapshot(): PromptSnapshot;
    /** Put a snapshot back, only if the editor is empty. Does not move focus. */

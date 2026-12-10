@@ -26,6 +26,7 @@ import {
    X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CHAT_VOICE } from "../../lib/voice";
 import type { DiffScope } from "../changes/DiffPanel";
 import type { UiEnv } from "../renderUi/RenderUi";
 import { type AnchorRegistry, isDraftAnchor } from "./anchors";
@@ -279,6 +280,7 @@ export function InlinePopover({
                         contextRing={false}
                         onSend={(text, files, item) => inline.send(id, text, files, item, mode)}
                         onConfigChange={(_, value) => setPicked(value)}
+                        voice={CHAT_VOICE}
                         tray
                      />
                   ) : (
@@ -293,6 +295,7 @@ export function InlinePopover({
                            commands={
                               shownState.commands.length ? shownState.commands : state.commands
                            }
+                           voice={CHAT_VOICE}
                            tray
                         />
                      )

@@ -22,6 +22,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useBoard, useDoc } from "../board/board";
 import { chatLayoutStore } from "../chat/layout";
 import { useReceiptSlots } from "../chat/ReceiptRow";
+import { CANVAS_VOICE } from "../chat/voice";
 import type { PinElement } from "../doc/pin";
 import { elementName } from "../doc/selection";
 import { anchorLabel, nearbyOf } from "./nearby";
@@ -198,6 +199,7 @@ export function PinChat({
                         threadId={pin.threadId}
                         commands={thread.commands.length ? thread.commands : main.commands}
                         contextRing={false}
+                        voice={CANVAS_VOICE}
                         tray
                      />
                   }

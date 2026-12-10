@@ -41,6 +41,7 @@ import { useDraft } from "./useDraft";
 import { usePendingActions } from "./usePendingActions";
 import { usePendingSend } from "./usePendingSend";
 import { usePromptMenus } from "./usePromptMenus";
+import { type PromptVoice, usePromptVoice, voiceIds } from "./usePromptVoice";
 
 /** Box content width (px) under which the footer's option pickers collapse into one menu. */
 const NARROW_BOX = 460;
@@ -71,6 +72,7 @@ export function PromptBox({
    commands = state.commands,
    contextRing = true,
    tray = false,
+   voice,
    ref: handle,
 }: {
    api: SessionApi;
@@ -108,6 +110,11 @@ export function PromptBox({
     * (`ScrollUnder` with `docked`), not over it: the tray is opaque.
     */
    tray?: boolean;
+   /**
+    * Voice input (ADR 0044): a mic next to the paperclip, shown while voice input is ready. Only in an
+    * existing Session (not the new-session composer or the Quick overlay).
+    */
+   voice?: PromptVoice;
    ref?: Ref<PromptBoxHandle>;
 }) {
    const [text, setText] = useState("");
@@ -153,10 +160,17 @@ export function PromptBox({
       () => state.items.filter((i) => i.type === "user").length,
       [state.items],
    );
+   // Voice recording ids go only when there are some: the call stays as before without voice.
+   const promptOf = (p: PendingMessage) => {
+      const ids = voiceIds(p.voice);
+      return ids.length
+         ? api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments), ids)
+         : api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments));
+   };
    const { pending, failed, sending, deliver, retry } = usePendingSend({
       key,
       userCount,
-      send: (p) => api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments)),
+      send: promptOf,
       onError: setError,
    });
    // What waits in the box: quotes (stored here) and, in the Main Thread only, the core's pending line comments
@@ -193,6 +207,17 @@ export function PromptBox({
          main: threadId === null,
          setError,
       });
+   const speech = usePromptVoice({
+      api,
+      key,
+      // A Thread not started yet (`onSend`) has no id the core knows: the recording belongs to the Main Thread.
+      threadId: onSend ? null : threadId,
+      voice,
+      editor: ref,
+      boxRef,
+      readOnly,
+      setError,
+   });
 
    // Restore uses the exact pre-send editor state, not the sent Markdown (re-parsing could turn literal `*x*` into formatting).
    const send = () => {
@@ -212,18 +237,21 @@ export function PromptBox({
       // The window context goes as an attachment: the message stays as typed.
       const inputs = [...files.map((a) => a.input), ...(context ? [context.attachment] : [])];
       const prompt = btw ? withReviewComments(btw, sent) : withReviewComments(t, sent);
+      // Voice recordings go with the message; a `/btw` question leaves them in the box.
+      const spoken = btw ? [] : speech.take();
       const item: PendingMessage = {
          id: crypto.randomUUID(),
          prompt,
          inputs,
          files,
          comments: sent,
+         ...(spoken.length > 0 && { voice: spoken }),
          snap,
          status: "sending",
          base: 0,
       };
       if (!btw && !onSend) {
-         void deliver(item, () => api.prompt(prompt, inputs, threadId, lineCommentIds(sent)));
+         void deliver(item, () => promptOf(item));
          return;
       }
       (btw && onSideThread
@@ -233,6 +261,7 @@ export function PromptBox({
          setError(errText(err));
          ref.current?.restore(snap);
          setAttachments((cur) => [...files, ...cur]);
+         speech.restore(spoken);
          // Put the quotes back ahead of any added since; the line comments are still pending in the core.
          setQuotes(key, [...sentQuotes, ...getQuotes(key)]);
       });
@@ -247,6 +276,7 @@ export function PromptBox({
       setError(null);
       ed.restore(item.snap);
       setAttachments((cur) => [...item.files, ...cur]);
+      speech.restore(item.voice);
       setQuotes(key, [...item.comments.filter(isQuote), ...getQuotes(key)]);
       updatePendingMessages(key, (cur) => cur.filter((p) => p.id !== item.id));
    };
@@ -260,12 +290,7 @@ export function PromptBox({
          );
          if (!ok) return;
          for (const p of rest) {
-            if (
-               !(await deliver(p, () =>
-                  api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments)),
-               ))
-            )
-               return;
+            if (!(await deliver(p, () => promptOf(p)))) return;
          }
          return;
       }
@@ -346,6 +371,7 @@ export function PromptBox({
                   onRemove={(id) => setAttachments((cur) => cur.filter((a) => a.id !== id))}
                />
             )}
+            {speech.chips}
             {comments.length > 0 && (
                <CommentChips
                   className="pb-1.5"
@@ -356,6 +382,7 @@ export function PromptBox({
                   }}
                />
             )}
+            {speech.live}
             <PromptEditor
                ref={ref}
                placeholder={
@@ -392,6 +419,7 @@ export function PromptBox({
                      <Paperclip className="size-4" />
                   </button>
                </Tooltip>
+               {speech.mic}
                {/* Side Threads follow Main's config except the mode, which they own: only the mode picker there. */}
                <ConfigBar
                   compact={narrow}

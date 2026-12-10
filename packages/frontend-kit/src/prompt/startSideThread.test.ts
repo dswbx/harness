@@ -46,6 +46,19 @@ describe("startSideThreadWith", () => {
       expect(api.prompt).toHaveBeenCalledWith("Plan the route", [], "t-9", ["c1", "c2"]);
    });
 
+   it("sends the voice recordings the message carries", async () => {
+      const api = fakeApi();
+      const voice = [{ recordingId: "rec_1", durationMs: 4000, words: 3 }];
+      const { sent } = await startSideThreadWith(api, undefined, "Hi", [], {
+         ...item,
+         id: "m2",
+         comments: [],
+         voice,
+      });
+      await sent;
+      expect(api.prompt).toHaveBeenCalledWith("Hi", [], "t-9", [], ["rec_1"]);
+   });
+
    it("without a pending message, only sends", async () => {
       const api = fakeApi();
       const { sent } = await startSideThreadWith(api, undefined, "Hi", []);

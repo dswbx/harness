@@ -51,6 +51,7 @@ import { SelectionComment } from "../features/review/SelectionComment";
 import type { SideChatsModel } from "../features/sideChats/panel";
 import { tasksPanel } from "../features/tasks/panel";
 import { terminalPanel } from "../features/terminal/panel";
+import { CHAT_MAIN_VOICE } from "../lib/voice";
 import {
    createPanelMenus,
    PanelMenusContext,
@@ -412,6 +413,8 @@ function ChatBody({
          tray={overlay && !overlayDraft}
          menuSide={overlayDraft ? "bottom" : "top"}
          context={overlay ? context : undefined}
+         // Not in the Quick overlay (ADR 0044): it may not have a Session Directory yet.
+         voice={overlay ? undefined : CHAT_MAIN_VOICE}
       />
    );
    const chat = (

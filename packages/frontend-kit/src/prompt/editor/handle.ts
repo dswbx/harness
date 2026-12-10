@@ -3,9 +3,14 @@ import {
    $createParagraphNode,
    $createTextNode,
    $getRoot,
+   $getSelection,
+   $isElementNode,
+   $isRangeSelection,
+   $isTextNode,
    $setSelection,
    CLEAR_HISTORY_COMMAND,
    type LexicalEditor,
+   type PointType,
 } from "lexical";
 import { $importPrRefs, $replaceToken } from "../../prRefs/promptPrRefs";
 import type { PromptEditorHandle } from "../PromptEditor";
@@ -15,6 +20,14 @@ function $reset() {
    const para = $createParagraphNode();
    $getRoot().clear().append(para);
    return para;
+}
+
+/** The character before a caret point, "" at the start of a paragraph. */
+function charBefore(p: PointType): string {
+   const node = p.getNode();
+   if ($isTextNode(node)) return node.getTextContent().slice(0, p.offset).slice(-1);
+   const prev = p.offset > 0 && $isElementNode(node) ? node.getChildAtIndex(p.offset - 1) : null;
+   return prev ? prev.getTextContent().slice(-1) : "";
 }
 
 /** `transformers`: the Markdown the editor reads and writes (a document's also has headings). */
@@ -27,6 +40,19 @@ export function handle(editor: LexicalEditor, transformers: Transformer[]): Prom
             $reset().append(t);
             $importPrRefs(t);
             $getRoot().selectEnd();
+         });
+         editor.focus();
+      },
+      insertText: (text) => {
+         editor.update(() => {
+            let sel = $getSelection();
+            if (!$isRangeSelection(sel)) {
+               $getRoot().selectEnd();
+               sel = $getSelection();
+            }
+            if (!$isRangeSelection(sel)) return;
+            const before = sel.isCollapsed() ? charBefore(sel.anchor) : "";
+            sel.insertText(before && !/\s/.test(before) ? ` ${text}` : text);
          });
          editor.focus();
       },

@@ -34,6 +34,8 @@ export function sendFirstMessage(
 ): Promise<unknown> {
    const send = () => {
       const ids = item ? lineCommentIds(item.comments) : [];
+      const voice = (item?.voice ?? []).map((v) => v.recordingId);
+      if (voice.length) return api.prompt(text, attachments, threadId, ids, voice);
       return ids.length
          ? api.prompt(text, attachments, threadId, ids)
          : api.prompt(text, attachments, threadId);
