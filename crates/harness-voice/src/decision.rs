@@ -150,6 +150,10 @@ pub enum Decision {
     Unknown,
 }
 
+/// The start of the `msg` of an [`Decision::Error`] that the host wrote, not the pipeline: the
+/// helper refused a request or exited. A replay never makes these, so a diff skips them.
+pub const HOST_ERROR: &str = "host: ";
+
 /// Fields that depend on the machine, not on the input. Diffs ignore them. Each is a number
 /// field with another field after it (see [`Decision::to_compare_line`]).
 pub const TIMING_FIELDS: &[&str] = &["decode_ms"];
@@ -170,6 +174,16 @@ impl Decision {
             | Decision::Error { t, .. } => *t,
             Decision::Unknown => 0,
         }
+    }
+
+    /// An error the host saw (the helper refused a request or exited), at audio ms `t`.
+    pub fn host_error(t: u64, msg: &str) -> Decision {
+        Decision::Error { t, msg: format!("{HOST_ERROR}{msg}") }
+    }
+
+    /// Whether the host wrote this decision (see [`HOST_ERROR`]).
+    pub fn is_host_error(&self) -> bool {
+        matches!(self, Decision::Error { msg, .. } if msg.starts_with(HOST_ERROR))
     }
 
     /// The same decision with timing fields set to 0, for comparing two runs.

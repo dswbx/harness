@@ -19,11 +19,13 @@ pub mod cli;
 mod context;
 pub mod host_types;
 mod links;
+pub mod logs;
 mod menu;
 mod mic;
 mod overlay;
 mod subscriptions;
 mod updates;
+pub mod voice_cli;
 
 /// Sets the color behind the webview, which replaces its default white until the page paints.
 /// `show` puts the window, which starts hidden, on screen after the color is set, still fully
@@ -407,11 +409,22 @@ fn frame_response() -> tauri::http::Response<Vec<u8>> {
         .expect("static response")
 }
 
+/// Logs go to stderr and to `<data dir>/logs/harness-YYYY-MM-DD.log` (`logs.rs`). `RUST_LOG`
+/// sets the filter for both.
+fn init_tracing() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,agent_stderr=off".into());
+    // The same data dir as `setup` below; no home folder means no log file.
+    let file = std::env::home_dir()
+        .map(|home| logs::dir(&harness_core::host::default_data_dir(home, std::env::var_os("HARNESS_HOME"), cfg!(debug_assertions))))
+        .and_then(|dir| logs::DailyLog::open(dir.clone(), logs::KEEP).inspect_err(|e| eprintln!("harness: no log file in {}: {e}", dir.display())).ok())
+        .map(|log| tracing_subscriber::fmt::layer().with_ansi(false).with_writer(Arc::new(log)));
+    tracing_subscriber::registry().with(filter).with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr)).with(file).init();
+}
+
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,agent_stderr=off".into()))
-        .with_writer(std::io::stderr)
-        .init();
+    init_tracing();
 
     let builder = tauri::Builder::default();
     // The Quick overlay's NSPanel (`overlay/`).
@@ -454,6 +467,7 @@ pub fn run() {
         .setup(|app| {
             mic::init();
             let data_dir = harness_core::host::default_data_dir(app.path().home_dir()?, std::env::var_os("HARNESS_HOME"), cfg!(debug_assertions));
+            tracing::info!(version = %app.package_info().version, data_dir = %data_dir.display(), dev = cfg!(debug_assertions), "harness started");
             let exe = std::env::current_exe()?.display().to_string();
             let options = harness_core::host::Options {
                 mcp_shim: Some((exe.clone(), vec!["mcp-shim".to_owned()])),

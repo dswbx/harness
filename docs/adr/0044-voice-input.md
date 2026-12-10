@@ -65,10 +65,10 @@ Settings: `AppSettingKey::Voice` (`voice.json`), `VoiceSettings { enabled, keep_
 | `recording.json`  | version, ids (Session, Thread), surface, start time, hotwords, labels on screen, the pipeline config, models and runtime, input device, clock, audio facts, outcome |
 | `audio.wav`       | the audio, 16 kHz mono 16-bit, as decoded                                                                                                                           |
 | `decisions.jsonl` | every `Decision` of the helper (VAD, partials, finals with word times, merges), in order                                                                            |
-| `actions.json`    | the UI actions the Frontend sent                                                                                                                                    |
+| `actions.jsonl`   | the UI actions the Frontend sent                                                                                                                                    |
 | `timeline.md`     | words and actions by time: what the Agent gets                                                                                                                      |
 
-`harness-voice replay <bundle>` runs the audio through the pipeline again with the recorded config and models and diffs the decisions. Exit 0 means the same result.
+`harness-voice replay <bundle>` runs the audio through the pipeline again with the recorded config and models and diffs the decisions. Exit 0 means the same result. `harness voice replay <session> <recording>` does the same from the app's own binary: it finds the data dir, the downloaded helper and the models (`harness-tauri/src/voice_cli.rs`); `harness voice list <session>` lists the recordings. `decisions.jsonl` also gets the errors the core saw (the helper refused a request or exited) as `error` decisions with a `msg` that starts with `host: `; a replay skips them. How to debug with all of this: `docs/debugging.md`.
 
 The outcome is open until the user sends or discards the text. `sent` is never overwritten. When the app quits during a recording, the outcome is `failed` with "the app quit while recording", and the helper is stopped before the core's other helpers.
 
@@ -83,7 +83,7 @@ The rule is that stored data is never deleted (AGENTS.md). Audio is the exceptio
 ## Privacy
 
 - No audio and no text leaves the machine. The helper has no network code. The only downloads are the helper and the models, pinned by URL and sha256, once, when the user turns voice on.
-- The core's logs (`harness.log`) and the helper's stderr hold ids, counts and times, never transcript text.
+- The app's logs (stderr and `<data dir>/logs/harness-YYYY-MM-DD.log`, 7 days kept) and the helper's stderr hold ids, counts, times and errors, never transcript text.
 - Fixtures and tests use made-up speech (`crates/harness-voice/tests/fixtures/en-commands.wav`) and made-up Sessions.
 
 ## Code

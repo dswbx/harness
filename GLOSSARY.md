@@ -81,7 +81,7 @@ One stretch of speech the user records in a Session with voice input on: from st
 _Avoid_: dictation, voice note, voice message
 
 **Voice Bundle**:
-The files of one Voice Recording in `voice/<recording id>/` of the Session Directory: `recording.json` (settings, models, clock, outcome), `audio.wav`, `decisions.jsonl`, `actions.json` and `timeline.md`. `harness-voice replay` runs it again to debug a wrong transcript. Its audio is deleted after `keep_audio_days`; the rest stays (ADR 0044).
+The files of one Voice Recording in `voice/<recording id>/` of the Session Directory: `recording.json` (settings, models, clock, outcome), `audio.wav`, `decisions.jsonl`, `actions.jsonl` and `timeline.md`. `harness voice replay` runs it again to debug a wrong transcript (docs/debugging.md). Its audio is deleted after `keep_audio_days`; the rest stays (ADR 0044).
 _Avoid_: voice log, recording folder
 
 **Archived Session**:

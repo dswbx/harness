@@ -188,13 +188,11 @@ impl Recording {
         let mut s = self.inner.lock();
         match e {
             HelperEvent::Decision(d) => {
-                if let Err(e) = files::append_decisions(&self.dir, std::slice::from_ref(&d)) {
-                    tracing::warn!(recording = self.id, "writing decisions.jsonl: {e}");
+                if let Decision::Error { t, msg } = &d {
+                    // Errors of the pipeline name the step (`final utt 2: ...`), never the words.
+                    tracing::warn!(recording = self.id, t_ms = t, "voice pipeline error: {msg}");
                 }
-                if let Some(l) = live_of(&d) {
-                    Self::live(&mut s, &l);
-                }
-                s.decisions.push(d);
+                self.record(&mut s, d);
             }
             HelperEvent::Error(message) => {
                 // Stop answers no recording the helper does not know: fail the stop now.
@@ -208,6 +206,8 @@ impl Recording {
                 }
                 if s.last_error.as_ref() != Some(&message) {
                     s.last_error = Some(message.clone());
+                    let t = samples_to_ms(usize::try_from(s.next_sample).unwrap_or(usize::MAX));
+                    self.record(&mut s, Decision::host_error(t, &message));
                     Self::live(&mut s, &VoiceLive::Error { message });
                 }
             }
@@ -217,6 +217,10 @@ impl Recording {
                 }
             }
             HelperEvent::Exited(why) => {
+                if s.broken.is_none() && s.phase != Phase::Ended {
+                    let t = samples_to_ms(usize::try_from(s.next_sample).unwrap_or(usize::MAX));
+                    self.record(&mut s, Decision::host_error(t, &why));
+                }
                 s.broken.get_or_insert_with(|| why.clone());
                 if let Some(tx) = s.stopped.take() {
                     let _ = tx.send(Err(why.clone()));
@@ -224,6 +228,25 @@ impl Recording {
                 Self::live(&mut s, &VoiceLive::Error { message: why });
             }
         }
+    }
+
+    /// Adds a decision: to `decisions.jsonl`, to the live channel, and to the list the timeline
+    /// is built from.
+    fn record(&self, s: &mut Inner, d: Decision) {
+        if let Err(e) = files::append_decisions(&self.dir, std::slice::from_ref(&d)) {
+            tracing::warn!(recording = self.id, "writing decisions.jsonl: {e}");
+        }
+        if !d.is_host_error()
+            && let Some(l) = live_of(&d)
+        {
+            Self::live(s, &l);
+        }
+        s.decisions.push(d);
+    }
+
+    /// Changes `recording.json` in memory; the next write (stop, end) keeps it.
+    pub fn update_meta(&self, f: impl FnOnce(&mut RecordingMeta)) {
+        f(&mut self.inner.lock().meta);
     }
 
     /// Starts stopping: returns a receiver for the helper's `Stopped`, or the reason it cannot
@@ -404,7 +427,8 @@ mod tests {
         let audio = b.audio.unwrap();
         assert_eq!(audio.len(), 100 + 50 + 100 + 80);
         assert_eq!(audio[100], 0.0);
-        assert_eq!(b.decisions.len(), 4 + 1, "helper decisions, then the merge");
+        assert_eq!(b.decisions.len(), 4 + 1 + 1, "helper decisions, the helper error once, then the merge");
+        assert_eq!(b.decisions[4], Decision::host_error(21, "bad pcm: x"), "at the audio time it came (330 samples)");
         assert!(matches!(b.decisions.last(), Some(Decision::Merge { action: 0, .. })));
         assert_eq!(b.actions.len(), 1);
         assert_eq!(b.timeline.as_deref(), Some(out.timeline_md.as_str()));
@@ -439,6 +463,12 @@ mod tests {
         let r = Recording::create(dir, "s-1", meta("rec_3"), sink().1).unwrap();
         r.on_helper(super::super::helper::HelperEvent::Exited("the voice helper exited".into()));
         assert_eq!(r.begin_stop().unwrap_err(), "the voice helper exited");
+        // The exit is in decisions.jsonl, and the models the helper had loaded are in recording.json.
+        r.update_meta(|m| m.runtime.threads = Some(4));
+        r.end(OutcomeState::Failed, Some("the voice helper exited".into()));
+        let b = files::read(&bundle_dir(tmp.path(), "rec_3")).unwrap();
+        assert_eq!(b.decisions, vec![Decision::host_error(0, "the voice helper exited")]);
+        assert_eq!(b.meta.runtime.threads, Some(4));
 
         assert!(valid_id(&new_id()));
         for bad in ["rec_../x", "x_1", "rec_a/b", "", "rec_ä"] {

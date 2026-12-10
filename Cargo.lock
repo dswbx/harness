@@ -2360,6 +2360,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "harness-core",
+ "harness-voice",
  "libc",
  "objc2",
  "parking_lot",

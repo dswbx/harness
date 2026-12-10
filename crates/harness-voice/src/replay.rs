@@ -78,9 +78,10 @@ impl Diff {
     }
 }
 
-/// Compares recorded decisions and Markdown with a replay.
+/// Compares recorded decisions and Markdown with a replay. Errors the host wrote (the helper
+/// refused a request or exited, [`Decision::is_host_error`]) are skipped: a replay cannot make them.
 pub fn diff(old_decisions: &[Decision], old_md: &str, new: &Output) -> Diff {
-    let lines = |d: &[Decision]| d.iter().map(Decision::to_compare_line).collect::<Vec<_>>();
+    let lines = |d: &[Decision]| d.iter().filter(|d| !d.is_host_error()).map(Decision::to_compare_line).collect::<Vec<_>>();
     let md = |s: &str| s.lines().map(str::to_string).collect::<Vec<_>>();
     Diff { decisions: diff_lines(&lines(old_decisions), &lines(&new.decisions)), timeline: diff_lines(&md(old_md), &md(&new.timeline_md)) }
 }
@@ -173,6 +174,10 @@ mod tests {
         let b = Decision::Partial { utt: 1, t: 500, from: 0, to: 500, decode_ms: 90, text: "hi".into() };
         let out = Output { decisions: vec![b], timeline_md: "x\n".into() };
         assert!(diff(&[a], "x", &out).is_same());
+        // An error the host wrote is not part of the pipeline: no diff.
+        let out = Output { decisions: vec![], timeline_md: "x".into() };
+        assert!(diff(&[Decision::host_error(5, "the voice helper exited")], "x", &out).is_same());
+        assert!(!diff(&[Decision::Error { t: 5, msg: "final utt 1: x".into() }], "x", &out).is_same());
         let out = Output { decisions: vec![], timeline_md: "y".into() };
         let d = diff(&[], "x", &out);
         assert!(!d.is_same());

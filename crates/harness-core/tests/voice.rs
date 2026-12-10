@@ -327,6 +327,9 @@ async fn a_recording_with_a_fake_helper() {
     h.execute(Command::VoiceCancel { session_id: sid.clone(), recording_id: id2.clone() }).await.unwrap();
     assert_eq!(outcome(&data, &sid, &id2).unwrap().state, OutcomeState::Cancelled);
     assert_eq!(files::read_audio(&bundle_dir(&data, &sid, &id2)).unwrap().map(|a| a.len()), Some(3200));
+    // A cancelled recording still names the models the helper loaded.
+    let m = files::read_meta(&bundle_dir(&data, &sid, &id2)).unwrap();
+    assert_eq!(m.models.asr.map(|a| a.id).as_deref(), Some("made-up-asr@1"), "{:?}", m.runtime);
     // Discard after a stop.
     let id3 = start(&h, &sid, sink().1);
     feed(&h, &id3, &audio[..1600]);

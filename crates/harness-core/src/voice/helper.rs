@@ -85,6 +85,9 @@ pub type Listener = Arc<dyn Fn(HelperEvent) + Send + Sync>;
 enum Out {
     Ready {
         models: Loaded,
+        /// How long the models took to load (0 when they were loaded already).
+        #[serde(default)]
+        load_ms: u64,
     },
     Decision {
         id: String,
@@ -150,6 +153,7 @@ impl Proc {
         cmd.arg("serve").arg("--models").arg(&cfg.models_dir).arg("--threads").arg(cfg.threads.to_string());
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("starting the voice helper {}: {e}", cfg.exe.display()))?;
+        tracing::info!(pid = child.id(), exe = %cfg.exe.display(), threads = cfg.threads, "voice helper started");
         let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
             let _ = child.kill();
             let _ = child.wait();
@@ -179,6 +183,9 @@ impl Proc {
             }
             // EOF: the process ended (or we killed it).
             let why = if sh.killed.load(Ordering::SeqCst) { STOPPED.to_owned() } else { format!("the voice helper exited{}", sh.stderr_tail()) };
+            if !sh.killed.load(Ordering::SeqCst) {
+                tracing::warn!("voice helper ended by itself: {why}");
+            }
             let listeners: Vec<Listener> = {
                 let mut l = sh.listeners.lock();
                 *sh.exited.lock() = Some(why.clone());
@@ -237,7 +244,16 @@ fn route(sh: &ProcShared, line: &str) {
         }
     };
     match out {
-        Out::Ready { models } => {
+        Out::Ready { models, load_ms } => {
+            tracing::info!(
+                asr = models.asr,
+                vad = models.vad,
+                provider = models.provider,
+                threads = models.threads,
+                ort = models.ort,
+                load_ms,
+                "voice helper loaded the models"
+            );
             *sh.load_error.lock() = None;
             *sh.loaded.lock() = Some(models);
         }
@@ -398,7 +414,7 @@ impl VoiceHelper {
         }
         let Some(p) = s.proc.take() else { return false };
         p.kill();
-        tracing::debug!("voice helper stopped after {:?} idle", self.cfg.idle);
+        tracing::info!("voice helper stopped after {:?} idle", self.cfg.idle);
         true
     }
 
@@ -407,6 +423,7 @@ impl VoiceHelper {
         let mut s = self.state.lock();
         s.closed = true;
         if let Some(p) = s.proc.take() {
+            tracing::info!("voice helper stopped (voice off or app quit)");
             p.kill();
         }
     }

@@ -214,7 +214,7 @@ impl VoiceControl {
             ),
             helper: Some(match &self.inner.pins.helper {
                 HelperPin::Download { version, .. } => version.clone(),
-                HelperPin::Local(_) => "local".to_owned(),
+                HelperPin::Local(path) => format!("local ({})", path.display()),
                 HelperPin::Missing => "missing".to_owned(),
             }),
             settings: config.clone(),
@@ -223,16 +223,29 @@ impl VoiceControl {
             input: InputInfo { format: Some("s16le".into()), sample_rate: Some(harness_voice::audio::SAMPLE_RATE), channels: Some(1), device: None },
             ..Default::default()
         };
+        let mut meta = meta;
+        // A helper that runs already says what it loaded; else the stop fills it in.
+        if let Some(l) = helper.loaded() {
+            fill_loaded(&mut meta, &l);
+        }
         let dir = bundle::bundle_dir(session.dir(), &id);
         let rec = Arc::new(Recording::create(dir, &session.id(), meta, sink)?);
         self.inner.recordings.lock().insert(id.clone(), rec.clone());
         let r = rec.clone();
         if let Err(e) = helper.start(&id, &config, &hotwords, Arc::new(move |e| r.on_helper(e))) {
             self.inner.recordings.lock().remove(&id);
+            tracing::warn!(session = session.id(), recording = id, "voice recording did not start: {e:#}");
             rec.end(OutcomeState::Failed, Some(format!("{e:#}")));
             return Err(e);
         }
-        tracing::info!(session = session.id(), recording = id, "voice recording started");
+        tracing::info!(
+            session = session.id(),
+            recording = id,
+            surface = surface.as_str(),
+            hotwords = hotwords.len(),
+            vad_silence_ms = config.vad_silence_ms,
+            "voice recording started"
+        );
         Ok(id)
     }
 
@@ -250,9 +263,14 @@ impl VoiceControl {
 
     /// Ends a running recording with `state` and removes it.
     fn end(&self, rec: &Recording, state: OutcomeState, error: Option<String>) {
-        if let Some(h) = self.inner.helper.lock().clone() {
+        let helper = self.inner.helper.lock().clone();
+        if let Some(h) = helper {
+            if let Some(l) = h.loaded() {
+                rec.update_meta(|m| fill_loaded(m, &l));
+            }
             h.cancel(&rec.id);
         }
+        log_end(rec, state, error.as_deref());
         rec.end(state, error);
         self.inner.recordings.lock().remove(&rec.id);
     }
@@ -270,6 +288,7 @@ impl VoiceControl {
             self.end(&rec, OutcomeState::Failed, Some(why.clone()));
             anyhow::anyhow!("the voice recording failed: {why}")
         };
+        let waited = Instant::now();
         let rx = rec.begin_stop().map_err(fail)?;
         let helper = self.inner.helper.lock().clone();
         match helper.map(|h| h.stop(id)) {
@@ -283,14 +302,15 @@ impl VoiceControl {
             Ok(Err(_)) => return Err(fail("the recording was ended".into())),
             Err(_) => return Err(fail(format!("the voice helper did not answer within {STOP_TIMEOUT:?}"))),
         };
+        let stop_wait_ms = waited.elapsed().as_millis() as u64;
         let loaded = self.inner.helper.lock().as_ref().and_then(|h| h.loaded());
         let clock_json = serde_json::to_value(&clock).unwrap_or_default();
+        let clock_samples = clock.samples.len();
         let stopped = rec.finish(duration_ms, actions, |m| {
             m.clock = clock_json;
             m.input.device = clock.device.clone();
             if let Some(l) = &loaded {
-                m.models = models_info(l);
-                m.runtime = RuntimeInfo { ort: Some(l.ort.clone()), provider: Some(l.provider.clone()), threads: Some(l.threads) };
+                fill_loaded(m, l);
             }
         });
         self.inner.recordings.lock().remove(id);
@@ -308,7 +328,17 @@ impl VoiceControl {
                 model_id: loaded.map(|l| l.asr),
             },
         )?;
-        tracing::info!(session = session.id(), recording = id, duration_ms, words = stopped.words, "voice recording stopped");
+        tracing::info!(
+            session = session.id(),
+            recording = id,
+            duration_ms,
+            stop_wait_ms,
+            utterances = stopped.utterances,
+            words = stopped.words,
+            actions = stopped.actions,
+            clock_samples,
+            "voice recording stopped"
+        );
         Ok(stopped)
     }
 
@@ -320,7 +350,9 @@ impl VoiceControl {
             return Ok(());
         }
         let dir = self.bundle(session, id)?;
-        bundle::set_outcome(&dir, Outcome::new(state, bundle::now_ms()))
+        bundle::set_outcome(&dir, Outcome::new(state, bundle::now_ms()))?;
+        tracing::info!(session = session.id(), recording = id, outcome = ?state, "voice recording outcome set");
+        Ok(())
     }
 
     /// The webview that started a recording went away (reload, closed window): a running one is
@@ -355,8 +387,9 @@ impl VoiceControl {
                 seq: Some(turn.seq),
                 ..Outcome::new(OutcomeState::Sent, bundle::now_ms())
             };
-            if let Err(e) = self.bundle(session, id).and_then(|dir| bundle::set_outcome(&dir, outcome)) {
-                tracing::warn!(recording = id, "marking a voice recording sent: {e:#}");
+            match self.bundle(session, id).and_then(|dir| bundle::set_outcome(&dir, outcome)) {
+                Ok(()) => tracing::info!(session = session.id(), recording = id, turn = turn.turn_id, seq = turn.seq, "voice recording sent"),
+                Err(e) => tracing::warn!(recording = id, "marking a voice recording sent: {e:#}"),
             }
         }
     }
@@ -380,8 +413,14 @@ impl VoiceControl {
     /// most `timeout`. Blocking.
     pub(crate) fn shutdown(&self, timeout: Duration) {
         let running: Vec<Arc<Recording>> = self.inner.recordings.lock().drain().map(|(_, r)| r).collect();
+        let loaded = self.inner.helper.lock().as_ref().and_then(|h| h.loaded());
         for rec in running {
-            rec.end(OutcomeState::Failed, Some("the app quit while recording".into()));
+            if let Some(l) = &loaded {
+                rec.update_meta(|m| fill_loaded(m, l));
+            }
+            let why = "the app quit while recording";
+            log_end(&rec, OutcomeState::Failed, Some(why));
+            rec.end(OutcomeState::Failed, Some(why.into()));
         }
         self.inner.close_helper();
         self.want.send_modify(|w| w.stop = true);
@@ -404,6 +443,20 @@ impl Drop for VoiceControl {
     fn drop(&mut self) {
         self.want.send_modify(|w| w.stop = true);
     }
+}
+
+/// Logs the end of a running recording (no text, only the id, the state and the reason).
+fn log_end(rec: &Recording, state: OutcomeState, error: Option<&str>) {
+    match error {
+        Some(why) if state == OutcomeState::Failed => tracing::warn!(session = rec.session_id, recording = rec.id, "voice recording failed: {why}"),
+        _ => tracing::info!(session = rec.session_id, recording = rec.id, outcome = ?state, reason = error, "voice recording ended"),
+    }
+}
+
+/// What the helper loaded, into `recording.json`: models (with the pinned sha256) and runtime.
+fn fill_loaded(m: &mut RecordingMeta, l: &Loaded) {
+    m.models = models_info(l);
+    m.runtime = RuntimeInfo { ort: Some(l.ort.clone()), provider: Some(l.provider.clone()), threads: Some(l.threads) };
 }
 
 /// Model info for `recording.json`: the pinned sha256 when the helper loaded the pinned models.
@@ -504,11 +557,26 @@ fn run(inner: Arc<Inner>, mut rx: watch::Receiver<Want>, ops: Arc<tokio::sync::M
 /// Installs what is missing and makes the helper (its process starts with the first recording).
 async fn enable(inner: &Arc<Inner>) -> anyhow::Result<VoiceHelper> {
     let weak = Arc::downgrade(inner);
+    let started = Instant::now();
+    let downloading = !install::is_installed(&inner.data_dir, &inner.pins);
+    if downloading {
+        tracing::info!("voice: downloading the helper and models");
+    }
+    // The last quarter logged (0-4), so the log gets a line at 25, 50, 75 and 100 %.
+    let logged = std::sync::atomic::AtomicU64::new(0);
     let installed = install::install(&inner.data_dir, &inner.pins, move |done, total| {
+        let quarter = done.saturating_mul(4).checked_div(total).unwrap_or(0);
+        if quarter > logged.fetch_max(quarter, std::sync::atomic::Ordering::Relaxed) {
+            tracing::info!(done, total, "voice: download {}%", quarter * 25);
+        }
         if let Some(i) = weak.upgrade() {
             *i.install.lock() = Some(VoiceState::Downloading { done, total });
         }
     })
     .await?;
+    if downloading {
+        tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, "voice: download done");
+    }
+    tracing::info!(helper = %installed.helper.display(), models = %installed.models_dir.display(), "voice: ready");
     Ok(VoiceHelper::new(HelperConfig::new(&installed.helper, &installed.models_dir)))
 }
