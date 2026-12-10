@@ -2,7 +2,9 @@ import {
    type AddedFile,
    type AttachmentInput,
    errText,
+   type IssueEntry,
    isCommandError,
+   isLinearUrl,
    type LinkPreview,
    type SessionApi,
    type TaskDep,
@@ -117,6 +119,9 @@ function byTask(effects: TaskEffect[]): Map<string, TaskEffect[]> {
    for (const e of effects) out.set(e.taskId, [...(out.get(e.taskId) ?? []), e]);
    return out;
 }
+
+/** The View's Linear issue cache, as the store sees it. */
+export type IssueLookup = { connected: boolean; peek: (key: string) => IssueEntry };
 
 /**
  * The Canvas Document of one Session in this webview: the View and the canvas tools both use it.
@@ -476,6 +481,17 @@ export class CanvasStore {
 
    readonly sessionState = () => this.state;
 
+   private issues: IssueLookup | null = null;
+
+   /** Set by the View: what `canvas_get` and the link preview read of Linear (null: no Linear). */
+   setIssueLookup(lookup: IssueLookup | null) {
+      this.issues = lookup;
+   }
+
+   /** The issue behind a Linear key, from the cache only (never waits for the network). */
+   issueOf = (key: string): IssueEntry | undefined =>
+      this.issues?.connected ? this.issues.peek(key) : undefined;
+
    setSessionState(state: unknown) {
       if (state === this.state) return;
       this.state = state;
@@ -518,6 +534,8 @@ export class CanvasStore {
       const find = () => this.snap.doc.elements.find((e) => e.id === id);
       const el = find();
       if (el?.type !== "link" || this.reading.has(id)) return;
+      // A Linear page needs a login: while Linear is connected the card shows the issue instead.
+      if (this.issues?.connected && isLinearUrl(el.url)) return;
       this.reading.add(id);
       let preview: LinkPreviewData;
       try {

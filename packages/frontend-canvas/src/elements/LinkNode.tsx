@@ -1,3 +1,11 @@
+import { isLinearUrl, issueKeyOfUrl } from "@harness/api";
+import {
+   IssueCardBody,
+   IssueChip,
+   type IssueRefs,
+   useIssue,
+   useIssueRefs,
+} from "@harness/frontend-kit/issueRefs";
 import { cn, Popover, PopoverAnchor, PopoverContent, Tooltip } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { ExternalLink } from "lucide-react";
@@ -138,6 +146,56 @@ function ChipTextField({ board, el }: { board: Board; el: LinkElement }) {
    );
 }
 
+const CHIP_FRAME =
+   "flex h-full w-full items-center gap-2 overflow-hidden rounded-lg border border-border bg-card px-3 text-card-foreground shadow-sm";
+const CARD_FRAME =
+   "flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-card px-3 py-2.5 text-card-foreground shadow-sm";
+
+/**
+ * A link to a Linear issue while Linear is connected (ADR 0044): the live issue, not the page's
+ * preview (the page needs a login). A chip (`display` "link"): `IssueChip`, plain (this node opens
+ * the link itself). A card: `IssueCardBody`, a skeleton while it loads. An issue that is missing or
+ * not allowed shows its key, with a hint.
+ */
+function LinearLink({ refs, el }: { refs: IssueRefs; el: LinkElement }) {
+   const key = issueKeyOfUrl(el.url)!;
+   const entry = useIssue(refs, key);
+   const chip = el.display === "link";
+   if (entry.status === "found" && !chip)
+      return (
+         <div className={CARD_FRAME} data-linear-card>
+            <IssueCardBody
+               issue={entry.issue}
+               workspace={refs.workspace?.name}
+               lines={4}
+               footer
+               className="min-h-0 flex-1"
+            />
+         </div>
+      );
+   if (entry.status === "loading" && !chip)
+      return (
+         <div className={cn(CARD_FRAME, "animate-pulse gap-2")} data-linear-card="loading">
+            <div className="font-mono text-xs text-muted-foreground">{key}</div>
+            <div className="h-4 w-3/4 rounded bg-muted" />
+            <div className="h-3 w-1/2 rounded bg-muted" />
+         </div>
+      );
+   const hint =
+      entry.status === "missing" || entry.status === "no_access" ? "No access" : undefined;
+   const body = (
+      <>
+         <IssueChip plain issueKey={key} url={el.url} className="min-w-0 truncate" />
+         {hint && <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>}
+      </>
+   );
+   return chip ? (
+      <div className={CHIP_FRAME}>{body}</div>
+   ) : (
+      <div className={cn(CHIP_FRAME, "rounded-xl")}>{body}</div>
+   );
+}
+
 /**
  * A `link` element: a card with the page's preview, or a chip (`LinkCard`). A link with no preview
  * yet (made by another window, or the app closed while it was read) reads its page when shown.
@@ -156,10 +214,13 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    const stored = useStoredImage(board, el.preview?.imagePath);
    const missing = !el.preview;
    const onClick = useModClickOpen(board, id);
+   // A Linear issue is shown from Linear, not from its page (`CanvasStore.readLinkPreview` skips it).
+   const refs = useIssueRefs();
+   const linear = !!refs?.connected && isLinearUrl(el.url);
    useEffect(() => {
-      if (missing) void board.fetchPreview(id);
-   }, [board, id, missing]);
-   const chip = showsAsChip(el);
+      if (missing && !linear) void board.fetchPreview(id);
+   }, [board, id, missing, linear]);
+   const chip = linear ? el.display === "link" : showsAsChip(el);
    return (
       // ⌘-click is a shortcut: the toolbar and the menu open the link too.
       <div
@@ -168,12 +229,16 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
       >
          <HiddenHandle />
          <div className="h-full w-full">
-            <LinkCard
-               el={el}
-               image={stored ?? el.preview?.image}
-               loading={loading || missing}
-               editor={chip && editing ? <ChipTextField board={board} el={el} /> : undefined}
-            />
+            {linear && refs ? (
+               <LinearLink refs={refs} el={el} />
+            ) : (
+               <LinkCard
+                  el={el}
+                  image={stored ?? el.preview?.image}
+                  loading={loading || missing}
+                  editor={chip && editing ? <ChipTextField board={board} el={el} /> : undefined}
+               />
+            )}
          </div>
          {!chip && (
             <Tooltip content="Open link" shortcut={["⌘", "click"]}>

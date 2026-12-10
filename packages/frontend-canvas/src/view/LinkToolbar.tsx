@@ -1,3 +1,5 @@
+import { isLinearUrl, issueKeyOfUrl, taskForIssue } from "@harness/api";
+import { type IssueRefs, useIssue, useIssueRefs } from "@harness/frontend-kit/issueRefs";
 import {
    Button,
    Checkbox,
@@ -11,10 +13,21 @@ import {
    Tooltip,
 } from "@harness/ui";
 import { NodeToolbar, Position } from "@xyflow/react";
-import { ChevronDown, ExternalLink, Link2, PanelTop, Pencil, RefreshCw, Type } from "lucide-react";
+import {
+   ChevronDown,
+   ExternalLink,
+   Link2,
+   ListPlus,
+   PanelTop,
+   Pencil,
+   RefreshCw,
+   SquareArrowOutUpRight,
+   Type,
+} from "lucide-react";
 import { type FormEvent, memo, useCallback, useEffect, useRef, useState } from "react";
 import type { Board } from "../board/board";
 import { PANEL } from "../board/chrome";
+import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
 import { iconChoice, showsAsChip } from "../doc/link";
@@ -195,6 +208,40 @@ function Action({
 }
 
 /**
+ * "Import as task" for a Linear link whose issue is known: makes the Task and puts its card right
+ * of the link (one undo step). "Show task" when a Task already links the issue: selects its card
+ * (made right of the link when it has none). Nothing while the issue is not loaded or the api has
+ * no Tasks.
+ */
+function ImportTask({ board, el, refs }: { board: Board; el: LinkElement; refs: IssueRefs }) {
+   const entry = useIssue(refs, issueKeyOfUrl(el.url)!);
+   const { list } = useBoardTasks();
+   const [busy, setBusy] = useState(false);
+   if (!refs.tasks || entry.status !== "found") return null;
+   const issue = entry.issue;
+   const linked = taskForIssue(list, issue.url);
+   if (linked)
+      return (
+         <Action
+            label="Show task"
+            icon={SquareArrowOutUpRight}
+            onClick={() => board.showTaskOf(el.id, linked.id)}
+         />
+      );
+   return (
+      <Action
+         label={busy ? "Importing…" : "Import as task"}
+         icon={ListPlus}
+         onClick={() => {
+            if (busy) return;
+            setBusy(true);
+            void board.importIssueTask(el.id, issue).finally(() => setBusy(false));
+         }}
+      />
+   );
+}
+
+/**
  * The toolbar over the link selected alone (not while it is dragged, resized or edited). A chip:
  * Icon, Text, Edit link, Show as card, Open link. A card: Edit link, Refresh preview, Show as link,
  * Open link. In screen size at any zoom (React Flow's `NodeToolbar`).
@@ -204,6 +251,7 @@ export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }
    const gesture = useUi(board.ui, (s) => s.gesture);
    const editing = useUi(board.ui, (s) => s.editing);
    const id = selection.length === 1 ? selection[0]! : null;
+   const refs = useIssueRefs();
    // Only the selected link (null for anything else): other changes do not render the toolbar.
    const link = useDocSelect(
       board,
@@ -219,7 +267,8 @@ export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the selected link changes
    useEffect(() => () => board.ui.set({ linkUrlOpen: false }), [board, id]);
    if (!link || gesture || editing) return null;
-   const chip = showsAsChip(link);
+   const linear = !!refs?.connected && isLinearUrl(link.url);
+   const chip = linear ? link.display === "link" : showsAsChip(link);
    const open = () => board.openLink(link.id);
    return (
       <NodeToolbar nodeId={link.id} isVisible position={Position.Top} offset={10}>
@@ -227,13 +276,13 @@ export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }
             data-element={link.id}
             className={cn(PANEL, "nodrag nopan nowheel flex items-center gap-0.5 p-1 select-none")}
          >
-            {chip && <IconMenu board={board} el={link} />}
-            {chip && (
+            {chip && !linear && <IconMenu board={board} el={link} />}
+            {chip && !linear && (
                <Action label="Text" icon={Type} onClick={() => board.startEditing(link.id)} />
             )}
             <EditLink board={board} el={link} />
             {/* A card whose page could not be read shows as a chip: it can try again. */}
-            {(!chip || link.preview?.error) && (
+            {!linear && (!chip || link.preview?.error) && (
                <Action
                   label="Refresh preview"
                   icon={RefreshCw}
@@ -254,6 +303,7 @@ export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }
                   onClick={() => board.setLinkDisplay(link.id, "link")}
                />
             )}
+            {linear && refs && <ImportTask board={board} el={link} refs={refs} />}
             <Action
                label="Open link"
                icon={ExternalLink}

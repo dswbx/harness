@@ -139,6 +139,7 @@ export async function answerCanvas(
                },
                tasks,
                store.api.sessionId,
+               store.issueOf,
             ),
          );
       }

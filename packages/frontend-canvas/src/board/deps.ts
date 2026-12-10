@@ -66,15 +66,16 @@ const GAP = { x: 80, y: 24 };
 const TRIES = 8;
 
 /**
- * New cards for `taskIds`, to the left of the card `cardId`: one column, centered on the card's
+ * New cards for `taskIds`, to the left of the element `cardId`: one column, centered on its
  * middle, in the first column left of it that covers no element (else right next to it). Empty
- * when the card is gone.
+ * when the element is gone. `side` "right": the same to its right (a link's imported task).
  */
 export function placeLeftOf(
    doc: CanvasDoc,
    cardId: string,
    taskIds: readonly string[],
    sizes?: Sizes,
+   side: "left" | "right" = "left",
 ): TaskElement[] {
    const el = doc.elements.find((e) => e.id === cardId);
    if (!el || !taskIds.length) return [];
@@ -85,9 +86,10 @@ export function placeLeftOf(
    const boxes = doc.elements.filter((e) => bindable(e)).map((e) => liveBox(e, sizes));
    const free = (x: number) =>
       !boxes.some((b) => b.x < x + w && x < b.x + b.w && b.y < top + height && top < b.y + b.h);
-   const near = card.x - GAP.x - w;
+   const dir = side === "left" ? -1 : 1;
+   const near = side === "left" ? card.x - GAP.x - w : card.x + card.w + GAP.x;
    let x = near;
-   for (let i = 0; i < TRIES && !free(x); i++) x -= w + GAP.x;
+   for (let i = 0; i < TRIES && !free(x); i++) x += dir * (w + GAP.x);
    if (!free(x)) x = near;
    return taskIds.map((id, i) => makeTaskCard(id, x, top + i * (h + GAP.y)));
 }

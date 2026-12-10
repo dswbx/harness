@@ -2,6 +2,8 @@ import {
    type AttachmentInput,
    errText,
    inTauri,
+   issueToNewTask,
+   type LinearIssue,
    openExternalUrl,
    revealPath,
    type TaskDepKind,
@@ -831,6 +833,38 @@ export class Board {
       this.ui.set({ tool: "select" });
       this.select(cards.map((e) => e.id));
       // Far left of the card they may be off screen.
+      this.reveal(cards.map((e) => e.id));
+   };
+
+   /**
+    * "Import as task" on link `linkId`: makes the Task for `issue` (`issueToNewTask`), then its
+    * card to the right of the link, selected: one undo step. A Task that has a card gets it shown.
+    */
+   importIssueTask = async (linkId: string, issue: LinearIssue): Promise<void> => {
+      let id: string;
+      try {
+         id = (await this.store.api.createTask(issueToNewTask(issue))).id;
+      } catch (e) {
+         return this.notify(`The task could not be made: ${errText(e)}`);
+      }
+      await this.inTaskList(id);
+      this.showTaskOf(linkId, id);
+   };
+
+   /** The card of task `taskId` selected, or made to the right of element `besideId` (one undo step). */
+   showTaskOf = (besideId: string, taskId: string) => {
+      const had = this.doc().elements.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) return this.showCard(had.id);
+      const cards = placeLeftOf(this.doc(), besideId, [taskId], this.sizes, "right");
+      if (
+         !this.apply(
+            cards.map((element) => ({ op: "create", element })),
+            { undoKey: newGestureKey("tasks") },
+         )
+      )
+         return;
+      this.ui.set({ tool: "select" });
+      this.select(cards.map((e) => e.id));
       this.reveal(cards.map((e) => e.id));
    };
 
