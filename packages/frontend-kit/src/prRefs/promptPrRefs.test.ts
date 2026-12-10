@@ -490,6 +490,11 @@ describe("# menu token and pick", () => {
       expect(at("#fix more", 2).token).toBeNull();
       expect(at("#fix", 4, true).token).toBeNull();
    });
+   it("a run that starts with / (the command menu), anywhere in the text", () => {
+      expect(at("/pony").token).toMatchObject({ start: 0, text: "/pony" });
+      expect(at("a + /diff").token).toMatchObject({ start: 4, end: 9, text: "/diff" });
+      expect(at("a/b").token).toBeNull();
+   });
    it("picking a PR replaces the token with a chip and a space, caret after it", () => {
       const { ed, token } = at("see #fi");
       run(ed, () => void $replaceToken(token!, { pr: k(harness, 23), typed: "#23" }));
