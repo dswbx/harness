@@ -1,0 +1,326 @@
+import {
+   type IssueSearch,
+   issueToNewTask,
+   type LinearIssue,
+   type LinearIssueEntry,
+   type LinearStatus,
+   type TaskSummary,
+} from "@harness/api";
+import { TooltipProvider } from "@harness/ui";
+import {
+   act,
+   cleanup,
+   fireEvent,
+   render,
+   renderHook,
+   screen,
+   waitFor,
+   within,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Markdown } from "../markdown/Markdown";
+import { HashMenuPopup } from "../prompt/PromptMenu";
+import { prMenuRows, prMenuState } from "../prRefs/prMenu";
+import type { PrRefs } from "../prRefs/prRefs";
+import { OpenTask } from "../tasks/openTask";
+import { useIssueMenu } from "./issueMenu";
+import { IssueChip, IssueRefProvider, type IssueRefs, type IssueRefsApi } from "./issueRefs";
+
+afterEach(cleanup);
+
+const issue = (n: number, title: string, rest: Partial<LinearIssue> = {}): LinearIssue => ({
+   identifier: `ACM-${n}`,
+   title,
+   url: `https://linear.app/acme/issue/ACM-${n}/a-slug`,
+   state: { name: "In Progress", type: "started", color: "#f2c94c" },
+   priority: 2,
+   priority_label: "High",
+   assignee: "Kim Lee",
+   project: "Widgets",
+   team: { key: "ACM", name: "Acme" },
+   labels: [{ name: "Bug", color: "#eb5757" }],
+   description: "Fix the **widget**.\n\n- step one",
+   updated_at: "2026-01-01T00:00:00Z",
+   ...rest,
+});
+const ISSUES = [issue(7, "Fix the widget"), issue(8, "Paint the shed")];
+
+const status = (over: Partial<LinearStatus> = {}): LinearStatus => ({
+   connected: true,
+   source: "keychain",
+   workspace: { name: "Acme", url_key: "acme" },
+   user: "Kim Lee",
+   teams: [{ key: "ACM", name: "Acme" }],
+   settings: { prefixes: ["ACM"], issue_context: true, agent_tools: true },
+   error: null,
+   ...over,
+});
+
+function fakeApi(o: { status?: LinearStatus; tasks?: TaskSummary[] } = {}) {
+   const changed = new Set<() => void>();
+   // A stable list, as the real store's.
+   const tasks = o.tasks ?? [];
+   const api = {
+      linearStatus: vi.fn(async () => o.status ?? status()),
+      lookupIssues: vi.fn(async (keys: string[]) =>
+         keys.map((k): LinearIssueEntry => {
+            const i = ISSUES.find((x) => x.identifier === k);
+            return i ? { status: "found", issue: i } : { status: "missing" };
+         }),
+      ),
+      searchIssues: vi.fn(async () => ISSUES),
+      onLinearChanged: vi.fn(async (cb: () => void) => {
+         changed.add(cb);
+         return () => void changed.delete(cb);
+      }),
+      taskStore: { peek: () => tasks, subscribe: () => () => {} },
+      createTask: vi.fn(async () => ({ id: "t9" })),
+   };
+   return {
+      api: api as unknown as IssueRefsApi & typeof api,
+      fire: () => changed.forEach((f) => f()),
+   };
+}
+
+const view = (node: ReactNode, api: IssueRefsApi | null, openTask?: (id: string) => void) =>
+   render(
+      <TooltipProvider>
+         <OpenTask.Provider value={openTask ?? null}>
+            {api ? <IssueRefProvider api={api}>{node}</IssueRefProvider> : node}
+         </OpenTask.Provider>
+      </TooltipProvider>,
+   );
+/** The chip once `ok` holds for it (the element changes as the entry loads). */
+const chipOf = (ok: (el: HTMLElement) => boolean) =>
+   waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-issue-chip]");
+      if (!el || !ok(el)) throw new Error(`chip: ${el?.outerHTML}`);
+      return el;
+   });
+const hasText = (t: string) => (el: HTMLElement) => el.textContent === t;
+
+describe("IssueChip", () => {
+   it("found: a link with state icon, key and title", async () => {
+      const { api } = fakeApi();
+      view(<IssueChip issueKey="ACM-7" />, api);
+      const chip = await chipOf(hasText("ACM-7Fix the widget"));
+      expect(chip.tagName).toBe("A");
+      expect(chip.getAttribute("href")).toBe(ISSUES[0]!.url);
+      expect(chip.getAttribute("target")).toBe("_blank");
+      expect(chip.querySelector("svg")).not.toBeNull();
+   });
+
+   it("loading: a gray dot and the key", async () => {
+      const { api } = fakeApi();
+      api.lookupIssues.mockReturnValue(new Promise(() => {}));
+      view(<IssueChip issueKey="ACM-7" />, api);
+      await waitFor(() => expect(api.lookupIssues).toHaveBeenCalled());
+      const chip = await chipOf(hasText("ACM-7"));
+      expect(chip.querySelector("span.rounded-full")).not.toBeNull();
+   });
+
+   it("missing: key only, dashed border", async () => {
+      const { api } = fakeApi();
+      view(<IssueChip issueKey="ACM-404" />, api);
+      const chip = await chipOf((el) => el.className.includes("border-dashed"));
+      expect(chip.textContent).toBe("ACM-404");
+      expect(chip.getAttribute("aria-label")).toBe("ACM-404, not found in Linear");
+   });
+
+   it("not connected: the key, never looked up; its popover says to connect", async () => {
+      const { api } = fakeApi({ status: status({ connected: false, workspace: null }) });
+      view(<IssueChip issueKey="ACM-7" url={ISSUES[0]!.url} />, api);
+      // Once the status is in, the chip has a popover.
+      const chip = await chipOf((el) => el.getAttribute("aria-haspopup") === "dialog");
+      expect(chip.textContent).toBe("ACM-7");
+      fireEvent.click(chip);
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toContain("Connect Linear in Settings");
+      expect(api.lookupIssues).not.toHaveBeenCalled();
+   });
+
+   it("without a provider: the fallback, else a link chip for a URL, else the text", () => {
+      view(<IssueChip issueKey="ACM-7" fallback={<b>up</b>} />, null);
+      expect(screen.getByText("up").tagName).toBe("B");
+      cleanup();
+      view(<IssueChip issueKey="ACM-7" raw="ACM-7" />, null);
+      expect(document.body.textContent).toBe("ACM-7");
+      cleanup();
+      view(<IssueChip issueKey="ACM-7" url={ISSUES[0]!.url} />, null);
+      expect(document.querySelector("[data-link-chip]")).not.toBeNull();
+   });
+
+   it("LinearChanged drops the cache and reads the status again", async () => {
+      const { api, fire } = fakeApi();
+      view(<IssueChip issueKey="ACM-7" />, api);
+      await waitFor(() => expect(api.lookupIssues).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(api.onLinearChanged).toHaveBeenCalled());
+      await act(async () => fire());
+      await waitFor(() => expect(api.linearStatus).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(api.lookupIssues).toHaveBeenCalledTimes(2));
+   });
+});
+
+describe("IssuePopover", () => {
+   it("shows the card and imports the issue as a task, then opens it", async () => {
+      const { api } = fakeApi();
+      const open = vi.fn();
+      view(<IssueChip issueKey="ACM-7" />, api, open);
+      const chip = await chipOf(hasText("ACM-7Fix the widget"));
+      fireEvent.click(chip);
+      const dialog = await screen.findByRole("dialog", { name: "ACM-7: Fix the widget" });
+      const d = within(dialog);
+      expect(dialog.textContent).toContain("Acme / Acme");
+      for (const fact of ["In Progress", "High", "Kim Lee", "Widgets", "Bug"])
+         expect(d.getAllByText(fact).length).toBeGreaterThan(0);
+      // The description without its Markdown marks.
+      expect(dialog.textContent).toContain("Fix the widget.\nstep one");
+      expect(d.getByRole("button", { name: "Open in Linear" })).toBeTruthy();
+      expect(d.getByRole("button", { name: "Copy link" })).toBeTruthy();
+      fireEvent.click(d.getByRole("button", { name: "Import as task" }));
+      await waitFor(() => expect(open).toHaveBeenCalledWith("t9"));
+      expect(api.createTask).toHaveBeenCalledWith(issueToNewTask(ISSUES[0]!));
+   });
+
+   it("offers the Task that already links the issue", async () => {
+      const linked = { id: "t3", upstream: { url: ISSUES[0]!.url, label: null } } as TaskSummary;
+      const { api } = fakeApi({ tasks: [linked] });
+      const open = vi.fn();
+      view(<IssueChip issueKey="ACM-7" />, api, open);
+      const chip = await chipOf(hasText("ACM-7Fix the widget"));
+      fireEvent.click(chip);
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Open task t3" }));
+      expect(open).toHaveBeenCalledWith("t3");
+      expect(within(dialog).queryByRole("button", { name: "Import as task" })).toBeNull();
+   });
+});
+
+describe("Markdown", () => {
+   it("renders bare keys and Linear URLs in a message as issue chips", async () => {
+      const { api } = fakeApi();
+      view(<Markdown>{`see ACM-7 and ${ISSUES[1]!.url}, not OPS-1`}</Markdown>, api);
+      await waitFor(() => expect(document.querySelectorAll("[data-issue-chip]").length).toBe(2));
+      await waitFor(() => expect(document.body.textContent).toContain("ACM-8Paint the shed"));
+      expect(document.body.textContent).toContain("not OPS-1");
+   });
+});
+
+/** Issue refs whose search the test settles by hand, per query. */
+function fakeRefs(connected = true) {
+   const calls = new Map<string, (issues: LinearIssue[]) => void>();
+   const cache = new Map<string, LinearIssue[]>();
+   const search: IssueSearch = {
+      peek: (q) => cache.get(q ?? ""),
+      get: vi.fn(
+         (q: string | null) =>
+            new Promise<LinearIssue[]>((resolve) =>
+               calls.set(q ?? "", (issues) => {
+                  cache.set(q ?? "", issues);
+                  resolve(issues);
+               }),
+            ),
+      ),
+   };
+   const refs = {
+      search,
+      connected,
+      prefixes: ["ACM"],
+      status: status({ connected }),
+      workspace: null,
+      tasks: null,
+   } as unknown as IssueRefs;
+   return { refs, search, calls };
+}
+
+describe("useIssueMenu", () => {
+   it("none without Linear, for a token that does not start with #, or with nothing found", async () => {
+      expect(renderHook(() => useIssueMenu("#", fakeRefs(false).refs)).result.current).toBeNull();
+      expect(renderHook(() => useIssueMenu("#", null)).result.current).toBeNull();
+      const { refs, calls } = fakeRefs();
+      expect(renderHook(() => useIssueMenu("acme/w#1", refs)).result.current).toBeNull();
+      const { result } = renderHook(() => useIssueMenu("#zzz", refs));
+      await waitFor(() => expect(calls.has("zzz")).toBe(true));
+      await act(async () => calls.get("zzz")!([]));
+      expect(result.current).toBeNull();
+   });
+
+   it("an empty query lists the user's issues; text searches after the pause", async () => {
+      const { refs, search, calls } = fakeRefs();
+      const { result, rerender } = renderHook(({ t }) => useIssueMenu(t, refs), {
+         initialProps: { t: "#" },
+      });
+      expect(result.current).toEqual({ query: "", issues: [], loading: true });
+      await waitFor(() => expect(calls.has("")).toBe(true));
+      expect(search.get).toHaveBeenCalledWith(null);
+      await act(async () => calls.get("")!(ISSUES));
+      expect(result.current?.issues).toEqual(ISSUES);
+      rerender({ t: "#shed" });
+      // The last rows stay while the new search runs.
+      expect(result.current).toMatchObject({ query: "shed", loading: true, issues: ISSUES });
+      await waitFor(() => expect(calls.has("shed")).toBe(true));
+      await act(async () => calls.get("shed")!([ISSUES[1]!]));
+      expect(result.current).toEqual({ query: "shed", issues: [ISSUES[1]], loading: false });
+   });
+});
+
+describe("# menu", () => {
+   it("one menu: Linear issues above Pull requests, rows numbered across both", () => {
+      const prRefs = {
+         ctx: { sessionRepo: { owner: "acme", name: "widgets" }, knownRepos: [] },
+         me: null,
+      } as unknown as PrRefs;
+      const state = prMenuState("#", prRefs.ctx)!;
+      const pr = {
+         state,
+         rows: prMenuRows(
+            state,
+            [
+               {
+                  repo: { owner: "acme", name: "widgets" },
+                  number: 3,
+                  title: "Add a widget",
+                  author: "me",
+                  state: "open",
+                  checks: "none",
+                  checks_passed: 0,
+                  checks_total: 0,
+                  additions: 1,
+                  deletions: 1,
+                  changed_files: 1,
+                  updated_at: "2026-01-01T00:00:00Z",
+                  url: "https://github.com/acme/widgets/pull/3",
+               },
+            ],
+            null,
+            null,
+         ),
+         loading: false,
+      };
+      const onPick = vi.fn();
+      render(
+         <TooltipProvider>
+            <HashMenuPopup
+               issues={{ query: "", issues: ISSUES, loading: false }}
+               pr={pr}
+               refs={prRefs}
+               sel={0}
+               onSelect={() => {}}
+               onPick={onPick}
+            />
+         </TooltipProvider>,
+      );
+      const groups = screen.getAllByRole("group");
+      expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual([
+         "Linear issues",
+         "Pull requests",
+      ]);
+      expect(within(groups[0]!).getAllByRole("option")).toHaveLength(2);
+      expect(within(groups[0]!).getByText("assigned to you · open")).toBeTruthy();
+      fireEvent.click(within(groups[1]!).getByRole("option"));
+      expect(onPick).toHaveBeenCalledWith(2);
+      fireEvent.click(within(groups[0]!).getAllByRole("option")[1]!);
+      expect(onPick).toHaveBeenCalledWith(1);
+   });
+});

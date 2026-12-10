@@ -5,11 +5,13 @@ import type {
    SessionApi,
    SlashCommand,
 } from "@harness/api";
-import { errText } from "@harness/api";
+import { errText, issueContextAttachment } from "@harness/api";
 import { cn, Tooltip } from "@harness/ui";
 import { Paperclip } from "lucide-react";
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { RecoveryCard } from "../interaction/RecoveryCard";
+import { IssueContextChip, useContextIssues } from "../issueRefs/IssueContextChip";
+import { useIssueRefs } from "../issueRefs/issueRefs";
 import { CommentChips } from "../review/CommentChip";
 import {
    composerKey,
@@ -32,7 +34,7 @@ import { BackgroundJobs } from "./footer/BackgroundJobs";
 import { ContextRing } from "./footer/ContextRing";
 import { SendStopButton } from "./footer/SendStopButton";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
-import { PrMenuPopup } from "./PromptMenu";
+import { HashMenuPopup } from "./PromptMenu";
 import { type PendingMessage, updatePendingMessages } from "./pendingMessages";
 import { lineCount } from "./promptMarkdown";
 import { SlashMenu } from "./SlashMenu";
@@ -131,7 +133,7 @@ export function PromptBox({
       refs,
       setSel,
       pick,
-      pickPr,
+      pickHash,
       onMenuKey,
       onToken,
       onTextChange,
@@ -194,6 +196,12 @@ export function PromptBox({
          setError,
       });
 
+   // The issue chips' details go along as `linear-issues.md` (Settings > Linear), unless the user removed that chip.
+   const [issueKeys, setIssueKeys] = useState<string[]>([]);
+   const contextIssues = useContextIssues(useIssueRefs(), issueKeys);
+   const [dropIssueContext, setDropIssueContext] = useState(false);
+   const issueContext = dropIssueContext ? [] : contextIssues;
+
    // Restore uses the exact pre-send editor state, not the sent Markdown (re-parsing could turn literal `*x*` into formatting).
    const send = () => {
       const ed = ref.current;
@@ -206,11 +214,16 @@ export function PromptBox({
       ed.clear();
       setQuotes(key, []);
       setAttachments([]);
+      setDropIssueContext(false);
       setError(null);
       // Our `/btw <question>` wins over an Agent command of the same name (Claude Code has one).
       const btw = threadId || !onSideThread ? null : btwQuestion(t);
       // The window context goes as an attachment: the message stays as typed.
-      const inputs = [...files.map((a) => a.input), ...(context ? [context.attachment] : [])];
+      const inputs = [
+         ...files.map((a) => a.input),
+         ...(context ? [context.attachment] : []),
+         ...(issueContext.length ? [issueContextAttachment(issueContext)] : []),
+      ];
       const prompt = btw ? withReviewComments(btw, sent) : withReviewComments(t, sent);
       const item: PendingMessage = {
          id: crypto.randomUUID(),
@@ -291,14 +304,15 @@ export function PromptBox({
                onPick={pick}
             />
          )}
-         {open?.kind === "pr" && refs && (
-            <PrMenuPopup
-               menu={open.menu}
+         {open?.kind === "hash" && (
+            <HashMenuPopup
+               issues={open.issues}
+               pr={open.menu}
                refs={refs}
                sel={index}
                side={menuSide}
                onSelect={setSel}
-               onPick={pickPr}
+               onPick={pickHash}
             />
          )}
          <div className={tray ? "px-3 pt-2 empty:hidden" : "contents"}>
@@ -340,6 +354,9 @@ export function PromptBox({
          >
             <input ref={fileInput} type="file" multiple hidden {...inputProps} />
             {context && <ContextChip context={context} />}
+            {issueContext.length > 0 && (
+               <IssueContextChip issues={issueContext} onRemove={() => setDropIssueContext(true)} />
+            )}
             {attachments.length > 0 && (
                <AttachmentChips
                   items={attachments}
@@ -371,6 +388,10 @@ export function PromptBox({
                menuOpen={count > 0}
                onMenuKey={onMenuKey}
                onToken={onToken}
+               onIssueKeys={(keys) => {
+                  setIssueKeys((cur) => (cur.join("\n") === keys.join("\n") ? cur : keys));
+                  if (!keys.length) setDropIssueContext(false);
+               }}
                onChange={(t, md) => {
                   onTextChange(t);
                   setText(t);

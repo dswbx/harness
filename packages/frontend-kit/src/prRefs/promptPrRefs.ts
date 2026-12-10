@@ -29,6 +29,7 @@ import {
    PASTE_TAG,
    type TextNode,
 } from "lexical";
+import { $createIssueRefNode, $isIssueRefNode } from "../issueRefs/IssueRefNode";
 import { $createLinkChipNode, $isLinkChipNode } from "../links/LinkChipNode";
 import { $createPrRefNode, $isPrRefNode, $nodeAt, PrRefNode } from "./PrRefNode";
 
@@ -84,7 +85,7 @@ export function $importPrRefs(node: TextNode) {
 }
 
 /**
- * Backspace (`backward`) with the caret right after a chip, Delete (`forward`) right before one, or either with the chip
+ * Backspace (`backward`) with the caret right after a chip (PR, issue or link), Delete (`forward`) right before one, or either with the chip
  * selected: the chip becomes the text the user typed, caret at its end (Backspace) or start. Returns whether it did.
  */
 export function $unchip(dir: "backward" | "forward"): boolean {
@@ -95,11 +96,12 @@ export function $unchip(dir: "backward" | "forward"): boolean {
       if (nodes.length === 1) node = nodes[0]!;
    } else if ($isRangeSelection(sel) && sel.isCollapsed())
       node = $nodeAt(sel.anchor, dir === "backward" ? "before" : "after");
-   const typed = $isPrRefNode(node)
-      ? node.getTyped()
-      : $isLinkChipNode(node)
-        ? node.getURL()
-        : null;
+   const typed =
+      $isPrRefNode(node) || $isIssueRefNode(node)
+         ? node.getTyped()
+         : $isLinkChipNode(node)
+           ? node.getURL()
+           : null;
    if (typed === null) return false;
    const text = $createTextNode(typed);
    node!.replace(text);
@@ -299,6 +301,12 @@ export function registerAutoChip(
  * nothing, a space; never in code or links. `start`/`end` are offsets in text node `nodeKey`. */
 export type CaretToken = { nodeKey: NodeKey; start: number; end: number; text: string };
 
+/** What a `#` menu pick puts in place of the token: a PR chip, an issue chip, or text. */
+export type TokenReplacement =
+   | { pr: PrRefKey; typed: string }
+   | { issue: { key: string; url: string } }
+   | { text: string };
+
 export function $caretToken(): CaretToken | null {
    const sel = $getSelection();
    if (!$isRangeSelection(sel) || !sel.isCollapsed() || sel.anchor.type !== "text") return null;
@@ -314,13 +322,11 @@ export function $caretToken(): CaretToken | null {
 }
 
 /**
- * Replace `token` with a chip of `pr` plus a space (caret after the space), or with `text` (caret after it). Only if the
- * token is still there as it was (same text, still ending there). Returns whether it did.
+ * Replace `token` with a chip of `pr` or `issue` (its key and URL; the chip sends the URL) plus a space (caret after the
+ * space), or with `text` (caret after it). Only if the token is still there as it was (same text, still ending there).
+ * Returns whether it did.
  */
-export function $replaceToken(
-   token: CaretToken,
-   by: { pr: PrRefKey; typed: string } | { text: string },
-): boolean {
+export function $replaceToken(token: CaretToken, by: TokenReplacement): boolean {
    const node = $getNodeByKey(token.nodeKey);
    const text = $isTextNode(node) ? node.getTextContent() : "";
    if (
@@ -335,7 +341,10 @@ export function $replaceToken(
    }
    const parts = node.splitText(token.start, token.end);
    const target = parts[token.start === 0 ? 0 : 1]!;
-   const chip = $createPrRefNode(by.pr, by.typed);
+   const chip =
+      "issue" in by
+         ? $createIssueRefNode(by.issue.key, by.issue.key, by.issue.url)
+         : $createPrRefNode(by.pr, by.typed);
    target.replace(chip);
    const next = chip.getNextSibling();
    if ($isTextNode(next) && next.getTextContent().startsWith(" ")) next.select(1, 1);

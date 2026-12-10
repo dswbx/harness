@@ -222,6 +222,7 @@ describe("registry", () => {
          "app harness.sharedArtifacts.collapsed",
          "app harness.terminal.optionIsMeta",
          "app harness.chat.references.list.pr",
+         "app harness.chat.references.list.issue",
          "app harness.chat.references.list.code",
          "app harness.chat.references.list.link",
          "app harness.chat.guessInlineCode",

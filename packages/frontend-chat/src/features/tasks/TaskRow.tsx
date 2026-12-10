@@ -1,4 +1,5 @@
-import { isOpen, type TaskStatus, type TaskSummary } from "@harness/api";
+import { isOpen, issueKeyOfUrl, type TaskStatus, type TaskSummary } from "@harness/api";
+import { IssueChip } from "@harness/frontend-kit/issueRefs";
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import {
    dueTone,
@@ -79,9 +80,7 @@ export function TaskRow({
          </span>
       ),
       task.upstream && (
-         <span key="up" className={cn(META_CHIP, "text-sky-600 dark:text-sky-400")}>
-            {upstreamText(task.upstream)}
-         </span>
+         <Upstream key="up" url={task.upstream.url} text={upstreamText(task.upstream)} />
       ),
       link && (
          <span key="session" className={META_CHIP} title="Started a Session">
@@ -158,5 +157,22 @@ export function TaskRow({
             )}
          </button>
       </div>
+   );
+}
+
+/** The upstream meta chip: a Linear issue as its state icon and key (no popover: the row is a button), else its id. */
+function Upstream({ url, text }: { url: string; text: string }) {
+   const plain = <span className={cn(META_CHIP, "text-sky-600 dark:text-sky-400")}>{text}</span>;
+   const issue = issueKeyOfUrl(url);
+   if (!issue) return plain;
+   return (
+      <IssueChip
+         issueKey={issue}
+         url={url}
+         plain
+         compact
+         fallback={plain}
+         className="text-[11px] leading-4"
+      />
    );
 }

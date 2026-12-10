@@ -9,6 +9,7 @@
       "./conversation": "./src/conversation/index.ts",
       "./files": "./src/files/index.ts",
       "./htmlFrame": "./src/htmlFrame/index.ts",
+      "./issueRefs": "./src/issueRefs/index.ts",
       "./lib": "./src/lib/index.ts",
       "./markdown": "./src/markdown/index.ts",
       "./plan": "./src/plan/index.ts",

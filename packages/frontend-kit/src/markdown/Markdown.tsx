@@ -16,6 +16,8 @@ import { fileName, markdownTableRows, tableFormats } from "../artifacts/exportFo
 import { markdownTitle } from "../artifacts/markdownArtifacts";
 import { FileRefLink, useFileRefs } from "../files/FileRef";
 import { rehypeFileRefs } from "../files/fileRefs";
+import { IssueChip, useIssueRefs } from "../issueRefs/issueRefs";
+import { rehypeIssueRefs } from "../issueRefs/rehypeIssueRefs";
 import { LinkChip } from "../links/LinkChip";
 import { PrChip, usePrRefs } from "../prRefs/prRefs";
 import { rehypePrRefs } from "../prRefs/rehypePrRefs";
@@ -37,6 +39,7 @@ type Hast = {
    properties?: {
       className?: unknown;
       dataPrRef?: unknown;
+      dataIssueRef?: unknown;
       dataRaw?: unknown;
       dataUrl?: unknown;
       dataFileRef?: unknown;
@@ -153,9 +156,17 @@ const components: Components = {
       ) : (
          <input {...props} />
       ),
-   // PR refs marked by `rehypePrRefs`.
+   // PR refs marked by `rehypePrRefs`, issue refs by `rehypeIssueRefs`.
    span({ node, ...props }) {
       const p = (node as Hast | undefined)?.properties;
+      if (typeof p?.dataIssueRef === "string")
+         return (
+            <IssueChip
+               issueKey={p.dataIssueRef}
+               raw={String(p.dataRaw ?? "")}
+               url={typeof p.dataUrl === "string" ? p.dataUrl : undefined}
+            />
+         );
       if (typeof p?.dataPrRef === "string")
          return (
             <PrChip
@@ -185,7 +196,7 @@ const components: Components = {
                <span className="font-medium">{props.children}</span>
             </FileRefLink>
          );
-      // A bare URL (autolink: its text is its href) is a link chip; PR URLs became PR chips before (`rehypePrRefs`).
+      // A bare URL (autolink: its text is its href) is a link chip; PR and Linear URLs became chips before.
       if (isBareUrl(node as Hast | undefined, props.href)) return <LinkChip url={props.href!} />;
       // Web links open outside the app (a new tab; in Tauri the opener sends `_blank` to the browser).
       if (/^(https?:|mailto:)/i.test(props.href ?? ""))
@@ -257,17 +268,22 @@ export const Markdown = memo(function Markdown({
    const guess = useGuessInlineCode();
    // PR refs become chips (inside a Session's `PrRefProvider`) before inline code turns into spans.
    const prCtx = usePrRefs()?.ctx;
+   // Linear issue refs become chips inside an `IssueRefProvider` (URLs always, bare keys of the configured prefixes).
+   const issuePrefixes = useIssueRefs()?.prefixes;
    // File refs are marked (inside a Session's `FileRefProvider`) before inline code is highlighted.
    const fileRefs = !!useFileRefs();
    const plugins = useMemo<Plugins>(
       () => [
          ...(html ? rawHtml : []),
          block,
+         ...(issuePrefixes
+            ? [[rehypeIssueRefs, { prefixes: issuePrefixes }] as Plugins[number]]
+            : []),
          ...(prCtx ? [[rehypePrRefs, { ctx: prCtx }] as Plugins[number]] : []),
          ...(fileRefs ? [rehypeFileRefs] : []),
          inline[guess ? "guess" : "marked"],
       ],
-      [guess, prCtx, fileRefs, html],
+      [guess, prCtx, issuePrefixes, fileRefs, html],
    );
    // A leading YAML frontmatter block shows as a closed row of its keys, not as a rule and a heading.
    const front = useMemo(() => splitFrontmatter(children), [children]);

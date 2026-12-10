@@ -1,7 +1,7 @@
 // Link chips in the prompt editor: Markdown import/export and auto-chip after a typed, pasted or Entered bare URL.
 // Backspace back to text is `$unchip` (promptPrRefs.ts), shared with PR chips.
 
-import { BARE_URL, findUrls, isPrUrl, type UrlMatch } from "@harness/api";
+import { BARE_URL, findUrls, isLinearUrl, isPrUrl, type UrlMatch } from "@harness/api";
 import type { TextMatchTransformer } from "@lexical/markdown";
 import {
    $getNodeByKey,
@@ -87,13 +87,22 @@ function $enteredAfter(prev: EditorState): { key: NodeKey; text: string } | null
 /**
  * Auto-chip for bare URLs: a URL becomes a link chip when the user types whitespace or a closing bracket/quote
  * after it (and after any punctuation, which stays text), pastes it (on any line of the paste), or presses Enter right after it or its trailing punctuation (new paragraph or list item).
- * `skipPrUrls`: PR URLs are left to the PR auto-chip (it makes a link chip when the PR is missing). Undo/redo never
- * chips.
+ * `skipPrUrls`: PR URLs are left to the PR auto-chip (it makes a link chip when the PR is missing); `skipIssueUrls`:
+ * Linear issue URLs are left to the issue auto-chip. Undo/redo never chips.
  */
-export function registerLinkChips(editor: LexicalEditor, skipPrUrls: () => boolean): () => void {
+export function registerLinkChips(
+   editor: LexicalEditor,
+   skipPrUrls: () => boolean,
+   skipIssueUrls: () => boolean = () => false,
+): () => void {
    return editor.registerUpdateListener(({ editorState, prevEditorState, dirtyLeaves, tags }) => {
       if (tags.has("historic")) return;
-      const skip = skipPrUrls() ? isPrUrl : undefined;
+      const pr = skipPrUrls();
+      const issue = skipIssueUrls();
+      const skip =
+         pr || issue
+            ? (url: string) => (pr && isPrUrl(url)) || (issue && isLinearUrl(url))
+            : undefined;
       const found = editorState.read(() => {
          const entered = $enteredAfter(prevEditorState);
          if (entered) {

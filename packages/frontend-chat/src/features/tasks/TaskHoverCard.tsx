@@ -1,4 +1,5 @@
-import { isOpen, isOverdue, type SessionApi, type TaskSummary } from "@harness/api";
+import { isOpen, isOverdue, issueKeyOfUrl, type SessionApi, type TaskSummary } from "@harness/api";
+import { IssueChip } from "@harness/frontend-kit/issueRefs";
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import {
    dueTone,
@@ -122,9 +123,19 @@ function Summary({
             )}
             {task.upstream && (
                <Fact label="Upstream">
-                  <span className="truncate text-sky-600 dark:text-sky-400">
-                     {upstreamText(task.upstream)}
-                  </span>
+                  {(() => {
+                     const text = (
+                        <span className="truncate text-sky-600 dark:text-sky-400">
+                           {upstreamText(task.upstream)}
+                        </span>
+                     );
+                     const issue = issueKeyOfUrl(task.upstream.url);
+                     return issue ? (
+                        <IssueChip issueKey={issue} url={task.upstream.url} plain fallback={text} />
+                     ) : (
+                        text
+                     );
+                  })()}
                </Fact>
             )}
             {origin && (here || task.origin_title || sessions) && (

@@ -3,10 +3,12 @@ import {
    $createParagraphNode,
    $createTextNode,
    $getRoot,
+   $isTextNode,
    $setSelection,
    CLEAR_HISTORY_COMMAND,
    type LexicalEditor,
 } from "lexical";
+import { $importIssueUrls } from "../../issueRefs/promptIssueRefs";
 import { $importPrRefs, $replaceToken } from "../../prRefs/promptPrRefs";
 import type { PromptEditorHandle } from "../PromptEditor";
 import { $exportMarkdown, $importMarkdown, restoreSnapshot, snapshot } from "../promptMarkdown";
@@ -24,8 +26,9 @@ export function handle(editor: LexicalEditor, transformers: Transformer[]): Prom
       setText: (text) => {
          editor.update(() => {
             const t = $createTextNode(text);
-            $reset().append(t);
+            const para = $reset().append(t);
             $importPrRefs(t);
+            for (const n of para.getChildren()) if ($isTextNode(n)) $importIssueUrls(n);
             $getRoot().selectEnd();
          });
          editor.focus();
