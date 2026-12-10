@@ -19,9 +19,12 @@ export const LINK_CARD_PLAIN = { w: 320, h: 120 };
  * A Linear issue card (ADR 0044) as pasted: header, a 1-line title and one row of chips, wide so
  * the chips fit on one line. The description and the URL footer show when the user makes it taller.
  */
-export const LINK_CARD_ISSUE = { w: 440, h: 96 };
+export const LINK_CARD_ISSUE = { w: 404, h: 87 };
 /** Earlier default sizes of an issue card, shrunk once to `LINK_CARD_ISSUE` while unchanged. */
-export const LINK_CARD_ISSUE_OLD = [{ w: 360, h: 200 }] as const;
+export const LINK_CARD_ISSUE_OLD = [
+   { w: 360, h: 200 },
+   { w: 440, h: 96 },
+] as const;
 export const LINK_CHIP = { w: 300, h: 40 };
 
 /** An http or https URL, normalized; null for anything else. */
