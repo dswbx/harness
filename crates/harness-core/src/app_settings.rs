@@ -13,6 +13,7 @@ fn file(key: AppSettingKey) -> &'static str {
         AppSettingKey::Overlay => "overlay.json",
         AppSettingKey::QuickAgent => "quick-agent.json",
         AppSettingKey::Search => "search.json",
+        AppSettingKey::Voice => "voice.json",
     }
 }
 
@@ -79,6 +80,24 @@ mod tests {
             serde_json::to_value(OverlaySettings::default()).unwrap(),
             serde_json::json!({ "shortcut": "Alt+Space", "position": "cursor", "window_context": true })
         );
+    }
+
+    /// ADR 0044: voice is off by default and keeps audio 30 days; `null` keeps it forever; a file
+    /// with fewer fields (older or hand-edited) loads with the defaults.
+    #[test]
+    fn voice_defaults_and_partial_files() {
+        use crate::api::VoiceSettings;
+        let d = VoiceSettings::default();
+        assert_eq!((d.enabled, d.keep_audio_days, d.vad_silence_ms, d.hold_key), (false, Some(30), 700, None));
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), AppSettingKey::Voice, Some(&serde_json::json!({ "enabled": true }))).unwrap();
+        assert!(dir.path().join("voice.json").exists());
+        let v: VoiceSettings = serde_json::from_value(load(dir.path(), AppSettingKey::Voice).unwrap()).unwrap();
+        assert_eq!(v, VoiceSettings { enabled: true, ..Default::default() });
+        let forever: VoiceSettings = serde_json::from_value(serde_json::json!({ "keep_audio_days": null, "later": 1 })).unwrap();
+        assert_eq!(forever.keep_audio_days, None);
+        assert!(crate::host::voice_setting_on(Some(&serde_json::json!({ "enabled": true }))));
+        assert!(!crate::host::voice_setting_on(None));
     }
 
     #[tokio::test]

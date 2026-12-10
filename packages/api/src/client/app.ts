@@ -33,6 +33,7 @@ import type {
    TaskSummary,
    TranscriptSize,
    UpdatePrefs,
+   VoiceStatus,
 } from "../generated";
 import type { Transport, Unsubscribe } from "../transport/transport";
 import {
@@ -77,6 +78,7 @@ import {
    tasksChanged,
    updateTask,
 } from "./tasks";
+import { getVoiceStatus, removeVoiceDownloads } from "./voice";
 
 /** App-scope operations for the shell (sidebar, Composer). */
 export class HarnessClient {
@@ -593,6 +595,14 @@ export class HarnessClient {
    /** Deletes the semantic search downloads (helper and model); only while semantic search is off. */
    removeSemanticDownloads(): Promise<void> {
       return removeSemanticDownloads(this.transport);
+   }
+   /** Whether voice input can be used now (ADR 0044). */
+   getVoiceStatus(): Promise<VoiceStatus> {
+      return getVoiceStatus(this.transport);
+   }
+   /** Deletes the voice helper and models; only while voice input is off. */
+   removeVoiceDownloads(): Promise<void> {
+      return removeVoiceDownloads(this.transport);
    }
    /** `sessionId`: the Session it is created in (its origin); none for the Tasks view. */
    createTask(t: NewTask): Promise<Task> {

@@ -55,9 +55,16 @@ async fn main() -> anyhow::Result<()> {
     let from_seq = h.session_events(&session_id).map_err(anyhow::Error::msg)?.len() as u64;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Event>();
     h.subscribe_session(&session_id, from_seq, Box::new(move |e: &Event| tx.send(e.clone()).is_ok())).map_err(anyhow::Error::msg)?;
-    h.execute(Command::Prompt { session_id: session_id.clone(), thread_id: None, text: prompt, attachments: vec![], comment_ids: vec![] })
-        .await
-        .map_err(anyhow::Error::msg)?;
+    h.execute(Command::Prompt {
+        session_id: session_id.clone(),
+        thread_id: None,
+        text: prompt,
+        attachments: vec![],
+        comment_ids: vec![],
+        voice_recording_ids: vec![],
+    })
+    .await
+    .map_err(anyhow::Error::msg)?;
     loop {
         let Ok(Some(e)) = tokio::time::timeout(Duration::from_secs(180), rx.recv()).await else { break };
         let line = serde_json::to_string(&e.kind)?;
@@ -87,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
             text: question,
             attachments: vec![],
             comment_ids: vec![],
+            voice_recording_ids: vec![],
         })
         .await
         .map_err(anyhow::Error::msg)?;

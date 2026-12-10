@@ -125,8 +125,24 @@ pub struct Outcome {
     pub state: OutcomeState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
+    /// The Thread of the Turn (`sent`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// The `seq` of the Turn's `TurnStarted` in the Session Log (`sent`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    /// Why it failed (`failed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(default)]
     pub at_ms: Option<u64>,
+}
+
+impl Outcome {
+    /// An outcome without a Turn.
+    pub fn new(state: OutcomeState, at_ms: u64) -> Self {
+        Self { state, turn_id: None, thread_id: None, seq: None, error: None, at_ms: Some(at_ms) }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -292,7 +308,7 @@ mod tests {
                 labels: vec![LabelRef { id: Some("r1".into()), label: "Login".into() }],
                 clock: serde_json::json!({ "method": "output-timestamp", "start_frame": 16000 }),
                 duration_ms: Some(2000),
-                outcome: Some(Outcome { state: OutcomeState::Sent, turn_id: Some("t-1".into()), at_ms: Some(5) }),
+                outcome: Some(Outcome { turn_id: Some("t-1".into()), seq: Some(7), ..Outcome::new(OutcomeState::Sent, 5) }),
                 audio: AudioInfo { bytes: Some(64_044), pruned_at_ms: None },
                 ..Default::default()
             },

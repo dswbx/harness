@@ -19,6 +19,7 @@ mod session;
 mod settings;
 mod shared;
 mod tasks;
+mod voice;
 
 pub use agents::*;
 pub use app_event::*;
@@ -35,6 +36,7 @@ pub use session::*;
 pub use settings::*;
 pub use shared::*;
 pub use tasks::*;
+pub use voice::*;
 
 pub(crate) use event::option_values;
 
@@ -56,6 +58,10 @@ pub fn types() -> specta::Types {
         .register::<OverlaySettings>()
         .register::<SearchSettings>()
         .register::<QuickAgent>()
+        .register::<VoiceSettings>()
+        .register::<VoiceLive>()
+        .register::<VoiceSurface>()
+        .register::<VoiceLabel>()
 }
 
 pub fn export_ts() -> String {

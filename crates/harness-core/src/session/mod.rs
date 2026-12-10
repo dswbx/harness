@@ -450,7 +450,7 @@ impl Session {
         }
     }
 
-    fn thread(&self, thread_id: Option<ThreadId>) -> anyhow::Result<ThreadId> {
+    pub(crate) fn thread(&self, thread_id: Option<ThreadId>) -> anyhow::Result<ThreadId> {
         let m = self.meta.lock();
         match thread_id {
             None => Ok(m.main_thread_id.clone()),
@@ -466,12 +466,24 @@ impl Session {
         text: String,
         attachments: Vec<crate::api::AttachmentInput>,
         origin: Option<crate::api::PromptOrigin>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<crate::acp::TurnStart> {
+        self.prompt_with_voice(thread_id, text, attachments, origin, Vec::new()).await
+    }
+
+    /// `prompt` with the Voice Recordings it carries (ADR 0044), listed in `TurnStarted.voice`.
+    pub async fn prompt_with_voice(
+        self: &Arc<Self>,
+        thread_id: Option<ThreadId>,
+        text: String,
+        attachments: Vec<crate::api::AttachmentInput>,
+        origin: Option<crate::api::PromptOrigin>,
+        voice: Vec<String>,
+    ) -> anyhow::Result<crate::acp::TurnStart> {
         self.log.writable()?;
         let thread = self.thread(thread_id)?;
         self.note_first_prompt(&thread, &text)?;
         self.adopt_repo();
-        crate::acp::prompt(self.clone(), thread, text, attachments, origin).await
+        crate::acp::prompt(self.clone(), thread, text, attachments, origin, voice).await
     }
 
     /// A Quick Session is used from its first prompt on, and takes its title from the first one
@@ -552,7 +564,7 @@ impl Session {
         let thread = self.thread(thread_id)?;
         crate::acp::continue_with_summary(self.clone(), thread.clone()).await?;
         if let Some(text) = text {
-            crate::acp::prompt(self.clone(), thread, text, attachments, None).await?;
+            crate::acp::prompt(self.clone(), thread, text, attachments, None, Vec::new()).await?;
         }
         Ok(())
     }
@@ -782,7 +794,7 @@ mod anchor_tests {
     fn subagent_chunks_cannot_be_anchored() {
         let chunk = |parent: Option<&str>| EventKind::AgentMessageChunk { text: "x".into(), parent_tool_call_id: parent.map(Into::into) };
         let events = vec![
-            ev(0, "m", EventKind::TurnStarted { turn_id: "t".into(), text: "hi".into(), context: None, attachments: vec![], origin: None }),
+            ev(0, "m", EventKind::TurnStarted { turn_id: "t".into(), text: "hi".into(), context: None, attachments: vec![], origin: None, voice: vec![] }),
             ev(1, "m", chunk(Some("task-1"))),
             ev(2, "m", chunk(None)),
             ev(3, "m", EventKind::TurnEnded { turn_id: "t".into(), stop_reason: "end_turn".into() }),

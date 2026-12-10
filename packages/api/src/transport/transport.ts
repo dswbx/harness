@@ -7,6 +7,9 @@ import type {
    Event,
    LogPage,
    SessionMessage,
+   VoiceLabel,
+   VoiceLive,
+   VoiceSurface,
 } from "../generated";
 import { withRetry } from "./retry";
 
@@ -17,6 +20,17 @@ export type Unsubscribe = () => void;
  * terminal queries must not be answered), then live bytes, then the shell's end.
  */
 export type TerminalOutput = Uint8Array | { replay: Uint8Array } | { exit: number | null };
+
+/** What a Voice Recording starts with (ADR 0044). */
+export type VoiceStartOptions = {
+   /** The Thread the user speaks to. Default: the Main Thread. */
+   threadId?: string | null;
+   surface: VoiceSurface;
+   /** Words on screen the speech model should prefer (board labels, file names). */
+   hotwords?: string[];
+   /** Labels on screen when the recording starts, kept in the Voice Bundle. */
+   labels?: VoiceLabel[];
+};
 
 /** Boundary between the UI and the Rust core (ADR 0001): Commands, Session Logs, AppEvents, and the Terminal byte stream. */
 export interface Transport {
@@ -49,6 +63,23 @@ export interface Transport {
       rows: number,
       onOutput: (o: TerminalOutput) => void,
    ): Promise<Unsubscribe>;
+   /**
+    * Starts a Voice Recording in the Session (ADR 0044) and returns its id. Live text comes on
+    * `onLive` until `VoiceStop`, `VoiceCancel` or `VoiceDiscard` ends it, or the window reloads (the
+    * host then cancels it). Fails (`unavailable`) while voice input is off or not ready. Missing:
+    * this transport has no voice input.
+    */
+   voiceStart?(
+      sessionId: string,
+      opts: VoiceStartOptions,
+      onLive: (l: VoiceLive) => void,
+   ): Promise<string>;
+   /**
+    * Audio of a running recording: 16 kHz mono PCM, signed 16-bit little-endian. `firstSample`: the
+    * index of its first sample since the recording started. The core fills a gap with silence and
+    * drops an overlap.
+    */
+   voiceAudio?(recordingId: string, firstSample: number, pcm: Uint8Array): Promise<void>;
 }
 
 /**
@@ -206,4 +237,25 @@ export const tauriTransport: Transport = {
          void invoke("terminal_detach", { sessionId, terminalId, id }).catch(() => {});
       };
    },
+   voiceStart(sessionId, opts, onLive) {
+      const channel = new Channel<VoiceLive>();
+      channel.onmessage = onLive;
+      return invoke<string>("voice_start", {
+         sessionId,
+         threadId: opts.threadId ?? null,
+         surface: opts.surface,
+         hotwords: opts.hotwords ?? [],
+         labels: opts.labels ?? [],
+         channel,
+      }).catch((e) => {
+         throw toCommandError(e);
+      });
+   },
+   // The bytes go as the raw request body (no JSON), the rest in headers.
+   voiceAudio: (recordingId, firstSample, pcm) =>
+      invoke<void>("voice_audio", pcm, {
+         headers: { "x-recording-id": recordingId, "x-first-sample": String(firstSample) },
+      }).catch((e) => {
+         throw toCommandError(e);
+      }),
 };

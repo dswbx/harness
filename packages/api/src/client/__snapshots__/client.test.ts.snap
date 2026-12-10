@@ -853,6 +853,29 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "UpdateTask",
     },
   ],
+  "voiceCancel": [
+    {
+      "recording_id": "rec_1",
+      "session_id": "s1",
+      "type": "VoiceCancel",
+    },
+  ],
+  "voiceDiscard": [
+    {
+      "recording_id": "rec_1",
+      "session_id": "s1",
+      "type": "VoiceDiscard",
+    },
+  ],
+  "voiceStop": [
+    {
+      "actions": [],
+      "clock": {},
+      "recording_id": "rec_1",
+      "session_id": "s1",
+      "type": "VoiceStop",
+    },
+  ],
   "warmUp": [
     {
       "session_id": "s1",

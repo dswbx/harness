@@ -76,6 +76,14 @@ _Avoid_: AI search, smart match
 `harness-embed`: a separate program that turns text into vectors for semantic search. The core runs it as a child process, and the user downloads it with the model when they turn on semantic search (ADR 0037).
 _Avoid_: embedding service, model server
 
+**Voice Recording**:
+One stretch of speech the user records in a Session with voice input on: from start to stop, cancel or discard. The local `harness-voice` helper turns it into text, and the core merges the words with the UI actions of the same time. Its text goes into the prompt box for review; the user sends it. Id `rec_<uuid v7>` (ADR 0044).
+_Avoid_: dictation, voice note, voice message
+
+**Voice Bundle**:
+The files of one Voice Recording in `voice/<recording id>/` of the Session Directory: `recording.json` (settings, models, clock, outcome), `audio.wav`, `decisions.jsonl`, `actions.json` and `timeline.md`. `harness-voice replay` runs it again to debug a wrong transcript. Its audio is deleted after `keep_audio_days`; the rest stays (ADR 0044).
+_Avoid_: voice log, recording folder
+
 **Archived Session**:
 A Session set aside by the user: its work is preserved and it can be restored, but its Worktrees no longer occupy disk.
 _Avoid_: closed session, inactive session

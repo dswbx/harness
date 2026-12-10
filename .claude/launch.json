@@ -37,7 +37,14 @@
       {
          "name": "voice-parakeet-server",
          "runtimeExecutable": "cargo",
-         "runtimeArgs": ["run", "--release", "--manifest-path", "spikes/voice-parakeet/server/Cargo.toml", "--", "serve"],
+         "runtimeArgs": [
+            "run",
+            "--release",
+            "--manifest-path",
+            "spikes/voice-parakeet/server/Cargo.toml",
+            "--",
+            "serve"
+         ],
          "port": 7381
       }
    ]

@@ -50,6 +50,16 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    RemoveTaskAsset: { type: "Task", task },
    ReadNote: { type: "Note", note },
    WriteNote: { type: "Note", note },
+   VoiceStop: {
+      type: "VoiceStopped",
+      recording_id: "rec_1",
+      text: "make it bigger",
+      timeline_md: "",
+   },
+   GetVoiceStatus: {
+      type: "VoiceStatus",
+      status: { state: { type: "Ready" }, installed: true, download_bytes: 1 },
+   },
    AddNoteImages: { type: "Note", note },
    RemoveNoteImage: { type: "Note", note },
    ReadImageFile: { type: "Attachment", mime: "image/png", data: "eA==" },
@@ -154,6 +164,8 @@ type Plain = Exclude<
    | "tasksChanged"
    | "taskStore"
    | "noteChanged"
+   | "voiceStart"
+   | "voiceAudio"
 >;
 
 /** One call per Command-sending method; a new method fails the typecheck until it has a row. */
@@ -251,6 +263,9 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    writeNote: (a) => a.writeNote("# n", "h"),
    addNoteImages: (a) => a.addNoteImages([]),
    removeNoteImage: (a) => a.removeNoteImage("/s/attachments/note/a.png"),
+   voiceStop: (a) => a.voiceStop("rec_1"),
+   voiceCancel: (a) => a.voiceCancel("rec_1"),
+   voiceDiscard: (a) => a.voiceDiscard("rec_1"),
 };
 
 describe("createSessionApi wire shape", () => {
@@ -336,6 +351,54 @@ describe("HarnessClient wire shape", () => {
       await c.moveTask("t2", "t1", "t3");
       await c.deleteTask("t1");
       expect(sent).toMatchSnapshot();
+   });
+});
+
+describe("voice", () => {
+   it("sends the recordings with the prompt and passes the rest through", async () => {
+      const { sent, transport } = recorder();
+      const started: string[] = [];
+      const audio: [string, number, number][] = [];
+      transport.voiceStart = async (sid, opts) => {
+         started.push(`${sid}:${opts.surface}`);
+         return "rec_1";
+      };
+      transport.voiceAudio = async (id, first, pcm) => {
+         audio.push([id, first, pcm.length]);
+      };
+      const api = createSessionApi(transport, "s1");
+      expect(await api.voiceStart({ surface: "canvas" }, () => {})).toBe("rec_1");
+      await api.voiceAudio("rec_1", 1600, new Uint8Array(4));
+      const r = await api.voiceStop("rec_1", [], { method: "perf-fallback" });
+      await api.prompt(r.text, [], null, [], ["rec_1"]);
+      expect(started).toEqual(["s1:canvas"]);
+      expect(audio).toEqual([["rec_1", 1600, 4]]);
+      expect(sent).toEqual([
+         {
+            type: "VoiceStop",
+            session_id: "s1",
+            recording_id: "rec_1",
+            actions: [],
+            clock: { method: "perf-fallback" },
+         },
+         {
+            type: "Prompt",
+            session_id: "s1",
+            thread_id: null,
+            text: "make it bigger",
+            attachments: [],
+            voice_recording_ids: ["rec_1"],
+         },
+      ]);
+      const c = new HarnessClient(transport);
+      expect((await c.getVoiceStatus()).state).toEqual({ type: "Ready" });
+   });
+
+   it("fails clearly where the transport has no voice input", async () => {
+      const api = createSessionApi(recorder().transport, "s1");
+      await expect(api.voiceStart({ surface: "chat" }, () => {})).rejects.toMatchObject({
+         code: "unavailable",
+      });
    });
 });
 

@@ -10,5 +10,6 @@ mod sessions;
 mod settings;
 mod tasks;
 mod terminals;
+mod voice;
 
 pub(super) use search::start_search;

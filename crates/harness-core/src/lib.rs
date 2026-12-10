@@ -43,5 +43,6 @@ pub mod terminal;
 mod tool_facts;
 pub mod toolchain;
 mod transcript;
+pub mod voice;
 
 pub use host::Harness;

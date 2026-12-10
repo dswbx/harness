@@ -254,7 +254,8 @@ async fn reset_title_falls_back_to_the_created_title_then_the_first_prompt() {
 
     // A Session from before `agent_title` existed (none recorded) with a prompt: the prompt's title.
     let main = s.meta().main_thread_id;
-    let started = EventKind::TurnStarted { turn_id: "t1".into(), text: "say hello\nmore".into(), attachments: vec![], context: None, origin: None };
+    let started =
+        EventKind::TurnStarted { turn_id: "t1".into(), text: "say hello\nmore".into(), attachments: vec![], context: None, origin: None, voice: vec![] };
     s.log.append(Some(main), started).unwrap();
     s.set_title("Mine").unwrap();
     assert_eq!(s.meta().agent_title, None);

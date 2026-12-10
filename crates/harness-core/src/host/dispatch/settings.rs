@@ -13,6 +13,9 @@ impl Harness {
         if key == AppSettingKey::Search {
             self.semantic.apply(crate::host::semantic::is_on(value.as_ref()));
         }
+        if key == AppSettingKey::Voice {
+            self.voice.apply(crate::host::voice::is_on(value.as_ref()));
+        }
         Ok(CommandResult::Ok)
     }
 

@@ -107,7 +107,16 @@ fn events(h: &Harness, sid: &str) -> Vec<Event> {
 /// Sends `text`, answering permission prompts with `answer`, and returns the Agent's reply.
 async fn ask(h: &Harness, sid: &str, text: &str, answer: Option<&str>) -> String {
     let before = events(h, sid).len();
-    h.execute(Command::Prompt { session_id: sid.into(), thread_id: None, text: text.into(), attachments: vec![], comment_ids: vec![] }).await.unwrap();
+    h.execute(Command::Prompt {
+        session_id: sid.into(),
+        thread_id: None,
+        text: text.into(),
+        attachments: vec![],
+        comment_ids: vec![],
+        voice_recording_ids: vec![],
+    })
+    .await
+    .unwrap();
     let mut answered = std::collections::HashSet::new();
     for _ in 0..800 {
         let evs = events(h, sid);
@@ -1901,9 +1910,16 @@ fn summary(h: &Harness, sid: &str) -> Option<harness_core::api::SessionSummary> 
 /// The Agent's reply to a Thread's prompt.
 async fn ask_on(h: &Harness, sid: &str, thread: &str, text: &str) -> String {
     let before = events(h, sid).len();
-    h.execute(Command::Prompt { session_id: sid.into(), thread_id: Some(thread.into()), text: text.into(), attachments: vec![], comment_ids: vec![] })
-        .await
-        .unwrap();
+    h.execute(Command::Prompt {
+        session_id: sid.into(),
+        thread_id: Some(thread.into()),
+        text: text.into(),
+        attachments: vec![],
+        comment_ids: vec![],
+        voice_recording_ids: vec![],
+    })
+    .await
+    .unwrap();
     for _ in 0..800 {
         let evs = events(h, sid);
         let mine = || evs[before..].iter().filter(|e| e.thread_id.as_deref() == Some(thread));
@@ -2312,7 +2328,16 @@ async fn a_reply_is_found_when_another_turn_of_the_thread_still_streams() {
 
     // "slow" says "Working on it." at once and then waits: the next prompt runs beside it, and the
     // chunks of both Turns land in the log (chunks carry no turn id).
-    h.execute(Command::Prompt { session_id: sid.clone(), thread_id: None, text: "slow".into(), attachments: vec![], comment_ids: vec![] }).await.unwrap();
+    h.execute(Command::Prompt {
+        session_id: sid.clone(),
+        thread_id: None,
+        text: "slow".into(),
+        attachments: vec![],
+        comment_ids: vec![],
+        voice_recording_ids: vec![],
+    })
+    .await
+    .unwrap();
     let info = mcp_json(&h, &sid, "harness_info {}").await;
     assert!(info.is_object(), "{info}");
 }

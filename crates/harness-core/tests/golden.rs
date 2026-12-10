@@ -99,6 +99,7 @@ fn variant_name(kind: &EventKind) -> &'static str {
         EventKind::AgentNotice { .. } => "AgentNotice",
         EventKind::AgentUpdate { .. } => "AgentUpdate",
         EventKind::Error { .. } => "Error",
+        EventKind::VoiceRecorded { .. } => "VoiceRecorded",
         // Never written (a newer build's line reads as this), so no golden log can hold it.
         EventKind::Unknown => "Unknown",
     }

@@ -263,6 +263,16 @@ pub enum CommandResult {
         #[serde(default)]
         semantic: SemanticState,
     },
+    /// `VoiceStop`: `text` is the words of all utterances (for the editor); `timeline_md` what the
+    /// Agent gets with the prompt (words and UI actions by time).
+    VoiceStopped {
+        recording_id: String,
+        text: String,
+        timeline_md: String,
+    },
+    VoiceStatus {
+        status: VoiceStatus,
+    },
 }
 
 /// Where a file read for a Session is: in its folder, outside it (nothing secret), or outside and allowed by the user.

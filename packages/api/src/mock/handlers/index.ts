@@ -15,6 +15,7 @@ import { tasksHandlers } from "./tasks";
 import { terminalHandlers } from "./terminal";
 import { threadsHandlers } from "./threads";
 import type { Handlers } from "./types";
+import { voiceHandlers } from "./voice";
 
 export const handlers: Handlers = {
    ...agentsHandlers,
@@ -33,4 +34,5 @@ export const handlers: Handlers = {
    ...settingsHandlers,
    ...instructionsHandlers,
    ...searchHandlers,
+   ...voiceHandlers,
 };

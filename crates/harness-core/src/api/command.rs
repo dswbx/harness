@@ -670,6 +670,11 @@ pub enum Command {
         /// Pending Review Comments this prompt carries: they become open once it is accepted.
         #[serde(default)]
         comment_ids: Vec<String>,
+        /// Stopped Voice Recordings of this Session this prompt carries (ADR 0044). Each one's
+        /// `timeline.md` goes with the prompt as the attachment `voice-timeline.md`, the Turn lists
+        /// them in `TurnStarted.voice`, and each recording's outcome becomes `sent`.
+        #[serde(default)]
+        voice_recording_ids: Vec<String>,
     },
     /// Adds a pending Review Comment (ADR 0027) as the user. Returns it.
     AddComment {
@@ -951,6 +956,34 @@ pub enum Command {
     /// Deletes the downloaded embed helper and model of semantic search (v2). Fails while
     /// semantic search is on (`SearchSettings.semantic`). Turning it on again downloads them again.
     RemoveSemanticDownloads,
+    /// Stops a Voice Recording (ADR 0044; started with the host's `voice_start`): the helper
+    /// decodes the rest, the core merges words and `actions` into the timeline, writes the Voice
+    /// Bundle and logs `VoiceRecorded`. Returns `VoiceStopped`. The outcome stays open until a
+    /// `Prompt` sends it or `VoiceDiscard`.
+    VoiceStop {
+        session_id: SessionId,
+        recording_id: String,
+        #[serde(default)]
+        actions: Vec<VoiceAction>,
+        #[serde(default)]
+        clock: VoiceClock,
+    },
+    /// Ends a Voice Recording without text (outcome `cancelled`). The bundle stays for debugging.
+    VoiceCancel {
+        session_id: SessionId,
+        recording_id: String,
+    },
+    /// The user threw a recording's text away (outcome `discarded`). A recording that still runs
+    /// is ended first. The bundle stays.
+    VoiceDiscard {
+        session_id: SessionId,
+        recording_id: String,
+    },
+    /// Whether voice input can be used now. Returns `VoiceStatus`.
+    GetVoiceStatus,
+    /// Deletes the downloaded voice helper and models. Fails while voice input is on
+    /// (`VoiceSettings.enabled`).
+    RemoveVoiceDownloads,
 }
 
 /// One Session State patch operation (lenient JSON Patch, see `state.rs`).
@@ -1017,6 +1050,14 @@ mod tests {
     use super::Command;
 
     /// A `FrontendWrite` from before `base_hash` still parses, as a write that always wins.
+    #[test]
+    fn prompt_without_voice_recording_ids_parses() {
+        let cmd: Command = serde_json::from_str(r#"{"type":"Prompt","session_id":"s1","thread_id":null,"text":"hi"}"#).unwrap();
+        assert!(matches!(cmd, Command::Prompt { voice_recording_ids, .. } if voice_recording_ids.is_empty()));
+        let cmd: Command = serde_json::from_str(r#"{"type":"VoiceStop","session_id":"s1","recording_id":"rec_1"}"#).unwrap();
+        assert!(matches!(cmd, Command::VoiceStop { actions, .. } if actions.is_empty()));
+    }
+
     #[test]
     fn frontend_write_without_base_hash_parses() {
         let cmd: Command = serde_json::from_str(r#"{"type":"FrontendWrite","session_id":"s1","path":"canvas.json","content":"{}"}"#).unwrap();

@@ -201,12 +201,29 @@ pub async fn install(data_dir: &Path, pins: &Pins, progress: impl Fn(u64, u64) +
     Ok(Installed { helper, model_dir })
 }
 
-/// Deletes every downloaded model and every downloaded helper. A local helper
-/// (`HARNESS_EMBED_HELPER`) is not touched.
-pub fn remove(data_dir: &Path) -> anyhow::Result<()> {
+/// The model family of a model id: the part before `@` (`bge-small-en-v1.5`). `models/` is
+/// shared with voice input (ADR 0044): prune and remove touch only folders of their own family.
+pub(crate) fn family(model_id: &str) -> &str {
+    model_id.split_once('@').map_or(model_id, |(f, _)| f)
+}
+
+/// Whether `name` (a folder in `models/`) holds a model of family `family`.
+pub(crate) fn of_family(name: &str, family: &str) -> bool {
+    self::family(name) == family
+}
+
+/// Deletes every downloaded model of `model_id`'s family (all revisions) and every downloaded
+/// helper. A local helper (`HARNESS_EMBED_HELPER`) and other families' models are not touched.
+pub fn remove(data_dir: &Path, model_id: &str) -> anyhow::Result<()> {
     sweep_staging(data_dir);
     let models = data_dir.join("models");
-    let model_dirs = std::fs::read_dir(&models).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path());
+    let family = family(model_id);
+    let model_dirs = std::fs::read_dir(&models)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && of_family(&e.file_name().to_string_lossy(), family))
+        .map(|e| e.path());
     for dir in model_dirs.chain([helper_root(data_dir)]) {
         match std::fs::remove_dir_all(&dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(anyhow::anyhow!("removing {}: {e}", dir.display())),
@@ -217,13 +234,20 @@ pub fn remove(data_dir: &Path) -> anyhow::Result<()> {
 }
 
 /// Bytes of all downloads of one install: `done` counts finished files, plus the one in flight.
-struct Sum {
+pub(crate) struct Sum {
     done: AtomicU64,
     total: AtomicU64,
     cb: Box<dyn Fn(u64, u64) + Send + Sync>,
 }
 
-async fn download(url: &str, dest: &Path, sha256: &str, size: Option<u64>, insecure: bool, sum: &Arc<Sum>) -> anyhow::Result<()> {
+impl Sum {
+    /// `total`: bytes known up front (0 if none yet).
+    pub(crate) fn new(total: u64, cb: impl Fn(u64, u64) + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self { done: AtomicU64::new(0), total: AtomicU64::new(total), cb: Box::new(cb) })
+    }
+}
+
+pub(crate) async fn download(url: &str, dest: &Path, sha256: &str, size: Option<u64>, insecure: bool, sum: &Arc<Sum>) -> anyhow::Result<()> {
     let base = sum.done.load(Ordering::SeqCst);
     // A file of unknown size (the helper) adds its size once the server says it.
     let counted = Arc::new(AtomicBool::new(size.is_some()));
@@ -244,14 +268,14 @@ async fn download(url: &str, dest: &Path, sha256: &str, size: Option<u64>, insec
     Ok(())
 }
 
-fn set_executable(file: &Path) -> anyhow::Result<()> {
+pub(crate) fn set_executable(file: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))?;
     Ok(())
 }
 
 /// Removes helper versions other than `keep` (an app update leaves the old one behind).
-fn prune_helpers(root: &Path, keep: &Path) {
+pub(crate) fn prune_helpers(root: &Path, keep: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else { return };
     for e in entries.flatten() {
         let path = e.path();
@@ -261,13 +285,16 @@ fn prune_helpers(root: &Path, keep: &Path) {
     }
 }
 
-/// Removes model folders other than `keep` (a new model pin leaves the old one behind), beside
-/// it in `models/`. Staging dirs are left to `sweep_staging`, files are left alone.
-fn prune_models(keep: &Path) {
+/// Removes model folders of the same family other than `keep` (a new model pin leaves the old one
+/// behind), beside it in `models/`. Other families (voice input's models), staging dirs and files
+/// are left alone.
+pub(crate) fn prune_models(keep: &Path) {
     let Some(Ok(entries)) = keep.parent().map(std::fs::read_dir) else { return };
+    let family = family(keep.file_name().and_then(|n| n.to_str()).unwrap_or(""));
     for e in entries.flatten() {
         let path = e.path();
-        if path != keep && !e.file_name().to_string_lossy().starts_with('.') && e.file_type().is_ok_and(|t| t.is_dir()) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if path != keep && !name.starts_with('.') && of_family(&name, family) && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = std::fs::remove_dir_all(&path);
         }
     }
@@ -423,7 +450,7 @@ mod tests {
         for dir in left(data.path()) {
             std::fs::create_dir_all(&dir).unwrap();
         }
-        remove(data.path()).unwrap();
+        remove(data.path(), &pins.model_id).unwrap();
         assert!(tree(data.path()).iter().all(|p| !p.contains(".staging")), "{:?}", tree(data.path()));
         assert!(!is_installed(data.path(), &pins));
     }
@@ -441,11 +468,11 @@ mod tests {
         assert_eq!(versions, vec![got.helper.parent().unwrap().file_name().unwrap().to_owned()]);
 
         std::fs::write(data.path().join("keep.json"), "{}").unwrap();
-        remove(data.path()).unwrap();
+        remove(data.path(), &pins.model_id).unwrap();
         assert!(!got.helper.exists() && !got.model_dir.exists());
         assert!(data.path().join("keep.json").exists());
         // Nothing to remove is fine.
-        remove(data.path()).unwrap();
+        remove(data.path(), &pins.model_id).unwrap();
     }
 
     #[tokio::test]
@@ -454,6 +481,8 @@ mod tests {
         let old = install(data.path(), &pins().await, |_, _| {}).await.unwrap().model_dir;
         let models = data.path().join("models");
         std::fs::write(models.join("notes.txt"), "made-up").unwrap();
+        // Another family's model (voice input) shares `models/` and is never touched.
+        std::fs::create_dir_all(models.join("other-model@1")).unwrap();
         // A new model whose download fails: the old one stays.
         let mut pins = pins().await;
         pins.model_id = "made-up-model@2".into();
@@ -463,12 +492,12 @@ mod tests {
         // Installed: the old model folder goes, a file beside it stays.
         let pins = Pins { model_id: "made-up-model@2".into(), ..self::pins().await };
         let new = install(data.path(), &pins, |_, _| {}).await.unwrap().model_dir;
-        assert_eq!(tree(&models), ["made-up-model@2", "made-up-model@2/tokenizer.json", "made-up-model@2/weights.bin", "notes.txt"]);
-        // Remove: every model folder, also one the current pins do not name.
+        assert_eq!(tree(&models), ["made-up-model@2", "made-up-model@2/tokenizer.json", "made-up-model@2/weights.bin", "notes.txt", "other-model@1"]);
+        // Remove: every model folder of the family, also one the current pins do not name.
         std::fs::create_dir_all(models.join("made-up-model@0")).unwrap();
-        remove(data.path()).unwrap();
+        remove(data.path(), &pins.model_id).unwrap();
         assert!(!new.exists());
-        assert_eq!(tree(&models), ["notes.txt"]);
+        assert_eq!(tree(&models), ["notes.txt", "other-model@1"]);
     }
 
     #[test]

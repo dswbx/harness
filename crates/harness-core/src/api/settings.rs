@@ -15,6 +15,8 @@ pub enum AppSettingKey {
     QuickAgent,
     /// `SearchSettings`: semantic search on or off (ADR 0037 v2).
     Search,
+    /// `VoiceSettings`: voice input (ADR 0044).
+    Voice,
 }
 
 /// Search settings (`AppSettingKey::Search`, `search.json`). Missing: semantic search off.
@@ -23,6 +25,28 @@ pub enum AppSettingKey {
 pub struct SearchSettings {
     /// Semantic search: download the embed helper and model, embed text, allow Smart mode.
     pub semantic: bool,
+}
+
+/// Voice input settings (`AppSettingKey::Voice`, `voice.json`). Missing: voice off. Missing fields
+/// take their defaults, so an older or hand-edited file still loads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default)]
+pub struct VoiceSettings {
+    /// Voice input: download the voice helper and models, allow the mic.
+    pub enabled: bool,
+    /// Delete a recording's `audio.wav` after this many days. `None`: keep it forever. The other
+    /// files of a Voice Bundle stay.
+    pub keep_audio_days: Option<u32>,
+    /// Silence that ends an utterance, in ms.
+    pub vad_silence_ms: u32,
+    /// Hold-to-talk key in the `global-hotkey` format; `None`: no key.
+    pub hold_key: Option<String>,
+}
+
+impl Default for VoiceSettings {
+    fn default() -> Self {
+        Self { enabled: false, keep_audio_days: Some(30), vad_silence_ms: 700, hold_key: None }
+    }
 }
 
 /// The Agent new Quick Sessions start with (`AppSettingKey::QuickAgent`, `quick-agent.json`).
