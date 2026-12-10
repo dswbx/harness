@@ -1,0 +1,583 @@
+//! Words and UI actions merged into one timeline, and the Markdown the Agent gets.
+//!
+//! Example output:
+//!
+//! ```text
+//! [00:01.2] "make this"
+//! [00:01.8] → selected rect "Login" (#r1)
+//! [00:02.0] "bigger"
+//! ```
+
+use crate::decision::{Decision, WordRef};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+/// What a UI action was done to.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Target {
+    pub id: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+/// One UI action, one line of `actions.jsonl`. Times are audio ms (the Frontend maps its clock
+/// to audio time).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct VoiceAction {
+    pub t_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<f64>,
+    pub kind: String,
+    #[serde(default)]
+    pub target: Target,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub detail: serde_json::Value,
+    /// How the Frontend describes the action ("moved the Login box right"). The core cannot
+    /// describe canvas or chat actions itself; without it, [`describe_action`] makes a generic one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// `performance.now()` at the action, for checking the clock mapping later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perf_ms: Option<f64>,
+}
+
+/// A final word with its utterance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimelineWord {
+    pub utt: u32,
+    pub w: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+
+/// A label on screen, for label fixes.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LabelRef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LabelFix {
+    pub from: String,
+    pub to: String,
+    pub id: Option<String>,
+    /// Normalized edit distance (0 = same).
+    pub score: f64,
+    pub start_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TimelineItem<'a> {
+    Word(&'a TimelineWord),
+    Action(&'a VoiceAction),
+}
+
+/// The result of [`build`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Timeline {
+    pub markdown: String,
+    /// Merge, label fix and filler decisions, in that order.
+    pub decisions: Vec<Decision>,
+}
+
+/// The words of all `final` decisions, in order.
+pub fn words_from(decisions: &[Decision]) -> Vec<TimelineWord> {
+    decisions
+        .iter()
+        .filter_map(|d| match d {
+            Decision::Final { utt, words, .. } => Some(words.iter().map(|w| TimelineWord { utt: *utt, w: w.w.clone(), start_ms: w.s, end_ms: w.e })),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// Builds the Agent's Markdown from the pipeline decisions and the actions.
+pub fn build(decisions: &[Decision], actions: &[VoiceAction], labels: &[LabelRef]) -> Timeline {
+    let words = words_from(decisions);
+    let (items, mut out) = merge(&words, actions);
+    let fixes = suggest_label_fixes(&words, labels, LABEL_FIX_THRESHOLD);
+    out.extend(fixes.iter().map(|f| Decision::LabelFix { t: f.start_ms, from: f.from.clone(), to: f.to.clone(), id: f.id.clone(), dist: round3(f.score) }));
+    let (markdown, fillers) = to_markdown(&items, &fixes);
+    out.extend(fillers);
+    Timeline { markdown, decisions: out }
+}
+
+fn round3(x: f64) -> f64 {
+    (x * 1000.0).round() / 1000.0
+}
+
+/// Merges words and actions by time. An action goes after the last word whose start is at or
+/// before the action time. Stable for equal times. Also returns one merge decision per action.
+pub fn merge<'a>(words: &'a [TimelineWord], actions: &'a [VoiceAction]) -> (Vec<TimelineItem<'a>>, Vec<Decision>) {
+    let mut ws: Vec<&TimelineWord> = words.iter().collect();
+    ws.sort_by_key(|w| w.start_ms);
+    let mut acts: Vec<(usize, &VoiceAction)> = actions.iter().enumerate().collect();
+    acts.sort_by(|a, b| a.1.t_ms.total_cmp(&b.1.t_ms));
+    let mut out = Vec::with_capacity(ws.len() + acts.len());
+    let mut decisions = Vec::with_capacity(acts.len());
+    let mut wi = 0;
+    for (index, a) in acts {
+        while wi < ws.len() && (ws[wi].start_ms as f64) <= a.t_ms {
+            out.push(TimelineItem::Word(ws[wi]));
+            wi += 1;
+        }
+        let (after, rule) = match wi.checked_sub(1).map(|i| ws[i]) {
+            Some(w) => (Some(WordRef { w: w.w.clone(), s: w.start_ms }), "after the last word that starts at or before the action"),
+            None if ws.is_empty() => (None, "no words"),
+            None => (None, "before the first word"),
+        };
+        decisions.push(Decision::Merge { t: a.t_ms.max(0.0).round() as u64, action: index, kind: a.kind.clone(), after, rule: rule.into() });
+        out.push(TimelineItem::Action(a));
+    }
+    out.extend(ws[wi..].iter().map(|w| TimelineItem::Word(w)));
+    (out, decisions)
+}
+
+/// `mm:ss.t` (tenths, rounded down).
+pub fn fmt_time(ms: f64) -> String {
+    let tenths = (ms / 100.0).floor().max(0.0) as u64;
+    let s = tenths / 10;
+    format!("{:02}:{:02}.{}", s / 60, s % 60, tenths % 10)
+}
+
+fn str_of(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn num_of(v: &serde_json::Value) -> f64 {
+    match v {
+        serde_json::Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
+        serde_json::Value::String(s) => s.parse().unwrap_or(f64::NAN),
+        _ => f64::NAN,
+    }
+}
+
+fn signed(n: f64) -> String {
+    if n == 0.0 {
+        "+0".into()
+    } else if n > 0.0 {
+        format!("+{n}")
+    } else {
+        format!("{n}")
+    }
+}
+
+/// The action's own text, or a description from its kind and target. The spike's kinds get a
+/// specific text; others a generic one (`<kind> <type> "<label>" (#id)`).
+pub fn describe_action(a: &VoiceAction) -> String {
+    if let Some(text) = a.text.as_deref().filter(|t| !t.trim().is_empty()) {
+        return text.to_string();
+    }
+    let t = &a.target;
+    let q = |s: &str| format!("\"{s}\"");
+    let r#ref = if t.id.is_empty() { String::new() } else { format!(" (#{})", t.id) };
+    let d = |k: &str| a.detail.get(k).map(str_of).unwrap_or_default();
+    let n = |k: &str| a.detail.get(k).map_or(f64::NAN, num_of);
+    match a.kind.as_str() {
+        "panel.open" => format!("opened panel {}", q(&t.label)),
+        "row.select" => format!("selected row {}{}", q(&t.label), r#ref),
+        "text.select" => format!("selected text {} in {}", q(&d("text")), q(&t.label)),
+        "message.select" if !d("text").is_empty() => format!("selected text {} in message {}", q(&d("text")), q(&t.label)),
+        "message.select" => format!("selected message {}", q(&t.label)),
+        "el.select" => format!("selected {} {}{}", t.kind, q(&t.label), r#ref),
+        "el.deselect" => format!("deselected {} {}{}", t.kind, q(&t.label), r#ref),
+        "el.move" => format!("moved #{} ({}, {})", t.id, signed(n("toX") - n("fromX")), signed(n("toY") - n("fromY"))),
+        "el.edit" => format!("edited #{} label {} -> {}", t.id, q(&d("before")), q(&d("after"))),
+        "el.color" => format!("colored #{} {} -> {}", t.id, d("from"), d("to")),
+        "el.delete" => format!("deleted {} {} (#{})", t.kind, q(&t.label), t.id),
+        "el.hover" => format!("hover {} {}{}", t.kind, q(&t.label), r#ref),
+        kind => {
+            let mut s = kind.to_string();
+            if !t.kind.is_empty() {
+                s = format!("{s} {}", t.kind);
+            }
+            if !t.label.is_empty() {
+                s = format!("{s} {}", q(&t.label));
+            }
+            s + &r#ref
+        }
+    }
+}
+
+/// Hesitation sounds Parakeet writes out. Left out of the Agent's text only.
+const FILLERS: &[&str] = &["uh", "um", "uhm", "erm", "hmm", "mhm", "äh", "ähm", "öh", "euh"];
+
+pub fn is_filler(w: &str) -> bool {
+    let letters: String = w.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
+    FILLERS.contains(&letters.as_str())
+}
+
+fn is_punct(c: char) -> bool {
+    matches!(c, '.' | ',' | '?' | '!')
+}
+
+/// Joins words without fillers. A filler's trailing punctuation moves to the word before it.
+/// Also returns the fillers that were left out.
+pub fn join_words<'a>(words: &[&'a TimelineWord]) -> (String, Vec<&'a TimelineWord>) {
+    let mut out: Vec<String> = Vec::new();
+    let mut fillers = Vec::new();
+    for w in words {
+        if !is_filler(&w.w) {
+            out.push(w.w.clone());
+            continue;
+        }
+        fillers.push(*w);
+        let body = w.w.trim_end_matches(is_punct);
+        let tail = &w.w[body.len()..];
+        if let Some(last) = out.last_mut()
+            && !tail.is_empty()
+            && !last.ends_with(is_punct)
+        {
+            last.push_str(tail);
+        }
+    }
+    (out.join(" "), fillers)
+}
+
+/// Groups words between actions into one quoted line; each action is its own line. Returns the
+/// Markdown and one filler decision per word left out.
+pub fn to_markdown(items: &[TimelineItem], fixes: &[LabelFix]) -> (String, Vec<Decision>) {
+    let mut lines: Vec<String> = Vec::new();
+    let mut decisions = Vec::new();
+    let mut group: Vec<&TimelineWord> = Vec::new();
+    let mut flush = |group: &mut Vec<&TimelineWord>, lines: &mut Vec<String>| {
+        let (text, fillers) = join_words(group);
+        decisions.extend(fillers.iter().map(|w| Decision::Filler { t: w.start_ms, utt: w.utt, word: w.w.clone() }));
+        if let (false, Some(first)) = (text.is_empty(), group.first()) {
+            lines.push(format!("[{}] \"{text}\"", fmt_time(first.start_ms as f64)));
+        }
+        group.clear();
+    };
+    for it in items {
+        match it {
+            TimelineItem::Word(w) => group.push(w),
+            TimelineItem::Action(a) => {
+                flush(&mut group, &mut lines);
+                lines.push(format!("[{}] → {}", fmt_time(a.t_ms), describe_action(a)));
+            }
+        }
+    }
+    flush(&mut group, &mut lines);
+    if !fixes.is_empty() {
+        lines.push(String::new());
+        lines.push("Label fixes:".into());
+        for f in fixes {
+            let id = f.id.as_deref().map(|id| format!(" (#{id})")).unwrap_or_default();
+            lines.push(format!("- \"{}\" → \"{}\"{id}", f.from, f.to));
+        }
+    }
+    (lines.join("\n"), decisions)
+}
+
+/// Label fixes with a normalized edit distance above this are dropped.
+pub const LABEL_FIX_THRESHOLD: f64 = 0.34;
+
+/// A phrase must not start with one of these, so "the Changes" never becomes "Changes".
+const STOP_START: &[&str] =
+    &["a", "an", "the", "this", "that", "these", "those", "to", "of", "in", "on", "at", "for", "and", "or", "but", "with", "next", "it", "is", "my", "your"];
+/// Nor end with one of these. Shorter list: "log in" and "sign up" must still match.
+const STOP_END: &[&str] = &["a", "an", "the", "to", "of", "and", "or", "this", "that", "my", "your"];
+
+/// Lowercase letters and digits only.
+fn norm(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Trims non-letters and non-digits from both ends.
+fn clean(w: &str) -> &str {
+    w.trim_matches(|c: char| !c.is_alphanumeric())
+}
+
+fn token_count(label: &str) -> usize {
+    label.split_whitespace().count()
+}
+
+/// Word indexes already covered by an exact (case- and space-insensitive) label match.
+fn exact_spans(words: &[&TimelineWord], labels: &[LabelRef]) -> HashSet<usize> {
+    let mut covered = HashSet::new();
+    for lab in labels {
+        let nl = norm(&lab.label);
+        let target = lab.label.trim().to_lowercase();
+        let n = token_count(&lab.label);
+        if n == 0 {
+            continue;
+        }
+        for i in 0..words.len().saturating_sub(n - 1) {
+            let slice: Vec<&str> = words[i..i + n].iter().map(|w| clean(&w.w)).collect();
+            if slice.join(" ").to_lowercase() == target || (n > 1 && norm(&slice.concat()) == nl) {
+                covered.extend(i..i + n);
+            }
+        }
+    }
+    covered
+}
+
+pub fn levenshtein(a: &str, b: &str) -> usize {
+    if a == b {
+        return 0;
+    }
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut cur = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + usize::from(a[i - 1] != b[j - 1]));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+pub fn norm_levenshtein(a: &str, b: &str) -> f64 {
+    let m = a.chars().count().max(b.chars().count());
+    if m == 0 { 0.0 } else { levenshtein(a, b) as f64 / m as f64 }
+}
+
+/// Fuzzy-matches words and 2-word phrases (plus phrases as long as a label, up to 3 words)
+/// against on-screen labels. Skips exact matches. Keeps the best match per phrase.
+pub fn suggest_label_fixes(words: &[TimelineWord], labels: &[LabelRef], threshold: f64) -> Vec<LabelFix> {
+    let mut ws: Vec<&TimelineWord> = words.iter().collect();
+    ws.sort_by_key(|w| w.start_ms);
+    // Best fix per (start word, length), in insertion order.
+    let mut best: Vec<((usize, usize), LabelFix)> = Vec::new();
+    let covered = exact_spans(&ws, labels);
+    for i in 0..ws.len() {
+        for lab in labels {
+            let mut sizes = vec![1, 2];
+            let lt = token_count(&lab.label);
+            if !sizes.contains(&lt) {
+                sizes.push(lt);
+            }
+            for n in sizes {
+                if n == 0 || n > 3 || i + n > ws.len() {
+                    continue;
+                }
+                // Skip phrases that touch words already matching a label exactly.
+                if (i..i + n).any(|k| covered.contains(&k)) {
+                    continue;
+                }
+                let parts: Vec<&str> = ws[i..i + n].iter().map(|w| clean(&w.w)).collect();
+                if n > 1 && (STOP_START.contains(&parts[0].to_lowercase().as_str()) || STOP_END.contains(&parts[n - 1].to_lowercase().as_str())) {
+                    continue;
+                }
+                let from = parts.join(" ");
+                let (nf, nl) = (norm(&from), norm(&lab.label));
+                if nf.chars().count() < 3 || nl.chars().count() < 3 || from.to_lowercase() == lab.label.to_lowercase() {
+                    continue;
+                }
+                let score = norm_levenshtein(&nf, &nl);
+                if score > threshold {
+                    continue;
+                }
+                let fix = LabelFix { from, to: lab.label.clone(), id: lab.id.clone(), score, start_ms: ws[i].start_ms };
+                match best.iter_mut().find(|(k, _)| *k == (i, n)) {
+                    Some((_, cur)) if score < cur.score => *cur = fix,
+                    Some(_) => {}
+                    None => best.push(((i, n), fix)),
+                }
+            }
+        }
+    }
+    // Drop overlapping lower-quality matches: best score first, then one per (from, label).
+    let mut sorted: Vec<LabelFix> = best.into_iter().map(|(_, f)| f).collect();
+    sorted.sort_by(|a, b| a.score.total_cmp(&b.score).then(a.start_ms.cmp(&b.start_ms)));
+    let mut seen = HashSet::new();
+    let mut out: Vec<LabelFix> =
+        sorted.into_iter().filter(|f| seen.insert(format!("{}=>{}", f.from.to_lowercase(), f.id.as_deref().unwrap_or(&f.to)))).collect();
+    out.sort_by_key(|f| f.start_ms);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    //! Ported from `spikes/voice-parakeet/web/src/timeline/timeline.test.ts`.
+    use super::*;
+    use crate::decision::FinalWord;
+
+    fn w(t: &str, start: u64) -> TimelineWord {
+        TimelineWord { utt: 1, w: t.into(), start_ms: start, end_ms: start + 200 }
+    }
+
+    fn act(t_ms: f64, id: &str) -> VoiceAction {
+        VoiceAction { t_ms, kind: "el.select".into(), target: Target { id: id.into(), label: "Login".into(), kind: "rect".into() }, ..Default::default() }
+    }
+
+    fn seq(items: &[TimelineItem]) -> Vec<String> {
+        items
+            .iter()
+            .map(|i| match i {
+                TimelineItem::Word(w) => w.w.clone(),
+                TimelineItem::Action(_) => "ACT".into(),
+            })
+            .collect()
+    }
+
+    fn label(id: &str, label: &str) -> LabelRef {
+        LabelRef { id: Some(id.into()), label: label.into() }
+    }
+
+    fn pairs(f: &[LabelFix]) -> Vec<(String, String)> {
+        f.iter().map(|f| (f.from.clone(), f.to.clone())).collect()
+    }
+
+    #[test]
+    fn merge_action_goes_after_last_word_with_start_le_t() {
+        let words = [w("a", 0), w("b", 500), w("c", 1000)];
+        let actions = [act(500.0, "r1"), act(1200.0, "r1")];
+        let (items, d) = merge(&words, &actions);
+        assert_eq!(seq(&items), ["a", "b", "ACT", "c", "ACT"]);
+        assert_eq!(
+            d[0],
+            Decision::Merge {
+                t: 500,
+                action: 0,
+                kind: "el.select".into(),
+                after: Some(WordRef { w: "b".into(), s: 500 }),
+                rule: "after the last word that starts at or before the action".into()
+            }
+        );
+    }
+
+    #[test]
+    fn merge_sorts_unsorted_input_keeps_leading_and_trailing() {
+        let words = [w("b", 500), w("a", 0)];
+        let actions = [act(900.0, "r1"), act(-5.0, "r1")];
+        let (items, d) = merge(&words, &actions);
+        assert_eq!(seq(&items), ["ACT", "a", "b", "ACT"]);
+        // The first decision is for the earliest action (index 1 in the input).
+        assert!(matches!(&d[0], Decision::Merge { action: 1, after: None, rule, .. } if rule == "before the first word"));
+        let (_, d) = merge(&[], &actions);
+        assert!(matches!(&d[0], Decision::Merge { rule, .. } if rule == "no words"));
+    }
+
+    #[test]
+    fn markdown_groups_words_between_actions() {
+        let words = [w("make", 1200), w("this", 1500), w("bigger", 2000)];
+        let actions = [act(1800.0, "r1")];
+        let (items, _) = merge(&words, &actions);
+        let (md, _) = to_markdown(&items, &[]);
+        assert_eq!(md, ["[00:01.2] \"make this\"", "[00:01.8] → selected rect \"Login\" (#r1)", "[00:02.0] \"bigger\""].join("\n"));
+    }
+
+    #[test]
+    fn markdown_move_and_label_fixes() {
+        let mv = VoiceAction {
+            t_ms: 3400.0,
+            kind: "el.move".into(),
+            target: Target { id: "r12".into(), label: "Login".into(), kind: "rect".into() },
+            detail: serde_json::json!({ "fromX": 10, "fromY": 20, "toX": 250, "toY": 20 }),
+            ..Default::default()
+        };
+        let actions = [mv];
+        let (items, _) = merge(&[], &actions);
+        let fix = LabelFix { from: "log in".into(), to: "Login".into(), id: Some("r12".into()), score: 0.0, start_ms: 0 };
+        let (md, _) = to_markdown(&items, &[fix]);
+        assert!(md.contains("[00:03.4] → moved #r12 (+240, +0)"), "{md}");
+        assert!(md.contains("- \"log in\" → \"Login\" (#r12)"), "{md}");
+    }
+
+    #[test]
+    fn markdown_uses_the_frontend_text_and_a_generic_fallback() {
+        let mut a = act(100.0, "n7");
+        a.kind = "canvas.pin".into();
+        a.target.kind = "note".into();
+        a.target.label = "API notes".into();
+        assert_eq!(describe_action(&a), "canvas.pin note \"API notes\" (#n7)");
+        a.text = Some("pinned the note \"API notes\"".into());
+        assert_eq!(describe_action(&a), "pinned the note \"API notes\"");
+    }
+
+    #[test]
+    fn fmt_time_rounds_down_to_tenths() {
+        assert_eq!(fmt_time(0.0), "00:00.0");
+        assert_eq!(fmt_time(65_450.0), "01:05.4");
+        assert_eq!(fmt_time(-3.0), "00:00.0");
+    }
+
+    #[test]
+    fn label_fix_two_word_phrase_and_near_typo() {
+        let words = [w("open", 0), w("log", 300), w("in.", 600), w("the", 900), w("databse", 1200)];
+        let fixes = suggest_label_fixes(&words, &[label("r1", "Login"), label("r2", "Database")], LABEL_FIX_THRESHOLD);
+        let p = pairs(&fixes);
+        assert!(p.contains(&("log in".into(), "Login".into())), "{p:?}");
+        assert!(p.contains(&("databse".into(), "Database".into())), "{p:?}");
+    }
+
+    #[test]
+    fn label_fix_exact_match_and_unrelated_words_give_nothing() {
+        let words = [w("login", 0), w("banana", 300)];
+        assert!(suggest_label_fixes(&words, &[label("r1", "Login")], LABEL_FIX_THRESHOLD).is_empty());
+    }
+
+    #[test]
+    fn label_fix_none_next_to_an_exact_label_or_for_stopword_phrases() {
+        let words =
+            [w("Move", 0), w("it", 200), w("to", 400), w("API", 600), w("notes.", 800), w("Open", 1000), w("the", 1200), w("Changes", 1400), w("panel.", 1600)];
+        let labels = [label("n1", "API notes"), label("t1", "Write API notes"), label("p1", "Changes")];
+        assert_eq!(suggest_label_fixes(&words, &labels, LABEL_FIX_THRESHOLD), vec![]);
+    }
+
+    #[test]
+    fn label_fix_joined_words_still_match_a_two_word_label() {
+        let words = [w("the", 0), w("Signupflow", 300)];
+        let fixes = suggest_label_fixes(&words, &[label("r3", "Signup flow")], LABEL_FIX_THRESHOLD);
+        assert_eq!(pairs(&fixes), vec![("Signupflow".to_string(), "Signup flow".to_string())]);
+    }
+
+    #[test]
+    fn agent_output_drops_filler_words() {
+        let words = [w("Could", 0), w("you", 100), w("uh", 200), w("change", 300), w("this", 400), w("äh,", 500), w("box?", 600)];
+        let refs: Vec<&TimelineWord> = words.iter().collect();
+        let (text, fillers) = join_words(&refs);
+        assert_eq!(text, "Could you change this, box?");
+        assert_eq!(fillers.iter().map(|w| w.w.as_str()).collect::<Vec<_>>(), ["uh", "äh,"]);
+        let only = [w("Uh.", 0)];
+        assert_eq!(join_words(&only.iter().collect::<Vec<_>>()).0, "");
+        for f in ["um", "Ähm", "hmm...", "euh", "MHM"] {
+            assert!(is_filler(f), "{f}");
+        }
+        assert!(!is_filler("umbrella"));
+    }
+
+    #[test]
+    fn build_from_decisions() {
+        let fw = |w: &str, s: u64| FinalWord { w: w.into(), s, e: s + 200, clamped: false };
+        let decisions = vec![
+            Decision::Vad { t: 0, at: 0, speaking: true, p: 0.9 },
+            Decision::Final {
+                utt: 1,
+                t: 2000,
+                start: 0,
+                end: 2000,
+                decode_ms: 50,
+                text: "Make um this bigger".into(),
+                words: vec![fw("Make", 1200), fw("um", 1350), fw("this", 1500), fw("bigger", 2000)],
+            },
+        ];
+        let actions = [act(1800.0, "r1")];
+        let t = build(&decisions, &actions, &[label("r1", "Login")]);
+        assert_eq!(t.markdown, "[00:01.2] \"Make this\"\n[00:01.8] → selected rect \"Login\" (#r1)\n[00:02.0] \"bigger\"");
+        assert!(matches!(t.decisions[0], Decision::Merge { action: 0, .. }));
+        assert_eq!(t.decisions[1], Decision::Filler { t: 1350, utt: 1, word: "um".into() });
+    }
+
+    #[test]
+    fn action_json_shape() {
+        let line = r#"{"t_ms":1800.5,"kind":"el.select","target":{"id":"r1","label":"Login","type":"rect"},"detail":{},"perf_ms":12345.6}"#;
+        let a: VoiceAction = serde_json::from_str(line).expect("parse");
+        assert_eq!(a.target.kind, "rect");
+        assert_eq!(a.perf_ms, Some(12345.6));
+        let minimal: VoiceAction = serde_json::from_str(r#"{"t_ms":1,"kind":"x"}"#).expect("parse");
+        assert_eq!(minimal.target, Target::default());
+    }
+}

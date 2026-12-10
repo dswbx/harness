@@ -1,0 +1,31 @@
+[package]
+name = "harness-voice-helper"
+edition.workspace = true
+version.workspace = true
+publish = false
+description = "Voice helper: a child process that turns speech into text with Parakeet TDT v3 (ONNX)."
+
+# The binary is `harness-voice`. The library holds the modes, so integration tests can call them.
+[lib]
+name = "harness_voice_helper"
+path = "src/lib.rs"
+
+[[bin]]
+name = "harness-voice"
+path = "src/main.rs"
+
+[dependencies]
+harness-voice = { path = "../harness-voice" }
+# Pins `ort =2.0.0-rc.15` (ONNX Runtime, prebuilt download for aarch64 macOS; none for x86_64
+# macOS). Default features: CPU provider.
+parakeet-rs = "=0.5.0"
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

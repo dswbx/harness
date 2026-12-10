@@ -5,7 +5,7 @@
 # Jobs, so "Re-run failed jobs" only repeats what failed:
 #   version -> number computed once, reused by build and publish
 #   check-ts, check-rust -> the checks (parallel to build; publish waits for all)
-#   build -> embed helper per arch, universal app + updater bundle, uploaded as a workflow artifact (the only job with the signing key)
+#   build -> embed helper per arch, voice helper (aarch64), universal app + updater bundle, uploaded as a workflow artifact (the only job with the signing key)
 #   publish -> draft release, assets, latest.json, then flips the draft to published (creates the tag)
 name: Release
 
@@ -128,6 +128,21 @@ jobs:
                  echo "HARNESS_EMBED_SHA256_$key=$sha" >> "$GITHUB_ENV"
               done
               echo "HARNESS_EMBED_VERSION=$VERSION" >> "$GITHUB_ENV"
+              ls -l dist-release
+
+         # Voice input's helper (`crates/harness-voice-helper`): not in the app, a pinned download.
+         # aarch64 only: it uses ONNX Runtime through `ort`, which has no prebuilt library for
+         # x86_64 macOS. On Intel Macs the app says voice is not available.
+         - name: Build voice helper
+           run: |
+              mkdir -p dist-release
+              cargo build --release -p harness-voice-helper --target aarch64-apple-darwin
+              asset="harness-voice-$VERSION-aarch64"
+              cp "target/aarch64-apple-darwin/release/harness-voice" "dist-release/$asset"
+              sha="$(shasum -a 256 "dist-release/$asset" | cut -d' ' -f1)"
+              echo "HARNESS_VOICE_URL_AARCH64=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset" >> "$GITHUB_ENV"
+              echo "HARNESS_VOICE_SHA256_AARCH64=$sha" >> "$GITHUB_ENV"
+              echo "HARNESS_VOICE_VERSION=$VERSION" >> "$GITHUB_ENV"
               ls -l dist-release
 
          - name: Build
