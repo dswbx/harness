@@ -280,4 +280,13 @@ describe("Linear issue links", () => {
       board.undo();
       expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
    });
+
+   it("a card at an earlier issue card size shrinks once too", () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const [a] = links();
+      store.apply([{ op: "update", id: a!.id, patch: { w: 360, h: 200 } }]);
+      store.fitIssueCard(a!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
+   });
 });

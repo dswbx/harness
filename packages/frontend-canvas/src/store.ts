@@ -16,6 +16,7 @@ import {
    failedPreview,
    LINK_CARD,
    LINK_CARD_ISSUE,
+   LINK_CARD_ISSUE_OLD,
    LINK_CARD_PLAIN,
    linkSize,
    previewOf,
@@ -509,7 +510,10 @@ export class CanvasStore {
    fitIssueCard(id: string): void {
       const el = this.snap.doc.elements.find((e) => e.id === id);
       if (el?.type !== "link" || !this.isIssueUrl(el.url) || this.snap.status !== "ready") return;
-      if (el.display !== "card" || el.w !== LINK_CARD.w || el.h !== LINK_CARD.h) return;
+      const atDefault = [LINK_CARD, ...LINK_CARD_ISSUE_OLD].some(
+         (d) => el.w === d.w && el.h === d.h,
+      );
+      if (el.display !== "card" || !atDefault) return;
       this.apply([{ op: "update", id, patch: { ...LINK_CARD_ISSUE } }], { undoable: false });
    }
 
