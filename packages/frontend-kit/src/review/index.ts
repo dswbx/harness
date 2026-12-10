@@ -11,3 +11,4 @@ export {
    setQuotes,
    setReviewComments,
 } from "./reviewComments";
+export { SelectionComment } from "./SelectionComment";
