@@ -189,6 +189,7 @@ export async function answerCanvas(
             names,
             added,
             tasks,
+            store.isIssueUrl,
          );
          const expires = request.expires_at_ms;
          if (expires != null && Date.now() > expires - EDIT_EXPIRY_MARGIN_MS)

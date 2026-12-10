@@ -12,7 +12,14 @@ import {
 } from "@harness/api";
 import { cachedImage, cachedImageNow } from "@harness/frontend-kit/lib";
 import { useEffect, useSyncExternalStore } from "react";
-import { failedPreview, LINK_CARD, LINK_CARD_PLAIN, linkSize, previewOf } from "./doc/link";
+import {
+   failedPreview,
+   LINK_CARD,
+   LINK_CARD_ISSUE,
+   LINK_CARD_PLAIN,
+   linkSize,
+   previewOf,
+} from "./doc/link";
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
 import { type CanvasDoc, type LinkPreviewData, NO_TERMINAL } from "./doc/schema";
@@ -492,6 +499,20 @@ export class CanvasStore {
    issueOf = (key: string): IssueEntry | undefined =>
       this.issues?.connected ? this.issues.peek(key) : undefined;
 
+   /** Whether `url` shows as a Linear issue: Linear is connected and the URL is an issue's. */
+   isIssueUrl = (url: string): boolean => !!this.issues?.connected && isLinearUrl(url);
+
+   /**
+    * A Linear link card still at the default page-card size shrinks once to the issue card's (not an
+    * undo step; the same write as the page card's fit in `readLinkPreview`). A resized card stays.
+    */
+   fitIssueCard(id: string): void {
+      const el = this.snap.doc.elements.find((e) => e.id === id);
+      if (el?.type !== "link" || !this.isIssueUrl(el.url) || this.snap.status !== "ready") return;
+      if (el.display !== "card" || el.w !== LINK_CARD.w || el.h !== LINK_CARD.h) return;
+      this.apply([{ op: "update", id, patch: { ...LINK_CARD_ISSUE } }], { undoable: false });
+   }
+
    setSessionState(state: unknown) {
       if (state === this.state) return;
       this.state = state;
@@ -535,7 +556,7 @@ export class CanvasStore {
       const el = find();
       if (el?.type !== "link" || this.reading.has(id)) return;
       // A Linear page needs a login: while Linear is connected the card shows the issue instead.
-      if (this.issues?.connected && isLinearUrl(el.url)) return;
+      if (this.isIssueUrl(el.url)) return this.fitIssueCard(id);
       this.reading.add(id);
       let preview: LinkPreviewData;
       try {

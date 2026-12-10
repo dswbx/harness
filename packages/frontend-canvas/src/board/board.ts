@@ -37,7 +37,7 @@ import {
    topGroup,
    ungroupOps,
 } from "../doc/groups";
-import { LINK_CARD, labelOp, linkSize, makeLink, showsAsChip, urlOp, webUrls } from "../doc/link";
+import { labelOp, linkSize, makeLink, showsAsChip, urlOp, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
 import {
    ICON_SIZE,
@@ -681,12 +681,16 @@ export class Board {
    /** Link elements for `urls` around `at` (canvas px), as one undo step, selected; then their previews. Returns them. */
    addLinks(urls: readonly string[], at: Point): LinkElement[] {
       if (!urls.length) return [];
-      const corners = layoutAround(
-         urls.map(() => LINK_CARD),
-         at,
-      );
+      const sizes = urls.map((url) => linkSize("card", undefined, this.store.isIssueUrl(url)));
+      const corners = layoutAround(sizes, at);
       const els = urls.map((url, i) =>
-         makeLink(url, { x: corners[i]!.x + LINK_CARD.w / 2, y: corners[i]!.y + LINK_CARD.h / 2 }),
+         makeLink(
+            url,
+            { x: corners[i]!.x + sizes[i]!.w / 2, y: corners[i]!.y + sizes[i]!.h / 2 },
+            "card",
+            "user",
+            this.store.isIssueUrl(url),
+         ),
       );
       if (!this.apply(els.map((element) => ({ op: "create", element })))) return [];
       this.stopEditing();
@@ -716,7 +720,7 @@ export class Board {
    setLinkDisplay = (id: string, display: LinkDisplay) => {
       const el = this.find(id);
       if (el?.type !== "link" || el.display === display) return;
-      const { w, h } = linkSize(display, el.preview);
+      const { w, h } = linkSize(display, el.preview, this.store.isIssueUrl(el.url));
       this.apply([
          {
             op: "update",

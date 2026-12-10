@@ -182,6 +182,8 @@ export function planEdit(
    added: ReadonlyMap<number, AddedFile> | "dry" = new Map(),
    /** The ids of all Tasks, to check a task card's `taskId` (the caller loads them when an op makes one). */
    tasks?: ReadonlySet<string>,
+   /** Whether a URL is a Linear issue shown from Linear (a link to it gets the issue card's size). */
+   isIssueUrl?: (url: string) => boolean,
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
@@ -398,13 +400,14 @@ export function planEdit(
                   if (!url) fail(`${op.url} is not a web URL: a link takes an http or https URL`);
                   // The user's paste makes a link centered on a point, with the default look.
                   const display = op.display ?? "card";
-                  const size = linkSize(display);
+                  const issue = isIssueUrl?.(url!) ?? false;
+                  const size = linkSize(display, undefined, issue);
                   const w = op.w ?? size.w;
                   const h = op.h ?? size.h;
                   if (op.icon !== undefined) linkIcon(op.icon);
                   const label = op.label?.trim();
                   el = {
-                     ...makeLink(url!, { x: 0, y: 0 }, display, origin),
+                     ...makeLink(url!, { x: 0, y: 0 }, display, origin, issue),
                      ...base,
                      x: op.x!,
                      y: op.y!,

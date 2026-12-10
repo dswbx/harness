@@ -218,7 +218,8 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    const refs = useIssueRefs();
    const linear = !!refs?.connected && isLinearUrl(el.url);
    useEffect(() => {
-      if (missing && !linear) void board.fetchPreview(id);
+      if (linear) board.store.fitIssueCard(id);
+      else if (missing) void board.fetchPreview(id);
    }, [board, id, missing, linear]);
    const chip = linear ? el.display === "link" : showsAsChip(el);
    return (
