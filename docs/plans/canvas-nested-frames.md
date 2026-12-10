@@ -1,10 +1,9 @@
 # Nested frames plan
 
-Status: proposed (2026-12-10). ADR 0044 (Canvas: nested frames and nested subcanvases). Unresolved questions at the end use the suggested answers until decided.
+Status: proposed (2026-12-10). ADR 0044 (Canvas: nested frames). Scope: frames in frames, and frames in a subcanvas. No subcanvas in a subcanvas. Unresolved questions at the end use the suggested answers until decided.
 
 **Directories:**
-- `packages/frontend-canvas`: `doc/` (frames, ops, schema, pin, geometry, selection, fixtures), `board/` (flow, board, uiState, camera, clipboard), `view/` (FrameOverlay, Toolbar, useBoardGestures, useBoardKeys), `elements/FrameNode.tsx`, `side/` (nearby, SideChats), `agent/` (edit, get, area, StaticBoard), `finder/Finder.tsx`, `tools.ts`, `instructions.md`, `manifest.json` (generated).
-- `packages/frontend-chat` or wherever `chat/MasterChat.tsx` lives: the subcanvas name in the chip.
+- `packages/frontend-canvas`: `doc/` (frames, ops, schema, fixtures), `board/` (flow, board, uiState, clipboard, menu), `view/` (Toolbar, useBoardGestures), `agent/` (edit, get, StaticBoard), `tools.ts`, `instructions.md`, `manifest.json` (generated).
 - `packages/api/src/mock/fixtures/canvasMedium.ts`: one nested example.
 - `docs/`: ADR 0042, ADR 0043 (notes that point to 0044), ADR 0044, GLOSSARY.
 
@@ -12,82 +11,67 @@ Status: proposed (2026-12-10). ADR 0044 (Canvas: nested frames and nested subcan
 
 Facts from the code (2026-12-10, HEAD 19cec109):
 - **Root rule:** `framable` (`doc/frames.ts:31`) excludes frames, so a frame never gets a `frameId`. Every membership helper filters through it.
-- **Members keep board coordinates.** A subcanvas's local coordinates are board minus its own origin. This stays one subtraction at any depth: no cumulative offsets.
-- **One open frame everywhere:** `uiState.openFrame: string | null`, `board.subView`, `board.openFocus`, `Fold = { open }` (`doc/geometry.ts:29`), the camera registry (`board.ts:1235`), `reveal` (`board.ts:1249`).
-- **Ops one level:** `move` carries direct members only and skips frames (`ops.ts:122-127`). `delete` unsets `frameId` of direct members (`ops.ts:160-169`). `withMembers` takes direct members only (`frames.ts:284`), so delete and copy of an outer frame would leave inner content behind.
+- **Members keep board coordinates.** A subcanvas's local coordinates are board minus its own origin. Frames inside it need no new coordinate code.
+- **Ops one level:** `move` carries direct members only and skips frames (`ops.ts:122-127`). `delete` unsets `frameId` of direct members (`ops.ts:160-169`). `withMembers` takes direct members only (`frames.ts:284`), so the user's Delete and copy of an outer frame would leave inner content behind.
+- **Delete today:** the user's Delete removes members (`withMembers`). "Remove frame (keep content)" (`board.ts:1174`, `removeFrame`) runs the `delete` op alone, so members stay.
 - **Rendering one level:** open frames all sit at `z - n` (`flow.ts:242`). Clip uses one parent box (`flow.ts:206-212`, `StaticBoard.tsx:452-456`).
-- **Blocks today:** frame tool off in a subcanvas (`uiState.ts:18`, `board.ts:268`, `Toolbar.tsx:85,114`), `canWrap` refuses in a subcanvas (`board.ts:1095`), `placeOps` gives frames no `frameId` (`board.ts:367`), the Agent's frame create with `in` is an error (`edit.ts:309`).
+- **Folding one level:** `foldedMembers` (`frames.ts:49`) folds direct members of a collapsed frame.
+- **Blocks today:** frame tool off in a subcanvas (`uiState.ts:18`, `board.ts:268`, `Toolbar.tsx:85,114`), `canWrap` refuses in a subcanvas and refuses frames (`board.ts:1095`), `placeOps` gives frames no `frameId` (`board.ts:367`), the Agent's frame create with `in` is an error (`edit.ts:309`).
 - **No tests** cover a frame inside a frame.
 
 ## Steps
 
-Each step lands with its tests. Steps 1 and 2 are pure document code; nothing in the UI changes until step 3 lifts the blocks.
+Each step lands with its tests. Steps 1 and 2 are pure document code; the UI does not change until step 3 lifts the blocks.
 
 ### 1. Tree helpers (`doc/frames.ts`)
-- `framable(e)`: all but pins. Add `isMember(e)` = framable and not a frame, for the places that mean "content only" (member count).
-- `parentOf(doc, e)`: `frameOf` with the cycle rule (a `frameId` in a cycle reads as none). Build once per doc: `frameTree(doc)` returns `{ parent, children, depth }` maps, memoized on the `doc.elements` array (WeakMap).
-- `ancestors(doc, e)`, `descendants(doc, id)` (depth first, z-order), `isInside(doc, id, frameId)`.
-- `spaceOf(doc, e)`: nearest collapsed ancestor id, or null (board).
-- `foldedMembers(doc, open)`: map each element hidden in view `open` to the card it shows as in that view: the outermost collapsed ancestor below `open`. Keep the `Map<id, frameId>` shape so callers do not change. `foldedInto` the same for one element. `staysIn` checks both arrow ends are under the same card.
-- `frameAt(doc, p, except)`: the deepest open frame at `p` that is in view `open` (not under a collapsed frame), ties by z-order. Never `except` or a descendant of `except`.
-- Tests: tree, cycle (A↔B both top-level), dangling id, `spaceOf`, `foldedMembers` with open = outer / inner / null.
+- `framable(e)`: all but pins. Add `isContent(e)` = framable and not a frame, for places that mean content only.
+- `frameTree(doc)`: `{ parent, children, depth }` maps with the cycle rule (a `frameId` in a cycle reads as none). Memoized per `doc.elements` array (WeakMap). `frameOf` uses it.
+- `ancestors(doc, id)`, `descendants(doc, id)` (z-order), `isInside(doc, id, frameId)`.
+- `foldedMembers(doc, open)`: all descendants of a collapsed frame (not `open`) fold into it. Same `Map<id, frameId>` shape, so callers do not change. `foldedInto` and `staysIn` use ancestors (an arrow folds when both bound ends are under the subcanvas).
+- `canCollapse(doc, id)`: no collapsed ancestor and no collapsed descendant.
+- Tests: tree, cycle (A↔B both top-level), dangling id, folding of a frame inside a subcanvas.
 
 ### 2. Ops and rules (`doc/frames.ts`, `doc/ops.ts`, `board/clipboard.ts`)
-- `move`: carry all descendants of moved frames, frames too (`ops.ts:122`).
-- `delete`: members of a deleted frame get its parent's `frameId` (or none). Inverse restores the old `frameId`.
-- `update` with `frameId`: OpError when it names itself or a descendant.
-- `withMembers`: all descendants.
+- `move`: carry all descendants of moved frames, frames too.
+- `delete` op: members of a deleted frame get its parent's `frameId`, or none. Inverse restores the old `frameId`. Same op for the Agent and "Remove frame (keep content)".
+- `update` with `frameId`: OpError when it names the frame itself or a descendant.
+- `withMembers`: all descendants. So the user's Delete removes everything below, and copy takes everything below.
 - `captureOps`: take elements and frames wholly inside that have the same parent as the new frame. Members whose center left go to the parent.
-- `refitOps`, `frameByPlace`, `placeCreates`: frames included, deepest frame by center, never into self or a descendant.
-- `wrapOps`: frames allowed; new frame takes the shared parent of the wrapped elements, else none.
-- `expandOps`: move all descendants. `subcanvasBounds`, `subcanvasDoc`, `mapBox`: elements whose card in that view is the subcanvas (via `foldedMembers(doc, id)`), so an inner collapsed frame shows as its card.
-- `collapseOps`: pins on points and areas inside go to the new subcanvas only when they are in the frame's own space now.
-- Clipboard `reframe`: works once `withMembers` is deep; add a test that a copied outer frame keeps the inner chain.
-- Tests: move outer moves inner members, delete outer keeps inner frame in grandparent, copy outer, cycle refused, capture of a frame, expand with nested content, v1 fixture unchanged. Add fixture `v1-nested-frames.json`.
+- `frameAt`: the deepest open frame at `p`, ties by z-order, never `except` or a descendant of it. `frameByPlace`, `refitOps`, `placeCreates`: frames included.
+- `wrapOps`: frames allowed. New frame takes the shared parent of the wrapped elements, else none.
+- `expandOps`, `subcanvasBounds`, `subcanvasDoc`, `mapBox`: use descendants (via `foldedMembers`).
+- Clipboard `reframe`: works once `withMembers` is deep. Test that a copied outer frame keeps the inner chain.
+- Tests: move outer moves inner members; Delete outer removes all; Remove frame keeps content in the grandparent; copy outer; cycle refused; capture of a frame; collapse and expand with inner frames; v1 fixture unchanged. New fixture `v1-nested-frames.json`.
 
-### 3. Board view (`board/flow.ts`, `agent/StaticBoard.tsx`, `elements/FrameNode.tsx`)
-- z-index: open frame at `z - n * (maxDepth + 1 - depth)` so parents draw behind children and all frames behind content. Fix the cache key at `flow.ts:219`.
-- Clip: intersection of the boxes of all open ancestors up to the element's space, frames included.
-- StaticBoard: same order and clip. Card member count: direct members (question 2).
-- Lift the blocks: frame tool in a subcanvas, `canWrap`, `placeOps` gives frames the open subcanvas's `frameId`.
+### 3. Board view (`board/flow.ts`, `agent/StaticBoard.tsx`, `board/board.ts`, `board/uiState.ts`, `view/Toolbar.tsx`, `board/menu.ts`)
+- z-index: open frames ordered by depth below content: `z - n * (maxDepth + 1 - depth)`. Fix the cache key at `flow.ts:219`.
+- Clip: intersection of all open ancestor boxes, frames included.
+- StaticBoard: same order and clip.
+- Lift the blocks: frame tool in a subcanvas (`inOverlay`), `canWrap` allows frames and works in a subcanvas, `placeOps` gives frames the subcanvas's `frameId` (or the deepest frame by place).
+- Menu: "Turn into subcanvas" only when `canCollapse`.
+- `fitFrame`, `selected()`: use descendants.
 
-### 4. Nested subcanvas window (`board/board.ts`, `board/uiState.ts`, `view/FrameOverlay.tsx`, `board/camera.ts`, `finder/Finder.tsx`)
-- `openFrame` stays one id: the deepest open subcanvas. The path comes from `ancestors` (collapsed ones only). No new UI state.
-- Opening a card inside the window switches the window to it. The camera registry pops the old frame and pushes the new one. Camera keys and `toFrameCamera` stay as they are.
-- Bar: Board › A › B crumbs, truncated after four. A crumb opens that level. Escape goes up one level (`useBoardKeys.ts:57`).
-- When the open subcanvas or an ancestor goes away or expands: go to the deepest collapsed ancestor that still exists, or close.
-- `reveal` and Finder: open `spaceOf(element)` instead of closing when `frameId` differs.
-- `selected()`, `fitFrame`: use `foldedMembers(doc, openFrame)` and descendants.
+### 4. Agent (`agent/edit.ts`, `agent/get.ts`, `tools.ts`, `instructions.md`)
+- Remove the frame create error with `in` (`edit.ts:309`).
+- `frame` updatable fields: add `frameId`, with the cycle check.
+- `frameTarget`: allow a frame as target, refuse cycles and collapsed targets (as today).
+- Collapse: error unless `canCollapse`.
+- `get.ts` `frameFields`: show `frameId` on frames.
+- Text: `tools.ts:166-188,212`, `instructions.md:13`. Regenerate `manifest.json`.
+- Tests: edit.test.ts (replace the "frames do not nest" assertion at :711), get.test.ts.
 
-### 5. Pins and side chats (`doc/pin.ts`, `side/nearby.ts`, `side/SideChats.tsx`, `doc/selection.ts`, `MasterChat.tsx`)
-- `anchorBox`, `anchorSpace`, `makePin`: use `spaceOf`. A point pin in a nested subcanvas stores that subcanvas id.
-- `nearby.ts`: `subcanvasDoc(doc, space)` already works per step 2; prompt text names the path.
-- Chip text: "in Auth (App › Auth)".
-
-### 6. Agent (`agent/edit.ts`, `agent/get.ts`, `agent/area.ts`, `tools.ts`, `instructions.md`)
-- Remove the frame create error with `in` (`edit.ts:309`). A frame made with `in` gets `frameId` of the subcanvas, or the deepest open frame by place.
-- `reach`: an id whose space is a deeper subcanvas fails with a hint that names that subcanvas id for `in`.
-- `frameTarget`: allow a frame in the current space; refuse cycles and collapsed targets (as today).
-- `update` of a frame's `frameId`: allowed, cycle check.
-- `get.ts` `frameFields`: show `frameId` on frames. A collapsed frame inside `in` is a card with `subcanvas: true`.
-- Text: `tools.ts:166-188,212`, `instructions.md:13`, `area.ts:17-21`, `selection.ts:143`, `nearby.ts:128`. Regenerate `manifest.json`.
-- Tests: edit.test.ts (replace the "frames do not nest" assertion), get.test.ts nested `in`, answer.test.tsx.
-
-### 7. Docs and mock
-- ADR 0042 line 14 and ADR 0043 lines 22 and 58: "Replaced by ADR 0044".
-- GLOSSARY Frame and Subcanvas: drop "Frames do not nest" and "One level only"; add Parent and Space if needed.
+### 5. Docs and mock
+- ADR 0042 line 14, ADR 0043 line 22: "Replaced by ADR 0044".
+- GLOSSARY Frame: drop "Frames do not nest". Subcanvas: "holds frames, not subcanvases".
 - `schema.ts:52-55` comment.
-- `canvasMedium.ts`: one frame inside a frame and one nested subcanvas, for the mock app.
+- `canvasMedium.ts`: one frame inside a frame.
 
-### 8. Check
+### 6. Check
 - `bun test` in `packages/frontend-canvas` and `packages/api`, typecheck, lint.
-- Mock app in the browser: draw a frame in a frame, move the outer one, collapse inner then outer, open both levels, crumbs, Escape, undo of each step, copy and paste the outer frame, Agent `canvas_edit` with nested `in`.
+- Mock app in the browser: draw a frame in a frame, move the outer one, Delete the outer one, undo, "Remove frame (keep content)" on the inner one, wrap a frame with ⌘⌥F, turn the outer one into a subcanvas, draw a frame in the window, copy and paste the outer frame, Agent `canvas_edit` with a nested frame.
 
 ## Unresolved questions
 
-1. Delete op of a frame: members go to parent or to none? Suggest: parent.
-2. Card count: direct members or all content below? Suggest: direct members (frames count as one).
-3. Depth limit? Suggest: none in data; crumbs truncate after four.
-4. Window: one window that switches level, or stacked windows? Suggest: one window.
-5. Old build shows nested collapsed content at far places. OK? Suggest: yes, nothing is lost.
-6. Mock fixture: add nested example to `canvasMedium.ts`? Suggest: yes.
+1. Card count on a subcanvas: direct members only, or all content below? Suggest: all content below (inner frames not counted).
+2. Collapse a frame that is inside an open frame (a card inside a frame on the board)? Suggest: yes. Then the outer frame cannot become a subcanvas until the inner one is expanded.
+3. Add a nested example to `canvasMedium.ts`? Suggest: yes.
