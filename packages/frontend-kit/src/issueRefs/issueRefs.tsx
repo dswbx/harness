@@ -546,8 +546,10 @@ function useFill(enabled: boolean, max: number) {
             ? Math.min(max, Math.max(0, Math.floor(b.clientHeight / lineHeightOf(b))))
             : 0;
          const f = foot.current;
-         // The footer sits in the layout even when hidden, so this stays stable.
-         const footer = !f || f.offsetTop + f.offsetHeight <= r.clientHeight + 1;
+         // The footer sits in the layout even when hidden, so this stays stable. Compare boxes, not
+         // offsetTop: that is measured from the nearest positioned ancestor, not from `r`.
+         const footer =
+            !f || f.getBoundingClientRect().bottom <= r.getBoundingClientRect().bottom + 1;
          setFit((p) => (p.lines === lines && p.footer === footer ? p : { lines, footer }));
       };
       measure();

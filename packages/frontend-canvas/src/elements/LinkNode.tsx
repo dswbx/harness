@@ -167,7 +167,8 @@ function LinearLink({ refs, el }: { refs: IssueRefs; el: LinkElement }) {
             <IssueCardBody
                issue={entry.issue}
                workspace={refs.workspace?.name}
-               lines={4}
+               // With `fill` the description takes every whole line the card has room for.
+               lines={20}
                footer
                fill
                // Room for the corner "Open link" button (size-7 at right-2) over the age.
