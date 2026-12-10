@@ -25,7 +25,7 @@ import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import { FoldContext } from "../board/fold";
 import { useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
-import { frameMembers } from "../doc/frames";
+import { descendantEls, isContent } from "../doc/frames";
 import { showsAsChip } from "../doc/link";
 import type { CanvasDoc, FrameElement } from "../doc/schema";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
@@ -172,7 +172,10 @@ function Scrim({ board }: { board: Board }) {
 function Bar({ board, frame }: { board: Board; frame: FrameElement }) {
    const count = useDocSelect(
       board,
-      useCallback((doc: CanvasDoc) => frameMembers(doc, frame.id).length, [frame.id]),
+      useCallback(
+         (doc: CanvasDoc) => descendantEls(doc, frame.id).filter(isContent).length,
+         [frame.id],
+      ),
    );
    return (
       <div
@@ -245,6 +248,14 @@ function SubcanvasFlow({
    const fold = useMemo(() => ({ open: frame.id }), [frame.id]);
    const gesture = () => board.ui.set({ gesture: newGestureKey("drag") });
    const endGesture = () => board.ui.set({ gesture: null });
+   // Dragged elements join or leave the frames in the subcanvas by where they landed (`Board.refit`).
+   const endDrag = (ns: FlowNode[]) => {
+      board.refit(
+         ns.map((n) => ownerOf(n.id)),
+         board.ui.get().gesture ?? undefined,
+      );
+      endGesture();
+   };
    // Drawing tools, double-click for a text, and dropped files and links work as on the board;
    // what they make goes in the subcanvas (`Board.apply`). Keys go to the board (`useBoardKeys`)
    // once the user presses in here.
@@ -308,8 +319,8 @@ function SubcanvasFlow({
                      onEdgesChange={(ch) => applyEdgeChanges(board, ch)}
                      onNodeDragStart={gesture}
                      onSelectionDragStart={gesture}
-                     onNodeDragStop={endGesture}
-                     onSelectionDragStop={endGesture}
+                     onNodeDragStop={(_e, _n, ns) => endDrag(ns)}
+                     onSelectionDragStop={(_e, ns) => endDrag(ns)}
                      onNodeDoubleClick={onNodeDoubleClick}
                      onEdgeDoubleClick={(e, edge) => {
                         if (e.metaKey || e.ctrlKey || board.drillIn(edge.id)) return;

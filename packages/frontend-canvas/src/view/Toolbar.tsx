@@ -31,7 +31,7 @@ import type { Board } from "../board/board";
 import { PANEL, TASK_SIDE_W } from "../board/chrome";
 import type { Insertable } from "../board/keys";
 import { useBoardTasks } from "../board/tasks";
-import { inOverlay, type Tool, useUi } from "../board/uiState";
+import { type Tool, useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
 import type { CanvasDoc } from "../doc/schema";
 import { IconPicker } from "./IconPicker";
@@ -82,7 +82,6 @@ export const Toolbar = memo(function Toolbar({
 }) {
    const tool = useUi(board.ui, (s) => s.tool);
    const picker = useUi(board.ui, (s) => s.iconPicker);
-   const inFrame = useUi(board.ui, (s) => !!s.openFrame);
    const taskPicker = useUi(board.ui, (s) => s.taskPicker);
    const taskOpen = useUi(board.ui, (s) => s.side?.kind === "task");
    // Centered in the part of the board the Master Chat (docked right) and the task panel leave free.
@@ -107,12 +106,7 @@ export const Toolbar = memo(function Toolbar({
          >
             {TOOLS.map(([t, label, key, Icon]) => (
                <Tooltip key={t} content={label} shortcut={[key]} side="bottom">
-                  <ToggleGroupItem
-                     value={t}
-                     aria-label={label}
-                     className={ITEM}
-                     disabled={inFrame && !inOverlay(t)}
-                  >
+                  <ToggleGroupItem value={t} aria-label={label} className={ITEM}>
                      <Icon />
                   </ToggleGroupItem>
                </Tooltip>

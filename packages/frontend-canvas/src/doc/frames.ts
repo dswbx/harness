@@ -134,6 +134,12 @@ export function frameMembers(doc: CanvasDoc, id: string): CanvasElement[] {
    return ids.size ? doc.elements.filter((e) => ids.has(e.id)) : [];
 }
 
+/** The descendants of frame `id` (see `descendants`) as elements, in z-order. */
+export function descendantEls(doc: CanvasDoc, id: string): CanvasElement[] {
+   const below = new Set(descendants(doc, id));
+   return below.size ? doc.elements.filter((e) => below.has(e.id)) : [];
+}
+
 /** The nearest collapsed frame `id` is in (not `open`), or null. */
 function collapsedAbove(
    doc: CanvasDoc,
@@ -323,24 +329,37 @@ const within = (outer: Box, b: Box) =>
 
 /**
  * The deepest open frame at canvas point `p`, the topmost of those as deep, or null. Never `except`
- * or a frame in it, and never a frame folded into a subcanvas (it is not on the board).
+ * or a frame in it, and never a frame folded into a subcanvas (it is not on the board). With `open`
+ * (the open subcanvas): only the frames in it, which are then shown.
  */
-export function frameAt(doc: CanvasDoc, p: Pt, except?: string): FrameElement | null {
+export function frameAt(
+   doc: CanvasDoc,
+   p: Pt,
+   except?: string,
+   open: string | null = null,
+): FrameElement | null {
    const { depth } = frameTree(doc);
-   const folded = foldedMembers(doc);
+   const folded = foldedMembers(doc, open);
    let best: FrameElement | null = null;
    for (let i = doc.elements.length - 1; i >= 0; i--) {
       const e = doc.elements[i]!;
       if (!isFrame(e) || e.collapsed || folded.has(e.id) || !contains(boxOf(e), p)) continue;
+      if (open && !isInside(doc, e.id, open)) continue;
       if (except && (e.id === except || isInside(doc, e.id, except))) continue;
       if (!best || depth.get(e.id)! > depth.get(best.id)!) best = e;
    }
    return best;
 }
 
-/** The frame element `e` belongs in by its place: the deepest open frame its center is in. */
-export const frameByPlace = (doc: CanvasDoc, e: CanvasElement): string | null =>
-   framable(e) ? (frameAt(doc, center(boxOf(e)), e.id)?.id ?? null) : null;
+/**
+ * The frame element `e` belongs in by its place: the deepest open frame its center is in. With
+ * `open` (the open subcanvas): the deepest frame in it, else `open` itself.
+ */
+export const frameByPlace = (
+   doc: CanvasDoc,
+   e: CanvasElement,
+   open: string | null = null,
+): string | null => (framable(e) ? (frameAt(doc, center(boxOf(e)), e.id, open)?.id ?? open) : null);
 
 /** The op that puts `e` in frame `to` (null: in none), or null when it is there already. */
 function setFrameOp(e: CanvasElement, to: string | null): Op | null {
@@ -353,15 +372,18 @@ function setFrameOp(e: CanvasElement, to: string | null): Op | null {
 
 /**
  * The ops that put the elements `ids` in the frame their place says (after a move). Elements under
- * a collapsed frame stay (they are not on the board), and so do pins.
+ * a collapsed frame stay (they are not on the board), and so do pins. With `open` (the open
+ * subcanvas): its elements move between the frames in it, and never leave it.
  */
-export function refitOps(doc: CanvasDoc, ids: readonly string[]): Op[] {
+export function refitOps(doc: CanvasDoc, ids: readonly string[], open: string | null = null): Op[] {
    const want = new Set(ids);
    const byId = new Map(doc.elements.map((e) => [e.id, e]));
    const ops: Op[] = [];
    for (const e of doc.elements) {
-      if (!want.has(e.id) || !framable(e) || collapsedAbove(doc, byId, e.id, null)) continue;
-      const op = setFrameOp(e, frameByPlace(doc, e));
+      if (!want.has(e.id) || !framable(e)) continue;
+      const sub = collapsedAbove(doc, byId, e.id, null);
+      if (sub && sub !== open) continue;
+      const op = setFrameOp(e, frameByPlace(doc, e, sub));
       if (op) ops.push(op);
    }
    return ops;
@@ -393,14 +415,24 @@ export function captureOps(doc: CanvasDoc, id: string): Op[] {
 
 /**
  * Create ops with `frameId` filled in by place for new elements that have none (a shape drawn, a
- * file dropped or elements pasted into a frame). Elements that name a frame keep it.
+ * file dropped or elements pasted into a frame). Elements that name a frame keep it. With `open`
+ * (the open subcanvas): new elements go in it (in the deepest frame in it by place); a `frameId`
+ * that names a frame outside it is replaced. A new frame that other ops put elements in (a wrap)
+ * is not placed by place (it could land in one of them): it stays where `open` says.
  */
-export function placeCreates(doc: CanvasDoc, ops: readonly Op[]): Op[] {
-   if (!doc.elements.some(isFrame)) return [...ops];
+export function placeCreates(doc: CanvasDoc, ops: readonly Op[], open: string | null = null): Op[] {
+   if (!open && !doc.elements.some(isFrame)) return [...ops];
+   const made = new Set(ops.flatMap((op) => (op.op === "create" ? [op.element.id] : [])));
+   const hosts = new Set(ops.flatMap((op) => (op.op === "update" ? [op.patch.frameId] : [])));
+   const keep = (f: string | undefined) =>
+      !!f && (!open || f === open || made.has(f) || isInside(doc, f, open));
    return ops.map((op) => {
-      if (op.op !== "create" || frameIdOf(op.element)) return op;
-      const f = frameByPlace(doc, op.element);
-      return f ? { ...op, element: { ...op.element, frameId: f } } : op;
+      if (op.op !== "create" || keep(frameIdOf(op.element))) return op;
+      const f = hosts.has(op.element.id) ? open : frameByPlace(doc, op.element, open);
+      if (f) return { ...op, element: { ...op.element, frameId: f } };
+      if (!frameIdOf(op.element)) return op;
+      const { frameId: _, ...rest } = op.element as CanvasElement & { frameId?: string };
+      return { ...op, element: rest as CanvasElement };
    });
 }
 
@@ -477,6 +509,33 @@ export function wrapOps(
       if (op) ops.push(op);
    }
    return { ops, frame };
+}
+
+/**
+ * The box element `id` is clipped to: the part all its open ancestors share, up to the first
+ * collapsed one (a subcanvas does not clip what is in it). Null when it is in no open frame.
+ * `frames`: the frames by id, when the caller has them.
+ */
+export function clipBox(
+   doc: CanvasDoc,
+   id: string,
+   frames?: ReadonlyMap<string, CanvasElement>,
+): Box | null {
+   let x0 = -Infinity;
+   let y0 = -Infinity;
+   let x1 = Infinity;
+   let y1 = Infinity;
+   let any = false;
+   for (const a of ancestors(doc, id)) {
+      const f = frames ? frames.get(a) : doc.elements.find((e) => e.id === a);
+      if (!f || !isFrame(f) || f.collapsed) break;
+      any = true;
+      x0 = Math.max(x0, f.x);
+      y0 = Math.max(y0, f.y);
+      x1 = Math.min(x1, f.x + f.w);
+      y1 = Math.min(y1, f.y + f.h);
+   }
+   return any ? { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) } : null;
 }
 
 /**

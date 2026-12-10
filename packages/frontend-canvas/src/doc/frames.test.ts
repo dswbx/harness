@@ -6,13 +6,17 @@ import {
    ancestors,
    canCollapse,
    captureOps,
+   clipBox,
    clipInset,
    collapseOps,
+   descendantEls,
    descendants,
    expandOps,
    foldedInto,
    foldedMembers,
    frameAt,
+   frameByPlace,
+   frameIdOf,
    frameMembers,
    frameOf,
    frameTree,
@@ -726,5 +730,97 @@ describe("frames: nested (ADR 0044)", () => {
       expect(frameOf(d, get(d, "f_loop_a"))).toBeNull();
       expect(frameOf(d, get(d, "f_loop_b"))).toBeNull();
       expect(parse(serialize(d))).toEqual({ ok: true, doc: d });
+   });
+});
+
+describe("frames: placement in an open subcanvas (ADR 0044)", () => {
+   const sized = (id: string, x: number, y: number, w: number, h: number, frameId?: string) => ({
+      ...frame(id, x, y),
+      w,
+      h,
+      ...(frameId ? { frameId } : {}),
+   });
+   // Subcanvas "sub" (collapsed) holds "inner" (0..400), which holds "m". "board" is a board frame
+   // at the same place (members keep board coordinates).
+   const doc: CanvasDoc = {
+      version: 1,
+      elements: [
+         { ...frame("sub", 0, 0, true) },
+         sized("inner", 0, 0, 400, 300, "sub"),
+         rect("m", 50, 50, "inner"),
+         rect("loose", 600, 600, "sub"),
+         sized("board", 0, 0, 1000, 1000),
+      ],
+   };
+   const at = (x: number, y: number) => ({ ...rect("new", x, y), w: 10, h: 10 });
+
+   it("frameAt with open sees only the frames in it; frameByPlace falls back to it", () => {
+      expect(frameAt(doc, { x: 100, y: 100 })?.id).toBe("board");
+      expect(frameAt(doc, { x: 100, y: 100 }, undefined, "sub")?.id).toBe("inner");
+      expect(frameByPlace(doc, at(100, 100), "sub")).toBe("inner");
+      expect(frameByPlace(doc, at(700, 700), "sub")).toBe("sub");
+      expect(frameByPlace(doc, at(700, 700))).toBe("board");
+   });
+
+   it("placeCreates with open: new elements and frames go in it, a frame outside it is replaced", () => {
+      const ops = placeCreates(
+         doc,
+         [
+            { op: "create", element: at(100, 100) },
+            { op: "create", element: { ...sized("f2", 600, 600, 100, 100), frameId: "board" } },
+            { op: "create", element: { ...at(610, 610), id: "kid", frameId: "f2" } },
+         ],
+         "sub",
+      );
+      const ids = ops.map((o) => (o.op === "create" ? frameIdOf(o.element) : null));
+      expect(ids).toEqual(["inner", "sub", "f2"]);
+   });
+
+   it("placeCreates: a wrap's new frame is not put in one of the elements it wraps", () => {
+      const flat: CanvasDoc = {
+         version: 1,
+         elements: [sized("big", 0, 0, 1000, 1000), rect("y", 1100, 400)],
+      };
+      const r = wrapOps(flat, ["big", "y"])!;
+      // Its center is in "big", which it wraps: by place it would be in "big" (a cycle).
+      expect(frameAt(flat, { x: 600, y: 500 })?.id).toBe("big");
+      const placed = placeCreates(flat, r.ops);
+      const made = placed[0]!;
+      expect(made.op === "create" && frameIdOf(made.element)).toBeFalsy();
+      expect(fid(applyOps(flat, placed).doc, "big")).toBe(r.frame.id);
+   });
+
+   it("refitOps with open: members move between its frames and never leave it", () => {
+      const out = applyOps(doc, [{ op: "move", ids: ["m"], dx: 600, dy: 600 }]).doc;
+      expect(refitOps(out, ["m"])).toEqual([]);
+      expect(refitOps(out, ["m"], "sub")).toEqual([
+         { op: "update", id: "m", patch: { frameId: "sub" } },
+      ]);
+      const back = applyOps(doc, [{ op: "move", ids: ["loose"], dx: -500, dy: -500 }]).doc;
+      expect(refitOps(back, ["loose"], "sub")).toEqual([
+         { op: "update", id: "loose", patch: { frameId: "inner" } },
+      ]);
+   });
+
+   it("clipBox: the box all open ancestors share, up to a subcanvas", () => {
+      const nested: CanvasDoc = {
+         version: 1,
+         elements: [
+            sized("a", 0, 0, 400, 400),
+            sized("b", 300, 100, 400, 200, "a"),
+            rect("c", 350, 150, "b"),
+            rect("free", 0, 0),
+         ],
+      };
+      expect(clipBox(nested, "c")).toEqual({ x: 300, y: 100, w: 100, h: 200 });
+      expect(clipBox(nested, "b")).toEqual({ x: 0, y: 0, w: 400, h: 400 });
+      expect(clipBox(nested, "free")).toBeNull();
+      // In a subcanvas: clipped to "inner", not to the subcanvas.
+      expect(clipBox(doc, "m")).toEqual({ x: 0, y: 0, w: 400, h: 300 });
+      expect(clipBox(doc, "inner")).toBeNull();
+   });
+
+   it("descendantEls: all below, in z-order", () => {
+      expect(descendantEls(doc, "sub").map((e) => e.id)).toEqual(["inner", "m", "loose"]);
    });
 });

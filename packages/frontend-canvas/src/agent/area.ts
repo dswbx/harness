@@ -17,8 +17,13 @@ export function subcanvasError(doc: CanvasDoc, id: string): string | null {
    const want = "`in` takes the id of a subcanvas (a collapsed frame)";
    if (!f) return `no element ${id}: ${want}`;
    if (!isFrame(f)) return `element ${id} is a ${f.type}, not a subcanvas: ${want}`;
-   if (!f.collapsed)
+   if (!f.collapsed) {
+      // A frame inside a subcanvas: the call works in that subcanvas (a subcanvas cannot hold one).
+      const up = foldedMembers(doc).get(id);
+      if (up)
+         return `frame ${id} is a frame inside subcanvas ${up}, not a subcanvas: use "in": "${up}"`;
       return `frame ${id} is not collapsed, so it is no subcanvas: its members are on the board, leave out \`in\``;
+   }
    return null;
 }
 

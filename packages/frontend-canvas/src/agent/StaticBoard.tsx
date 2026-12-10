@@ -7,7 +7,16 @@ import { File, FileCode, Frame, Image, StickyNote, Terminal } from "lucide-react
 import { depEdges, depLineTasks } from "../board/deps";
 import { externalSession } from "../board/tasks";
 import { labelAtOf } from "../doc/brace";
-import { clipInset, foldedMembers, frameMembers, frameOf, isFrame, mapBox } from "../doc/frames";
+import {
+   clipBox,
+   clipInset,
+   descendantEls,
+   foldedMembers,
+   frameTree,
+   isContent,
+   isFrame,
+   mapBox,
+} from "../doc/frames";
 import { arrowGeo, arrowGeometry, type Fold, resolveEnd } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
@@ -254,7 +263,9 @@ function FrameBox({ el }: { el: FrameElement }) {
 
 /** A collapsed frame: a card with its name, member count and a small map of its members. */
 function FrameCard({ doc, el }: { doc: CanvasDoc; el: FrameElement }) {
-   const members = frameMembers(doc, el.id);
+   // The map shows all below; the count, content only (inner frames not counted).
+   const members = descendantEls(doc, el.id);
+   const count = members.filter(isContent).length;
    const box = mapBox(doc, el);
    return (
       <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
@@ -264,7 +275,7 @@ function FrameCard({ doc, el }: { doc: CanvasDoc; el: FrameElement }) {
                {el.name}
             </span>
             <span className="rounded bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">
-               {members.length}
+               {count}
             </span>
          </div>
          <svg
@@ -289,7 +300,7 @@ function FrameCard({ doc, el }: { doc: CanvasDoc; el: FrameElement }) {
                      height={Math.max(1, b.h)}
                      rx={Math.min(8, b.w / 4, b.h / 4)}
                      fill={color}
-                     fillOpacity={0.18}
+                     fillOpacity={isFrame(m) ? 0 : 0.18}
                      stroke={color}
                      strokeOpacity={0.7}
                      strokeWidth={2}
@@ -433,16 +444,19 @@ export function StaticBoard({
    sessionId?: string;
    report?: (message: string) => void;
 }) {
-   // Frames behind everything else; members of collapsed frames hidden (their card stands for them).
+   // Frames behind everything else, a parent behind its children (as on the board, `flow.ts`);
+   // descendants of collapsed frames hidden (their card stands for them).
    const folded = foldedMembers(doc);
+   const { depth } = frameTree(doc);
    const visible = doc.elements.filter((e) => drawn(e, folded));
-   const shown = [...visible.filter(isFrame), ...visible.filter((e) => !isFrame(e))].filter((e) =>
+   const frames = visible.filter(isFrame).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
+   const shown = [...frames, ...visible.filter((e) => !isFrame(e))].filter((e) =>
       touches(boundsOf(doc, e, undefined, FOLD), area),
    );
-   /** An element in an open frame is cut at the frame's edge (a CSS clip-path), else undefined. */
+   /** An element in open frames is cut at the box they share (a CSS clip-path), else undefined. */
    const clipOf = (el: CanvasElement) => {
-      const f = frameOf(doc, el);
-      return (f && !f.collapsed && clipInset(boxOf(f), boxOf(el))) || undefined;
+      const b = clipBox(doc, el.id);
+      return (b && clipInset(b, boxOf(el))) || undefined;
    };
    /** The size drawn: a collapsed frame's card, a task card within the card limits, else its own. */
    const sizeOf = (el: CanvasElement) => (el.type === "frame" ? boxOf(el) : drawnSize(el));

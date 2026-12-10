@@ -1,6 +1,6 @@
 import { blockedBy, inSession, isOpen, type TaskSummary } from "@harness/api";
 import { depEdges } from "../board/deps";
-import { foldedMembers, framable, frameIdOf, frameOf, isContent, isFrame } from "../doc/frames";
+import { foldedMembers, frameIdOf, frameOf, isContent, isFrame } from "../doc/frames";
 import { pinBox } from "../doc/pin";
 import {
    type ArrowElement,
@@ -40,25 +40,25 @@ export type NoteLookup = {
 const NO_NOTES: NoteLookup = { abs: () => null, text: () => undefined };
 
 /**
- * What `canvas_get` says of frames: a frame's member count and, when collapsed (a subcanvas), its
- * card's size; an element's `frameId` only when it names a frame it can be in (else it is read as
- * absent).
+ * What `canvas_get` says of frames: a frame's member count (its direct members that are no frame)
+ * and, when collapsed (a subcanvas), its card's size; an element's `frameId` (a frame's too: frames
+ * nest) only when it names a frame it is in (else it is read as absent: no frame, a cycle, or the
+ * subcanvas read with `in`).
  */
 function frameFields(
    doc: CanvasDoc,
    e: CanvasElement,
    members: ReadonlyMap<string, number>,
 ): { drop: boolean; extra: Record<string, unknown> } {
-   if (isFrame(e))
-      return {
-         drop: frameIdOf(e) !== undefined,
-         extra: {
-            members: members.get(e.id) ?? 0,
-            ...(e.collapsed ? { subcanvas: true, card: collapsedSize(e) } : {}),
-         },
-      };
-   const id = frameIdOf(e);
-   return { drop: id !== undefined && !(framable(e) && frameOf(doc, e)), extra: {} };
+   const drop = frameIdOf(e) !== undefined && !frameOf(doc, e);
+   if (!isFrame(e)) return { drop, extra: {} };
+   return {
+      drop,
+      extra: {
+         members: members.get(e.id) ?? 0,
+         ...(e.collapsed ? { subcanvas: true, card: collapsedSize(e) } : {}),
+      },
+   };
 }
 
 /** A file's text for `content`, cut at `CONTENT_MAX_CHARS` (`contentCut` then). */
@@ -119,7 +119,8 @@ export function canvasGet(
    const sub = input.in === undefined ? null : subcanvasOf(board, input.in);
    const doc = sub?.doc ?? board;
    const byId = tasks ? new Map(tasks.map((t) => [t.id, t])) : null;
-   // As on the board: members of subcanvases are not there (none are in a subcanvas's document).
+   // As on the board: members of subcanvases are not there (none are in a subcanvas's document: a
+   // subcanvas holds frames, not subcanvases).
    const folded = foldedMembers(doc);
    const all = folded.size ? doc.elements.filter((e) => !folded.has(e.id)) : doc.elements;
    const bounds = (e: CanvasElement) => boundsOf(doc, e, undefined, BOARD_FOLD);
