@@ -44,6 +44,8 @@ pub struct Options {
     pub secrets: Box<dyn crate::library::Secrets>,
     /// Where secret Agent env values live; the Keychain by default.
     pub agent_secrets: Box<dyn crate::library::Secrets>,
+    /// Where the Linear API key lives; the Keychain by default.
+    pub linear_secrets: Box<dyn crate::library::Secrets>,
     /// Command and args that run the stdio MCP shim (see `Shared::mcp_shim`).
     pub mcp_shim: Option<(String, Vec<String>)>,
     /// Command and args of the App supervisor (`harness app-run`); `None` runs Apps without one.
@@ -67,6 +69,7 @@ impl Default for Options {
             registry_url: crate::agents::REGISTRY_URL.to_owned(),
             secrets: Box::new(crate::library::Keychain::new(crate::library::Keychain::MCP)),
             agent_secrets: Box::new(crate::library::Keychain::new(crate::library::Keychain::AGENT_ENV)),
+            linear_secrets: Box::new(crate::library::Keychain::new(crate::library::Keychain::LINEAR)),
             mcp_shim: None,
             app_runner: None,
             app_ready_timeout: APP_READY_TIMEOUT,
@@ -163,6 +166,7 @@ impl Harness {
             prompts_dir: data_dir.join("prompts"),
             instructions: crate::instructions::Instructions::new(&data_dir),
             pr_refs: Default::default(),
+            linear: crate::linear::Linear::new(data_dir.clone(), options.linear_secrets),
             artifacts: crate::shared::SharedArtifacts::open(data_dir.join(crate::shared::DIR))?,
             tasks: crate::tasks::Tasks::open(data_dir.join(crate::tasks::DIR))?,
             host: Default::default(),
@@ -595,6 +599,12 @@ impl Harness {
             Command::ListPullRequests { folder, filter } => self.cmd_list_pull_requests(folder, filter).await,
             Command::UpdateBranch { folder, branch } => self.cmd_update_branch(folder, branch).await,
             Command::BranchPr { session_id, refresh } => self.cmd_branch_pr(session_id, refresh).await,
+            Command::LinearStatus { refresh } => self.cmd_linear_status(refresh).await,
+            Command::LinearSetKey { key } => self.cmd_linear_set_key(key).await,
+            Command::LinearClearKey => self.cmd_linear_clear_key().await,
+            Command::LookupIssues { keys } => self.cmd_lookup_issues(keys).await,
+            Command::SearchIssues { query } => self.cmd_search_issues(query).await,
+            Command::GithubStatus => self.cmd_github_status().await,
             Command::SetSessionTitle { session_id, title } => self.cmd_set_session_title(session_id, title),
             Command::ResetSessionTitle { session_id } => self.cmd_reset_session_title(session_id),
             Command::MarkSessionSeen { session_id } => self.cmd_mark_session_seen(session_id),

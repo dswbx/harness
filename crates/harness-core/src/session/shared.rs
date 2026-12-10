@@ -33,6 +33,8 @@ pub struct Shared {
     pub instructions: crate::instructions::Instructions,
     /// PR lookups and the Sessions' GitHub repos, shared by all Sessions.
     pub pr_refs: crate::github::PrRefs,
+    /// The Linear key, settings and cached issues, shared by all Sessions.
+    pub linear: crate::linear::Linear,
     /// Shared Artifacts (ADR 0024), in `<data dir>/shared/`.
     pub artifacts: crate::shared::SharedArtifacts,
     /// Tasks (ADR 0028), in `<data dir>/tasks/`.

@@ -23,6 +23,8 @@ impl Keychain {
     pub const MCP: &'static str = "dev.dswbx.harness.mcp";
     /// Secret env values of Agents (`agent_prefs`).
     pub const AGENT_ENV: &'static str = "dev.dswbx.harness.agent-env";
+    /// The Linear API key (`linear/`), account `api-key`.
+    pub const LINEAR: &'static str = "dev.dswbx.harness.linear";
 
     pub fn new(service: &'static str) -> Self {
         Self { service }

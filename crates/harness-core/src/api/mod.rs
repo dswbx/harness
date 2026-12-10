@@ -12,6 +12,7 @@ mod error;
 mod event;
 mod frontend;
 mod git;
+mod linear;
 mod result;
 mod rules;
 mod search;
@@ -28,6 +29,7 @@ pub use error::*;
 pub use event::*;
 pub use frontend::*;
 pub use git::*;
+pub use linear::*;
 pub use result::*;
 pub use rules::*;
 pub use search::*;
@@ -55,6 +57,7 @@ pub fn types() -> specta::Types {
         .register::<LogPage>()
         .register::<OverlaySettings>()
         .register::<SearchSettings>()
+        .register::<LinearSettings>()
         .register::<QuickAgent>()
 }
 

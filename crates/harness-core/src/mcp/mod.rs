@@ -6,6 +6,7 @@
 mod app_tools;
 mod frontend_tools;
 mod info;
+mod linear_tools;
 pub(crate) mod results;
 mod server;
 mod shim;

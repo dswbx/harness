@@ -24,6 +24,7 @@ mod html;
 mod http;
 mod instructions;
 pub mod library;
+mod linear;
 pub mod link_preview;
 pub mod log;
 pub mod mcp;

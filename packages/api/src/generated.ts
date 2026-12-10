@@ -287,7 +287,9 @@ title_explicit: boolean } |
  */
 { type: "SessionLogHealth"; session_id: string; error: string | null; dropped: number } | 
 /**  A settings file did not load and was reset (see `Command::TakeNotices`). */
-{ type: "NoticesChanged" };
+{ type: "NoticesChanged" } | 
+/**  The Linear key or settings changed: read `LinearStatus` again and drop cached issues. */
+{ type: "LinearChanged" };
 
 /**  Where an App runs: a folder below the Session's `apps/` folder, or below its primary Workspace Folder. */
 export type AppFolder = { type: "session"; path: string } | { type: "workspace"; path: string };
@@ -322,7 +324,9 @@ export type AppSettingKey = "appearance" | "themes" |
 /**  `QuickAgent`: the Agent and account new Quick Sessions start with. */
 "quick_agent" | 
 /**  `SearchSettings`: semantic search on or off (ADR 0037 v2). */
-"search";
+"search" | 
+/**  `LinearSettings`: issue prefixes, issue context and the Agent tools (`linear.json`). */
+"linear";
 
 export type AppState = { type: "stopped" } | 
 /**  The process runs; nothing listens on its port yet. */
@@ -808,6 +812,27 @@ account_id?: string | null } | { type: "ListMcpServers" } |
  *  PR the Session started from).
  */
 { type: "BranchPr"; session_id: string; refresh?: boolean } | 
+/**  The Linear connection and settings. `refresh` asks Linear again instead of the cached answer (10 min). */
+{ type: "LinearStatus"; refresh?: boolean } | 
+/**
+ *  Checks a Linear personal API key with Linear, then stores it in the Keychain. A rejected key
+ *  fails with `AuthRequired` and is not stored. Returns `LinearStatus`; sends `LinearChanged`.
+ */
+{ type: "LinearSetKey"; key: string } | 
+/**
+ *  Removes the Linear key from the Keychain (`LINEAR_API_KEY` stays). Returns `LinearStatus`;
+ *  sends `LinearChanged`.
+ */
+{ type: "LinearClearKey" } | 
+/**  Linear issues by key (`HAR-12`), in the same order. Cached. Fails with `AuthRequired` without a key. */
+{ type: "LookupIssues"; keys: string[] } | 
+/**
+ *  Up to 25 Linear issues: without `query` the user's open assigned issues, with a key that one
+ *  issue, else a text search. Fails with `AuthRequired` without a key.
+ */
+{ type: "SearchIssues"; query?: string | null } | 
+/**  The GitHub user (`gh`), for Settings. */
+{ type: "GithubStatus" } | 
 /**  The Session's Terminal tabs (a first one exists implicitly; ADR 0017). */
 { type: "ListTerminals"; session_id: string } | 
 /**  A new Terminal tab; its shell starts on the first attach. Returns its id. */
@@ -1000,7 +1025,11 @@ export type CommandResult = { type: "Ok" } |
  */
 { type: "ThreadStarted"; thread_id: string; forked: boolean } | { type: "Branches"; branches: Branches } | { type: "PullRequests"; prs: PullRequest[] } | 
 /**  `me`: the `gh` user, None when `gh` is not signed in. */
-{ type: "PrContext"; session_repo: RepoId | null; known_repos: KnownRepo[]; me: string | null } | { type: "PrLookup"; prs: (PrInfo | null)[] } | { type: "PrSearch"; prs: PrInfo[] } | { type: "BranchPr"; repo: RepoId | null; pr: PrInfo | null; base: string | null } | { type: "GitStatus"; status: GitStatus } | { type: "GitLog"; commits: Commit[] } | { type: "Terminals"; terminals: TerminalInfo[] } | { type: "TerminalOpened"; terminal_id: number } | { type: "Apps"; apps: AppInfo[] } | 
+{ type: "PrContext"; session_repo: RepoId | null; known_repos: KnownRepo[]; me: string | null } | { type: "PrLookup"; prs: (PrInfo | null)[] } | { type: "PrSearch"; prs: PrInfo[] } | { type: "LinearStatus"; status: LinearStatus } | 
+/**  `LookupIssues`, in the order of `keys`. */
+{ type: "LinearIssues"; issues: LinearIssueEntry[] } | { type: "LinearSearch"; issues: LinearIssue[] } | 
+/**  `login`: None when `gh` is not signed in. */
+{ type: "GithubStatus"; login: string | null } | { type: "BranchPr"; repo: RepoId | null; pr: PrInfo | null; base: string | null } | { type: "GitStatus"; status: GitStatus } | { type: "GitLog"; commits: Commit[] } | { type: "Terminals"; terminals: TerminalInfo[] } | { type: "TerminalOpened"; terminal_id: number } | { type: "Apps"; apps: AppInfo[] } | 
 /**  `AppLogRead`: `next` is the `from` of the next read. */
 { type: "AppLog"; lines: AppLogLine[]; next: number } | { type: "Diff"; diff: Diff } | { type: "Committed"; commit: string } | { type: "McpServers"; servers: McpServerDef[] } | { type: "McpServerSaved"; server: McpServerDef } | { type: "FileContent"; content: string } | 
 /**
@@ -1557,6 +1586,94 @@ export type LineComment = {
 	code: string,
 	text: string,
 	by: StateWriter,
+};
+
+/**  A Linear issue as the Harness shows it. */
+export type LinearIssue = {
+	/**  The issue key, e.g. `HAR-12`. */
+	identifier: string,
+	title: string,
+	url: string,
+	state: LinearState,
+	/**  0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+	priority: number,
+	/**  e.g. `High`. */
+	priority_label: string,
+	/**  The assignee's name. */
+	assignee: string | null,
+	/**  The project's name. */
+	project: string | null,
+	team: LinearTeam,
+	labels: LinearLabel[],
+	/**  The start of the Markdown description, at most 600 characters. */
+	description: string | null,
+	/**  ISO 8601. */
+	updated_at: string,
+};
+
+/**  One looked-up issue key. */
+export type LinearIssueEntry = { status: "found"; issue: LinearIssue } | 
+/**  No such issue, an invalid key, or an issue the key cannot see (Linear answers "not found" for both). */
+{ status: "missing" } | { status: "no_access" };
+
+/**  Where the API key comes from. */
+export type LinearKeySource = 
+/**  `LINEAR_API_KEY`: it wins over the Keychain, and the app cannot remove it. */
+"env" | "keychain";
+
+export type LinearLabel = {
+	name: string,
+	color: string,
+};
+
+/**
+ *  Linear settings (`AppSettingKey::Linear`, `linear.json`). Missing fields take their defaults, so
+ *  an older or hand-edited file still loads.
+ */
+export type LinearSettings = {
+	/**  Team keys (e.g. `HAR`) whose bare issue keys (`HAR-12`) become Issue Chips. Linear URLs always do. */
+	prefixes?: string[],
+	/**  Send the referenced issues with a message as an attachment. */
+	issue_context?: boolean,
+	/**  The `linear_get` and `linear_search` tools of the Harness MCP answer. */
+	agent_tools?: boolean,
+};
+
+export type LinearState = {
+	name: string,
+	type: LinearStateType,
+	/**  Hex color, e.g. `#f2c94c`. */
+	color: string,
+};
+
+/**  The type of a Linear workflow state. A type Linear adds later reads as `other`. */
+export type LinearStateType = "triage" | "backlog" | "unstarted" | "started" | "completed" | "canceled" | string;
+
+/**  The Linear connection. */
+export type LinearStatus = {
+	/**  A key is set and Linear accepted it on the last check. */
+	connected: boolean,
+	/**  None: no key. */
+	source: LinearKeySource | null,
+	workspace: LinearWorkspace | null,
+	/**  The user's name. */
+	user: string | null,
+	teams: LinearTeam[],
+	settings: LinearSettings,
+	/**  Why the last check failed (a rejected key, no network). */
+	error: string | null,
+};
+
+export type LinearTeam = {
+	/**  e.g. `HAR`. */
+	key: string,
+	name: string,
+};
+
+export type LinearWorkspace = {
+	name: string,
+	/**  The workspace part of its URLs: `https://linear.app/<url_key>/...`. */
+	url_key: string,
 };
 
 /**

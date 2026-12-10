@@ -13,6 +13,7 @@ fn file(key: AppSettingKey) -> &'static str {
         AppSettingKey::Overlay => "overlay.json",
         AppSettingKey::QuickAgent => "quick-agent.json",
         AppSettingKey::Search => "search.json",
+        AppSettingKey::Linear => "linear.json",
     }
 }
 
