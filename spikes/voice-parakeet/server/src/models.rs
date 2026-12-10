@@ -35,12 +35,15 @@ impl Decoded {
     }
     /// Words shifted to absolute audio ms. TDT tends to place the first token at frame 0
     /// of the slice (inside the pre-roll), so starts are clamped to `speech_ms` (VAD start).
+    /// Words in absolute ms. TDT puts the first word after a pause ~300 ms too early (even on
+    /// whole files), so starts are clamped to the measured speech onset.
     pub fn words_at(&self, offset_ms: f64, speech_ms: f64) -> Vec<Word> {
+        let floor = speech_ms.round();
         self.words
             .iter()
             .map(|w| {
                 let end = (offset_ms + w.end_ms).round();
-                let start = (offset_ms + w.start_ms).round().max(speech_ms.round().min(end));
+                let start = (offset_ms + w.start_ms).round().max(floor.min(end));
                 Word { w: w.w.clone(), start_ms: start, end_ms: end }
             })
             .collect()

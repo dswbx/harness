@@ -3,7 +3,7 @@ import { frameToMs, perfToAudioMs } from "../audio/clock";
 import type { Action } from "../actions/types";
 import type { Word } from "../ws";
 import { suggestLabelFixes } from "./labelFix";
-import { fmtTime, timelineToMarkdown } from "./markdown";
+import { fmtTime, joinWords, timelineToMarkdown } from "./markdown";
 import { mergeTimeline } from "./merge";
 
 const w = (t: string, startMs: number): Word => ({ w: t, startMs, endMs: startMs + 200 });
@@ -102,4 +102,10 @@ test("clock: frame and perf mapping", () => {
     tMs: 1500,
     method: "perf-fallback",
   });
+});
+
+test("agent output drops filler words", () => {
+  const words = [w("Could", 0), w("you", 100), w("uh", 200), w("change", 300), w("this", 400), w("äh,", 500), w("box?", 600)];
+  expect(joinWords(words)).toBe("Could you change this, box?");
+  expect(joinWords([w("Uh.", 0)])).toBe("");
 });

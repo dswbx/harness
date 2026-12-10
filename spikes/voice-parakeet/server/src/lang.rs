@@ -55,7 +55,8 @@ pub fn detect(text: &str) -> Option<LangInfo> {
         name: info.lang().eng_name(),
         confidence: (info.confidence() * 100.0).round() / 100.0,
         // whatlang guesses on short text; under ~20 letters the result is mostly noise.
-        reliable: info.is_reliable() && text.chars().filter(|c| c.is_alphabetic()).count() >= 20,
+        // (`is_reliable()` is too strict: it said no to "Move the login box next to API notes." at 0.9.)
+        reliable: info.confidence() >= 0.5 && text.chars().filter(|c| c.is_alphabetic()).count() >= 20,
     })
 }
 

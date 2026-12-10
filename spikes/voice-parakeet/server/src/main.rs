@@ -5,7 +5,7 @@
 //!   transcribe <wav> [--hotwords a,b] [--alpha 1.5] [--runs N]
 //!   stream <wav> [--speed N] [--hotwords a,b] [--partial-ms 500] [--silence-ms 700] [--save]
 //!   concat <out.wav> <in.wav>... [--gap-ms 800]
-//! Global: --provider cpu|coreml (coreml needs `--features coreml`), --no-eou, --energy-vad
+//! Global: --provider cpu|coreml (coreml needs `--features coreml`), --eou (load the EOU model; off by default), --energy-vad
 
 mod audio;
 mod lang;
@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-const BOOL_FLAGS: [&str; 3] = ["--no-eou", "--energy-vad", "--save"];
+const BOOL_FLAGS: [&str; 3] = ["--eou", "--energy-vad", "--save"];
 
 struct Args {
     pos: Vec<String>,
@@ -74,7 +74,7 @@ fn load(a: &Args, eou: bool, vad: bool) -> Result<Arc<Models>> {
         "coreml" => true,
         p => bail!("unknown provider {p}"),
     };
-    let o = LoadOpts { coreml, eou: eou && !a.has("--no-eou"), vad: vad && !a.has("--energy-vad") };
+    let o = LoadOpts { coreml, eou: eou && a.has("--eou"), vad: vad && !a.has("--energy-vad") };
     Ok(Arc::new(Models::load(&root().join("models"), o)?))
 }
 

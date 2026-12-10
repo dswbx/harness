@@ -49,13 +49,31 @@ export function describeAction(a: Action): string {
   }
 }
 
+/** Hesitation sounds Parakeet writes out. Dropped from the agent output only. */
+const FILLERS = new Set(["uh", "um", "uhm", "erm", "hmm", "mhm", "äh", "ähm", "öh", "euh"]);
+const isFiller = (w: string) => FILLERS.has(w.toLowerCase().replace(/[^\p{L}]/gu, ""));
+
+/** Join words without fillers. A filler's trailing punctuation moves to the word before it. */
+export function joinWords(words: Word[]): string {
+  const out: string[] = [];
+  for (const { w } of words) {
+    if (!isFiller(w)) {
+      out.push(w);
+      continue;
+    }
+    const tail = w.match(/[.,?!]+$/)?.[0];
+    if (tail && out.length && !/[.,?!]$/.test(out[out.length - 1])) out[out.length - 1] += tail;
+  }
+  return out.join(" ");
+}
+
 /** Group consecutive words into one quoted line; each action is its own line. */
 export function timelineToMarkdown(items: TimelineItem[], fixes: LabelFix[] = []): string {
   const lines: string[] = [];
   let group: Word[] = [];
   const flush = () => {
-    if (!group.length) return;
-    lines.push(`[${fmtTime(group[0].startMs)}] "${group.map((w) => w.w).join(" ")}"`);
+    const text = joinWords(group);
+    if (text) lines.push(`[${fmtTime(group[0].startMs)}] "${text}"`);
     group = [];
   };
   for (const it of items) {

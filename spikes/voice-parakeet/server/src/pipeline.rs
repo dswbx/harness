@@ -12,7 +12,10 @@ const EOU_CHUNK: usize = 2560; // 160 ms
 const SPEECH_ON: f32 = 0.5; // start speech at p >= ON (outside an utterance)
 const SPEECH_OFF: f32 = 0.35; // inside an utterance, p >= OFF still counts as speech
 const MIN_SPEECH_FRAMES: u32 = 2; // 64 ms of speech before an utterance opens
-const PREROLL: usize = 16 * 200; // 200 ms before speech start
+// Silero opens speech ~300 ms after the real onset. With 200-800 ms of pre-roll TDT
+// sometimes dropped the 2nd word ("Kannst du" -> "Kannst") and put the first word at the
+// slice start. From 1 s of lead-in audio on, it was stable in every test. Costs ~15 ms decode.
+const PREROLL: usize = 16 * 1000;
 const POSTROLL: usize = 16 * 200; // 200 ms after speech end
 const REPORT_SILENCE_MS: f64 = 150.0; // VAD reports "not speaking" after this much silence
 const EOU_MIN_SILENCE_MS: f64 = 150.0; // EOU may finalize once VAD silence >= this
@@ -194,10 +197,14 @@ impl Segmenter {
             && ms(now - u.start) >= MAX_UTT_MS
         {
             let speaking = u.silence_start.is_none();
-            self.close(EndReason::Max, now, ev);
             if speaking {
-                // Speech goes on: continue in a new utterance right away, no VAD event.
-                self.open_at(now, now);
+                // Speech goes on: cut in the quietest spot of the last 2 s (most likely a gap
+                // between words), then continue in a new utterance from there, no VAD event.
+                let cut = quietest(&self.audio, now.saturating_sub(16 * 2000).max(u.start + 16 * 1000), now);
+                self.close(EndReason::Max, cut, ev);
+                self.open_at(cut, cut);
+            } else {
+                self.close(EndReason::Max, now, ev);
             }
         }
     }
@@ -242,7 +249,9 @@ impl Segmenter {
         }
     }
 
-    fn open(&mut self, speech_start: usize, ev: &mut Vec<SegEvent>) {
+    fn open(&mut self, vad_start: usize, ev: &mut Vec<SegEvent>) {
+        // Silero fires 0-350 ms after the real onset; find it from the signal level.
+        let speech_start = onset(&self.audio, vad_start, self.last_end);
         let start = speech_start.saturating_sub(PREROLL).max(self.last_end);
         self.open_at(start, speech_start);
         ev.push(SegEvent::Vad { speaking: true, t_ms: ms(speech_start) });
@@ -275,4 +284,36 @@ impl Segmenter {
             closed_at_ms: ms(if reason == EndReason::Stop { self.audio.len() } else { pos }),
         }));
     }
+}
+
+/// Real speech onset: walk back from the VAD start in 10 ms windows while the level stays
+/// above the noise floor (measured 0.3-1.3 s before the VAD start). At most 500 ms back.
+fn onset(audio: &[f32], vad_start: usize, min: usize) -> usize {
+    const WIN: usize = 160; // 10 ms
+    let rms = |at: usize| {
+        let w = &audio[at..(at + WIN).min(audio.len())];
+        (w.iter().map(|x| x * x).sum::<f32>() / w.len().max(1) as f32).sqrt()
+    };
+    let noise_from = vad_start.saturating_sub(16 * 1300).max(min);
+    let noise_to = vad_start.saturating_sub(16 * 300).max(noise_from);
+    let mut levels: Vec<f32> = (noise_from..noise_to).step_by(WIN).map(rms).collect();
+    levels.sort_by(f32::total_cmp);
+    let noise = levels.get(levels.len() / 5).copied().unwrap_or(0.0);
+    let thresh = (noise * 3.0).max(0.002);
+    let lowest = vad_start.saturating_sub(16 * 500).max(min);
+    let mut at = vad_start;
+    while at >= lowest + WIN && rms(at - WIN) > thresh {
+        at -= WIN;
+    }
+    at
+}
+
+/// Middle of the quietest 20 ms window in `from..to` (falls back to `to`).
+fn quietest(audio: &[f32], from: usize, to: usize) -> usize {
+    const WIN: usize = 320;
+    (from..to.saturating_sub(WIN))
+        .step_by(WIN / 2)
+        .map(|at| (at, audio[at..at + WIN].iter().map(|x| x * x).sum::<f32>()))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(to, |(at, _)| at + WIN / 2)
 }

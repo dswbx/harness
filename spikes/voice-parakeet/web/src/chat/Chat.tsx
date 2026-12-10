@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { record } from "../actions/recorder";
+import { record, recordMessageSelect } from "../actions/recorder";
 import { MESSAGES, PANELS, PARAGRAPHS, ROWS, type Panel } from "./data";
 
 export function Chat() {
@@ -21,7 +21,8 @@ export function Chat() {
         if (!node || !root.current.contains(node)) return;
         const m = node.closest<HTMLElement>("[data-msg]");
         if (m) {
-          record("message.select", { id: m.dataset.msg!, label: m.dataset.label!, type: "message" }, { text });
+          const label = m.dataset.label!;
+          recordMessageSelect({ id: m.dataset.msg!, label, type: "message" }, text, text === label.trim());
           return;
         }
         const p = node.closest<HTMLElement>("[data-para]");
@@ -81,7 +82,7 @@ export function Chat() {
             onClick={() => {
               if (!window.getSelection()?.isCollapsed) return;
               setMsg(m.id);
-              record("message.select", { id: m.id, label: m.label, type: "message" });
+              recordMessageSelect({ id: m.id, label: m.label, type: "message" });
             }}
             className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
               i % 2 ? "ml-auto bg-muted" : "bg-card"

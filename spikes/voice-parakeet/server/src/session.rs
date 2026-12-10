@@ -244,7 +244,9 @@ pub async fn run(models: Arc<Models>, cfg: SessionCfg, mut rx: UnboundedReceiver
 
     let id = format!("rec-{}", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
     let mut wav = String::new();
-    if let Some(dir) = &cfg.save_dir {
+    // A tap on Record with no audio: nothing worth saving.
+    let save_dir = cfg.save_dir.as_ref().filter(|_| !seg.audio().is_empty());
+    if let Some(dir) = save_dir {
         let _ = std::fs::create_dir_all(dir);
         let p = dir.join(format!("{id}.wav"));
         match write_wav_i16(&p, seg.audio()) {
@@ -253,7 +255,7 @@ pub async fn run(models: Arc<Models>, cfg: SessionCfg, mut rx: UnboundedReceiver
         }
     }
     let stopped = Event::Stopped { id: id.clone(), total_ms, wav };
-    if let Some(dir) = &cfg.save_dir {
+    if let Some(dir) = save_dir {
         if let Ok(v) = serde_json::to_value(&stopped) {
             log.push(v);
         }
