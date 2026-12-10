@@ -245,8 +245,8 @@ describe("Linear issue links", () => {
       board.pasteFrom(ISSUE, [], center);
       const [el] = links();
       expect({ w: el!.w, h: el!.h }).toEqual(LINK_CARD_ISSUE);
-      expect(el!.x + el!.w / 2).toBe(center.x);
-      expect(el!.y + el!.h / 2).toBe(center.y);
+      expect(Math.abs(el!.x + el!.w / 2 - center.x)).toBeLessThanOrEqual(0.5); // positions are whole pixels
+      expect(Math.abs(el!.y + el!.h / 2 - center.y)).toBeLessThanOrEqual(0.5);
    });
 
    it("keeps the page card size when Linear is not connected", () => {
