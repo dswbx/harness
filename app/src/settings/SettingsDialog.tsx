@@ -11,6 +11,7 @@ import {
    useMovableResizable,
 } from "@harness/ui";
 import {
+   Blocks,
    Bot,
    Code,
    GitBranch,
@@ -56,7 +57,7 @@ const NAV: { id: SettingsSection; label: string; icon: typeof Shield }[] = [
    { id: "permissions", label: "Permissions", icon: Shield },
    { id: "agents", label: "Agents", icon: Bot },
    { id: "mcp", label: "MCP servers", icon: Plug },
-   { id: "integrations", label: "Integrations", icon: Plug },
+   { id: "integrations", label: "Integrations", icon: Blocks },
    { id: "components", label: "UI components", icon: LayoutGrid },
    { id: "about", label: "About", icon: Info },
 ];
