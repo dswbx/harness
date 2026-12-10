@@ -1,0 +1,164 @@
+// Linear issues for issue references, looked up in batches and cached like the Host does (`linear/issues.rs`).
+
+import ttls from "../../testdata/linear-ttl.json";
+import type { SessionApi } from "../client/client";
+import type { LinearIssue, LinearIssueEntry } from "../generated";
+
+/** `missing`: no such issue. `no_access`: the key cannot see it. `unavailable`: no key (auth_required) or the lookup
+ * failed (offline); shown as plain text, retried later. */
+export type IssueEntry =
+   | { status: "loading" }
+   | { status: "found"; issue: LinearIssue }
+   | { status: "missing" }
+   | { status: "no_access" }
+   | { status: "unavailable" };
+
+export type IssueStore = {
+   /** The cached entry; never fetches (a stable object until it changes, for `useSyncExternalStore`). */
+   peek(key: string): IssueEntry;
+   /** Queues a lookup when the entry is absent or expired; lookups within `delay` go out as one batch. */
+   request(key: string): void;
+   subscribe(listener: () => void): () => void;
+   /** Caches issues found elsewhere (search results) as found. */
+   seed(issues: LinearIssue[]): void;
+   /** Drops every cached entry (the key or settings changed: call on `LinearChanged`); listeners re-request. */
+   clear(): void;
+};
+
+const SEC = 1000;
+/** TTLs of the Host cache, shared through `testdata/linear-ttl.json` (see `linear/issues.rs`). */
+export function issueTtl(issue: LinearIssue | null): number {
+   if (!issue) return ttls.missingSecs * SEC;
+   const t = issue.state.type;
+   return (t === "completed" || t === "canceled" ? ttls.doneSecs : ttls.openSecs) * SEC;
+}
+/** Keys per `lookupIssues` call. */
+export const ISSUE_BATCH = 25;
+const MAX_BACKOFF = 60_000;
+const LOADING: IssueEntry = { status: "loading" };
+const UNAVAILABLE: IssueEntry = { status: "unavailable" };
+const MISSING: IssueEntry = { status: "missing" };
+const NO_ACCESS: IssueEntry = { status: "no_access" };
+
+const norm = (key: string) => key.toUpperCase();
+
+export function createIssueStore(
+   api: Pick<SessionApi, "lookupIssues">,
+   { delay = 30, now = Date.now }: { delay?: number; now?: () => number } = {},
+): IssueStore {
+   const cache = new Map<string, { entry: IssueEntry; expires: number }>();
+   const queued = new Set<string>();
+   /** Queued or being looked up. */
+   const inflight = new Set<string>();
+   const listeners = new Set<() => void>();
+   let scheduled = false;
+   let failures = 0;
+
+   const notify = () => listeners.forEach((l) => l());
+   const set = (id: string, entry: IssueEntry, ttl: number) =>
+      cache.set(id, { entry, expires: now() + ttl });
+
+   async function lookup(ids: string[]) {
+      try {
+         const entries: LinearIssueEntry[] = await api.lookupIssues(ids);
+         failures = 0;
+         ids.forEach((id, i) => {
+            const e = entries[i];
+            if (e?.status === "found")
+               set(id, { status: "found", issue: e.issue }, issueTtl(e.issue));
+            else if (e?.status === "no_access") set(id, NO_ACCESS, issueTtl(null));
+            else set(id, MISSING, issueTtl(null));
+         });
+      } catch {
+         // Retry soon, backing off to a minute; an issue already shown stays shown. No key: the same backoff.
+         const backoff = Math.min(MAX_BACKOFF, 5_000 * 2 ** failures++);
+         for (const id of ids) {
+            const old = cache.get(id)?.entry;
+            set(id, old?.status === "found" ? old : UNAVAILABLE, backoff);
+         }
+      } finally {
+         ids.forEach((id) => inflight.delete(id));
+         notify();
+      }
+   }
+
+   function flush() {
+      scheduled = false;
+      const ids = [...queued];
+      queued.clear();
+      for (let i = 0; i < ids.length; i += ISSUE_BATCH) void lookup(ids.slice(i, i + ISSUE_BATCH));
+   }
+
+   return {
+      peek: (key) => cache.get(norm(key))?.entry ?? LOADING,
+      request(key) {
+         const id = norm(key);
+         const hit = cache.get(id);
+         if ((hit && hit.expires > now()) || inflight.has(id)) return;
+         queued.add(id);
+         inflight.add(id);
+         if (!scheduled) {
+            scheduled = true;
+            setTimeout(flush, delay);
+         }
+      },
+      subscribe(listener) {
+         listeners.add(listener);
+         return () => void listeners.delete(listener);
+      },
+      clear() {
+         cache.clear();
+         failures = 0;
+         notify();
+      },
+      seed(issues) {
+         if (!issues.length) return;
+         for (const issue of issues)
+            set(norm(issue.identifier), { status: "found", issue }, issueTtl(issue));
+         notify();
+      },
+   };
+}
+
+/** Issue search results per query, for the prompt's `#` menu. An empty query: the user's open issues. */
+export type IssueSearch = {
+   /** Cached results, if fresh. */
+   peek(query: string | null): LinearIssue[] | undefined;
+   /** Cached or fetched results; a failed search is not cached. Fetched issues seed `store`. */
+   get(query: string | null): Promise<LinearIssue[]>;
+};
+
+export function createIssueSearch(
+   api: Pick<SessionApi, "searchIssues">,
+   store: Pick<IssueStore, "seed">,
+   { ttl = 60_000, now = Date.now }: { ttl?: number; now?: () => number } = {},
+): IssueSearch {
+   const cache = new Map<string, { issues: LinearIssue[]; expires: number }>();
+   const inflight = new Map<string, Promise<LinearIssue[]>>();
+   const id = (query: string | null) => query?.trim().toLowerCase() ?? "";
+   const peek = (query: string | null) => {
+      const hit = cache.get(id(query));
+      return hit && hit.expires > now() ? hit.issues : undefined;
+   };
+   return {
+      peek,
+      get(query) {
+         const cached = peek(query);
+         if (cached) return Promise.resolve(cached);
+         const k = id(query);
+         let p = inflight.get(k);
+         if (!p) {
+            p = api
+               .searchIssues(query?.trim() || null)
+               .then((issues) => {
+                  cache.set(k, { issues, expires: now() + ttl });
+                  store.seed(issues);
+                  return issues;
+               })
+               .finally(() => inflight.delete(k));
+            inflight.set(k, p);
+         }
+         return p;
+      },
+   };
+}

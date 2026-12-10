@@ -1,4 +1,5 @@
 import type { TaskDepKind, TaskPriority, TaskStatus, TaskSummary } from "../generated";
+import { issueKeyOfUrl } from "../linear/issueRefs";
 
 // Pure helpers over the Task list (ADR 0028), shared by the sidebar and Frontends (ADR 0012).
 
@@ -68,10 +69,8 @@ export function topicProgress(
 
 /** A short id for an upstream link: Linear `ABC-123`, GitHub `#123`; null for other links. */
 export function upstreamId(url: string): string | null {
-   const linear = /^https?:\/\/linear\.app\/[^/]+\/issue\/([a-z][a-z0-9]*-\d+)(?:[/?#]|$)/i.exec(
-      url,
-   );
-   if (linear?.[1]) return linear[1].toUpperCase();
+   const linear = issueKeyOfUrl(url);
+   if (linear) return linear;
    const github = /^https?:\/\/github\.com\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)(?:[/?#]|$)/.exec(
       url,
    );

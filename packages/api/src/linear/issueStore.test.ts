@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import ttls from "../../testdata/linear-ttl.json";
+import { createSessionApi } from "../client/client";
+import { CommandError } from "../errors";
+import type { LinearIssue, LinearIssueEntry } from "../generated";
+import { MockTransport } from "../mock/mock";
+import { createIssueSearch, createIssueStore, ISSUE_BATCH, issueTtl } from "./issueStore";
+
+let now = 0;
+beforeEach(() => {
+   vi.useFakeTimers();
+   now = 1_000_000;
+});
+afterEach(() => vi.useRealTimers());
+
+const issue = (key: string, type = "started"): LinearIssue =>
+   ({ identifier: key, state: { name: "S", type, color: "#000" } }) as LinearIssue;
+
+/** A fake `lookupIssues` that records its calls and answers from `issues` (or fails). */
+function fake(issues: Record<string, LinearIssue>) {
+   const calls: string[][] = [];
+   let fail: Error | null = null;
+   const api = {
+      lookupIssues: async (keys: string[]): Promise<LinearIssueEntry[]> => {
+         calls.push(keys);
+         if (fail) throw fail;
+         return keys.map((k) =>
+            issues[k] ? { status: "found", issue: issues[k] } : { status: "missing" },
+         );
+      },
+   };
+   return { api, calls, setFail: (f: Error | null) => (fail = f) };
+}
+
+it("batches lookups within the delay into one call, and caches by state", async () => {
+   const { api, calls } = fake({ "HAR-1": issue("HAR-1"), "HAR-2": issue("HAR-2", "completed") });
+   const store = createIssueStore(api, { now: () => now });
+   const seen = vi.fn();
+   store.subscribe(seen);
+   for (const k of ["HAR-1", "HAR-2", "HAR-3", "har-1"]) store.request(k);
+   expect(store.peek("HAR-1")).toEqual({ status: "loading" });
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toEqual([["HAR-1", "HAR-2", "HAR-3"]]);
+   expect(seen).toHaveBeenCalledTimes(1);
+   expect(store.peek("har-1")).toMatchObject({ status: "found" });
+   expect(store.peek("HAR-3")).toEqual({ status: "missing" });
+
+   now += (ttls.openSecs + 1) * 1000;
+   for (const k of ["HAR-1", "HAR-2", "HAR-3"]) store.request(k);
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls[1]).toEqual(["HAR-1"]);
+   now += ttls.missingSecs * 1000;
+   for (const k of ["HAR-2", "HAR-3"]) store.request(k);
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls[2]).toEqual(["HAR-3"]);
+});
+
+it(`splits more than ${ISSUE_BATCH} keys into several calls`, async () => {
+   const { api, calls } = fake({});
+   const store = createIssueStore(api, { now: () => now });
+   for (let n = 1; n <= ISSUE_BATCH + 3; n++) store.request(`HAR-${n}`);
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls.map((c) => c.length)).toEqual([ISSUE_BATCH, 3]);
+});
+
+it("maps no_access", async () => {
+   const api = { lookupIssues: async () => [{ status: "no_access" } as LinearIssueEntry] };
+   const store = createIssueStore(api, { now: () => now });
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(store.peek("HAR-1")).toEqual({ status: "no_access" });
+});
+
+it("marks keys unavailable when the lookup fails, backs off 5 s doubling to 60 s", async () => {
+   const { api, calls, setFail } = fake({ "HAR-1": issue("HAR-1") });
+   const store = createIssueStore(api, { now: () => now });
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   setFail(new CommandError("auth_required", "not connected"));
+   store.request("HAR-2");
+   now += 61_000;
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(store.peek("HAR-2")).toEqual({ status: "unavailable" });
+   // An issue already shown stays shown.
+   expect(store.peek("HAR-1")).toMatchObject({ status: "found" });
+   store.request("HAR-2");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(2);
+   // 5 s passed: retry; it fails again, so the next wait is 10 s.
+   now += 5_000;
+   store.request("HAR-2");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(3);
+   now += 9_000;
+   store.request("HAR-2");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(3);
+   setFail(null);
+   now += 1_000;
+   store.request("HAR-2");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(4);
+   expect(store.peek("HAR-2")).toEqual({ status: "missing" });
+});
+
+it("caps the backoff at 60 s", async () => {
+   const { api, calls, setFail } = fake({});
+   setFail(new Error("offline"));
+   const store = createIssueStore(api, { now: () => now });
+   for (let i = 0; i < 8; i++) {
+      store.request("HAR-1");
+      await vi.advanceTimersByTimeAsync(30);
+      now += 60_000;
+   }
+   expect(calls).toHaveLength(8);
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   now += 59_000;
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(9);
+});
+
+it("clear drops the cache and notifies", async () => {
+   const { api, calls } = fake({ "HAR-1": issue("HAR-1") });
+   const store = createIssueStore(api, { now: () => now });
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   const seen = vi.fn();
+   store.subscribe(seen);
+   store.clear();
+   expect(seen).toHaveBeenCalled();
+   expect(store.peek("HAR-1")).toEqual({ status: "loading" });
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(2);
+});
+
+it("works against the mock transport", async () => {
+   vi.useRealTimers();
+   const store = createIssueStore(createSessionApi(new MockTransport([], []), "mock-s1"));
+   const done = new Promise<void>((r) => store.subscribe(r));
+   store.request("HAR-42");
+   store.request("HAR-999");
+   await done;
+   expect(store.peek("HAR-42")).toMatchObject({
+      status: "found",
+      issue: { title: "Release v2026.12" },
+   });
+   expect(store.peek("HAR-999")).toEqual({ status: "missing" });
+});
+
+it("search: cached per query (case-insensitive), failures not cached, results seed the store", async () => {
+   const calls: (string | null)[] = [];
+   let fail = false;
+   const found = issue("HAR-7", "completed");
+   const api = {
+      searchIssues: async (query: string | null = null) => {
+         calls.push(query);
+         if (fail) throw new Error("offline");
+         return [found];
+      },
+      lookupIssues: async () => [],
+   };
+   const store = createIssueStore(api, { now: () => now });
+   const search = createIssueSearch(api, store, { now: () => now });
+   expect(search.peek(null)).toBeUndefined();
+   await Promise.all([search.get(null), search.get(null)]);
+   expect(await search.get("  ")).toEqual([found]);
+   expect(calls).toEqual([null]);
+   expect(store.peek("HAR-7")).toEqual({ status: "found", issue: found });
+   fail = true;
+   await expect(search.get(" Fix ")).rejects.toThrow();
+   await expect(search.get("fix")).rejects.toThrow();
+   expect(calls).toEqual([null, "Fix", "fix"]);
+   now += 61_000;
+   expect(search.peek(null)).toBeUndefined();
+});
+
+it("issueTtl matches the Host cache constants (shared with linear/issues.rs)", () => {
+   expect(issueTtl(issue("A-1", "started"))).toBe(ttls.openSecs * 1000);
+   expect(issueTtl(issue("A-1", "backlog"))).toBe(ttls.openSecs * 1000);
+   expect(issueTtl(issue("A-1", "completed"))).toBe(ttls.doneSecs * 1000);
+   expect(issueTtl(issue("A-1", "canceled"))).toBe(ttls.doneSecs * 1000);
+   expect(issueTtl(null)).toBe(ttls.missingSecs * 1000);
+});

@@ -21,6 +21,8 @@ export type NewTask = {
    /** `YYYY-MM-DD`. */
    due?: string | null;
    upstream?: TaskUpstream | null;
+   /** Task properties (ADR 0029): keys `a-z0-9_-` 1 to 32 chars, values 1 to 64 chars on one line. */
+   props?: Record<string, string> | null;
 };
 
 /** All Tasks (ADR 0028), oldest first. */
@@ -44,6 +46,7 @@ export const createTask = async (transport: Transport, t: NewTask): Promise<Task
             priority: t.priority ?? null,
             due: t.due ?? null,
             upstream: t.upstream ?? null,
+            props: t.props ?? undefined,
          },
          "Task",
       )
