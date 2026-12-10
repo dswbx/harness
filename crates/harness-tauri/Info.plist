@@ -4,5 +4,7 @@
 <dict>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Harness reads the page, folder or tab you are looking at when you open the Quick overlay, so the Agent knows what you mean.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Harness uses the microphone only while you record a voice message. Speech is turned into text on this Mac.</string>
 </dict>
 </plist>

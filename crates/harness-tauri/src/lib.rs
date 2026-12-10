@@ -18,6 +18,7 @@ mod context;
 pub mod host_types;
 mod links;
 mod menu;
+mod mic;
 mod overlay;
 mod subscriptions;
 mod updates;
@@ -357,6 +358,8 @@ fn frame_response() -> tauri::http::Response<Vec<u8>> {
     tauri::http::Response::builder()
         .header("Content-Type", "text/html; charset=utf-8")
         .header("Content-Security-Policy", FRAME_CSP)
+        // An Html frame never gets the mic or camera, even when voice input is on (`mic.rs`).
+        .header("Permissions-Policy", "microphone=(), camera=(), display-capture=()")
         .body(FRAME_LOADER.as_bytes().to_vec())
         .expect("static response")
 }
@@ -373,6 +376,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_nspanel::init());
     builder
         .register_uri_scheme_protocol("harness-frame", |_ctx, _request| frame_response())
+        .on_permission_request(|webview, kind| mic::decide(webview.label(), kind))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(links::init())
@@ -401,6 +405,7 @@ pub fn run() {
         .manage(cli::CliQueue::default())
         .manage(cli::CliServer::default())
         .setup(|app| {
+            mic::init();
             let data_dir = harness_core::host::default_data_dir(app.path().home_dir()?, std::env::var_os("HARNESS_HOME"), cfg!(debug_assertions));
             let exe = std::env::current_exe()?.display().to_string();
             let options = harness_core::host::Options {
