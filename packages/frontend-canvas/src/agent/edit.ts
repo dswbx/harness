@@ -715,7 +715,7 @@ export function planEdit(
          }
          case "delete": {
             const ids = op.ids.map(reach);
-            // A subcanvas's members stay (in no frame) where its card is, as the user's Remove frame.
+            // A subcanvas's members stay where its card is, in its parent frame, as the user's Remove frame.
             for (const id of ids) step.push(...expandOps(cur, id));
             step.push({ op: "delete", ids });
             break;

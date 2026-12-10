@@ -114,6 +114,27 @@ export const newGestureKey = (what: string) => `${what}:${++gestures}`;
  * One board on screen: the Session's `CanvasStore` (the document, undo, persistence) and the UI
  * state around it. Every change goes through `apply`, as ops, so undo and writes work.
  */
+/**
+ * `ops` (placed in an open subcanvas) with each new subcanvas in them opened as a frame around its
+ * content (`expandOps`): a subcanvas holds no subcanvas (ADR 0044), so a pasted or copied one opens.
+ */
+function opened(doc: CanvasDoc, ops: Op[]): Op[] {
+   const cards = ops.flatMap((op) =>
+      op.op === "create" && op.element.type === "frame" && op.element.collapsed
+         ? [op.element.id]
+         : [],
+   );
+   if (!cards.length) return ops;
+   const out = [...ops];
+   let cur = applyOps(doc, ops).doc;
+   for (const id of cards) {
+      const more = expandOps(cur, id);
+      out.push(...more);
+      cur = applyOps(cur, more).doc;
+   }
+   return out;
+}
+
 export class Board {
    readonly ui = new UiStore();
    /** Sizes React Flow measured, by element id (a text's real height). */
@@ -368,7 +389,7 @@ export class Board {
          ops.flatMap((op) => (op.op === "create" && made(op) ? [op.element] : [])),
       );
       const cam = this.camera();
-      if (!box || cam?.frame !== f.id) return placeCreates(doc, ops, f.id);
+      if (!box || cam?.frame !== f.id) return opened(doc, placeCreates(doc, ops, f.id));
       // Off screen (or at its edge): moved to the middle of the view, so they show.
       const cx = box.x + box.w / 2;
       const cy = box.y + box.h / 2;
@@ -377,14 +398,14 @@ export class Board {
       const my = v.h * PLACE_MARGIN;
       const inView =
          cx >= v.x + mx && cx <= v.x + v.w - mx && cy >= v.y + my && cy <= v.y + v.h - my;
-      if (inView) return placeCreates(doc, ops, f.id);
+      if (inView) return opened(doc, placeCreates(doc, ops, f.id));
       const c = cam.center();
       const dx = Math.round(c.x - cx);
       const dy = Math.round(c.y - cy);
       const shifted = ops.map((op) =>
          op.op === "create" && made(op) ? { ...op, element: moved(op.element, dx, dy) } : op,
       );
-      return placeCreates(doc, shifted, f.id);
+      return opened(doc, placeCreates(doc, shifted, f.id));
    }
 
    // Selection actions

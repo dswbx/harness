@@ -809,6 +809,29 @@ describe("Board: nested frames (ADR 0044)", () => {
       expect(get(r.id)?.frameId).toBe(inner.id);
    });
 
+   it("a subcanvas pasted into an open subcanvas opens as a frame around its content", () => {
+      const { sub } = subcanvas();
+      const t = makeFrame({ x: 2000, y: 0, w: 200, h: 150 }, { collapsed: true });
+      add(t);
+      add(shape(3000, 3000, t.id));
+      board.select([t.id]);
+      const text = board.copy()!;
+      board.openFrame(sub.id);
+      expect(board.paste(text)).toBe(true);
+      const doc = board.doc();
+      const pasted = doc.elements.find(
+         (e) => e.type === "frame" && e.frameId === sub.id && e.id !== t.id && e.w !== 400,
+      );
+      expect(pasted).toBeDefined();
+      expect(pasted?.type === "frame" && pasted.collapsed).toBeFalsy();
+      const kid = doc.elements.find((e) => e.frameId === pasted!.id)!;
+      expect(kid.x).toBeGreaterThanOrEqual(pasted!.x);
+      expect(kid.x + kid.w).toBeLessThanOrEqual(pasted!.x + pasted!.w);
+      expect(doc.elements.some((e) => e.type === "frame" && e.collapsed && e.frameId)).toBe(false);
+      board.undo();
+      expect(board.doc().elements).toHaveLength(doc.elements.length - 2);
+   });
+
    it("a frame drawn (placed, then capture) takes what has the same parent, in the subcanvas", () => {
       const { sub, inner, m } = subcanvas();
       const loose = shape(620, 120, sub.id);
