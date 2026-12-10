@@ -4,8 +4,14 @@ export {
    type ActionInput,
    type ActionSource,
    type HotwordSource,
+   recordAction,
+   recordingActions,
    registerActionSource,
    registerHotwords,
+   shortText,
+   useActionSource,
+   useHotwords,
+   watchHover,
 } from "./actions";
 export {
    refreshVoice,

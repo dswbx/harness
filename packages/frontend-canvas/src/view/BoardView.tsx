@@ -53,6 +53,7 @@ import { useBoardDrop } from "./useBoardDrop";
 import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 import { useBoardKeys } from "./useBoardKeys";
 import { useCameraTarget } from "./useCameraTarget";
+import { useBoardVoice } from "./voice";
 import { ZoomBar } from "./ZoomBar";
 
 /**
@@ -125,6 +126,8 @@ const BoardInner = memo(function BoardInner({
    const subcanvas = useUi(board.ui, (s) => s.openFrame !== null);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
+   // Voice actions and hotwords while a canvas recording runs (ADR 0044).
+   useBoardVoice(board, wrap);
    const toFlow = useMemo(createFlowMapper, []);
    // Dependency Lines between task cards, from the live task list (ADR 0041).
    const boardTasks = useBoardTasks();

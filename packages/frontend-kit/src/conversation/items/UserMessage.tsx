@@ -13,10 +13,20 @@ import { MessageFooter } from "../MessageFooter";
 import { UserAttachments } from "./Attachments";
 
 /** A sent prompt's bubble: its review comments as chips (like the prompt box), then the typed text. */
-export function UserText({ text, fromSession }: { text: string; fromSession?: boolean }) {
+export function UserText({
+   text,
+   fromSession,
+   itemId,
+}: {
+   text: string;
+   fromSession?: boolean;
+   /** The prompt's item: a click on the bubble can name it (voice actions, `data-item-id`). */
+   itemId?: string;
+}) {
    const p = useMemo(() => parseReviewComments(text), [text]);
    return (
       <div
+         {...(itemId && { "data-item-id": itemId, "data-item-role": "user" })}
          className={cn(
             "max-w-[80%] rounded-2xl border bg-card px-4.5 dark:border-transparent py-2.5 text-card-foreground",
             // Sent by another Session's Agent: a blue tint tells it apart from the user's own.
@@ -182,7 +192,7 @@ export function UserMessage({
       <div className="group flex flex-col items-end">
          {item.attachments.length > 0 && <UserAttachments api={api} items={item.attachments} />}
          {item.from && <FromSession from={item.from} />}
-         {item.text && <UserText text={item.text} fromSession={!!item.from} />}
+         {item.text && <UserText text={item.text} fromSession={!!item.from} itemId={item.id} />}
          <MessageFooter text={item.text} ts={item.ts} align="end">
             {item.context && <HarnessContext text={item.context} />}
          </MessageFooter>

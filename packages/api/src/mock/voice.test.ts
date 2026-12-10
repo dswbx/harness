@@ -51,7 +51,7 @@ describe("mock voice input", () => {
       expect(r.text).toBe("Make this bigger. Move it next to the notes box.");
       expect(r.timeline_md.split("\n")).toEqual([
          '[00:00.4] "Make this bigger."',
-         '[00:00.9] → el.select rect "Login" (#r1)',
+         '[00:00.9] → selected rect "Login" (#r1)',
          '[00:02.2] "Move it next to the notes box."',
       ]);
       expect(live.at(-1)).toMatchObject({ type: "Final", utt: 1 });

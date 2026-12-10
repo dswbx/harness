@@ -16,6 +16,7 @@ import {
    StatusMenu,
    WaitsOnChip,
 } from "@harness/frontend-kit/tasks";
+import { useHotwords } from "@harness/frontend-kit/voice";
 import {
    Button,
    cn,
@@ -48,6 +49,7 @@ import {
    useRef,
    useState,
 } from "react";
+import { recordChat, rowAction } from "../../lib/voice";
 import {
    canNest,
    type GroupBy,
@@ -172,6 +174,10 @@ export function ListView({
    const items = useMemo(() => listItems(list, closedOpen), [list, closedOpen]);
    const getKey = useCallback((i: number) => items[i]?.key ?? i, [items]);
    const listRef = useRef<VirtualListHandle>(null);
+   // Open tasks' titles are words the user may say while recording (ADR 0044).
+   useHotwords("chat", () => ({
+      labels: tasks.filter((t) => isOpen(t.status)).map((t) => ({ id: t.id, label: t.title })),
+   }));
 
    // Bring the selected row into view: once per selection, when its row is in the list (it may load later,
    // or show once its topic unfolds). A row already in view does not move.
@@ -385,6 +391,7 @@ function TaskLine({
             const hit = e.target as Element;
             if (hit.closest("button:not([data-drag]), a, input, [role=menu], [role=menuitem]"))
                return;
+            recordChat(rowAction({ id: task.id, label: task.title, type: "task" }));
             actions.select(task.id);
          }}
          className={cn(

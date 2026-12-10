@@ -100,6 +100,9 @@ export type AgentGroup = {
    ops: Op[];
 };
 
+/** A change the user made: its ops, the document before and after, and its undo step. */
+export type UserChange = { ops: Op[]; before: CanvasDoc; after: CanvasDoc; undoKey?: string };
+
 /** How many Agent groups the store keeps for receipts. */
 const AGENT_GROUPS = 500;
 
@@ -158,6 +161,7 @@ export class CanvasStore {
    private agentGroups: AgentGroup[] = [];
    private agentSeq = 0;
    private readonly agentListeners = new Set<(g: AgentGroup) => void>();
+   private readonly userListeners = new Set<(c: UserChange) => void>();
    /** The absolute path of `frontend/`, known after the first read. */
    private dir: string | null = null;
    /** The files of the board's notes and html elements (in `panels/`). */
@@ -289,8 +293,11 @@ export class CanvasStore {
       const seq = this.agentSeq + 1;
       const undoKey =
          opts.undoKey ?? (agent ? `agent:${origin}:${turn ?? `call-${seq}`}` : undefined);
+      const before = this.snap.doc;
       if (opts.undoable ?? true) this.history.record(r.inverse, undoKey);
       this.changed(r.doc, ops);
+      if (!agent && (opts.undoable ?? true) && this.userListeners.size)
+         for (const l of this.userListeners) l({ ops, before, after: r.doc, undoKey });
       if (agent && undoKey !== undefined) {
          this.agentSeq = seq;
          const group: AgentGroup = { seq, origin, turn, undoKey, ops };
@@ -304,6 +311,15 @@ export class CanvasStore {
    /** The Agent groups kept with a `seq` above `after`, oldest first. */
    agentGroupsAfter(after: number): AgentGroup[] {
       return this.agentGroups.filter((g) => g.seq > after);
+   }
+
+   /**
+    * Calls `l` for each change the user makes from now on (not an Agent's, not one that is no undo
+    * step, such as a measured size). Voice actions listen here while a recording runs.
+    */
+   onUserChange(l: (c: UserChange) => void): () => void {
+      this.userListeners.add(l);
+      return () => void this.userListeners.delete(l);
    }
 
    /** Calls `l` for each Agent group applied from now on. */

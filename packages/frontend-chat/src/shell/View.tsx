@@ -81,6 +81,7 @@ import { useDockLayout, useHostPlaces } from "./dock/useDockLayout";
 import { useEndedWindows } from "./dock/useEndedWindows";
 import { useInbox } from "./dock/useInbox";
 import { useStripes } from "./dock/useStripes";
+import { useVoiceSources } from "./dock/voice";
 import { OverlayDock } from "./overlay/OverlayDock";
 import { useProcessStatus } from "./ProcessStatus";
 import { useJump } from "./useJump";
@@ -243,6 +244,8 @@ function ChatBody({
       popped,
       popout,
    });
+   // Voice actions (ADR 0044): panel changes, clicks and selections in messages; panel names as hotwords.
+   useVoiceSources(lay, panelHost.entries);
    // Opens another window sent for a panel this View owns (panel inbox).
    useInbox({
       sessionId: api.sessionId,
