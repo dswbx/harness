@@ -487,6 +487,10 @@ describe("# menu token and pick", () => {
       expect(at("(spark#1").token).toMatchObject({ start: 1, text: "spark#1" });
       expect(at("see sp#  x", 7).token).toMatchObject({ start: 4, end: 7, text: "sp#" });
       expect(at("see fix").token).toBeNull();
+      // Or an upper case `KEY-` run (the issue menu).
+      expect(at("fix HAR-4").token).toMatchObject({ start: 4, end: 9, text: "HAR-4" });
+      expect(at("(HAR-").token).toMatchObject({ start: 1, text: "HAR-" });
+      expect(at("fix har-4").token).toBeNull();
       expect(at("#fix more", 2).token).toBeNull();
       expect(at("#fix", 4, true).token).toBeNull();
    });

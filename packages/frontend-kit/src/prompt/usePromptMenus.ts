@@ -9,9 +9,9 @@ import type { CaretToken, MenuKey, PromptEditorHandle } from "./PromptEditor";
 import { type PrMenu, usePrMenu } from "./PromptMenu";
 
 /**
- * The menus above the box: "/" commands, else Linear issues and PRs for the `#` token at the caret (one at a time).
- * `text`: the editor's plain text. `commands`: the Agent's slash commands. Escape closes a menu until
- * its key changes (the text for "/", the token for "#").
+ * The menus above the box (one at a time): "/" commands, else PRs for the `#` token at the caret, else Linear issues
+ * for a `PREFIX-` token at the caret (a configured team key). `text`: the editor's plain text. `commands`: the Agent's
+ * slash commands. Escape closes a menu until its key changes (the text for "/", the token for the others).
  */
 export function usePromptMenus({
    text,
@@ -27,9 +27,9 @@ export function usePromptMenus({
    editor: RefObject<PromptEditorHandle | null>;
 }) {
    const [sel, setSel] = useState(0);
-   // The `#` token at the caret (for the PR menu).
+   // The token at the caret (for the PR and issue menus).
    const [token, setToken] = useState<CaretToken | null>(null);
-   // The menu closed with Escape: its key (the text for "/", the token for "#"); a change opens it again.
+   // The menu closed with Escape: its key (the text for "/", the token for the others); a change opens it again.
    const [closedAt, setClosedAt] = useState<string | null>(null);
    const commands = useMemo(
       () => (threadId || !onSideThread ? agentCommands : withSideThreadCommand(agentCommands)),
@@ -41,41 +41,37 @@ export function usePromptMenus({
    const prMenu = usePrMenu(all.length ? null : (token?.text ?? null), refs);
    const issueRefs = useIssueRefs();
    const issueMenu = useIssueMenu(all.length ? null : (token?.text ?? null), issueRefs);
-   // One menu at a time: "/" commands, else issues and PRs for a `#` token.
+   // One menu at a time: "/" commands, else PRs for a `#` token, else issues for a `PREFIX-` token.
    const menu:
       | { kind: "slash"; key: string; items: SlashCommand[] }
-      | { kind: "hash"; key: string; menu: PrMenu | null; issues: IssueMenu | null }
+      | { kind: "pr"; key: string; menu: PrMenu }
+      | { kind: "issue"; key: string; menu: IssueMenu }
       | null = all.length
       ? { kind: "slash", key: `/${text}`, items: all }
-      : (prMenu || issueMenu) && token
-        ? {
-             kind: "hash",
-             key: `#${token.nodeKey}:${token.start}:${token.text}`,
-             menu: prMenu,
-             issues: issueMenu,
-          }
-        : null;
+      : prMenu && token
+        ? { kind: "pr", key: `#${token.nodeKey}:${token.start}:${token.text}`, menu: prMenu }
+        : issueMenu && token
+          ? {
+               kind: "issue",
+               key: `-${token.nodeKey}:${token.start}:${token.text}`,
+               menu: issueMenu,
+            }
+          : null;
    const open = menu && closedAt !== menu.key ? menu : null;
-   const issueRows = open?.kind === "hash" ? (open.issues?.issues ?? []) : [];
    const count = !open
       ? 0
       : open.kind === "slash"
         ? open.items.length
-        : issueRows.length + (open.menu?.rows.length ?? 0);
+        : open.kind === "pr"
+          ? open.menu.rows.length
+          : open.menu.issues.length;
    const index = Math.min(sel, Math.max(0, count - 1));
 
    const pick = (c: SlashCommand) => editor.current?.setText(`/${c.name} `);
-   // An issue becomes a chip (it sends its URL); a PR becomes a chip (`#N` in the Session's repo, else
-   // `owner/repo#N`); a repo turns the token into `owner/repo#`. Rows count issues first.
-   const pickHash = (i: number) => {
-      if (!token || open?.kind !== "hash") return;
-      const issue = issueRows[i];
-      if (issue)
-         return editor.current?.replaceToken(token, {
-            issue: { key: issue.identifier, url: issue.url },
-         });
-      const row = open.menu?.rows[i - issueRows.length];
-      if (!row) return;
+   // A PR becomes a chip (`#N` in the Session's repo, else `owner/repo#N`); a repo turns the token into `owner/repo#`.
+   const pickPr = (i: number) => {
+      const row = open?.kind === "pr" ? open.menu.rows[i] : undefined;
+      if (!row || !token) return;
       if (row.kind === "repo")
          return editor.current?.replaceToken(token, { text: repoToken(row.hit) });
       const key = { repo: row.pr.repo, number: row.pr.number };
@@ -85,13 +81,20 @@ export function usePromptMenus({
          typed: own ? `#${key.number}` : `${key.repo.owner}/${key.repo.name}#${key.number}`,
       });
    };
+   // An issue replaces the whole `PREFIX-query` token with its chip (it sends the issue's URL).
+   const pickIssue = (i: number) => {
+      const issue = open?.kind === "issue" ? open.menu.issues[i] : undefined;
+      if (!issue || !token) return;
+      editor.current?.replaceToken(token, { issue: { key: issue.identifier, url: issue.url } });
+   };
    const onMenuKey = (k: MenuKey) => {
       if (!open) return;
       if (k === "down") setSel((index + 1) % count);
       else if (k === "up") setSel((index + count - 1) % count);
       else if (k === "close") setClosedAt(open.key);
       else if (open.kind === "slash") pick(open.items[index]!);
-      else pickHash(index);
+      else if (open.kind === "pr") pickPr(index);
+      else pickIssue(index);
    };
    const onToken = (t: CaretToken | null) =>
       setToken((cur) =>
@@ -112,7 +115,8 @@ export function usePromptMenus({
       refs,
       setSel,
       pick,
-      pickHash,
+      pickPr,
+      pickIssue,
       onMenuKey,
       onToken,
       onTextChange,

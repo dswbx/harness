@@ -20,11 +20,11 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Markdown } from "../markdown/Markdown";
-import { HashMenuPopup } from "../prompt/PromptMenu";
+import { IssueMenuPopup, PrMenuPopup } from "../prompt/PromptMenu";
 import { prMenuRows, prMenuState } from "../prRefs/prMenu";
 import type { PrRefs } from "../prRefs/prRefs";
 import { OpenTask } from "../tasks/openTask";
-import { useIssueMenu } from "./issueMenu";
+import { issueMenuQuery, useIssueMenu } from "./issueMenu";
 import {
    IssueCardBody,
    IssueChip,
@@ -320,39 +320,94 @@ function fakeRefs(connected = true) {
    return { refs, search, calls };
 }
 
+const OTHER = issue(3, "Another team", { identifier: "OPS-3" });
+
+describe("issueMenuQuery", () => {
+   it("a configured prefix in upper case, a dash, then word characters", () => {
+      expect(issueMenuQuery("ACM-", ["acm"])).toEqual({ prefix: "ACM", query: "" });
+      expect(issueMenuQuery("ACM-54", ["ACM"])).toEqual({ prefix: "ACM", query: "54" });
+      expect(issueMenuQuery("ACM-shed", ["ACM"])).toEqual({ prefix: "ACM", query: "shed" });
+      for (const t of ["acm-", "OPS-", "XACM-", "ACM", "ACM-1.", "#", "acme/w#1"])
+         expect(issueMenuQuery(t, ["ACM"]), t).toBeNull();
+   });
+});
+
 describe("useIssueMenu", () => {
-   it("none without Linear, for a token that does not start with #, or with nothing found", async () => {
-      expect(renderHook(() => useIssueMenu("#", fakeRefs(false).refs)).result.current).toBeNull();
-      expect(renderHook(() => useIssueMenu("#", null)).result.current).toBeNull();
+   it("none without Linear, for another token, or with nothing found", async () => {
+      expect(
+         renderHook(() => useIssueMenu("ACM-", fakeRefs(false).refs)).result.current,
+      ).toBeNull();
+      expect(renderHook(() => useIssueMenu("ACM-", null)).result.current).toBeNull();
       const { refs, calls } = fakeRefs();
-      expect(renderHook(() => useIssueMenu("acme/w#1", refs)).result.current).toBeNull();
-      const { result } = renderHook(() => useIssueMenu("#zzz", refs));
+      expect(renderHook(() => useIssueMenu("#", refs)).result.current).toBeNull();
+      expect(renderHook(() => useIssueMenu("OPS-", refs)).result.current).toBeNull();
+      const { result } = renderHook(() => useIssueMenu("ACM-zzz", refs));
       await waitFor(() => expect(calls.has("zzz")).toBe(true));
-      await act(async () => calls.get("zzz")!([]));
+      await act(async () => calls.get("zzz")!([OTHER]));
       expect(result.current).toBeNull();
    });
 
-   it("an empty query lists the user's issues; text searches after the pause", async () => {
+   it("empty: the user's issues, then a search for the prefix, the team's only; digits narrow and look up", async () => {
       const { refs, search, calls } = fakeRefs();
       const { result, rerender } = renderHook(({ t }) => useIssueMenu(t, refs), {
-         initialProps: { t: "#" },
+         initialProps: { t: "ACM-" },
       });
-      expect(result.current).toEqual({ query: "", issues: [], loading: true });
-      await waitFor(() => expect(calls.has("")).toBe(true));
+      expect(result.current).toEqual({ prefix: "ACM", query: "", issues: [], loading: true });
+      await waitFor(() => expect(calls.has("ACM")).toBe(true));
       expect(search.get).toHaveBeenCalledWith(null);
-      await act(async () => calls.get("")!(ISSUES));
-      expect(result.current?.issues).toEqual(ISSUES);
-      rerender({ t: "#shed" });
-      // The last rows stay while the new search runs.
-      expect(result.current).toMatchObject({ query: "shed", loading: true, issues: ISSUES });
+      const seventy = issue(70, "Seventy");
+      await act(async () => {
+         calls.get("")!([...ISSUES, OTHER]);
+         calls.get("ACM")!([ISSUES[1]!, seventy]);
+      });
+      expect(result.current?.issues.map((i) => i.identifier)).toEqual(["ACM-7", "ACM-8", "ACM-70"]);
+      rerender({ t: "ACM-7" });
+      // The last rows narrow at once while the lookup runs.
+      expect(result.current).toMatchObject({ query: "7", loading: true });
+      expect(result.current?.issues.map((i) => i.identifier)).toEqual(["ACM-7", "ACM-70"]);
+      await waitFor(() => expect(calls.has("ACM-7")).toBe(true));
+      await act(async () => calls.get("ACM-7")!([ISSUES[0]!]));
+      expect(result.current).toMatchObject({ loading: false });
+      expect(result.current?.issues.map((i) => i.identifier)).toEqual(["ACM-7", "ACM-70"]);
+   });
+
+   it("text after the dash searches for it, kept to the team", async () => {
+      const { refs, calls } = fakeRefs();
+      const { result } = renderHook(() => useIssueMenu("ACM-shed", refs));
       await waitFor(() => expect(calls.has("shed")).toBe(true));
-      await act(async () => calls.get("shed")!([ISSUES[1]!]));
-      expect(result.current).toEqual({ query: "shed", issues: [ISSUES[1]], loading: false });
+      await act(async () => calls.get("shed")!([OTHER, ISSUES[1]!]));
+      expect(result.current).toEqual({
+         prefix: "ACM",
+         query: "shed",
+         issues: [ISSUES[1]],
+         loading: false,
+      });
+   });
+});
+
+describe("issue menu popup", () => {
+   it("header names the team; rows pick by index", () => {
+      const onPick = vi.fn();
+      render(
+         <TooltipProvider>
+            <IssueMenuPopup
+               menu={{ prefix: "ACM", query: "", issues: ISSUES, loading: false }}
+               sel={0}
+               onSelect={() => {}}
+               onPick={onPick}
+            />
+         </TooltipProvider>,
+      );
+      const list = screen.getByRole("listbox", { name: "Linear issues" });
+      expect(screen.getByText("Linear issues · ACM")).toBeTruthy();
+      expect(screen.getByText("assigned to you first")).toBeTruthy();
+      fireEvent.click(within(list).getAllByRole("option")[1]!);
+      expect(onPick).toHaveBeenCalledWith(1);
    });
 });
 
 describe("# menu", () => {
-   it("one menu: Linear issues above Pull requests, rows numbered across both", () => {
+   it("lists pull requests only", () => {
       const prRefs = {
          ctx: { sessionRepo: { owner: "acme", name: "widgets" }, knownRepos: [] },
          me: null,
@@ -387,27 +442,15 @@ describe("# menu", () => {
       const onPick = vi.fn();
       render(
          <TooltipProvider>
-            <HashMenuPopup
-               issues={{ query: "", issues: ISSUES, loading: false }}
-               pr={pr}
-               refs={prRefs}
-               sel={0}
-               onSelect={() => {}}
-               onPick={onPick}
-            />
+            <PrMenuPopup menu={pr} refs={prRefs} sel={0} onSelect={() => {}} onPick={onPick} />
          </TooltipProvider>,
       );
-      const groups = screen.getAllByRole("group");
-      expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual([
-         "Linear issues",
+      expect(screen.getAllByRole("listbox").map((l) => l.getAttribute("aria-label"))).toEqual([
          "Pull requests",
       ]);
-      expect(within(groups[0]!).getAllByRole("option")).toHaveLength(2);
-      expect(within(groups[0]!).getByText("assigned to you · open")).toBeTruthy();
-      fireEvent.click(within(groups[1]!).getByRole("option"));
-      expect(onPick).toHaveBeenCalledWith(2);
-      fireEvent.click(within(groups[0]!).getAllByRole("option")[1]!);
-      expect(onPick).toHaveBeenCalledWith(1);
+      expect(screen.queryByText(/Linear issues/)).toBeNull();
+      fireEvent.click(screen.getByRole("option"));
+      expect(onPick).toHaveBeenCalledWith(0);
    });
 });
 

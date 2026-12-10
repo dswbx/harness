@@ -297,11 +297,12 @@ export function registerAutoChip(
    };
 }
 
-/** The run of non-space characters ending at the caret (from a space or `(`) when it contains `#` and is followed by
- * nothing, a space; never in code or links. `start`/`end` are offsets in text node `nodeKey`. */
+/** The run of non-space characters ending at the caret (from a space or `(`) when it contains `#` (the PR menu) or
+ * starts with an upper case `KEY-` (the issue menu), and is followed by nothing or a space; never in code or links.
+ * `start`/`end` are offsets in text node `nodeKey`. */
 export type CaretToken = { nodeKey: NodeKey; start: number; end: number; text: string };
 
-/** What a `#` menu pick puts in place of the token: a PR chip, an issue chip, or text. */
+/** What a menu pick puts in place of the token: a PR chip, an issue chip, or text. */
 export type TokenReplacement =
    | { pr: PrRefKey; typed: string }
    | { issue: { key: string; url: string } }
@@ -318,7 +319,9 @@ export function $caretToken(): CaretToken | null {
    const before = text.slice(0, end);
    const start = Math.max(before.search(/[^\s(]*$/), 0);
    const token = before.slice(start);
-   return token.includes("#") ? { nodeKey: node.getKey(), start, end, text: token } : null;
+   return token.includes("#") || /^[A-Z][A-Z0-9_]*-/.test(token)
+      ? { nodeKey: node.getKey(), start, end, text: token }
+      : null;
 }
 
 /**

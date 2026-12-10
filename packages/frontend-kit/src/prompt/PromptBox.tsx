@@ -34,7 +34,7 @@ import { BackgroundJobs } from "./footer/BackgroundJobs";
 import { ContextRing } from "./footer/ContextRing";
 import { SendStopButton } from "./footer/SendStopButton";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
-import { HashMenuPopup } from "./PromptMenu";
+import { IssueMenuPopup, PrMenuPopup } from "./PromptMenu";
 import { type PendingMessage, updatePendingMessages } from "./pendingMessages";
 import { lineCount } from "./promptMarkdown";
 import { SlashMenu } from "./SlashMenu";
@@ -133,7 +133,8 @@ export function PromptBox({
       refs,
       setSel,
       pick,
-      pickHash,
+      pickPr,
+      pickIssue,
       onMenuKey,
       onToken,
       onTextChange,
@@ -304,15 +305,23 @@ export function PromptBox({
                onPick={pick}
             />
          )}
-         {open?.kind === "hash" && (
-            <HashMenuPopup
-               issues={open.issues}
-               pr={open.menu}
+         {open?.kind === "pr" && refs && (
+            <PrMenuPopup
+               menu={open.menu}
                refs={refs}
                sel={index}
                side={menuSide}
                onSelect={setSel}
-               onPick={pickHash}
+               onPick={pickPr}
+            />
+         )}
+         {open?.kind === "issue" && (
+            <IssueMenuPopup
+               menu={open.menu}
+               sel={index}
+               side={menuSide}
+               onSelect={setSel}
+               onPick={pickIssue}
             />
          )}
          <div className={tray ? "px-3 pt-2 empty:hidden" : "contents"}>

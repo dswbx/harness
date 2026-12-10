@@ -45,7 +45,7 @@ Status map: triage and backlog → backlog; unstarted → todo; started → in_p
 
 ### C1. Kit `issueRefs` plus chat
 
-- `IssueRefNode`, `promptIssueRefs.ts` (URL transformer, auto-chip), `issueRefs.tsx` (`IssueRefProvider`, `IssueChip`, `IssuePopover`), `issueState.ts`, `rehypeIssueRefs.ts`, `#` menu section "Linear issues" above "Pull requests", issue context attachment in `PromptBox`.
+- `IssueRefNode`, `promptIssueRefs.ts` (URL transformer, auto-chip), `issueRefs.tsx` (`IssueRefProvider`, `IssueChip`, `IssuePopover`), `issueState.ts`, `rehypeIssueRefs.ts`, issue menu on a typed `PREFIX-` (`issueMenu.tsx`; the `#` menu stays PRs only), issue context attachment in `PromptBox`.
 - Chat: provider in `shell/View.tsx`, issue references in `features/references/references.ts`, `IssueChip` for Linear upstreams in task views.
 
 ### C2. Canvas
