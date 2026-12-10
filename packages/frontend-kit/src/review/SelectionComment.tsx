@@ -190,6 +190,8 @@ export function SelectionComment({
    return (
       <div
          ref={box}
+         // Floating cards that close on an outside press (canvas side chats) keep open for it.
+         data-selection-comment=""
          style={style}
          className="fixed z-50 rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
       >
