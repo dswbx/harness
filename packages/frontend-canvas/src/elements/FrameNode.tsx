@@ -5,7 +5,7 @@ import { type CSSProperties, useMemo, useSyncExternalStore } from "react";
 import { type Board, newGestureKey, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
-import { frameMembers, mapBox } from "../doc/frames";
+import { descendantEls, isContent, isFrame, mapBox } from "../doc/frames";
 import type { Box } from "../doc/geometry";
 import { fillColor, strokeColor, styleOf } from "../doc/look";
 import type { CanvasElement, FrameElement } from "../doc/schema";
@@ -110,7 +110,7 @@ function FrameCard({ board, el, editing }: { board: Board; el: FrameElement; edi
                className="min-w-0 flex-1 truncate text-[13px] font-semibold whitespace-pre"
             />
             <span className="rounded bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">
-               {members.length}
+               {members.filter(isContent).length}
             </span>
             <button
                type="button"
@@ -130,7 +130,10 @@ function FrameCard({ board, el, editing }: { board: Board; el: FrameElement; edi
    );
 }
 
-/** The members of frame `id`: the same array while each member is the same object. */
+/**
+ * The elements below frame `id` (at any depth, inner frames too): the same array while each is the
+ * same object.
+ */
 function useMembers(board: Board, id: string): CanvasElement[] {
    const read = useMemo(() => {
       let doc: unknown = null;
@@ -139,7 +142,7 @@ function useMembers(board: Board, id: string): CanvasElement[] {
          const cur = board.doc();
          if (cur === doc) return last;
          doc = cur;
-         const next = frameMembers(cur, id);
+         const next = descendantEls(cur, id);
          if (next.length === last.length && next.every((m, i) => m === last[i])) return last;
          return (last = next);
       };
@@ -176,7 +179,7 @@ function MemberMap({ box, members }: { box: Box; members: CanvasElement[] }) {
                   height={Math.max(1, h)}
                   rx={Math.min(8, w / 4, h / 4)}
                   fill={color}
-                  fillOpacity={0.18}
+                  fillOpacity={isFrame(m) ? 0 : 0.18}
                   stroke={color}
                   strokeOpacity={0.7}
                   strokeWidth={2}

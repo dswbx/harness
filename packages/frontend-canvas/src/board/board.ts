@@ -11,15 +11,17 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
 import {
+   canCollapse,
    captureOps,
    collapseOps,
+   descendantEls,
+   descendants,
    expandOps,
    FRAME_PAD,
    foldedMembers,
    framable,
    frameIdOf,
    frameMembers,
-   isFrame,
    placeCreates,
    refitOps,
    withMembers,
@@ -45,7 +47,7 @@ import {
    makeTerminal,
    TASK_CARD_SIZE,
 } from "../doc/make";
-import { type Applied, applyOps, type Op, OpError } from "../doc/ops";
+import { type Applied, applyOps, moved, type Op, OpError } from "../doc/ops";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -69,7 +71,7 @@ import {
 } from "./clipboard";
 import { depLineTasks, placeLeftOf } from "./deps";
 import type { BoardTasks } from "./tasks";
-import { inOverlay, type Tool, UiStore } from "./uiState";
+import { type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
 const EDITABLE = new Set<CanvasElement["type"]>([
@@ -112,6 +114,27 @@ export const newGestureKey = (what: string) => `${what}:${++gestures}`;
  * One board on screen: the Session's `CanvasStore` (the document, undo, persistence) and the UI
  * state around it. Every change goes through `apply`, as ops, so undo and writes work.
  */
+/**
+ * `ops` (placed in an open subcanvas) with each new subcanvas in them opened as a frame around its
+ * content (`expandOps`): a subcanvas holds no subcanvas (ADR 0044), so a pasted or copied one opens.
+ */
+function opened(doc: CanvasDoc, ops: Op[]): Op[] {
+   const cards = ops.flatMap((op) =>
+      op.op === "create" && op.element.type === "frame" && op.element.collapsed
+         ? [op.element.id]
+         : [],
+   );
+   if (!cards.length) return ops;
+   const out = [...ops];
+   let cur = applyOps(doc, ops).doc;
+   for (const id of cards) {
+      const more = expandOps(cur, id);
+      out.push(...more);
+      cur = applyOps(cur, more).doc;
+   }
+   return out;
+}
+
 export class Board {
    readonly ui = new UiStore();
    /** Sizes React Flow measured, by element id (a text's real height). */
@@ -163,7 +186,7 @@ export class Board {
    apply(ops: Op[], opts: { undoKey?: string; undoable?: boolean } = {}): Applied | null {
       if (!ops.length) return null;
       try {
-         return this.store.apply(this.placeOps(ops), opts);
+         return this.store.apply(this.place(ops), opts);
       } catch (e) {
          if (e instanceof OpError || e instanceof CanvasNotReady) {
             console.warn("canvas: change not applied:", e.message);
@@ -264,8 +287,6 @@ export class Board {
    };
 
    setTool = (tool: Tool) => {
-      // An open subcanvas has no frame tool: frames do not nest.
-      if (this.ui.get().openFrame && !inOverlay(tool)) return;
       this.stopEditing();
       this.ui.set({
          tool,
@@ -355,23 +376,20 @@ export class Board {
 
    /**
     * Create ops with `frameId` by place (`placeCreates`). While a subcanvas is open, new elements (a
-    * copy, a paste, an insert) go in it, moved to the middle of its view when they would land off
-    * screen (`camera`), so they show.
+    * copy, a paste, an insert, a frame) go in it, in the deepest frame in it by place; they are moved
+    * to the middle of its view when they would land off screen (`camera`), so they show. `apply`
+    * runs it; a gesture that needs the placed elements first (a new frame's capture) runs it too.
     */
-   private placeOps(ops: Op[]): Op[] {
+   place(ops: Op[]): Op[] {
       const doc = this.doc();
       const f = doc.elements.find((e) => e.id === this.ui.get().openFrame);
       if (f?.type !== "frame" || !f.collapsed) return placeCreates(doc, ops);
-      const made: CanvasElement[] = [];
-      const out = ops.map((op) => {
-         if (op.op !== "create" || !framable(op.element)) return op;
-         const element = { ...op.element, frameId: f.id } as CanvasElement;
-         made.push(element);
-         return { ...op, element };
-      });
-      const box = boundsOf(made);
+      const made = (op: Op) => op.op === "create" && framable(op.element);
+      const box = boundsOf(
+         ops.flatMap((op) => (op.op === "create" && made(op) ? [op.element] : [])),
+      );
       const cam = this.camera();
-      if (!box || cam?.frame !== f.id) return out;
+      if (!box || cam?.frame !== f.id) return opened(doc, placeCreates(doc, ops, f.id));
       // Off screen (or at its edge): moved to the middle of the view, so they show.
       const cx = box.x + box.w / 2;
       const cy = box.y + box.h / 2;
@@ -380,11 +398,14 @@ export class Board {
       const my = v.h * PLACE_MARGIN;
       const inView =
          cx >= v.x + mx && cx <= v.x + v.w - mx && cy >= v.y + my && cy <= v.y + v.h - my;
-      if (inView) return out;
+      if (inView) return opened(doc, placeCreates(doc, ops, f.id));
       const c = cam.center();
       const dx = Math.round(c.x - cx);
       const dy = Math.round(c.y - cy);
-      return [...out, { op: "move", ids: made.map((e) => e.id), dx, dy }];
+      const shifted = ops.map((op) =>
+         op.op === "create" && made(op) ? { ...op, element: moved(op.element, dx, dy) } : op,
+      );
+      return opened(doc, placeCreates(doc, shifted, f.id));
    }
 
    // Selection actions
@@ -423,8 +444,9 @@ export class Board {
    selectAll = () => {
       const doc = this.doc();
       const open = this.ui.get().openFrame;
-      if (open) return this.select(frameMembers(doc, open).map((e) => e.id));
       const folded = foldedMembers(doc);
+      if (open)
+         return this.select(doc.elements.flatMap((e) => (folded.get(e.id) === open ? [e.id] : [])));
       this.select(
          doc.elements.flatMap((e) => (e.type === "pin" || folded.has(e.id) ? [] : [e.id])),
       );
@@ -1091,15 +1113,8 @@ export class Board {
       return el?.type === "frame" ? el : null;
    }
 
-   /** Whether the selection has elements a new frame can wrap (no frame among them). */
-   canWrap = () => {
-      // Not in the frame overlay: frames do not nest.
-      if (this.ui.get().openFrame) return false;
-      const els = this.selected().map(this.find);
-      return (
-         els.length > 0 && els.every((e) => e && !isFrame(e)) && els.some((e) => e?.type !== "pin")
-      );
-   };
+   /** Whether the selection has elements a new frame can wrap (frames too; pins alone: no). */
+   canWrap = () => this.selected().some((id) => framable(this.find(id) ?? { type: "pin" }));
 
    /** Wraps the selection in a new frame around it (one undo step) and selects the frame. */
    wrapSelection = () => {
@@ -1116,10 +1131,10 @@ export class Board {
     */
    collapseFrame = (id: string) => {
       const f = this.find(id);
-      if (f?.type !== "frame" || f.collapsed) return;
+      if (f?.type !== "frame" || !canCollapse(this.doc(), id)) return;
       this.stopEditing();
       this.apply(collapseOps(this.doc(), id));
-      const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
+      const members = new Set(descendants(this.doc(), id));
       this.select(this.ui.get().selection.filter((s) => !members.has(s)));
    };
 
@@ -1148,13 +1163,7 @@ export class Board {
       }
       this.stopEditing();
       this.openFocus = focus?.length ? { frame: id, ids: [...focus] } : null;
-      const tool = this.ui.get().tool;
-      this.ui.set({
-         openFrame: id,
-         selection: [],
-         drill: null,
-         ...(inOverlay(tool) ? {} : { tool: "select" as const }),
-      });
+      this.ui.set({ openFrame: id, selection: [], drill: null });
    };
 
    /** Closes the frame overlay. Its members leave the selection: they are not on the board. */
@@ -1162,7 +1171,7 @@ export class Board {
       const id = this.ui.get().openFrame;
       if (!id) return;
       this.stopEditing();
-      const members = new Set(frameMembers(this.doc(), id).map((e) => e.id));
+      const members = new Set(descendants(this.doc(), id));
       // A new side chat started inside goes with it (`UiStore.set`).
       this.ui.set({
          openFrame: null,
@@ -1170,7 +1179,10 @@ export class Board {
       });
    };
 
-   /** Deletes frame `id` and keeps its members, in no frame, selected (one undo step). */
+   /**
+    * Deletes frame `id` and keeps its members selected, in its parent frame or in none (one undo
+    * step).
+    */
    removeFrame = (id: string) => {
       if (this.find(id)?.type !== "frame") return;
       const members = frameMembers(this.doc(), id).map((e) => e.id);
@@ -1182,11 +1194,11 @@ export class Board {
       if (this.apply(ops)) this.select(members);
    };
 
-   /** Fits open frame `id` around its members with some room (members stay where they are). */
+   /** Fits open frame `id` around its descendants with some room (they stay where they are). */
    fitFrame = (id: string) => {
       const f = this.find(id);
       if (f?.type !== "frame" || f.collapsed) return;
-      const box = boundsOf(frameMembers(this.doc(), id));
+      const box = boundsOf(descendantEls(this.doc(), id));
       if (!box) return;
       const patch = {
          x: Math.round(box.x - FRAME_PAD),
@@ -1200,7 +1212,7 @@ export class Board {
 
    /** After a drag: the dragged elements join or leave frames by where they are (same undo step). */
    refit(ids: readonly string[], undoKey?: string) {
-      const ops = refitOps(this.doc(), this.expand(ids));
+      const ops = refitOps(this.doc(), this.expand(ids), this.ui.get().openFrame);
       if (ops.length) this.apply(ops, { undoKey });
    }
 
@@ -1242,12 +1254,18 @@ export class Board {
 
    /**
     * Brings elements `ids` on screen: the view pans to them when they are off screen. An element not
-    * in the open subcanvas closes it first: it shows on the board.
+    * in the open subcanvas (at any depth) closes it first: it shows on the board.
     */
    reveal = (ids: readonly string[]) => {
       if (!ids.length) return;
       const open = this.ui.get().openFrame;
-      if (open && ids.some((id) => frameIdOf(this.find(id) ?? { id }) !== open)) this.closeFrame();
+      if (open) {
+         // Pins name their subcanvas in `frameId`; other elements may be in a frame in it.
+         const folded = foldedMembers(this.doc());
+         const inside = (id: string) =>
+            folded.get(id) === open || frameIdOf(this.find(id) ?? { id }) === open;
+         if (!ids.every(inside)) this.closeFrame();
+      }
       this.camera()?.reveal(ids);
    };
 

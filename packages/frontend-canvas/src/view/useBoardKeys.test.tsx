@@ -121,3 +121,18 @@ describe("useBoardKeys and the camera", () => {
       expect(board.pasteFrom).toHaveBeenCalledWith(undefined, [], { x: 7, y: 9 });
    });
 });
+
+describe("useBoardKeys in an open subcanvas (ADR 0044)", () => {
+   it("F picks the frame tool and ⌘⌥F wraps the selection", () => {
+      const ui = new UiStore();
+      ui.set({ openFrame: "sub", selection: ["a"] });
+      const board = { ui, find: () => undefined, setTool: vi.fn(), wrapSelection: vi.fn() };
+      renderHook(() => useBoardKeys(board as unknown as Board, { current: null }, () => {}));
+      press("f");
+      expect(board.setTool).toHaveBeenCalledWith("frame");
+      window.dispatchEvent(
+         new KeyboardEvent("keydown", { key: "ƒ", code: "KeyF", metaKey: true, altKey: true }),
+      );
+      expect(board.wrapSelection).toHaveBeenCalledTimes(1);
+   });
+});

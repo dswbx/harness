@@ -237,6 +237,52 @@ describe("canvas_get", () => {
       );
    });
 
+   it("gives a frame in a frame its frameId; in a subcanvas, inner frames and their members", () => {
+      const frame = (id: string, x: number, more: object = {}): CanvasElement =>
+         ({
+            ...base,
+            id,
+            type: "frame",
+            x,
+            y: 0,
+            w: 600,
+            h: 300,
+            name: id,
+            ...more,
+         }) as CanvasElement;
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("o", 0),
+            frame("i", 50, { frameId: "o", w: 300, h: 200 }),
+            { ...rect("a", 100, 20), frameId: "i" },
+            frame("s", 1000, { collapsed: true }),
+            frame("sf", 1050, { frameId: "s", w: 300, h: 200 }),
+            { ...rect("m", 1100, 20), frameId: "sf" },
+            { ...rect("n", 1500, 20), frameId: "s" },
+         ],
+      };
+      const r = JSON.parse(canvasGet(d, {}));
+      const by = (x: { elements: { id: string }[] }, id: string) =>
+         x.elements.find((e) => e.id === id) as Record<string, unknown>;
+      expect(ids(r)).toEqual(["o", "i", "a", "s"]);
+      expect(by(r, "o")).not.toHaveProperty("frameId");
+      // Members count the content directly in a frame (no frames).
+      expect(by(r, "o")).toMatchObject({ members: 0 });
+      expect(by(r, "i")).toMatchObject({ frameId: "o", members: 1 });
+      expect(by(r, "s")).toMatchObject({ members: 1, subcanvas: true });
+      const inside = JSON.parse(canvasGet(d, { in: "s" }));
+      expect(ids(inside)).toEqual(["sf", "m", "n"]);
+      // The subcanvas is not in its own document: its direct members show no frameId.
+      expect(by(inside, "sf")).not.toHaveProperty("frameId");
+      expect(by(inside, "sf")).toMatchObject({ x: 50, members: 1 });
+      expect(by(inside, "m")).toMatchObject({ x: 100, frameId: "sf" });
+      expect(by(inside, "n")).not.toHaveProperty("frameId");
+      expect(() => canvasGet(d, { in: "sf" })).toThrow(
+         'Frame sf is a frame inside subcanvas s, not a subcanvas: use "in": "s".',
+      );
+   });
+
    describe("in a subcanvas (`in`)", () => {
       const f = (id: string, x: number, y: number, collapsed: boolean): CanvasElement => ({
          ...base,

@@ -1,7 +1,7 @@
 import type { MockTransport } from "../mock";
 
 // A made-up medium board for profiling the canvas Frontend (`mock-canvas-medium`): three frames of
-// labelled shapes joined by arrows, texts, six html elements (one big table), two link cards, an
+// labelled shapes joined by arrows, a frame inside a frame, texts, six html elements (one big table), two link cards, an
 // image, a note and a pin. About the size and mix of a board in real use, with made-up content only.
 
 const AT = 1764100000000;
@@ -66,6 +66,26 @@ function frameBlock(f: number, fx: number, fy: number) {
    return out;
 }
 
+/** A frame inside a frame: two rects in the inner frame, which lies wholly inside the outer one. */
+function nestedFrames(fx: number, fy: number) {
+   const rect = (id: string, x: number, y: number, label: string) => ({
+      ...base(id, x, y, 180, 100, "mf3-in"),
+      type: "rect",
+      style: { color: "blue", fill: "semi", strokeWidth: "s", size: "m" },
+      label,
+   });
+   return [
+      { ...base("mf3", fx, fy, 560, 320), type: "frame", name: "Whole house" },
+      {
+         ...base("mf3-in", fx + 40, fy + 60, 480, 220, "mf3"),
+         type: "frame",
+         name: "Ground floor",
+      },
+      rect("m3-r0", fx + 60, fy + 100, "Hall"),
+      rect("m3-r1", fx + 300, fy + 100, "Kitchen"),
+   ];
+}
+
 const html = (id: string, x: number, y: number, w: number, h: number, path: string) => ({
    ...base(id, x, y, w, h),
    type: "html",
@@ -78,6 +98,7 @@ const BOARD = {
       ...frameBlock(0, 0, 0),
       ...frameBlock(1, 1120, 0),
       ...frameBlock(2, 0, 640),
+      ...nestedFrames(0, 1280),
       ...[0, 1, 2, 3].map((i) => ({
          ...base(`m-text${i}`, 1120, 680 + i * 50, 420, 34),
          type: "text",

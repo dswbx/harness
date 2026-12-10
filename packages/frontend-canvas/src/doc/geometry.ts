@@ -1,4 +1,4 @@
-import { foldedInto, frameIdOf, isFrame } from "./frames";
+import { foldedInto, isFrame, isInside } from "./frames";
 import { STROKE, styleOf } from "./look";
 import { pinBox } from "./pin";
 import {
@@ -72,8 +72,8 @@ export function hitTest(
       for (let i = doc.elements.length - 1; i >= 0; i--) {
          const e = doc.elements[i]!;
          if (isFrame(e) !== frames || !bindable(e) || exclude?.has(e.id)) continue;
-         // In the frame overlay only the open frame's members are there.
-         if (fold?.open && frameIdOf(e) !== fold.open) continue;
+         // In the frame overlay only what is in the open frame is there.
+         if (fold?.open && !isInside(doc, e.id, fold.open)) continue;
          if (fold && foldedInto(doc, e, fold.open)) continue;
          if (inside(p, liveBox(e, sizes), e.type === "ellipse", 4)) return e.id;
       }

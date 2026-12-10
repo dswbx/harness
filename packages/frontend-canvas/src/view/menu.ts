@@ -26,6 +26,7 @@ import {
    Ungroup,
 } from "lucide-react";
 import type { Board } from "../board/board";
+import { canCollapse } from "../doc/frames";
 import { showsAsChip } from "../doc/link";
 
 /**
@@ -221,9 +222,10 @@ export const ELEMENT_MENU: MenuEntry[] = [
       group: "frame",
       label: "Turn into subcanvas",
       icon: Minimize2,
+      // Not for a frame in a subcanvas or one that holds a subcanvas (ADR 0044).
       when: (b) => {
          const f = b.selectedFrame();
-         return !!f && !f.collapsed;
+         return !!f && canCollapse(b.doc(), f.id);
       },
       run: onFrame((b, id) => b.collapseFrame(id)),
    },

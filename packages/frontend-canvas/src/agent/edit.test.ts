@@ -532,7 +532,7 @@ describe("frames through canvas_edit", () => {
       expect(frameOf(d, t!)).toBe(nf);
    });
 
-   it("sets and removes frameId on update; refuses it on frames and for ids that are not frames", () => {
+   it("sets and removes frameId on update; refuses it for ids that are not frames", () => {
       const d = run(
          [
             { op: "update", id: "b", set: { frameId: "f1" } },
@@ -548,11 +548,7 @@ describe("frames through canvas_edit", () => {
       const bad: [unknown[], RegExp][] = [
          [[{ op: "update", id: "a", set: { frameId: "b" } }], /frameId b is not a frame/],
          [[{ op: "update", id: "a", set: { frameId: "zz" } }], /frameId zz is not a frame/],
-         [[{ op: "update", id: "f1", set: { frameId: "f2" } }], /frameId cannot be set on a frame/],
-         [
-            [{ op: "create", type: "frame", x: 0, y: 0, frameId: "f1" }],
-            /frameId cannot be set on a frame/,
-         ],
+         [[{ op: "update", id: "f1", set: { frameId: "f2" } }], /frameId f2 is a subcanvas/],
          [
             [{ op: "update", id: "a", set: { collapsed: true } }],
             /collapsed cannot be set on a rect/,
@@ -707,8 +703,8 @@ describe("frames through canvas_edit", () => {
             ],
             [{ op: "connect", id: "c", to: { element: "a" } }, /a is not in subcanvas f2/],
             [
-               { op: "create", type: "frame", x: 0, y: 0 },
-               /subcanvas f2 cannot hold a frame: frames do not nest/,
+               { op: "create", type: "frame", x: 0, y: 0, collapsed: true },
+               /subcanvas f2 cannot hold a subcanvas: leave out collapsed/,
             ],
             [
                { op: "create", type: "rect", x: 0, y: 0, frameId: "f1" },
@@ -825,5 +821,148 @@ describe("frames through canvas_edit", () => {
       });
       expect(find(d, "f2")).not.toHaveProperty("collapsed");
       expect(find(d, "b")).not.toHaveProperty("frameId");
+   });
+});
+
+describe("nested frames through canvas_edit", () => {
+   const frame = (id: string, x: number, y: number, w: number, h: number, more = {}) =>
+      ({
+         id,
+         type: "frame",
+         x,
+         y,
+         w,
+         h,
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         name: id,
+         ...more,
+      }) as CanvasElement;
+   const at = (id: string, x: number, y: number, frameId?: string): CanvasElement => ({
+      ...rect(id, x),
+      y,
+      ...(frameId ? { frameId } : {}),
+   });
+   // o holds i, which holds r1. s (collapsed, at 2000, 0) holds sf, which holds m, and n.
+   const nested: CanvasDoc = {
+      version: 1,
+      elements: [
+         frame("o", 0, 0, 1000, 600),
+         frame("i", 100, 100, 400, 300, { frameId: "o" }),
+         at("r1", 150, 150, "i"),
+         frame("loose", 1200, 0, 300, 300),
+         frame("s", 2000, 0, 400, 200, { collapsed: true }),
+         frame("sf", 2100, 100, 300, 200, { frameId: "s" }),
+         at("m", 2150, 150, "sf"),
+         at("n", 3000, 0, "s"),
+      ],
+   };
+   const go = (input: { ops: unknown[]; in?: string }, d = nested) => {
+      const p = planEdit(d, input, "thread-1", 42);
+      return { p, d: applyOps(d, p.ops).doc };
+   };
+   const parent = (d: CanvasDoc, id: string) => find(d, id).frameId;
+
+   it("sets and unsets frameId on a frame; a new frame can name one", () => {
+      const { d } = go({ ops: [{ op: "update", id: "loose", set: { frameId: "o" } }] });
+      expect(parent(d, "loose")).toBe("o");
+      expect(parent(go({ ops: [{ op: "update", id: "i", set: { frameId: null } }] }).d, "i")).toBe(
+         undefined,
+      );
+      const made = go({
+         ops: [{ op: "create", type: "frame", x: 3000, y: 3000, w: 50, h: 50, frameId: "i" }],
+      });
+      expect(parent(made.d, made.p.created[0]!.id)).toBe("i");
+      // By place: a new frame in i joins it (the deepest).
+      const placed = go({ ops: [{ op: "create", type: "frame", x: 120, y: 120, w: 50, h: 50 }] });
+      expect(parent(placed.d, placed.p.created[0]!.id)).toBe("i");
+   });
+
+   it("refuses a frameId that makes a cycle, naming the ids", () => {
+      expect(() => go({ ops: [{ op: "update", id: "o", set: { frameId: "i" } }] })).toThrow(
+         "op 0 (update): frame o cannot go in frame i: i is o or a frame inside it. Nothing was changed.",
+      );
+      expect(() => go({ ops: [{ op: "update", id: "i", set: { frameId: "i" } }] })).toThrow(
+         /frame i cannot go in frame i/,
+      );
+      // A frame folded into a subcanvas is out of reach without `in`.
+      expect(() => go({ ops: [{ op: "update", id: "loose", set: { frameId: "sf" } }] })).toThrow(
+         /frameId sf is in subcanvas s/,
+      );
+   });
+
+   it("moving the outer frame moves the inner frame and its content", () => {
+      const { d } = go({ ops: [{ op: "move", ids: ["o"], dx: 10, dy: 5 }] });
+      expect(find(d, "i")).toMatchObject({ x: 110, y: 105, frameId: "o" });
+      expect(find(d, "r1")).toMatchObject({ x: 160, y: 155, frameId: "i" });
+      // A frame moved onto another joins it.
+      const onto = go({ ops: [{ op: "move", ids: ["loose"], dx: -1000, dy: 300 }] }).d;
+      expect(parent(onto, "loose")).toBe("o");
+   });
+
+   it("with in, reaches inner frames and their members, and places by the deepest frame", () => {
+      const { p, d } = go({
+         in: "s",
+         ops: [
+            // Its center (local 175, 175) is in sf (local 100, 100 to 400, 300).
+            { op: "create", type: "frame", ref: "x", x: 150, y: 150, w: 50, h: 50 },
+            { op: "create", type: "rect", ref: "y", x: 2000, y: 0 },
+            // Wholly around n (local 1000, 0): n joins it.
+            { op: "create", type: "frame", ref: "z", x: 950, y: -20, w: 300, h: 100 },
+            { op: "update", id: "m", set: { label: "M" } },
+         ],
+      });
+      const [x, y, z] = p.created.map((c) => c.id);
+      expect(find(d, x!)).toMatchObject({ x: 2150, frameId: "sf" });
+      expect(parent(d, y!)).toBe("s");
+      expect(parent(d, z!)).toBe("s");
+      expect(parent(d, "n")).toBe(z);
+      // Moved into sf: n joins it; m moved out of sf: back in the subcanvas.
+      const moved = go({
+         in: "s",
+         ops: [
+            { op: "move", ids: ["n"], dx: -850, dy: 150 },
+            { op: "move", ids: ["m"], dx: 2000, dy: 0 },
+         ],
+      }).d;
+      expect(parent(moved, "n")).toBe("sf");
+      expect(parent(moved, "m")).toBe("s");
+      // A frameId in it is fine; one on the board is not.
+      expect(
+         parent(go({ in: "s", ops: [{ op: "update", id: "n", set: { frameId: "sf" } }] }).d, "n"),
+      ).toBe("sf");
+      expect(() =>
+         go({ in: "s", ops: [{ op: "update", id: "n", set: { frameId: "o" } }] }),
+      ).toThrow(/frameId can only be s or a frame in it/);
+      // Without in: out of reach.
+      expect(() => go({ ops: [{ op: "update", id: "sf", set: { name: "x" } }] })).toThrow(
+         /sf is in subcanvas s/,
+      );
+      expect(() => go({ in: "sf", ops: [{ op: "delete", ids: ["m"] }] })).toThrow(
+         /frame sf is a frame inside subcanvas s, not a subcanvas: use "in": "s"/,
+      );
+   });
+
+   it("deleting a frame with in puts its members in its parent", () => {
+      const { d } = go({ in: "s", ops: [{ op: "delete", ids: ["sf"] }] });
+      expect(parent(d, "m")).toBe("s");
+   });
+
+   it("refuses a collapse in a subcanvas or of a frame that holds one", () => {
+      expect(() =>
+         go({ in: "s", ops: [{ op: "update", id: "sf", set: { collapsed: true } }] }),
+      ).toThrow(/frame sf is inside subcanvas s: a subcanvas cannot hold a subcanvas/);
+      const held: CanvasDoc = {
+         ...nested,
+         elements: nested.elements.map((e) => (e.id === "s" ? { ...e, frameId: "loose" } : e)),
+      };
+      expect(() =>
+         go({ ops: [{ op: "update", id: "loose", set: { collapsed: true } }] }, held),
+      ).toThrow(/frame loose holds subcanvas s: a subcanvas cannot hold a subcanvas/);
+      // An inner frame on the board can collapse (a card inside a frame).
+      expect(
+         find(go({ ops: [{ op: "update", id: "i", set: { collapsed: true } }] }).d, "i"),
+      ).toMatchObject({ collapsed: true });
    });
 });

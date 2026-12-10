@@ -169,3 +169,84 @@ describe("toFlow", () => {
       expect(pointEnd("r1")).toBeNull();
    });
 });
+
+describe("toFlow: nested frames (ADR 0044)", () => {
+   const el = (id: string, type: "frame" | "rect", box: number[], extra = {}) =>
+      ({
+         id,
+         type,
+         x: box[0],
+         y: box[1],
+         w: box[2],
+         h: box[3],
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         ...(type === "frame" ? { name: id } : {}),
+         ...extra,
+      }) as CanvasDoc["elements"][number];
+   // "inner" comes first in z-order, but it is in "outer": it draws in front of it.
+   const doc: CanvasDoc = {
+      version: 1,
+      elements: [
+         el("inner", "frame", [300, 100, 400, 200], { frameId: "outer" }),
+         el("outer", "frame", [0, 0, 400, 400]),
+         el("r", "rect", [350, 150, 100, 60], { frameId: "inner" }),
+         el("sub", "frame", [2000, 0, 400, 300], { collapsed: true }),
+         el("sin", "frame", [2000, 0, 100, 100], { frameId: "sub" }),
+         el("s1", "rect", [2050, 50, 100, 60], { frameId: "sin" }),
+      ],
+   };
+   const by = (nodes: { id: string; zIndex?: number }[], id: string) =>
+      nodes.find((n) => n.id === id)!;
+
+   it("open frames by depth, parents behind children, all behind content", () => {
+      const { nodes } = createFlowMapper()(doc, [], null);
+      const z = (id: string) => by(nodes, id).zIndex!;
+      expect(z("outer")).toBeLessThan(z("inner"));
+      expect(z("inner")).toBeLessThan(0);
+      expect(z("r")).toBeGreaterThanOrEqual(0);
+      expect(z("sub")).toBeGreaterThanOrEqual(0);
+   });
+
+   it("a member is clipped to the box its open ancestors share; frames too; not while selected", () => {
+      const toFlow = createFlowMapper();
+      const { nodes } = toFlow(doc, [], null);
+      const clip = (id: string) =>
+         (by(nodes, id) as { style?: { clipPath?: string } }).style?.clipPath;
+      // outer ∩ inner = 300..400 x 100..300: "r" (350..450) is cut 50px on the right.
+      expect(clip("r")).toBe("inset(0px 50px 0px 0px)");
+      expect(clip("inner")).toBe("inset(0px 300px 0px 0px)");
+      expect(clip("outer")).toBeUndefined();
+      expect(
+         (by(toFlow(doc, ["r"], null).nodes, "r") as { style?: unknown }).style,
+      ).toBeUndefined();
+   });
+
+   it("a frame's node changes when its place in the depth order changes", () => {
+      const toFlow = createFlowMapper();
+      const extra = [
+         el("top", "frame", [0, 0, 900, 900]),
+         el("lone", "frame", [5000, 0, 100, 100]),
+      ];
+      const withTop = { ...doc, elements: [...extra, ...doc.elements] };
+      const before = by(toFlow(withTop, [], null).nodes, "lone");
+      // "outer" goes in "top": one more level, so "lone" (top level, unchanged) moves further back.
+      const nested = applyOps(withTop, [{ op: "update", id: "outer", patch: { frameId: "top" } }]);
+      const nodes = toFlow(nested.doc, [], null).nodes;
+      const after = by(nodes, "lone");
+      expect(after).not.toBe(before);
+      expect(after.zIndex).toBeLessThan(before.zIndex!);
+      expect(by(nodes, "top").zIndex).toBeLessThan(by(nodes, "outer").zIndex!);
+      expect(by(nodes, "outer").zIndex).toBeLessThan(by(nodes, "inner").zIndex!);
+   });
+
+   it("the overlay shows all below its subcanvas, inner frames too, clipped to them", () => {
+      const { nodes } = createFlowMapper()(doc, [], null, { only: "sub" });
+      expect(nodes.map((n) => n.id)).toEqual(["sin", "s1"]);
+      expect((by(nodes, "s1") as { style?: { clipPath?: string } }).style?.clipPath).toBe(
+         "inset(0px 50px 10px 0px)",
+      );
+      expect(by(nodes, "sin").zIndex).toBeLessThan(0);
+   });
+});
