@@ -196,6 +196,14 @@ _Avoid_: folded frame, Group
 A canvas Element showing one Lucide icon by its kebab-case `name`, in a square box, with an optional label placed by `labelAt` (default below). The user picks it from the icon picker (I) and the Agent names it in `canvas_edit`, which fails for a name Lucide does not have. An icon this build cannot find draws as a dashed box with its name.
 _Avoid_: emoji, sticker, symbol
 
+**Issue Chip**:
+A chip for a Linear issue in a prompt or a message. It shows the issue key and its live state (cached, ADR 0044). A Linear URL always makes one; a bare key makes one only for a prefix the user listed in Settings.
+_Avoid_: ticket badge, issue link
+
+**Integration**:
+An outside service the Harness reads with the user's own key, set up in Settings › Integrations (Linear; GitHub through `gh`). The key stays in the Keychain or the environment, never in a JSON file (ADR 0044).
+_Avoid_: connector, plugin
+
 **Link Preview**:
 What a web page says about itself (title, description, site name, image, icon), read by the core from the page's Open Graph tags (else its `<title>`, meta description and icon) with `FrontendLinkPreview`. A canvas `link` element keeps a copy, so its card shows offline (ADR 0036).
 _Avoid_: unfurl, embed, OG data
