@@ -95,6 +95,25 @@ describe("IntegrationsPanel", () => {
       await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
    });
 
+   it("unreachable: keeps the key, says it can't reach Linear, Test checks again", async () => {
+      const transport = new MockTransport([], []);
+      transport.linearOffline = true;
+      const client = new HarnessClient(transport);
+      const check = vi.spyOn(client, "linearStatus");
+      render(<IntegrationsPanel client={client} />);
+      expect((await screen.findByRole("alert")).textContent).toBe(
+         "Can't reach Linear: error sending request",
+      );
+      expect(screen.getByText("The key is stored in the Keychain.")).toBeTruthy();
+      expect(screen.queryByLabelText("Personal API key")).toBeNull();
+      transport.linearOffline = false;
+      fireEvent.click(screen.getByRole("button", { name: "Test" }));
+      await screen.findByText("Works.");
+      expect(check).toHaveBeenLastCalledWith(true);
+      expect(screen.getByText("Harness")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+   });
+
    it("a key from the environment hides Disconnect", async () => {
       const client = new HarnessClient(new MockTransport([], []));
       const status = await client.linearStatus();

@@ -21,6 +21,23 @@ describe("findIssueRefs", () => {
       expect(keys("http://linear.app/x/issue/OPS-1.", [])).toEqual(["OPS-1"]);
    });
 
+   it("a ?query or #fragment is part of the URL ref; trailing punctuation and brackets are not", () => {
+      const ref = (text: string) => findIssueRefs(text, []).map((r) => [r.key, r.url]);
+      const frag = "https://linear.app/harness/issue/HAR-1/slug#comment-1a2b";
+      const query = "https://linear.app/harness/issue/HAR-1?noRedirect=1";
+      expect(ref(`see ${frag} now`)).toEqual([["HAR-1", frag]]);
+      expect(ref(`see ${query} now`)).toEqual([["HAR-1", query]]);
+      expect(ref(`${frag}.`)).toEqual([["HAR-1", frag]]);
+      expect(ref(`(${query})`)).toEqual([["HAR-1", query]]);
+      expect(ref(`${query}?!`)).toEqual([["HAR-1", query]]);
+      // A lone `?` or `#` is punctuation, not a tail.
+      expect(ref("https://linear.app/harness/issue/HAR-1? yes")).toEqual([
+         ["HAR-1", "https://linear.app/harness/issue/HAR-1"],
+      ]);
+      expect(issueKeyOfUrl(frag)).toBe("HAR-1");
+      expect(issueKeyOfUrl(query)).toBe("HAR-1");
+   });
+
    it("leaves other URLs as text", () => {
       expect(keys("https://linear.app/x/project/HAR-1", [])).toEqual([]);
       expect(keys("https://example.com/linear.app/x/issue/HAR-1", [])).toEqual([]);

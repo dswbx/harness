@@ -15,8 +15,9 @@ use crate::api::{HarnessError, LinearIssue, LinearIssueEntry, LinearLabel, Linea
 pub(super) const OPEN_TTL: Duration = Duration::from_secs(60);
 pub(super) const DONE_TTL: Duration = Duration::from_secs(24 * 3600);
 pub(super) const MISSING_TTL: Duration = Duration::from_secs(10 * 60);
-/// The most characters of a description that are kept.
-const DESCRIPTION_MAX: usize = 600;
+/// The most characters of a description that are kept: in practice the whole description (for
+/// "Import as task" and `linear_get`), only a safety cap. Frontends show a few lines of it.
+const DESCRIPTION_MAX: usize = 20_000;
 /// The most issues a search returns.
 const SEARCH_LIMIT: usize = 25;
 
@@ -288,18 +289,18 @@ pub(super) fn issue_of(v: &Value) -> Option<LinearIssue> {
             .iter()
             .filter_map(|l| Some(LinearLabel { name: s(&l["name"])?, color: s(&l["color"]).unwrap_or_default() }))
             .collect(),
-        description: v["description"].as_str().map(cap_description).filter(|d| !d.is_empty()),
+        description: v["description"].as_str().map(|d| cap_description(d, DESCRIPTION_MAX)).filter(|d| !d.is_empty()),
         updated_at: s(&v["updatedAt"]).unwrap_or_default(),
     })
 }
 
-/// The description trimmed, at most `DESCRIPTION_MAX` characters (a cut one ends in `…`).
-fn cap_description(d: &str) -> String {
+/// The description trimmed, at most `max` characters (a cut one ends in `…`).
+pub(crate) fn cap_description(d: &str, max: usize) -> String {
     let d = d.trim();
-    if d.chars().count() <= DESCRIPTION_MAX {
+    if d.chars().count() <= max {
         return d.to_owned();
     }
-    let mut out: String = d.chars().take(DESCRIPTION_MAX - 1).collect();
+    let mut out: String = d.chars().take(max.saturating_sub(1)).collect();
     out.truncate(out.trim_end().len());
     out.push('…');
     out
@@ -393,13 +394,17 @@ pub(super) mod tests {
 
     #[test]
     fn caps_the_description() {
-        let long = "é".repeat(700);
-        let cut = cap_description(&long);
+        let long = "é".repeat(DESCRIPTION_MAX + 100);
+        let cut = cap_description(&long, DESCRIPTION_MAX);
         assert_eq!(cut.chars().count(), DESCRIPTION_MAX);
         assert!(cut.ends_with('…'));
-        assert_eq!(cap_description(&"a".repeat(600)), "a".repeat(600));
+        assert_eq!(cap_description(&"a".repeat(300), 300), "a".repeat(300));
         let v = json!({ "identifier": "HAR-1", "url": "u", "description": "   " });
         assert_eq!(issue_of(&v).unwrap().description, None);
+        // A long description is kept whole (Import as task gets all of it).
+        let body = "word ".repeat(1000);
+        let v = json!({ "identifier": "HAR-1", "url": "u", "description": body });
+        assert_eq!(issue_of(&v).unwrap().description.as_deref(), Some(body.trim()));
     }
 
     #[test]

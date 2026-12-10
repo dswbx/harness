@@ -64,10 +64,14 @@ const IssueRefsContext = createContext<IssueRefs | null>(null);
 export const useIssueRefs = () => useContext(IssueRefsContext);
 
 const NO_PREFIXES: readonly string[] = [];
+/** Checks of the status while Linear can't be reached: 10 s, doubling to 2 min. */
+const RETRY_FIRST = 10_000;
+const RETRY_MAX = 120_000;
 
 /**
  * Issue chips for one Session (or board): one lookup store and search, the Linear status (prefixes, workspace). Reads
- * the status again and drops cached issues on `LinearChanged` (a key or settings change in any window).
+ * the status again and drops cached issues and searches on `LinearChanged` (a key or settings change in any window).
+ * While Linear can't be reached (a key, not rejected, with an error) it reads the status again, backing off.
  */
 export function IssueRefProvider({ api, children }: { api: IssueRefsApi; children: ReactNode }) {
    const store = useMemo(() => createIssueStore(api), [api]);
@@ -76,13 +80,23 @@ export function IssueRefProvider({ api, children }: { api: IssueRefsApi; childre
    useEffect(() => {
       let live = true;
       let seq = 0;
-      const load = () => {
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      let wait = RETRY_FIRST;
+      const load = (refresh?: boolean) => {
          const mine = ++seq;
+         clearTimeout(retry);
          // A thrown error (an api without Linear) also ends as "no status".
          Promise.resolve()
-            .then(() => api.linearStatus())
+            .then(() => (refresh ? api.linearStatus(true) : api.linearStatus()))
             .then(
-               (s) => live && mine === seq && setStatus(s),
+               (s) => {
+                  if (!live || mine !== seq) return;
+                  setStatus(s);
+                  if (s.connected && s.error) {
+                     retry = setTimeout(() => load(true), wait);
+                     wait = Math.min(RETRY_MAX, wait * 2);
+                  } else wait = RETRY_FIRST;
+               },
                () => live && mine === seq && setStatus(null),
             );
       };
@@ -91,17 +105,20 @@ export function IssueRefProvider({ api, children }: { api: IssueRefsApi; childre
       const off = Promise.resolve().then(() =>
          api.onLinearChanged(() => {
             store.clear();
+            search.clear();
+            wait = RETRY_FIRST;
             load();
          }),
       );
       return () => {
          live = false;
+         clearTimeout(retry);
          void off.then(
             (f) => f(),
             () => {},
          );
       };
-   }, [api, store]);
+   }, [api, store, search]);
    const tasks = api.taskStore && api.createTask ? api : null;
    const value = useMemo<IssueRefs>(
       () => ({
@@ -122,18 +139,19 @@ const LOADING: IssueEntry = { status: "loading" };
 const UNAVAILABLE: IssueEntry = { status: "unavailable" };
 
 /**
- * An issue's entry; asks for it on mount and whenever its cache entry changes (so expired ones refresh). Before the
- * status is known: loading. Not connected: unavailable, and nothing is asked.
+ * An issue's entry; asks for it on mount and whenever its cache entry changes (so expired ones refresh) or the store
+ * was cleared. Before the status is known: loading. Not connected: unavailable, and nothing is asked.
  */
 export function useIssue(refs: IssueRefs, key: string): IssueEntry {
    const id = key.toUpperCase();
    const { store, connected, status } = refs;
    const peek = useCallback(() => store.peek(id), [store, id]);
    const entry = useSyncExternalStore(store.subscribe, peek);
-   // biome-ignore lint/correctness/useExhaustiveDependencies: `entry`: ask again when the cached entry changed (expired).
+   const version = useSyncExternalStore(store.subscribe, store.version);
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `entry`, `version`: ask again when the cached entry changed (expired) or the store was cleared (a lookup in flight was dropped).
    useEffect(() => {
       if (connected) store.request(id);
-   }, [store, id, entry, connected]);
+   }, [store, id, entry, version, connected]);
    if (!status) return LOADING;
    return connected ? entry : UNAVAILABLE;
 }
@@ -421,7 +439,7 @@ function ConnectHint({ issueKey, status }: { issueKey: string; status: LinearSta
          <p>
             {connected
                ? "Linear can't be reached right now, so this issue can't be shown."
-               : "Connect Linear in Settings > Linear to see this issue here."}
+               : "Connect Linear in Settings › Integrations to see this issue here."}
          </p>
          {status?.error && <p className="text-destructive select-text">{status.error}</p>}
       </div>

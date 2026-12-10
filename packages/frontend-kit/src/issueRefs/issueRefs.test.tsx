@@ -25,7 +25,13 @@ import { prMenuRows, prMenuState } from "../prRefs/prMenu";
 import type { PrRefs } from "../prRefs/prRefs";
 import { OpenTask } from "../tasks/openTask";
 import { useIssueMenu } from "./issueMenu";
-import { IssueChip, IssueRefProvider, type IssueRefs, type IssueRefsApi } from "./issueRefs";
+import {
+   IssueChip,
+   IssueRefProvider,
+   type IssueRefs,
+   type IssueRefsApi,
+   useIssueRefs,
+} from "./issueRefs";
 
 afterEach(cleanup);
 
@@ -136,7 +142,7 @@ describe("IssueChip", () => {
       expect(chip.textContent).toBe("ACM-7");
       fireEvent.click(chip);
       const dialog = await screen.findByRole("dialog");
-      expect(dialog.textContent).toContain("Connect Linear in Settings");
+      expect(dialog.textContent).toContain("Connect Linear in Settings › Integrations");
       expect(api.lookupIssues).not.toHaveBeenCalled();
    });
 
@@ -159,6 +165,84 @@ describe("IssueChip", () => {
       await act(async () => fire());
       await waitFor(() => expect(api.linearStatus).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(api.lookupIssues).toHaveBeenCalledTimes(2));
+   });
+});
+
+describe("IssueRefProvider", () => {
+   it("LinearChanged during a lookup: the old reply is dropped, the chip asks again", async () => {
+      const { api, fire } = fakeApi();
+      const answers: ((e: LinearIssueEntry[]) => void)[] = [];
+      api.lookupIssues.mockImplementation(
+         () => new Promise<LinearIssueEntry[]>((r) => answers.push(r)),
+      );
+      view(<IssueChip issueKey="ACM-7" />, api);
+      await waitFor(() => expect(api.lookupIssues).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(api.onLinearChanged).toHaveBeenCalled());
+      await act(async () => fire());
+      await waitFor(() => expect(api.lookupIssues).toHaveBeenCalledTimes(2));
+      await act(async () => answers[0]?.([{ status: "found", issue: issue(7, "Old title") }]));
+      await act(async () => answers[1]?.([{ status: "found", issue: ISSUES[0]! }]));
+      await chipOf(hasText("ACM-7Fix the widget"));
+   });
+
+   it("LinearChanged drops cached searches", async () => {
+      const { api, fire } = fakeApi();
+      let refs: IssueRefs | null = null;
+      const Grab = () => {
+         refs = useIssueRefs();
+         return null;
+      };
+      view(<Grab />, api);
+      await waitFor(() => expect(api.onLinearChanged).toHaveBeenCalled());
+      await refs!.search.get("widget");
+      expect(refs!.search.peek("widget")).toEqual(ISSUES);
+      await act(async () => fire());
+      expect(refs!.search.peek("widget")).toBeUndefined();
+   });
+
+   it("Linear unreachable: reads the status again after 10 s, doubling, until it works", async () => {
+      vi.useFakeTimers();
+      try {
+         const offline = status({ workspace: null, teams: [], error: "Linear: offline" });
+         const { api } = fakeApi();
+         api.linearStatus.mockResolvedValue(offline);
+         const { unmount } = view(<IssueChip issueKey="ACM-7" />, api);
+         await act(() => vi.advanceTimersByTimeAsync(0));
+         expect(api.linearStatus).toHaveBeenCalledTimes(1);
+         await act(() => vi.advanceTimersByTimeAsync(9_999));
+         expect(api.linearStatus).toHaveBeenCalledTimes(1);
+         await act(() => vi.advanceTimersByTimeAsync(1));
+         expect(api.linearStatus).toHaveBeenCalledTimes(2);
+         expect(api.linearStatus).toHaveBeenLastCalledWith(true);
+         await act(() => vi.advanceTimersByTimeAsync(20_000));
+         expect(api.linearStatus).toHaveBeenCalledTimes(3);
+         api.linearStatus.mockResolvedValue(status());
+         await act(() => vi.advanceTimersByTimeAsync(40_000));
+         expect(api.linearStatus).toHaveBeenCalledTimes(4);
+         await act(() => vi.advanceTimersByTimeAsync(300_000));
+         expect(api.linearStatus).toHaveBeenCalledTimes(4);
+         // Unmounted: no more checks.
+         api.linearStatus.mockResolvedValue(offline);
+         unmount();
+         await act(() => vi.advanceTimersByTimeAsync(300_000));
+         expect(api.linearStatus).toHaveBeenCalledTimes(4);
+      } finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("a rejected key is not checked again", async () => {
+      vi.useFakeTimers();
+      try {
+         const { api } = fakeApi({
+            status: status({ connected: false, workspace: null, error: "Linear: rejected" }),
+         });
+         view(<IssueChip issueKey="ACM-7" />, api);
+         await act(() => vi.advanceTimersByTimeAsync(300_000));
+         expect(api.linearStatus).toHaveBeenCalledTimes(1);
+      } finally {
+         vi.useRealTimers();
+      }
    });
 });
 
@@ -213,6 +297,7 @@ function fakeRefs(connected = true) {
    const cache = new Map<string, LinearIssue[]>();
    const search: IssueSearch = {
       peek: (q) => cache.get(q ?? ""),
+      clear: () => cache.clear(),
       get: vi.fn(
          (q: string | null) =>
             new Promise<LinearIssue[]>((resolve) =>

@@ -20,7 +20,7 @@ Work happens in: `crates/harness-core/src/{linear/, api/, host/, mcp/, session/s
 
 - `LinearSettings { prefixes, issue_context, agent_tools }` with `#[serde(default)]` and a manual `Default`.
 - `LinearStateType`: `triage | backlog | unstarted | started | completed | canceled | other`.
-- `LinearIssue { identifier, title, url, state: { name, type, color }, priority: u8, priority_label, assignee?, project?, team: LinearTeam { key, name }, labels: [{ name, color }], description? (600 chars max), updated_at }`.
+- `LinearIssue { identifier, title, url, state: { name, type, color }, priority: u8, priority_label, assignee?, project?, team: LinearTeam { key, name }, labels: [{ name, color }], description? (whole, safety cap 20 000 chars), updated_at }`.
 - `LinearIssueEntry` tagged by `status`: `found { issue } | missing | no_access`.
 - `LinearStatus { connected, source?: env | keychain, workspace?: { name, url_key }, user?, teams, settings, error? }`.
 - Commands: `LinearStatus { refresh }`, `LinearSetKey { key }` (validates with `viewer` first), `LinearClearKey`, `LookupIssues { keys }`, `SearchIssues { query? }`, `GithubStatus`.

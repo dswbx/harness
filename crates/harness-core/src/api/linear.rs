@@ -76,7 +76,7 @@ pub struct LinearIssue {
     pub project: Option<String>,
     pub team: LinearTeam,
     pub labels: Vec<LinearLabel>,
-    /// The start of the Markdown description, at most 600 characters.
+    /// The Markdown description, whole up to a safety cap of 20 000 characters (a cut one ends in `…`).
     pub description: Option<String>,
     /// ISO 8601.
     pub updated_at: String,
@@ -113,7 +113,8 @@ pub struct LinearWorkspace {
 /// The Linear connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LinearStatus {
-    /// A key is set and Linear accepted it on the last check.
+    /// A key is set and Linear has not rejected it. Linear unreachable on the last check: still
+    /// true, with `error` set (workspace and teams may be missing).
     pub connected: bool,
     /// None: no key.
     pub source: Option<LinearKeySource>,

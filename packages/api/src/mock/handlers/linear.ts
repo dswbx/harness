@@ -24,6 +24,17 @@ function status(mock: MockTransport): LinearStatus {
          settings,
          error: null,
       };
+   // Unreachable: the key is still there and not rejected, so connected, with the error and no workspace.
+   if (mock.linearOffline)
+      return {
+         connected: true,
+         source: "keychain",
+         workspace: null,
+         user: null,
+         teams: [],
+         settings,
+         error: OFFLINE,
+      };
    return {
       connected: true,
       source: "keychain",
@@ -35,9 +46,11 @@ function status(mock: MockTransport): LinearStatus {
    };
 }
 
+const OFFLINE = "Linear: error sending request";
 const notConnected = () => new CommandError("auth_required", "Linear: not connected");
 const connected = (mock: MockTransport) => {
    if (!mock.linearKey) throw notConnected();
+   if (mock.linearOffline) throw new CommandError("unavailable", OFFLINE);
 };
 const byKey = (key: string): LinearIssue | undefined =>
    MOCK_LINEAR_ISSUES.find((i) => i.identifier === key.trim().toUpperCase());

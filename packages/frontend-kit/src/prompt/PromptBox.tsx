@@ -196,7 +196,7 @@ export function PromptBox({
          setError,
       });
 
-   // The issue chips' details go along as `linear-issues.md` (Settings > Linear), unless the user removed that chip.
+   // The issue chips' details go along as `linear-issues.md` (Settings › Integrations), unless the user removed that chip.
    const [issueKeys, setIssueKeys] = useState<string[]>([]);
    const contextIssues = useContextIssues(useIssueRefs(), issueKeys);
    const [dropIssueContext, setDropIssueContext] = useState(false);

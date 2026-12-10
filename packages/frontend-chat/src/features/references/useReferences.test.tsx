@@ -1,5 +1,6 @@
-import type { SessionApi } from "@harness/api";
+import type { LinearIssueEntry, LinearStatus, SessionApi } from "@harness/api";
 import { FileRefProvider, useFileRefs } from "@harness/frontend-kit/files";
+import { IssueRefProvider } from "@harness/frontend-kit/issueRefs";
 import { PrRefProvider } from "@harness/frontend-kit/prRefs";
 import type { Item } from "@harness/frontend-kit/state";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -87,5 +88,49 @@ describe("useReferences", () => {
          expect(result.current.refs.count).toBe(1);
          expect(result.current.refs.refs).toHaveLength(1);
       }
+   });
+});
+
+describe("useReferences with Linear", () => {
+   it("asks the issues again after LinearChanged cleared the store, instead of checking forever", async () => {
+      const status: LinearStatus = {
+         connected: true,
+         source: "keychain",
+         workspace: { name: "Acme", url_key: "acme" },
+         user: null,
+         teams: [],
+         settings: { prefixes: ["ACM"], issue_context: true, agent_tools: true },
+         error: null,
+      };
+      const changed = new Set<() => void>();
+      const lookupIssues = vi.fn(
+         async (keys: string[]): Promise<LinearIssueEntry[]> =>
+            keys.map(() => ({ status: "missing" })),
+      );
+      const api = {
+         prContext: () => new Promise(() => {}),
+         lookupPrs: vi.fn(),
+         searchPrs: vi.fn(),
+         linearStatus: async () => status,
+         lookupIssues,
+         searchIssues: async () => [],
+         onLinearChanged: async (cb: () => void) => {
+            changed.add(cb);
+            return () => void changed.delete(cb);
+         },
+      } as unknown as SessionApi;
+      const wrapper = ({ children }: { children: ReactNode }) => (
+         <PrRefProvider api={api}>
+            <IssueRefProvider api={api}>{children}</IssueRefProvider>
+         </PrRefProvider>
+      );
+      const said: Item[] = [{ ...items[0]!, text: "See ACM-7." } as Item];
+      const { result } = renderHook(() => useReferences(said, true), { wrapper });
+      await waitFor(() => expect(lookupIssues).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.checking).toBe(false));
+      await waitFor(() => expect(changed.size).toBe(1));
+      act(() => changed.forEach((f) => f()));
+      await waitFor(() => expect(lookupIssues).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(result.current.checking).toBe(false));
    });
 });

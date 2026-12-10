@@ -14,7 +14,7 @@ use serde_json::json;
 use crate::api::{AppSettingKey, LinearIssue, LinearIssueEntry, LinearKeySource, LinearSettings, LinearStatus, LinearTeam, LinearWorkspace};
 use crate::library::Secrets;
 
-pub(crate) use issues::issue_key;
+pub(crate) use issues::{cap_description, issue_key};
 
 /// The Keychain account of the key (service `Keychain::LINEAR`).
 const ACCOUNT: &str = "api-key";
@@ -101,15 +101,7 @@ impl Linear {
         if refresh {
             *self.me.lock() = None;
         }
-        match self.me(&key).await {
-            Ok(me) => {
-                st.connected = true;
-                st.user = Some(me.user);
-                st.workspace = Some(me.workspace);
-                st.teams = me.teams;
-            }
-            Err(e) => st.error = Some(format!("{e:#}")),
-        }
+        apply_me(&mut st, self.me(&key).await);
         st
     }
 
@@ -161,6 +153,24 @@ impl Linear {
     pub async fn search(&self, query: Option<&str>) -> anyhow::Result<Vec<LinearIssue>> {
         let key = self.require_key().await?;
         self.issues.search(&key, query).await
+    }
+}
+
+/// The status with a key, from Linear's answer about the key. Connected: Linear has not rejected
+/// the key. Unreachable (no network, a timeout): still connected, with `error` set and no
+/// workspace; the frontend checks again later.
+fn apply_me(st: &mut LinearStatus, me: anyhow::Result<Me>) {
+    match me {
+        Ok(me) => {
+            st.connected = true;
+            st.user = Some(me.user);
+            st.workspace = Some(me.workspace);
+            st.teams = me.teams;
+        }
+        Err(e) => {
+            st.connected = crate::error::code_of(&e) != Some(crate::api::ErrorCode::AuthRequired);
+            st.error = Some(format!("{e:#}"));
+        }
     }
 }
 
@@ -247,6 +257,35 @@ pub(crate) mod tests {
         assert_eq!(l.settings(), LinearSettings { agent_tools: false, ..Default::default() });
         std::fs::write(dir.path().join("linear.json"), r#"{"prefixes": "HAR"}"#).unwrap();
         assert_eq!(l.settings(), LinearSettings::default());
+    }
+
+    #[test]
+    fn unreachable_stays_connected_a_rejected_key_does_not() {
+        let base = || LinearStatus {
+            connected: false,
+            source: Some(LinearKeySource::Keychain),
+            workspace: None,
+            user: None,
+            teams: vec![],
+            settings: LinearSettings::default(),
+            error: None,
+        };
+        let mut st = base();
+        apply_me(&mut st, Err(crate::error::unavailable("Linear: error sending request")));
+        assert!(st.connected);
+        assert_eq!(st.error.as_deref(), Some("Linear: error sending request"));
+        assert_eq!(st.workspace, None);
+        let mut st = base();
+        apply_me(&mut st, Err(crate::error::timeout("Linear: timed out")));
+        assert!(st.connected);
+        let mut st = base();
+        apply_me(&mut st, Err(crate::error::auth_required("Linear: the API key was rejected")));
+        assert!(!st.connected);
+        assert!(st.error.as_deref().is_some_and(|e| e.contains("rejected")));
+        let mut st = base();
+        let me = Me { user: "Ada".into(), workspace: LinearWorkspace { name: "Acme".into(), url_key: "acme".into() }, teams: vec![] };
+        apply_me(&mut st, Ok(me));
+        assert!(st.connected && st.error.is_none() && st.workspace.is_some());
     }
 
     #[tokio::test]

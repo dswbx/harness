@@ -137,6 +137,74 @@ it("clear drops the cache and notifies", async () => {
    expect(calls).toHaveLength(2);
 });
 
+it("clear drops a reply to a lookup sent before it, and a request after it asks again", async () => {
+   const answers: ((e: LinearIssueEntry[]) => void)[] = [];
+   const calls: string[][] = [];
+   const api = {
+      lookupIssues: (keys: string[]) =>
+         new Promise<LinearIssueEntry[]>((r) => {
+            calls.push(keys);
+            answers.push(r);
+         }),
+   };
+   const store = createIssueStore(api, { now: () => now });
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toEqual([["HAR-1"]]);
+   const v = store.version();
+   store.clear();
+   expect(store.version()).not.toBe(v);
+   // Still in flight before the clear: a new request is sent, not skipped.
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toEqual([["HAR-1"], ["HAR-1"]]);
+   const old = issue("HAR-1", "completed");
+   answers[0]?.([{ status: "found", issue: old }]);
+   await vi.advanceTimersByTimeAsync(0);
+   expect(store.peek("HAR-1")).toEqual({ status: "loading" });
+   const fresh = issue("HAR-1");
+   answers[1]?.([{ status: "found", issue: fresh }]);
+   await vi.advanceTimersByTimeAsync(0);
+   expect(store.peek("HAR-1")).toEqual({ status: "found", issue: fresh });
+});
+
+it("clear drops a queued lookup", async () => {
+   const { api, calls } = fake({});
+   const store = createIssueStore(api, { now: () => now });
+   store.request("HAR-1");
+   store.clear();
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toEqual([]);
+});
+
+it("search: clear drops cached results and a search sent before it", async () => {
+   let answer: (i: LinearIssue[]) => void = () => {};
+   const calls: (string | null)[] = [];
+   const api = {
+      searchIssues: (query: string | null = null) =>
+         new Promise<LinearIssue[]>((r) => {
+            calls.push(query);
+            answer = r;
+         }),
+      lookupIssues: async () => [],
+   };
+   const store = createIssueStore(api, { now: () => now });
+   const search = createIssueSearch(api, store, { now: () => now });
+   const pending = search.get("fix");
+   search.clear();
+   answer([issue("HAR-7")]);
+   await pending;
+   expect(search.peek("fix")).toBeUndefined();
+   expect(store.peek("HAR-7")).toEqual({ status: "loading" });
+   const next = search.get("fix");
+   expect(calls).toEqual(["fix", "fix"]);
+   answer([issue("HAR-8")]);
+   await next;
+   expect(search.peek("fix")).toEqual([issue("HAR-8")]);
+   search.clear();
+   expect(search.peek("fix")).toBeUndefined();
+});
+
 it("works against the mock transport", async () => {
    vi.useRealTimers();
    const store = createIssueStore(createSessionApi(new MockTransport([], []), "mock-s1"));

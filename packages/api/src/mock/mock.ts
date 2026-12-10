@@ -107,6 +107,8 @@ export class MockTransport implements Transport {
    appSettings: Record<string, unknown> = {};
    /** The mock has a Linear key from the start; `LinearClearKey` removes it. @internal */
    linearKey = true;
+   /** Linear cannot be reached: the status stays connected with an error, lookups and searches fail. @internal */
+   linearOffline = false;
    /** Custom Instructions by "global" or repository folder. @internal */
    instructions = mockInstructions();
    /** Shared Artifacts by id (ADR 0024). @internal */

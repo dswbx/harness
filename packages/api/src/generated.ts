@@ -1605,7 +1605,7 @@ export type LinearIssue = {
 	project: string | null,
 	team: LinearTeam,
 	labels: LinearLabel[],
-	/**  The start of the Markdown description, at most 600 characters. */
+	/**  The Markdown description, whole up to a safety cap of 20 000 characters (a cut one ends in `…`). */
 	description: string | null,
 	/**  ISO 8601. */
 	updated_at: string,
@@ -1651,7 +1651,10 @@ export type LinearStateType = "triage" | "backlog" | "unstarted" | "started" | "
 
 /**  The Linear connection. */
 export type LinearStatus = {
-	/**  A key is set and Linear accepted it on the last check. */
+	/**
+	 *  A key is set and Linear has not rejected it. Linear unreachable on the last check: still
+	 *  true, with `error` set (workspace and teams may be missing).
+	 */
 	connected: boolean,
 	/**  None: no key. */
 	source: LinearKeySource | null,

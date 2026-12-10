@@ -5,6 +5,8 @@ import { base64 } from "../platform/base64";
 /** The whole file is at most this many bytes. */
 export const ISSUE_CONTEXT_MAX = 4096;
 const NOTE = "\n\n_(more issues cut: over 4 KB)_\n";
+/** The most characters of one issue's description: a short one, so one long issue does not crowd out the others. */
+export const ISSUE_CONTEXT_DESCRIPTION_MAX = 600;
 const enc = new TextEncoder();
 
 function section(i: LinearIssue): string {
@@ -16,8 +18,19 @@ function section(i: LinearIssue): string {
    ];
    if (i.assignee) lines.push(`- Assignee: ${i.assignee}`);
    if (i.priority_label) lines.push(`- Priority: ${i.priority_label}`);
-   if (i.description?.trim()) lines.push("", i.description.trim());
+   const d = i.description?.trim();
+   if (d) lines.push("", shorten(d, ISSUE_CONTEXT_DESCRIPTION_MAX));
    return lines.join("\n");
+}
+
+/** At most `max` characters; a cut one ends in `…`. */
+function shorten(text: string, max: number): string {
+   const chars = [...text];
+   if (chars.length <= max) return text;
+   return `${chars
+      .slice(0, max - 1)
+      .join("")
+      .trimEnd()}…`;
 }
 
 /** Cuts a string to `max` bytes without splitting a character. */

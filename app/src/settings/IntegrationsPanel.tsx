@@ -102,6 +102,9 @@ function LinearCard({ client }: { client: HarnessClient }) {
    );
 }
 
+/** Linear could not be reached (the key is kept, not rejected). */
+const unreachable = (error: string) => `Can't reach Linear: ${error.replace(/^Linear: /, "")}`;
+
 function Connection({
    client,
    status,
@@ -140,9 +143,29 @@ function Connection({
       );
    const showInput = !status.connected || replacing;
    const fromEnv = status.source === "env";
+   const keyNote = (
+      <p className="text-xs text-muted-foreground">
+         {fromEnv ? (
+            <>
+               The key comes from <code className="font-mono">LINEAR_API_KEY</code>. To change it,
+               set that variable and restart the app.
+            </>
+         ) : (
+            "The key is stored in the Keychain."
+         )}
+      </p>
+   );
    return (
       <div className="mt-1 grid gap-3 text-sm">
-         {status.connected && status.workspace && !replacing && (
+         {status.connected && status.error && !replacing && (
+            <div className="grid gap-1">
+               <p role="alert" className="select-text text-xs text-destructive">
+                  {unreachable(status.error)}
+               </p>
+               {keyNote}
+            </div>
+         )}
+         {status.connected && !status.error && status.workspace && !replacing && (
             <div className="grid gap-1">
                <p className="text-muted-foreground">
                   Workspace <span className="select-text font-medium">{status.workspace.name}</span>
@@ -164,16 +187,7 @@ function Connection({
                      ))}
                   </div>
                )}
-               <p className="text-xs text-muted-foreground">
-                  {fromEnv ? (
-                     <>
-                        The key comes from <code className="font-mono">LINEAR_API_KEY</code>. To
-                        change it, set that variable and restart the app.
-                     </>
-                  ) : (
-                     "The key is stored in the Keychain."
-                  )}
-               </p>
+               {keyNote}
             </div>
          )}
          {showInput && (
@@ -233,9 +247,11 @@ function Connection({
                         () => client.linearStatus(true),
                         (s) =>
                            setTested(
-                              s.connected
-                                 ? "Works."
-                                 : (s.error ?? "Linear did not accept the key."),
+                              !s.connected
+                                 ? (s.error ?? "Linear did not accept the key.")
+                                 : s.error
+                                   ? "Still can't reach Linear."
+                                   : "Works.",
                            ),
                      )
                   }

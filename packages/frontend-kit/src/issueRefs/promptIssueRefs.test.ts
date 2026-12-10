@@ -122,6 +122,20 @@ describe("Markdown import", () => {
       expect(shape(ed)[0]).toBe(`see [ACM-7|${URL}] and ACM-8, ${URL}`);
       expect(mdOf(ed)).toBe(`see ${URL} and ACM-8, \`${URL}\`\n\n[${URL}](https://x.dev)`);
    });
+   it("a Linear URL with a #fragment or ?query is one issue chip, with the whole URL", () => {
+      const ed = newEditor();
+      const frag = `${URL}#comment-1a2b`;
+      const query = `${URL}?noRedirect=1`;
+      run(ed, () =>
+         $convertFromMarkdownString(
+            `a ${frag}. b (${query})`,
+            PROMPT_TRANSFORMERS,
+            undefined,
+            true,
+         ),
+      );
+      expect(shape(ed)[0]).toBe(`a [ACM-7|${frag}]. b ([ACM-7|${query}])`);
+   });
    it("an ordinary URL stays a link chip", () => {
       const ed = newEditor();
       run(ed, () =>

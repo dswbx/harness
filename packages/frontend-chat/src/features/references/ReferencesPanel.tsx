@@ -106,12 +106,15 @@ export function useReferences(
    // Issues are asked only while Linear is connected; otherwise one named by a URL shows as a link.
    const issueStore = issueRefs?.connected ? issueRefs.store : null;
    useEffect(() => (subscribe ? issueStore?.subscribe(bump) : undefined), [issueStore, subscribe]);
+   /** Changes when the issue store was cleared (`LinearChanged`): its entries are loading again and are asked again.
+    * Read on each render (a store change renders through `tick`), so a hook that did not subscribe catches up too. */
+   const issueGen = issueStore?.version() ?? 0;
    /** Bumped when the file reader dropped its reads (a file allowed or locked again): they are done again. */
    const [readerGen, bumpReader] = useReducer((n: number) => n + 1, 0);
    useEffect(() => reader?.subscribe(bumpReader), [reader]);
    // Each lookup once per target; both caches keep the answers.
    const wanted = useMemo(() => candidates.map((c) => c.key).join("\n"), [candidates]);
-   // biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` stands for `candidates`, which change with every Event; `readerGen` only triggers the reads again.
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` stands for `candidates`, which change with every Event; `readerGen` and `issueGen` only trigger the lookups again.
    useEffect(() => {
       if (!active) return;
       let off = false;
@@ -125,7 +128,7 @@ export function useReferences(
          }
       }
       return () => void (off = true);
-   }, [wanted, store, issueStore, reader, active, readerGen]);
+   }, [wanted, store, issueStore, reader, active, readerGen, issueGen]);
    // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` and `readerGen` are when the caches changed.
    const resolved = useMemo(() => {
       const file = (f: FileRef) => {

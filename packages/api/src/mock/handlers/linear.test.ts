@@ -86,3 +86,17 @@ it("settings round trip with defaults, and a write emits LinearChanged", async (
 it("github status returns the mock user", async () => {
    expect(await setup().c.githubStatus()).toBe("dswbx");
 });
+
+it("offline: still connected with the error and no workspace, lookups fail as unavailable", async () => {
+   const { t, c, s } = setup();
+   t.linearOffline = true;
+   expect(await c.linearStatus()).toMatchObject({
+      connected: true,
+      source: "keychain",
+      workspace: null,
+      error: "Linear: error sending request",
+   });
+   await expect(s.lookupIssues(["HAR-42"])).rejects.toMatchObject({ code: "unavailable" });
+   t.linearOffline = false;
+   expect(await c.linearStatus()).toMatchObject({ connected: true, error: null });
+});

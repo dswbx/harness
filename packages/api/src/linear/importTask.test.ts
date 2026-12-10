@@ -58,6 +58,11 @@ describe("issueToNewTask", () => {
       expect(issueToNewTask(issue()).props).toEqual({ team: "HAR" });
    });
 
+   it("keeps the whole description as the body", () => {
+      const long = "A long description. ".repeat(500).trim();
+      expect(issueToNewTask(issue({ description: long })).body).toBe(long);
+   });
+
    it("keeps props within the limits", () => {
       const t = issueToNewTask(issue({ project: `A\nB ${"x".repeat(100)}` }));
       const v = t.props?.project ?? "";

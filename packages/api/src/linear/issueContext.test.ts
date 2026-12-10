@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { LinearIssue } from "../generated";
-import { ISSUE_CONTEXT_MAX, issueContextAttachment, issueContextMarkdown } from "./issueContext";
+import {
+   ISSUE_CONTEXT_DESCRIPTION_MAX,
+   ISSUE_CONTEXT_MAX,
+   issueContextAttachment,
+   issueContextMarkdown,
+} from "./issueContext";
 
 const issue = (n: number, description: string | null = null): LinearIssue => ({
    identifier: `HAR-${n}`,
@@ -26,6 +31,15 @@ describe("issueContextMarkdown", () => {
       expect(md).toContain("- URL: https://linear.app/harness/issue/HAR-1/x");
       expect(md).toContain("Do the thing.");
       expect(md).toContain("## HAR-2: Issue 2");
+      expect(md).not.toContain("cut");
+   });
+
+   it("a long description is shortened, so the other issues still fit", () => {
+      const md = issueContextMarkdown([issue(1, "a".repeat(20_000)), issue(2, "Second.")]);
+      expect(md).toContain(`${"a".repeat(ISSUE_CONTEXT_DESCRIPTION_MAX - 1)}…`);
+      expect(md).not.toContain("a".repeat(ISSUE_CONTEXT_DESCRIPTION_MAX));
+      expect(md).toContain("## HAR-2: Issue 2");
+      expect(md).toContain("Second.");
       expect(md).not.toContain("cut");
    });
 

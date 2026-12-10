@@ -6,12 +6,15 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::api::{LinearIssue, LinearIssueEntry, ThreadId};
-use crate::linear::{Linear, issue_key};
+use crate::linear::{Linear, cap_description, issue_key};
 use crate::session::Session;
 
 pub(super) const NOT_CONNECTED: &str = "Linear is not connected or turned off: the user can add a key in Settings > Integrations.";
 /// The most issues one `linear_get` reads.
 const MAX_KEYS: usize = 25;
+/// The most characters of a description in a `linear_search` result, to keep the answer short;
+/// `linear_get` gives the whole description.
+const SEARCH_DESCRIPTION_MAX: usize = 300;
 
 /// The answer when the tools may not run now; None when they may.
 async fn gate(linear: &Linear) -> Option<&'static str> {
@@ -47,7 +50,7 @@ pub(super) async fn run_linear_get(session: &Arc<Session>, _: &ThreadId, args: &
         .iter()
         .zip(entries)
         .map(|(k, e)| match e {
-            LinearIssueEntry::Found { issue } => compact(&issue),
+            LinearIssueEntry::Found { issue } => compact(&issue, None),
             LinearIssueEntry::Missing => json!({ "key": k, "status": "missing" }),
             LinearIssueEntry::NoAccess => json!({ "key": k, "status": "no_access" }),
         })
@@ -62,11 +65,11 @@ pub(super) async fn run_linear_search(session: &Arc<Session>, _: &ThreadId, args
     }
     let query = args.get("query").and_then(Value::as_str).ok_or_else(|| anyhow::anyhow!("query is required (empty: the user's open assigned issues)"))?;
     let issues = linear.search(Some(query).filter(|q| !q.trim().is_empty())).await?;
-    Ok(serde_json::to_string(&issues.iter().map(compact).collect::<Vec<_>>())?)
+    Ok(serde_json::to_string(&issues.iter().map(|i| compact(i, Some(SEARCH_DESCRIPTION_MAX))).collect::<Vec<_>>())?)
 }
 
-/// An issue without empty fields.
-fn compact(i: &LinearIssue) -> Value {
+/// An issue without empty fields; its description cut to `description_max` characters if set.
+fn compact(i: &LinearIssue, description_max: Option<usize>) -> Value {
     let mut v = json!({
         "key": i.identifier,
         "title": i.title,
@@ -90,7 +93,7 @@ fn compact(i: &LinearIssue) -> Value {
         o.insert("labels".into(), json!(i.labels.iter().map(|l| &l.name).collect::<Vec<_>>()));
     }
     if let Some(d) = &i.description {
-        o.insert("description".into(), json!(d));
+        o.insert("description".into(), json!(description_max.map_or_else(|| d.clone(), |max| cap_description(d, max))));
     }
     v
 }
@@ -123,9 +126,20 @@ mod tests {
     fn compact_drops_empty_fields() {
         let mut i = crate::linear::tests::issue("HAR-1");
         i.priority = 0;
-        let v = compact(&i);
+        let v = compact(&i, None);
         assert_eq!(v["key"], "HAR-1");
         assert_eq!(v["state_type"], "started");
         assert!(v.get("priority").is_none() && v.get("assignee").is_none() && v.get("labels").is_none());
+    }
+
+    #[test]
+    fn search_results_cut_the_description_get_keeps_it() {
+        let mut i = crate::linear::tests::issue("HAR-1");
+        i.description = Some("a".repeat(2000));
+        assert_eq!(compact(&i, None)["description"].as_str().unwrap().chars().count(), 2000);
+        let cut = compact(&i, Some(SEARCH_DESCRIPTION_MAX));
+        let d = cut["description"].as_str().unwrap();
+        assert_eq!(d.chars().count(), SEARCH_DESCRIPTION_MAX);
+        assert!(d.ends_with('…'));
     }
 }

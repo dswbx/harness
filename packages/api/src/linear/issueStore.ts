@@ -21,8 +21,11 @@ export type IssueStore = {
    subscribe(listener: () => void): () => void;
    /** Caches issues found elsewhere (search results) as found. */
    seed(issues: LinearIssue[]): void;
-   /** Drops every cached entry (the key or settings changed: call on `LinearChanged`); listeners re-request. */
+   /** Drops every cached entry and pending lookup (the key or settings changed: call on `LinearChanged`); replies to
+    * lookups sent before are ignored. Listeners re-request: `version` changes, so ask again when it does. */
    clear(): void;
+   /** Bumped by `clear`; a stable number until then (for `useSyncExternalStore`). */
+   version(): number;
 };
 
 const SEC = 1000;
@@ -53,14 +56,18 @@ export function createIssueStore(
    const listeners = new Set<() => void>();
    let scheduled = false;
    let failures = 0;
+   /** Bumped by `clear`: a reply to a lookup of an older generation is dropped. */
+   let gen = 0;
 
    const notify = () => listeners.forEach((l) => l());
    const set = (id: string, entry: IssueEntry, ttl: number) =>
       cache.set(id, { entry, expires: now() + ttl });
 
    async function lookup(ids: string[]) {
+      const mine = gen;
       try {
          const entries: LinearIssueEntry[] = await api.lookupIssues(ids);
+         if (mine !== gen) return;
          failures = 0;
          ids.forEach((id, i) => {
             const e = entries[i];
@@ -70,6 +77,7 @@ export function createIssueStore(
             else set(id, MISSING, issueTtl(null));
          });
       } catch {
+         if (mine !== gen) return;
          // Retry soon, backing off to a minute; an issue already shown stays shown. No key: the same backoff.
          const backoff = Math.min(MAX_BACKOFF, 5_000 * 2 ** failures++);
          for (const id of ids) {
@@ -77,8 +85,10 @@ export function createIssueStore(
             set(id, old?.status === "found" ? old : UNAVAILABLE, backoff);
          }
       } finally {
-         ids.forEach((id) => inflight.delete(id));
-         notify();
+         if (mine === gen) {
+            ids.forEach((id) => inflight.delete(id));
+            notify();
+         }
       }
    }
 
@@ -107,10 +117,14 @@ export function createIssueStore(
          return () => void listeners.delete(listener);
       },
       clear() {
+         gen++;
          cache.clear();
+         queued.clear();
+         inflight.clear();
          failures = 0;
          notify();
       },
+      version: () => gen,
       seed(issues) {
          if (!issues.length) return;
          for (const issue of issues)
@@ -126,6 +140,8 @@ export type IssueSearch = {
    peek(query: string | null): LinearIssue[] | undefined;
    /** Cached or fetched results; a failed search is not cached. Fetched issues seed `store`. */
    get(query: string | null): Promise<LinearIssue[]>;
+   /** Drops cached results; a search sent before is neither cached nor seeded. Call with `IssueStore.clear`. */
+   clear(): void;
 };
 
 export function createIssueSearch(
@@ -135,6 +151,7 @@ export function createIssueSearch(
 ): IssueSearch {
    const cache = new Map<string, { issues: LinearIssue[]; expires: number }>();
    const inflight = new Map<string, Promise<LinearIssue[]>>();
+   let gen = 0;
    const id = (query: string | null) => query?.trim().toLowerCase() ?? "";
    const peek = (query: string | null) => {
       const hit = cache.get(id(query));
@@ -148,17 +165,25 @@ export function createIssueSearch(
          const k = id(query);
          let p = inflight.get(k);
          if (!p) {
+            const mine = gen;
             p = api
                .searchIssues(query?.trim() || null)
                .then((issues) => {
-                  cache.set(k, { issues, expires: now() + ttl });
-                  store.seed(issues);
+                  if (mine === gen) {
+                     cache.set(k, { issues, expires: now() + ttl });
+                     store.seed(issues);
+                  }
                   return issues;
                })
-               .finally(() => inflight.delete(k));
+               .finally(() => mine === gen && inflight.delete(k));
             inflight.set(k, p);
          }
          return p;
+      },
+      clear() {
+         gen++;
+         cache.clear();
+         inflight.clear();
       },
    };
 }
