@@ -26,6 +26,7 @@ import type { PrRefs } from "../prRefs/prRefs";
 import { OpenTask } from "../tasks/openTask";
 import { useIssueMenu } from "./issueMenu";
 import {
+   IssueCardBody,
    IssueChip,
    IssueRefProvider,
    type IssueRefs,
@@ -407,5 +408,57 @@ describe("# menu", () => {
       expect(onPick).toHaveBeenCalledWith(2);
       fireEvent.click(within(groups[0]!).getAllByRole("option")[1]!);
       expect(onPick).toHaveBeenCalledWith(1);
+   });
+});
+
+describe("IssueCardBody fill", () => {
+   // jsdom has no layout: fake the resize observer and the sizes it measures.
+   const fakeLayout = (descHeight: number) => {
+      vi.stubGlobal(
+         "ResizeObserver",
+         class {
+            constructor(private cb: () => void) {}
+            observe() {
+               this.cb();
+            }
+            disconnect() {}
+         },
+      );
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+         this: HTMLElement,
+      ) {
+         return this.className.includes("min-h-0 flex-1") ? descHeight : 500;
+      });
+      vi.spyOn(window, "getComputedStyle").mockReturnValue({
+         lineHeight: "10px",
+         fontSize: "10px",
+      } as CSSStyleDeclaration);
+   };
+   afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+   });
+
+   it("title, header and chips never shrink; the description shows only whole lines", () => {
+      fakeLayout(25);
+      const { container } = render(
+         <IssueCardBody issue={issue(1, "Fix the widget")} lines={4} footer fill />,
+      );
+      expect(screen.getByText("Fix the widget").className).toMatch(/line-clamp-2.*shrink-0/);
+      expect(container.querySelector("p")?.getAttribute("data-lines")).toBe("2");
+   });
+
+   it("hides the description when no whole line fits", () => {
+      fakeLayout(9);
+      const { container } = render(
+         <IssueCardBody issue={issue(1, "Fix the widget")} lines={4} footer fill />,
+      );
+      expect(container.querySelector("p")).toBeNull();
+      expect(screen.getByText("Fix the widget")).toBeTruthy();
+   });
+
+   it("without fill the description keeps `lines`", () => {
+      const { container } = render(<IssueCardBody issue={issue(1, "T")} lines={5} />);
+      expect(container.querySelector("p")?.getAttribute("data-lines")).toBe("5");
    });
 });

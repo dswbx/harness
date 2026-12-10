@@ -24,6 +24,7 @@ import {
    useCallback,
    useContext,
    useEffect,
+   useLayoutEffect,
    useMemo,
    useReducer,
    useRef,
@@ -466,10 +467,10 @@ export function plainExcerpt(md: string): string {
 const META = "inline-flex h-5 max-w-full items-center gap-1 rounded-md border px-1.5 text-[11px]";
 
 /** The issue's facts as small chips: state, priority, assignee, project, labels. */
-export function IssueMeta({ issue }: { issue: LinearIssue }) {
+export function IssueMeta({ issue, className }: { issue: LinearIssue; className?: string }) {
    const v = issueStateVisual(issue.state);
    return (
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
+      <div className={cn("flex min-w-0 flex-wrap items-center gap-1", className)}>
          <span className={META}>
             <IssueStateIcon kind={v.kind} className={cn("size-3", v.fg)} />
             {issue.state.name}
@@ -519,30 +520,86 @@ const initials = (name: string) =>
       .map((w) => w[0]!.toUpperCase())
       .join("");
 
+/** The line height of an element in px (its font size times 1.2 when the CSS says "normal"). */
+function lineHeightOf(el: HTMLElement): number {
+   const cs = getComputedStyle(el);
+   const lh = Number.parseFloat(cs.lineHeight);
+   return Number.isFinite(lh) && lh > 0 ? lh : (Number.parseFloat(cs.fontSize) || 12) * 1.2;
+}
+
+/**
+ * For a card in a box of fixed height (`fill`): how many whole description lines fit in the space
+ * left (at most `max`), and whether the footer fits. Re-measured when the card or the box resizes.
+ * Without `ResizeObserver` (tests) it keeps `max` lines and the footer.
+ */
+function useFill(enabled: boolean, max: number) {
+   const root = useRef<HTMLDivElement>(null);
+   const box = useRef<HTMLDivElement>(null);
+   const foot = useRef<HTMLDivElement>(null);
+   const [fit, setFit] = useState({ lines: max, footer: true });
+   useLayoutEffect(() => {
+      const r = root.current;
+      if (!enabled || !r || typeof ResizeObserver === "undefined") return;
+      const measure = () => {
+         const b = box.current;
+         const lines = b
+            ? Math.min(max, Math.max(0, Math.floor(b.clientHeight / lineHeightOf(b))))
+            : 0;
+         const f = foot.current;
+         // The footer sits in the layout even when hidden, so this stays stable.
+         const footer = !f || f.offsetTop + f.offsetHeight <= r.clientHeight + 1;
+         setFit((p) => (p.lines === lines && p.footer === footer ? p : { lines, footer }));
+      };
+      measure();
+      const ro = new ResizeObserver(measure);
+      ro.observe(r);
+      return () => ro.disconnect();
+   }, [enabled, max]);
+   return { root, box, foot, ...fit };
+}
+
 /**
  * The card of one issue, everything but actions: state icon, `KEY · Workspace / Team`, age; title; meta chips; the
  * description's first lines (`lines`, default 3); `footer`: the short URL. For the chip's popover and a board's link card.
+ * With `fill` the card fills a box of fixed height: header, title, chips and footer keep their size, the description
+ * shows only the whole lines that fit (none when none fit), then the footer drops, then the rest is clipped.
  */
 export function IssueCardBody({
    issue,
    workspace,
    lines = 3,
    footer = false,
+   fill = false,
+   headerClassName,
    className,
 }: {
    issue: LinearIssue;
    /** The workspace name, shown before the team. */
    workspace?: string | null;
+   /** The most description lines. */
    lines?: number;
    footer?: boolean;
+   fill?: boolean;
+   /** Added to the header row, e.g. space for a button over the corner. */
+   headerClassName?: string;
    className?: string;
 }) {
    const now = useNow();
    const v = issueStateVisual(issue.state);
    const excerpt = issue.description ? plainExcerpt(issue.description) : "";
+   const m = useFill(fill, lines);
+   const shown = fill ? m.lines : lines;
+   const fixed = fill ? "shrink-0" : "";
    return (
-      <div className={cn("flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground", className)}>
-         <div className="flex min-w-0 items-center gap-1.5">
+      <div
+         ref={m.root}
+         className={cn(
+            "flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground",
+            fill && "overflow-hidden",
+            className,
+         )}
+      >
+         <div className={cn("flex min-w-0 items-center gap-1.5", fixed, headerClassName)}>
             <IssueStateIcon
                kind={v.kind}
                className={cn("size-3.5", v.fg)}
@@ -560,29 +617,53 @@ export function IssueCardBody({
                {formatRelativeTime(Date.parse(issue.updated_at), now)}
             </span>
          </div>
-         <div className="line-clamp-2 text-ui-sm leading-snug font-semibold text-foreground select-text">
+         <div
+            className={cn(
+               "line-clamp-2 text-ui-sm leading-snug font-semibold text-foreground select-text",
+               fixed,
+            )}
+         >
             {issue.title}
          </div>
-         <IssueMeta issue={issue} />
-         {excerpt && (
-            <p
-               className="whitespace-pre-line select-text"
-               style={{
-                  display: "-webkit-box",
-                  WebkitBoxOrient: "vertical",
-                  WebkitLineClamp: lines,
-                  overflow: "hidden",
-               }}
-            >
-               {excerpt}
-            </p>
-         )}
+         <IssueMeta issue={issue} className={fixed} />
+         {excerpt &&
+            (fill ? (
+               <div ref={m.box} className="min-h-0 flex-1 overflow-hidden">
+                  {shown > 0 && <Excerpt text={excerpt} lines={shown} />}
+               </div>
+            ) : (
+               <Excerpt text={excerpt} lines={lines} />
+            ))}
          {footer && (
-            <div className="truncate font-mono text-[11px] text-muted-foreground/80 select-text">
+            <div
+               ref={m.foot}
+               className={cn(
+                  "truncate font-mono text-[11px] text-muted-foreground/80 select-text",
+                  fixed,
+                  fill && !m.footer && "invisible",
+               )}
+            >
                {shortUrl(issue.url)}
             </div>
          )}
       </div>
+   );
+}
+
+function Excerpt({ text, lines }: { text: string; lines: number }) {
+   return (
+      <p
+         data-lines={lines}
+         className="whitespace-pre-line select-text"
+         style={{
+            display: "-webkit-box",
+            WebkitBoxOrient: "vertical",
+            WebkitLineClamp: lines,
+            overflow: "hidden",
+         }}
+      >
+         {text}
+      </p>
    );
 }
 

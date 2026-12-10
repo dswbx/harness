@@ -21,7 +21,7 @@ import {
    PanelTop,
    Pencil,
    RefreshCw,
-   SquareArrowOutUpRight,
+   SquareCheck,
    Type,
 } from "lucide-react";
 import { type FormEvent, memo, useCallback, useEffect, useRef, useState } from "react";
@@ -224,7 +224,7 @@ function ImportTask({ board, el, refs }: { board: Board; el: LinkElement; refs: 
       return (
          <Action
             label="Show task"
-            icon={SquareArrowOutUpRight}
+            icon={SquareCheck}
             onClick={() => board.showTaskOf(el.id, linked.id)}
          />
       );

@@ -169,6 +169,9 @@ function LinearLink({ refs, el }: { refs: IssueRefs; el: LinkElement }) {
                workspace={refs.workspace?.name}
                lines={4}
                footer
+               fill
+               // Room for the corner "Open link" button (size-7 at right-2) over the age.
+               headerClassName="pr-7"
                className="min-h-0 flex-1"
             />
          </div>
