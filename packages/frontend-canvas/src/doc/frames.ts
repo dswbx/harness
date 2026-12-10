@@ -328,22 +328,24 @@ const within = (outer: Box, b: Box) =>
    b.y + b.h <= outer.y + outer.h;
 
 /**
- * The deepest open frame at canvas point `p`, the topmost of those as deep, or null. Never `except`
+ * The deepest open frame at canvas point `p` (or that holds all of box `p`), the topmost of those as
+ * deep, or null. Never `except`
  * or a frame in it, and never a frame folded into a subcanvas (it is not on the board). With `open`
  * (the open subcanvas): only the frames in it, which are then shown.
  */
 export function frameAt(
    doc: CanvasDoc,
-   p: Pt,
+   p: Pt | Box,
    except?: string,
    open: string | null = null,
 ): FrameElement | null {
+   const holds = (b: Box) => ("w" in p ? within(b, p) : contains(b, p));
    const { depth } = frameTree(doc);
    const folded = foldedMembers(doc, open);
    let best: FrameElement | null = null;
    for (let i = doc.elements.length - 1; i >= 0; i--) {
       const e = doc.elements[i]!;
-      if (!isFrame(e) || e.collapsed || folded.has(e.id) || !contains(boxOf(e), p)) continue;
+      if (!isFrame(e) || e.collapsed || folded.has(e.id) || !holds(boxOf(e))) continue;
       if (open && !isInside(doc, e.id, open)) continue;
       if (except && (e.id === except || isInside(doc, e.id, except))) continue;
       if (!best || depth.get(e.id)! > depth.get(best.id)!) best = e;
@@ -352,14 +354,18 @@ export function frameAt(
 }
 
 /**
- * The frame element `e` belongs in by its place: the deepest open frame its center is in. With
- * `open` (the open subcanvas): the deepest frame in it, else `open` itself.
+ * The frame element `e` belongs in by its place: the deepest open frame its center is in. A frame
+ * goes only in a frame that holds all of it, so a frame drawn around another never goes inside it.
+ * With `open` (the open subcanvas): the deepest frame in it, else `open` itself.
  */
 export const frameByPlace = (
    doc: CanvasDoc,
    e: CanvasElement,
    open: string | null = null,
-): string | null => (framable(e) ? (frameAt(doc, center(boxOf(e)), e.id, open)?.id ?? open) : null);
+): string | null =>
+   framable(e)
+      ? (frameAt(doc, isFrame(e) ? boxOf(e) : center(boxOf(e)), e.id, open)?.id ?? open)
+      : null;
 
 /** The op that puts `e` in frame `to` (null: in none), or null when it is there already. */
 function setFrameOp(e: CanvasElement, to: string | null): Op | null {

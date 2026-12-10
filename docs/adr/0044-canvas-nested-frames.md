@@ -21,7 +21,7 @@ Example: the frame "App" holds the frame "Auth", which holds three shapes. The u
 
 ## Rules (`doc/frames.ts`, shared by the View and the Agent)
 
-- Membership follows the place, at the deepest level. A new or moved element joins the deepest open frame its center is in (`frameAt` picks the deepest, then the topmost). Frames follow the same rule, but never join themselves or a descendant.
+- Membership follows the place, at the deepest level. A new or moved element joins the deepest open frame its center is in (`frameAt` picks the deepest, then the topmost). A new or moved frame joins the deepest open frame that holds all of it, never itself or a descendant. So a frame drawn around another frame does not go inside it.
 - A new or resized frame takes what lies wholly inside it and has the same parent as it: elements and frames (`captureOps`). It lets go of members whose center left it; they go to its parent. Members of a collapsed frame do not change.
 - The `move` op on a frame moves all its descendants.
 - Delete, as in ADR 0042, at every level. The user's Delete removes the frame and all its descendants (`withMembers` walks the tree). "Remove frame (keep content)" in the menu removes only the frame. Its members go to its parent frame, or to no frame when it has none. The `delete` op (what the Agent uses, and what "Remove frame" runs) does the same: members go to the parent. Undo restores `frameId`.

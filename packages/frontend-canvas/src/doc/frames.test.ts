@@ -571,6 +571,9 @@ describe("frames: nested (ADR 0044)", () => {
       // A new frame drawn in Auth joins Auth.
       const [op] = placeCreates(doc, [{ op: "create", element: box("n", 120, 120, 50, 50) }]);
       expect(op).toMatchObject({ element: { frameId: "auth" } });
+      // A frame drawn around Auth (its center in Auth) joins App, not Auth.
+      const [around] = placeCreates(doc, [{ op: "create", element: box("m", 50, 50, 600, 500) }]);
+      expect(around).toMatchObject({ element: { frameId: "app" } });
    });
 
    it("a made frame takes elements and frames of its parent; members that leave go to the parent", () => {
