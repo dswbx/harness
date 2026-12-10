@@ -24,6 +24,7 @@ import {
    usePendingMessages,
 } from "@harness/frontend-kit/prompt";
 import { PrRefProvider } from "@harness/frontend-kit/prRefs";
+import { SelectionComment } from "@harness/frontend-kit/review";
 import { useSessionLog } from "@harness/frontend-kit/state";
 import { OpenTask } from "@harness/frontend-kit/tasks";
 import { COMPACT_STEPS_CLASS, CompactSteps, OpenStep } from "@harness/frontend-kit/toolDisplay";
@@ -47,7 +48,6 @@ import { SlotStrip } from "../features/renderUi/SlotStrip";
 import { slotPanels } from "../features/renderUi/slotPanels";
 import { sharedRef } from "../features/renderUi/tools";
 import { useUiEnv } from "../features/renderUi/useUiEnv";
-import { SelectionComment } from "../features/review/SelectionComment";
 import type { SideChatsModel } from "../features/sideChats/panel";
 import { tasksPanel } from "../features/tasks/panel";
 import { terminalPanel } from "../features/terminal/panel";

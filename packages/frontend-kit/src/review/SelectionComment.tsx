@@ -1,9 +1,10 @@
-import { describeRange, type TextQuote } from "@harness/frontend-kit/lib";
-import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
-import { addReviewComment, composerKey, QUOTABLE } from "@harness/frontend-kit/review";
 import { Button } from "@harness/ui";
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { describeRange, type TextQuote } from "../lib/textQuote";
+import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
+import { QUOTABLE } from "./quotable";
+import { addReviewComment, composerKey } from "./reviewComments";
 
 type Spot = {
    quote: string;

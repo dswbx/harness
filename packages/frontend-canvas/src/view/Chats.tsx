@@ -1,6 +1,7 @@
 import type { SessionApi } from "@harness/api";
 import { FileRefProvider } from "@harness/frontend-kit/files";
 import { PrRefProvider } from "@harness/frontend-kit/prRefs";
+import { SelectionComment } from "@harness/frontend-kit/review";
 import { useSessionLog } from "@harness/frontend-kit/state";
 import { useEffect } from "react";
 import { useBoard } from "../board/board";
@@ -32,6 +33,8 @@ function ChatsBody({ api, onRightInset }: { api: SessionApi; onRightInset: (px: 
       <>
          <SideChats api={api} state={state} inert={inert} />
          <MasterChat api={api} state={state} inert={inert} onRightInset={onRightInset} />
+         {/* Select text in a message, then "Add comment": the quote goes to that chat's prompt box. */}
+         <SelectionComment sessionId={api.sessionId} />
       </>
    );
 }
