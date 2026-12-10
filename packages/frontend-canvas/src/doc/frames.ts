@@ -6,8 +6,9 @@ import { boxOf, type CanvasDoc, type CanvasElement, type FrameElement } from "./
 // Frames (GLOSSARY "Frame"): a `frame` element and `frameId` on each element in it. Pure functions
 // over the document: the View's actions and the Agent's ops both build their ops here, so a user
 // action and an Agent op give the same document. Membership follows the place: an element is in the
-// open frame its center is in (when it is made or moved), and a frame takes what lies wholly inside
-// it when it is made or resized. Frames do not nest, and pins are in no frame.
+// deepest open frame its center is in (when it is made or moved), and a frame takes what lies wholly
+// inside it when it is made or resized. Frames nest (ADR 0044): they form a tree. A subcanvas holds
+// no subcanvas. Pins are in no plain frame.
 
 type Box = { x: number; y: number; w: number; h: number };
 type Pt = { x: number; y: number };
@@ -27,49 +28,156 @@ export const isFrame = (e: { type: string }): e is FrameElement => e.type === "f
 export const frameIdOf = (e: { id: string }): string | undefined =>
    (e as { frameId?: string }).frameId;
 
-/** Whether an element can be in a frame: all but frames and pins. */
-export const framable = (e: { type: string }) => e.type !== "frame" && e.type !== "pin";
+/** Whether an element can be in a frame: all but pins (frames too). */
+export const framable = (e: { type: string }) => e.type !== "pin";
 
-/** The frame element `e` is in, or null (no `frameId`, or it names no frame). */
+/** Whether an element is content: it can be in a frame and is no frame. */
+export const isContent = (e: { type: string }) => framable(e) && !isFrame(e);
+
+/**
+ * The frames as a tree. `parent`: the frame each element is in, by id (none: absent). `children`:
+ * the members of each frame, in z-order. `depth`: how many ancestors each element has. A `frameId`
+ * that names no frame reads as none, and so does the `frameId` of every frame in a cycle (A in B,
+ * B in A: both are top-level).
+ */
+export type FrameTree = {
+   parent: ReadonlyMap<string, string>;
+   children: ReadonlyMap<string, readonly string[]>;
+   depth: ReadonlyMap<string, number>;
+};
+
+const trees = new WeakMap<readonly CanvasElement[], FrameTree>();
+
+/** The frame tree of `doc`, made once per elements array. */
+export function frameTree(doc: CanvasDoc): FrameTree {
+   const known = trees.get(doc.elements);
+   if (known) return known;
+   const frames = new Map(doc.elements.flatMap((e) => (isFrame(e) ? [[e.id, e] as const] : [])));
+   const raw = (e: CanvasElement) => {
+      const f = frameIdOf(e);
+      return f && framable(e) && frames.has(f) ? f : undefined;
+   };
+   // Frames in a cycle: follow each frame's chain; a chain that comes back to itself is a cycle.
+   const cycle = new Set<string>();
+   const done = new Set<string>();
+   for (const f of frames.values()) {
+      const path: string[] = [];
+      let cur: string | undefined = f.id;
+      while (cur && !done.has(cur) && !path.includes(cur)) {
+         path.push(cur);
+         cur = raw(frames.get(cur)!);
+      }
+      if (cur && path.includes(cur)) for (const id of path.slice(path.indexOf(cur))) cycle.add(id);
+      for (const id of path) done.add(id);
+   }
+   const parent = new Map<string, string>();
+   const children = new Map<string, string[]>();
+   for (const e of doc.elements) {
+      const p = raw(e);
+      if (!p || (isFrame(e) && cycle.has(e.id))) continue;
+      parent.set(e.id, p);
+      const list = children.get(p);
+      if (list) list.push(e.id);
+      else children.set(p, [e.id]);
+   }
+   const depth = new Map<string, number>();
+   const depthOf = (id: string): number => {
+      let d = depth.get(id);
+      if (d === undefined) {
+         const p = parent.get(id);
+         d = p ? depthOf(p) + 1 : 0;
+         depth.set(id, d);
+      }
+      return d;
+   };
+   for (const e of doc.elements) depthOf(e.id);
+   const tree = { parent, children, depth };
+   trees.set(doc.elements, tree);
+   return tree;
+}
+
+/** The frame element `e` is in, or null (no `frameId`, it names no frame, or a cycle). */
 export function frameOf(doc: CanvasDoc, e: { id: string }): FrameElement | null {
-   const id = frameIdOf(e);
-   if (!id) return null;
-   const f = doc.elements.find((x) => x.id === id);
+   const id = frameTree(doc).parent.get(e.id);
+   const f = id ? doc.elements.find((x) => x.id === id) : undefined;
    return f && isFrame(f) ? f : null;
 }
 
-/** The elements in frame `id`, in z-order. */
-export const frameMembers = (doc: CanvasDoc, id: string): CanvasElement[] =>
-   doc.elements.filter((e) => frameIdOf(e) === id && framable(e));
+/** The ids of the frames element `id` is in: its parent first, then the parent's parent, and so on. */
+export function ancestors(doc: CanvasDoc, id: string): string[] {
+   const { parent } = frameTree(doc);
+   const out: string[] = [];
+   for (let p = parent.get(id); p; p = parent.get(p)) out.push(p);
+   return out;
+}
+
+/** The ids of the descendants of frame `id`: its members, their members, and so on, in z-order. */
+export function descendants(doc: CanvasDoc, id: string): string[] {
+   const { children } = frameTree(doc);
+   const below = new Set<string>();
+   const todo = [id];
+   while (todo.length)
+      for (const c of children.get(todo.pop()!) ?? []) {
+         below.add(c);
+         todo.push(c);
+      }
+   return below.size ? doc.elements.flatMap((e) => (below.has(e.id) ? [e.id] : [])) : [];
+}
+
+/** Whether element `id` is in frame `frameId`, at any depth. */
+export const isInside = (doc: CanvasDoc, id: string, frameId: string): boolean =>
+   ancestors(doc, id).includes(frameId);
+
+/** The elements in frame `id` (its direct members, frames too), in z-order. */
+export function frameMembers(doc: CanvasDoc, id: string): CanvasElement[] {
+   const ids = new Set(frameTree(doc).children.get(id));
+   return ids.size ? doc.elements.filter((e) => ids.has(e.id)) : [];
+}
+
+/** The nearest collapsed frame `id` is in (not `open`), or null. */
+function collapsedAbove(
+   doc: CanvasDoc,
+   byId: ReadonlyMap<string, CanvasElement>,
+   id: string,
+   open: string | null,
+): string | null {
+   for (const a of ancestors(doc, id)) {
+      const f = byId.get(a);
+      if (f && isFrame(f) && f.collapsed && a !== open) return a;
+   }
+   return null;
+}
 
 /**
  * The elements the board does not show, by id, with the collapsed frame each is folded into: the
- * members of collapsed frames, except those of frame `open` (shown over the board).
+ * descendants of collapsed frames (inner frames too), except those of frame `open` (shown over the
+ * board).
  */
 export function foldedMembers(doc: CanvasDoc, open: string | null = null): Map<string, string> {
-   const collapsed = new Set(
-      doc.elements.flatMap((e) => (isFrame(e) && e.collapsed && e.id !== open ? [e.id] : [])),
-   );
    const out = new Map<string, string>();
-   if (!collapsed.size) return out;
+   if (!doc.elements.some((e) => isFrame(e) && e.collapsed && e.id !== open)) return out;
    const byId = new Map(doc.elements.map((e) => [e.id, e]));
    for (const e of doc.elements) {
-      const f = frameIdOf(e);
-      if (f && collapsed.has(f) && framable(e) && staysIn(byId, e, f)) out.set(e.id, f);
+      const f = framable(e) ? collapsedAbove(doc, byId, e.id, open) : null;
+      if (f && staysIn(doc, byId, e, f)) out.set(e.id, f);
    }
    return out;
 }
 
 /**
- * Whether member `e` of frame `f` folds into it with the rest: all but an arrow with an end bound
- * to an element outside `f`. Such an arrow is still drawn, to the card.
+ * Whether element `e` under collapsed frame `f` folds into it with the rest: all but an arrow with
+ * an end bound to an element outside `f`. Such an arrow is still drawn, to the card.
  */
-function staysIn(byId: ReadonlyMap<string, CanvasElement>, e: CanvasElement, f: string): boolean {
+function staysIn(
+   doc: CanvasDoc,
+   byId: ReadonlyMap<string, CanvasElement>,
+   e: CanvasElement,
+   f: string,
+): boolean {
    if (e.type !== "arrow") return true;
    return [e.from, e.to].every((end) => {
       if (!("element" in end) || end.element === f) return true;
-      const to = byId.get(end.element);
-      return !to || frameIdOf(to) === f;
+      return !byId.has(end.element) || isInside(doc, end.element, f);
    });
 }
 
@@ -79,10 +187,25 @@ export function foldedInto(
    e: CanvasElement,
    open: string | null = null,
 ): FrameElement | null {
-   if (!framable(e)) return null;
-   const f = frameOf(doc, e);
-   if (!f?.collapsed || f.id === open) return null;
-   return staysIn(new Map(doc.elements.map((x) => [x.id, x])), e, f.id) ? f : null;
+   if (!framable(e) || !frameTree(doc).parent.has(e.id)) return null;
+   const byId = new Map(doc.elements.map((x) => [x.id, x]));
+   const f = collapsedAbove(doc, byId, e.id, open);
+   return f && staysIn(doc, byId, e, f) ? (byId.get(f) as FrameElement) : null;
+}
+
+/**
+ * Whether frame `id` can turn into a subcanvas: it is an open frame, and no frame above or below
+ * it is collapsed (a subcanvas holds no subcanvas).
+ */
+export function canCollapse(doc: CanvasDoc, id: string): boolean {
+   const byId = new Map(doc.elements.map((e) => [e.id, e]));
+   const f = byId.get(id);
+   if (!f || !isFrame(f) || f.collapsed) return false;
+   const shut = (x: string) => {
+      const e = byId.get(x);
+      return !!e && isFrame(e) && !!e.collapsed;
+   };
+   return !ancestors(doc, id).some(shut) && !descendants(doc, id).some(shut);
 }
 
 /**
@@ -136,8 +259,8 @@ export function mapBox(doc: CanvasDoc, f: FrameElement): Box {
 }
 
 /**
- * The ops that turn subcanvas `id` back into a frame: the frame keeps its place, its members move
- * so their box starts `SUBCANVAS_PAD` inside its top-left corner, and it takes their size plus the
+ * The ops that turn subcanvas `id` back into a frame: the frame keeps its place, its descendants
+ * move (inner frames with their members) so their box starts `SUBCANVAS_PAD` inside its top-left corner, and it takes their size plus the
  * pad around. An empty subcanvas only opens (keeps its last size). No capture: what lies on the
  * board under the new box stays out.
  */
@@ -175,11 +298,11 @@ const subcanvasPins = (doc: CanvasDoc, id: string) =>
 /**
  * The ops that turn frame `id` into a subcanvas: `collapsed`, and the side chat pins on a point or an
  * area inside the frame join it (`frameId`), so they show on its card and inside it. Empty when `id`
- * is no open frame.
+ * cannot turn into a subcanvas (`canCollapse`).
  */
 export function collapseOps(doc: CanvasDoc, id: string): Op[] {
    const f = doc.elements.find((e) => e.id === id);
-   if (!f || !isFrame(f) || f.collapsed) return [];
+   if (!f || !isFrame(f) || !canCollapse(doc, id)) return [];
    const ops: Op[] = [{ op: "update", id, patch: { collapsed: true } }];
    for (const e of doc.elements) {
       if (e.type !== "pin" || frameIdOf(e) || "element" in e.anchor) continue;
@@ -198,18 +321,26 @@ const within = (outer: Box, b: Box) =>
    b.x + b.w <= outer.x + outer.w &&
    b.y + b.h <= outer.y + outer.h;
 
-/** The topmost open frame at canvas point `p` (not `except`), or null. */
+/**
+ * The deepest open frame at canvas point `p`, the topmost of those as deep, or null. Never `except`
+ * or a frame in it, and never a frame folded into a subcanvas (it is not on the board).
+ */
 export function frameAt(doc: CanvasDoc, p: Pt, except?: string): FrameElement | null {
+   const { depth } = frameTree(doc);
+   const folded = foldedMembers(doc);
+   let best: FrameElement | null = null;
    for (let i = doc.elements.length - 1; i >= 0; i--) {
       const e = doc.elements[i]!;
-      if (isFrame(e) && !e.collapsed && e.id !== except && contains(boxOf(e), p)) return e;
+      if (!isFrame(e) || e.collapsed || folded.has(e.id) || !contains(boxOf(e), p)) continue;
+      if (except && (e.id === except || isInside(doc, e.id, except))) continue;
+      if (!best || depth.get(e.id)! > depth.get(best.id)!) best = e;
    }
-   return null;
+   return best;
 }
 
-/** The frame element `e` belongs in by its place: the open frame its center is in. */
+/** The frame element `e` belongs in by its place: the deepest open frame its center is in. */
 export const frameByPlace = (doc: CanvasDoc, e: CanvasElement): string | null =>
-   framable(e) ? (frameAt(doc, center(boxOf(e)))?.id ?? null) : null;
+   framable(e) ? (frameAt(doc, center(boxOf(e)), e.id)?.id ?? null) : null;
 
 /** The op that puts `e` in frame `to` (null: in none), or null when it is there already. */
 function setFrameOp(e: CanvasElement, to: string | null): Op | null {
@@ -221,14 +352,15 @@ function setFrameOp(e: CanvasElement, to: string | null): Op | null {
 }
 
 /**
- * The ops that put the elements `ids` in the frame their place says (after a move). Members of a
- * collapsed frame stay (they are not on the board), and so do frames and pins.
+ * The ops that put the elements `ids` in the frame their place says (after a move). Elements under
+ * a collapsed frame stay (they are not on the board), and so do pins.
  */
 export function refitOps(doc: CanvasDoc, ids: readonly string[]): Op[] {
    const want = new Set(ids);
+   const byId = new Map(doc.elements.map((e) => [e.id, e]));
    const ops: Op[] = [];
    for (const e of doc.elements) {
-      if (!want.has(e.id) || !framable(e) || frameOf(doc, e)?.collapsed) continue;
+      if (!want.has(e.id) || !framable(e) || collapsedAbove(doc, byId, e.id, null)) continue;
       const op = setFrameOp(e, frameByPlace(doc, e));
       if (op) ops.push(op);
    }
@@ -236,25 +368,25 @@ export function refitOps(doc: CanvasDoc, ids: readonly string[]): Op[] {
 }
 
 /**
- * The ops after frame `id` was made, moved onto nothing new, or resized: elements wholly inside it
- * that are in no other open frame join it; members whose center is now outside it leave.
+ * The ops after frame `id` was made, moved onto nothing new, or resized: elements and frames wholly
+ * inside it that have the same parent as it (or none, like it) join it; members whose center is now
+ * outside it leave, to its parent.
  */
 export function captureOps(doc: CanvasDoc, id: string): Op[] {
    const f = doc.elements.find((e) => e.id === id);
    if (!f || !isFrame(f) || f.collapsed) return [];
+   const { parent } = frameTree(doc);
+   const up = parent.get(id) ?? null;
+   const above = new Set(ancestors(doc, id));
    const box = boxOf(f);
    const ops: Op[] = [];
    for (const e of doc.elements) {
-      if (!framable(e)) continue;
-      const cur = frameIdOf(e);
+      if (!framable(e) || e.id === id || above.has(e.id)) continue;
+      const cur = parent.get(e.id) ?? null;
       const b = boxOf(e);
       if (cur === id) {
-         if (!contains(box, center(b))) ops.push(setFrameOp(e, null)!);
-         continue;
-      }
-      const other = frameOf(doc, e);
-      if (other && other.id !== id) continue;
-      if (within(box, b)) ops.push(setFrameOp(e, id)!);
+         if (!contains(box, center(b))) ops.push(setFrameOp(e, up)!);
+      } else if (cur === up && within(box, b)) ops.push(setFrameOp(e, id)!);
    }
    return ops;
 }
@@ -272,17 +404,11 @@ export function placeCreates(doc: CanvasDoc, ops: readonly Op[]): Op[] {
    });
 }
 
-/** `ids` plus the members of the frames among them, in order, without duplicates. */
+/** `ids` plus the descendants of the frames among them, in order, without duplicates. */
 export function withMembers(doc: CanvasDoc, ids: readonly string[]): string[] {
-   const frames = new Set(
-      doc.elements.flatMap((e) => (isFrame(e) && ids.includes(e.id) ? [e.id] : [])),
-   );
-   if (!frames.size) return [...ids];
+   const { children } = frameTree(doc);
    const out = new Set(ids);
-   for (const e of doc.elements) {
-      const f = frameIdOf(e);
-      if (f && frames.has(f) && framable(e)) out.add(e.id);
-   }
+   for (const id of ids) if (children.has(id)) for (const d of descendants(doc, id)) out.add(d);
    return [...out];
 }
 
@@ -307,8 +433,9 @@ export function makeFrame(
 }
 
 /**
- * The ops that wrap the elements `ids` (frames and pins left out) in a new frame around them, with
- * `FRAME_PAD` around, and put them in it. Null when nothing can be wrapped.
+ * The ops that wrap the elements `ids` (pins left out) in a new frame around them, with `FRAME_PAD`
+ * around, and put them in it. An element in a frame that is wrapped too comes along with it. The new
+ * frame is in the parent the wrapped elements share, else in none. Null when nothing can be wrapped.
  */
 export function wrapOps(
    doc: CanvasDoc,
@@ -316,8 +443,13 @@ export function wrapOps(
    name?: string,
 ): { ops: Op[]; frame: FrameElement } | null {
    const want = new Set(ids);
-   const els = doc.elements.filter((e) => want.has(e.id) && framable(e));
+   const els = doc.elements.filter(
+      (e) => want.has(e.id) && framable(e) && !ancestors(doc, e.id).some((a) => want.has(a)),
+   );
    if (!els.length) return null;
+   const { parent } = frameTree(doc);
+   const ups = new Set(els.map((e) => parent.get(e.id)));
+   const up = ups.size === 1 ? [...ups][0] : undefined;
    let x0 = Infinity;
    let y0 = Infinity;
    let x1 = -Infinity;
@@ -338,6 +470,7 @@ export function wrapOps(
       },
       { name },
    );
+   if (up) frame.frameId = up;
    const ops: Op[] = [{ op: "create", element: frame }];
    for (const e of els) {
       const op = setFrameOp(e, frame.id);

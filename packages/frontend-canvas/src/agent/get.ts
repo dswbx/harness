@@ -1,6 +1,6 @@
 import { blockedBy, inSession, isOpen, type TaskSummary } from "@harness/api";
 import { depEdges } from "../board/deps";
-import { foldedMembers, framable, frameIdOf, frameOf, isFrame } from "../doc/frames";
+import { foldedMembers, framable, frameIdOf, frameOf, isContent, isFrame } from "../doc/frames";
 import { pinBox } from "../doc/pin";
 import {
    type ArrowElement,
@@ -160,7 +160,7 @@ export function canvasGet(
 
    const members = new Map<string, number>();
    for (const e of doc.elements) {
-      const f = framable(e) ? frameOf(doc, e) : null;
+      const f = isContent(e) ? frameOf(doc, e) : null;
       if (f) members.set(f.id, (members.get(f.id) ?? 0) + 1);
    }
 

@@ -24,6 +24,7 @@ Facts from the code (2026-12-10, HEAD 19cec109):
 Each step lands with its tests. Steps 1 and 2 are pure document code; the UI does not change until step 3 lifts the blocks.
 
 ### 1. Tree helpers (`doc/frames.ts`)
+
 - `framable(e)`: all but pins. Add `isContent(e)` = framable and not a frame, for places that mean content only.
 - `frameTree(doc)`: `{ parent, children, depth }` maps with the cycle rule (a `frameId` in a cycle reads as none). Memoized per `doc.elements` array (WeakMap). `frameOf` uses it.
 - `ancestors(doc, id)`, `descendants(doc, id)` (z-order), `isInside(doc, id, frameId)`.
@@ -32,6 +33,7 @@ Each step lands with its tests. Steps 1 and 2 are pure document code; the UI doe
 - Tests: tree, cycle (A↔B both top-level), dangling id, folding of a frame inside a subcanvas.
 
 ### 2. Ops and rules (`doc/frames.ts`, `doc/ops.ts`, `board/clipboard.ts`)
+
 - `move`: carry all descendants of moved frames, frames too.
 - `delete` op: members of a deleted frame get its parent's `frameId`, or none. Inverse restores the old `frameId`. Same op for the Agent and "Remove frame (keep content)".
 - `update` with `frameId`: OpError when it names the frame itself or a descendant.
@@ -44,6 +46,7 @@ Each step lands with its tests. Steps 1 and 2 are pure document code; the UI doe
 - Tests: move outer moves inner members; Delete outer removes all; Remove frame keeps content in the grandparent; copy outer; cycle refused; capture of a frame; collapse and expand with inner frames; v1 fixture unchanged. New fixture `v1-nested-frames.json`.
 
 ### 3. Board view (`board/flow.ts`, `agent/StaticBoard.tsx`, `board/board.ts`, `board/uiState.ts`, `view/Toolbar.tsx`, `board/menu.ts`)
+
 - z-index: open frames ordered by depth below content: `z - n * (maxDepth + 1 - depth)`. Fix the cache key at `flow.ts:219`.
 - Clip: intersection of all open ancestor boxes, frames included.
 - StaticBoard: same order and clip.
@@ -52,6 +55,7 @@ Each step lands with its tests. Steps 1 and 2 are pure document code; the UI doe
 - `fitFrame`, `selected()`: use descendants.
 
 ### 4. Agent (`agent/edit.ts`, `agent/get.ts`, `tools.ts`, `instructions.md`)
+
 - Remove the frame create error with `in` (`edit.ts:309`).
 - `frame` updatable fields: add `frameId`, with the cycle check.
 - `frameTarget`: allow a frame as target, refuse cycles and collapsed targets (as today).
@@ -61,12 +65,14 @@ Each step lands with its tests. Steps 1 and 2 are pure document code; the UI doe
 - Tests: edit.test.ts (replace the "frames do not nest" assertion at :711), get.test.ts.
 
 ### 5. Docs and mock
+
 - ADR 0042 line 14, ADR 0043 line 22: "Replaced by ADR 0044".
 - GLOSSARY Frame: drop "Frames do not nest". Subcanvas: "holds frames, not subcanvases".
 - `schema.ts:52-55` comment.
 - `canvasMedium.ts`: one frame inside a frame.
 
 ### 6. Check
+
 - `bun test` in `packages/frontend-canvas` and `packages/api`, typecheck, lint.
 - Mock app in the browser: draw a frame in a frame, move the outer one, Delete the outer one, undo, "Remove frame (keep content)" on the inner one, wrap a frame with ⌘⌥F, turn the outer one into a subcanvas, draw a frame in the window, copy and paste the outer frame, Agent `canvas_edit` with a nested frame.
 

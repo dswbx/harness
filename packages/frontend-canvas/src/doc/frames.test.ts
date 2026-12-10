@@ -1,26 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { fromClipboard, toClipboard } from "../board/clipboard";
 import v1Frames from "./fixtures/v1-frames.json?raw";
+import v1Nested from "./fixtures/v1-nested-frames.json?raw";
 import {
+   ancestors,
+   canCollapse,
    captureOps,
    clipInset,
    collapseOps,
+   descendants,
    expandOps,
+   foldedInto,
    foldedMembers,
    frameAt,
    frameMembers,
    frameOf,
+   frameTree,
+   isContent,
+   isInside,
    mapBox,
    placeCreates,
    refitOps,
    SUBCANVAS_PAD,
    subcanvasBounds,
+   subcanvasDoc,
    withMembers,
    wrapOps,
 } from "./frames";
 import { arrowGeo, hitTest } from "./geometry";
 import { boundsOf } from "./groups";
-import { applyOps } from "./ops";
+import { applyOps, OpError } from "./ops";
 import { parse, serialize } from "./parse";
 import {
    type ArrowEnd,
@@ -150,13 +159,12 @@ describe("frames: membership", () => {
    });
 
    it("wraps elements in a new frame with padding", () => {
-      const r = wrapOps(doc, ["in", "out", "f"], "Wrapped")!;
+      const r = wrapOps(doc, ["in", "out"], "Wrapped")!;
       expect(r.frame).toMatchObject({ x: 18, y: -32, w: 714, h: 174, name: "Wrapped" });
       const after = applyOps(doc, r.ops).doc;
       expect(fid(after, "in")).toBe(r.frame.id);
       expect(fid(after, "out")).toBe(r.frame.id);
       expect(fid(after, "f")).toBeUndefined();
-      expect(wrapOps(doc, ["f"])).toBeNull();
    });
 });
 
@@ -485,5 +493,238 @@ describe("frames: side chat pins in a subcanvas", () => {
       // Collapsed again, both join by their place.
       const again = applyOps(open, collapseOps(open, "f")).doc;
       expect([fid(again, "p"), fid(again, "a")]).toEqual(["f", "f"]);
+   });
+});
+
+describe("frames: nested (ADR 0044)", () => {
+   const box = (
+      id: string,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      frameId?: string,
+      collapsed = false,
+   ): CanvasElement => ({
+      ...frame(id, x, y, collapsed),
+      w,
+      h,
+      ...(frameId ? { frameId } : {}),
+   });
+   // App (0, 0) holds Auth (100, 100), which holds b1; App also holds a1.
+   const doc: CanvasDoc = {
+      version: 1,
+      elements: [
+         box("app", 0, 0, 1000, 800),
+         box("auth", 100, 100, 400, 300, "app"),
+         rect("b1", 150, 150, "auth"),
+         rect("a1", 700, 100, "app"),
+         rect("x", 2000, 2000),
+      ],
+   };
+
+   it("reads the tree: parents, children, depth, ancestors, descendants", () => {
+      const t = frameTree(doc);
+      expect(t.parent.get("auth")).toBe("app");
+      expect(t.parent.has("app")).toBe(false);
+      expect(t.children.get("app")).toEqual(["auth", "a1"]);
+      expect([t.depth.get("app"), t.depth.get("auth"), t.depth.get("b1")]).toEqual([0, 1, 2]);
+      expect(frameTree(doc)).toBe(t);
+      expect(ancestors(doc, "b1")).toEqual(["auth", "app"]);
+      expect(descendants(doc, "app")).toEqual(["auth", "b1", "a1"]);
+      expect(isInside(doc, "b1", "app")).toBe(true);
+      expect(isInside(doc, "x", "app")).toBe(false);
+      expect(frameMembers(doc, "app").map((e) => e.id)).toEqual(["auth", "a1"]);
+      expect(isContent(get(doc, "auth"))).toBe(false);
+      expect(isContent(get(doc, "b1"))).toBe(true);
+   });
+
+   it("a frameId in a cycle or naming no frame reads as none", () => {
+      const cyc: CanvasDoc = {
+         version: 1,
+         elements: [
+            box("a", 0, 0, 100, 100, "b"),
+            box("b", 0, 0, 100, 100, "a"),
+            box("c", 0, 0, 50, 50, "a"),
+            box("self", 0, 0, 50, 50, "self"),
+            rect("m", 0, 0, "a"),
+            rect("d", 0, 0, "gone"),
+         ],
+      };
+      expect(frameOf(cyc, get(cyc, "a"))).toBeNull();
+      expect(frameOf(cyc, get(cyc, "b"))).toBeNull();
+      expect(frameOf(cyc, get(cyc, "self"))).toBeNull();
+      expect(frameOf(cyc, get(cyc, "c"))?.id).toBe("a");
+      expect(frameOf(cyc, get(cyc, "m"))?.id).toBe("a");
+      expect(frameOf(cyc, get(cyc, "d"))).toBeNull();
+      expect(descendants(cyc, "a")).toEqual(["c", "m"]);
+   });
+
+   it("frameAt picks the deepest open frame, never `except` or a frame in it", () => {
+      expect(frameAt(doc, { x: 200, y: 200 })?.id).toBe("auth");
+      expect(frameAt(doc, { x: 800, y: 600 })?.id).toBe("app");
+      expect(frameAt(doc, { x: 200, y: 200 }, "app")).toBeNull();
+      // A new frame drawn in Auth joins Auth.
+      const [op] = placeCreates(doc, [{ op: "create", element: box("n", 120, 120, 50, 50) }]);
+      expect(op).toMatchObject({ element: { frameId: "auth" } });
+   });
+
+   it("a made frame takes elements and frames of its parent; members that leave go to the parent", () => {
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [...doc.elements, box("new", 50, 50, 600, 500, "app")],
+      };
+      const ops = captureOps(d, "new");
+      expect(ops).toEqual([{ op: "update", id: "auth", patch: { frameId: "new" } }]);
+      const after = applyOps(d, ops).doc;
+      expect(ancestors(after, "b1")).toEqual(["auth", "new", "app"]);
+      const small = applyOps(after, [{ op: "update", id: "new", patch: { w: 60, h: 60 } }]).doc;
+      expect(captureOps(small, "new")).toEqual([
+         { op: "update", id: "auth", patch: { frameId: "app" } },
+      ]);
+   });
+
+   it("refit moves a frame to the frame its center is in, never into itself", () => {
+      const d = applyOps(doc, [{ op: "move", ids: ["auth"], dx: 1500, dy: 1500 }]).doc;
+      expect(refitOps(d, ["auth"])).toEqual([
+         { op: "update", id: "auth", patch: {}, unset: ["frameId"] },
+      ]);
+      expect(refitOps(doc, ["auth", "app"])).toEqual([]);
+   });
+
+   it("moving the outer frame moves inner frames and their members; undo moves them back", () => {
+      const r = applyOps(doc, [{ op: "move", ids: ["app"], dx: 10, dy: 20 }]);
+      expect(get(r.doc, "auth")).toMatchObject({ x: 110, y: 120 });
+      expect(get(r.doc, "b1")).toMatchObject({ x: 160, y: 170 });
+      expect(get(r.doc, "x")).toMatchObject({ x: 2000, y: 2000 });
+      expect(applyOps(r.doc, r.inverse).doc).toEqual(doc);
+   });
+
+   it("delete op puts the members in the nearest frame above that stays; undo restores", () => {
+      const r = applyOps(doc, [{ op: "delete", ids: ["auth"] }]);
+      expect(fid(r.doc, "b1")).toBe("app");
+      expect(applyOps(r.doc, r.inverse).doc).toEqual(doc);
+      const both = applyOps(doc, [{ op: "delete", ids: ["auth", "app"] }]);
+      expect(fid(both.doc, "b1")).toBeUndefined();
+      expect(fid(both.doc, "a1")).toBeUndefined();
+      expect(applyOps(both.doc, both.inverse).doc).toEqual(doc);
+   });
+
+   it("withMembers takes all descendants (Delete and copy of the outer frame)", () => {
+      expect(withMembers(doc, ["app"])).toEqual(["app", "auth", "b1", "a1"]);
+      const gone = applyOps(doc, [{ op: "delete", ids: withMembers(doc, ["app"]) }]).doc;
+      expect(gone.elements.map((e) => e.id)).toEqual(["x"]);
+   });
+
+   it("a copy of the outer frame keeps the inner chain", () => {
+      const copy = fromClipboard(toClipboard(doc, withMembers(doc, ["app"]))!, 24)!;
+      const [app2, auth2, b2, a2] = copy;
+      expect(app2).not.toHaveProperty("frameId");
+      expect(auth2).toMatchObject({ type: "frame", frameId: app2!.id });
+      expect(b2).toMatchObject({ frameId: auth2!.id });
+      expect(a2).toMatchObject({ frameId: app2!.id });
+   });
+
+   it("refuses to put a frame in itself or a frame in it", () => {
+      expect(() =>
+         applyOps(doc, [{ op: "update", id: "app", patch: { frameId: "auth" } }]),
+      ).toThrow(OpError);
+      expect(() => applyOps(doc, [{ op: "update", id: "app", patch: { frameId: "app" } }])).toThrow(
+         OpError,
+      );
+      const ok = applyOps(doc, [{ op: "update", id: "auth", patch: {}, unset: ["frameId"] }]);
+      expect(frameOf(ok.doc, get(ok.doc, "auth"))).toBeNull();
+   });
+
+   it("wraps frames; the new frame takes the parent the wrapped share", () => {
+      const r = wrapOps(doc, ["auth", "a1", "b1"])!;
+      expect(r.frame.frameId).toBe("app");
+      const after = applyOps(doc, r.ops).doc;
+      expect(ancestors(after, "b1")).toEqual(["auth", r.frame.id, "app"]);
+      expect(ancestors(after, "a1")).toEqual([r.frame.id, "app"]);
+      const mixed = wrapOps(doc, ["b1", "x"])!;
+      expect(mixed.frame).not.toHaveProperty("frameId");
+   });
+
+   it("only a frame with no subcanvas above or below can turn into one", () => {
+      expect(canCollapse(doc, "app")).toBe(true);
+      expect(canCollapse(doc, "auth")).toBe(true);
+      expect(canCollapse(doc, "b1")).toBe(false);
+      const shutInner = applyOps(doc, collapseOps(doc, "auth")).doc;
+      expect(canCollapse(shutInner, "app")).toBe(false);
+      expect(collapseOps(shutInner, "app")).toEqual([]);
+      const shutOuter = applyOps(doc, collapseOps(doc, "app")).doc;
+      expect(canCollapse(shutOuter, "auth")).toBe(false);
+      expect(collapseOps(shutOuter, "auth")).toEqual([]);
+   });
+
+   it("a subcanvas folds inner frames and their members; its document holds them", () => {
+      const shut = applyOps(doc, collapseOps(doc, "app")).doc;
+      expect([...foldedMembers(shut)]).toEqual([
+         ["auth", "app"],
+         ["b1", "app"],
+         ["a1", "app"],
+      ]);
+      expect(foldedMembers(shut, "app").size).toBe(0);
+      expect(foldedInto(shut, get(shut, "b1"))?.id).toBe("app");
+      expect(foldedInto(shut, get(shut, "b1"), "app")).toBeNull();
+      expect(subcanvasBounds(shut, "app")).toEqual({ x: 100, y: 100, w: 700, h: 300 });
+      const inner = subcanvasDoc(shut, "app");
+      expect(inner.elements.map((e) => e.id)).toEqual(["auth", "b1", "a1"]);
+      expect(frameOf(inner, get(inner, "b1"))?.id).toBe("auth");
+      // Folded frames are not on the board: nothing joins them by place.
+      expect(frameAt(shut, { x: 200, y: 200 })).toBeNull();
+      expect(refitOps(shut, ["b1"])).toEqual([]);
+   });
+
+   it("an arrow folds when both bound ends are under the subcanvas", () => {
+      const line = (id: string, from: string, to: string): CanvasElement => ({
+         id,
+         type: "arrow",
+         x: 0,
+         y: 0,
+         w: 0,
+         h: 0,
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         from: { element: from },
+         to: { element: to },
+         bend: 0,
+         heads: "end",
+         label: "",
+         frameId: "auth",
+      });
+      const shut: CanvasDoc = {
+         version: 1,
+         elements: [...doc.elements, line("in", "b1", "a1"), line("out", "b1", "x")].map((e) =>
+            e.id === "app" ? { ...e, collapsed: true } : e,
+         ),
+      };
+      const folded = foldedMembers(shut);
+      expect(folded.get("in")).toBe("app");
+      expect(folded.has("out")).toBe(false);
+   });
+
+   it("turning back into a frame moves inner frames with their members", () => {
+      const shut = applyOps(doc, collapseOps(doc, "app")).doc;
+      const r = applyOps(shut, expandOps(shut, "app"));
+      const pad = SUBCANVAS_PAD;
+      expect(get(r.doc, "auth")).toMatchObject({ x: pad, y: pad, frameId: "app" });
+      expect(get(r.doc, "b1")).toMatchObject({ x: pad + 50, y: pad + 50, frameId: "auth" });
+      expect(get(r.doc, "a1")).toMatchObject({ x: pad + 600, y: pad });
+      expect(get(r.doc, "app")).toMatchObject({ w: 700 + pad * 2, h: 300 + pad * 2 });
+      expect(applyOps(r.doc, r.inverse).doc).toEqual(shut);
+   });
+
+   it("loads the v1 nested fixture", () => {
+      const r = parse(v1Nested);
+      if (!r.ok) throw new Error(r.error);
+      const d = r.doc;
+      expect(d.version).toBe(1);
+      expect(ancestors(d, "n_seed")).toEqual(["f_inner", "f_outer"]);
+      expect(frameOf(d, get(d, "f_loop_a"))).toBeNull();
+      expect(frameOf(d, get(d, "f_loop_b"))).toBeNull();
+      expect(parse(serialize(d))).toEqual({ ok: true, doc: d });
    });
 });

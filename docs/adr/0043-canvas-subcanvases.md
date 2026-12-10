@@ -19,7 +19,7 @@ Example: the frame "Login flow" holds three shapes. The user picks "Turn into su
 
 - `subcanvasBounds(doc, id)`: the box around the members. `mapBox` adds 24 px and falls back to the frame box when it is empty.
 - `subcanvasDoc(doc, id)`: the members moved by `-(frame.x, frame.y)`. `canvas_get`, `canvas_view` and the static board run on it unchanged.
-- One level only. The frame tool is off in a subcanvas, as a frame cannot hold a frame.
+- One level only: a subcanvas cannot hold a subcanvas. It can hold frames (ADR 0044).
 - The rest of ADR 0042 holds: members are hidden on the board, arrows and pins use the card (`Fold`), and delete and copy take the members.
 
 ## The card
@@ -45,7 +45,7 @@ It looks as in ADR 0042: name, member count and a map of all members. The map co
 
 ## Agent
 
-- `canvas_get`, `canvas_view` and `canvas_edit` take an optional `in`: the id of a collapsed frame. The call then works in its local coordinates. `canvas_edit` converts x, y and arrow points to board coordinates. New elements get `frameId` of the subcanvas. A frame create is an error. Ops reach only its members and the refs of the same call.
+- `canvas_get`, `canvas_view` and `canvas_edit` take an optional `in`: the id of a collapsed frame. The call then works in its local coordinates. `canvas_edit` converts x, y and arrow points to board coordinates. New elements get `frameId` of the subcanvas. A frame create is an error (ADR 0044 allows it). Ops reach only its members and the refs of the same call.
 - Without `in`, folded members are hidden, as on the board. They are not in elements, totals or bounds. A folded id goes to `missing` in `inSubcanvas`. A collapsed frame has `subcanvas: true`, with `collapsed`, `members` and `card`.
 - Errors point to `in`: an id of a folded member, a `frameId` that names a subcanvas, or an `in` that names no collapsed frame.
 - `update` with `collapsed: false` runs `expandOps`. The Agent and the user get the same result.
@@ -55,6 +55,6 @@ It looks as in ADR 0042: name, member count and a map of all members. The map co
 
 ## Not in this ADR
 
-- Nesting: a subcanvas cannot hold a frame or a subcanvas.
+- Nesting: a subcanvas cannot hold a subcanvas (frames: ADR 0044).
 - Moving items in or out by drag (onto the card, or "Move to board"). This is a follow-up.
 - Arrows across the edge stay drawn to the card. The Agent can see a bound id that is folded.

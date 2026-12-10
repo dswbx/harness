@@ -7,8 +7,8 @@ import {
    expandOps,
    FRAME_SIZE,
    foldedMembers,
-   framable,
    frameIdOf,
+   isContent,
    isFrame,
    makeFrame,
    placeCreates,
@@ -286,7 +286,7 @@ export function planEdit(
          const ok = new Set([
             ...(type === "arrow" ? ["style"] : BOX),
             ...(TYPE_FIELDS[type] ?? CREATE_FIELDS[type]!),
-            ...(framable({ type }) ? ["frameId"] : []),
+            ...(isContent({ type }) ? ["frameId"] : []),
          ]);
          const wrong = keys.filter((k) => o[k] !== undefined && !ok.has(k));
          if (wrong.length) fail(`${wrong.join(", ")} cannot be set on a ${type}`);
@@ -552,7 +552,7 @@ export function planEdit(
                   `${op.id} is of type "${el!.type}", unknown to this build (a newer version wrote it): it can only be moved or deleted`,
                );
             // Files keep their box; they can still be put in a frame.
-            if (!TYPE_FIELDS[el!.type] && !(framable(el!) && keys.every((k) => k === "frameId")))
+            if (!TYPE_FIELDS[el!.type] && !(isContent(el!) && keys.every((k) => k === "frameId")))
                fail(`a ${el!.type} cannot be changed with canvas_edit`);
             allowed(el!.type, set, keys);
             for (const k of CONTENT)
