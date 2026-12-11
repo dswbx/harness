@@ -83,6 +83,9 @@ export function ShortcutRecorder({
 
    const keys = hotkeyKeys(value);
    const defaultKeys = hotkeyKeys(defaultValue).join(" ");
+   const showError = needsModifier || (!recording && !!error);
+   const showSaved = !recording && !error && saved;
+   const canReset = !recording && value !== defaultValue;
    return (
       <div className="grid grid-cols-1 gap-1.5">
          <button
@@ -142,36 +145,43 @@ export function ShortcutRecorder({
                </span>
             )}
          </button>
-         <div className="flex select-none flex-wrap items-baseline gap-x-2 text-xs">
+         {/* One slot for hint, status and error, and Reset always rendered: no layout shift (ADR 0045). */}
+         <div className="flex min-h-5 items-start gap-3 text-xs">
             <span
                id={hintId}
-               role="status"
-               className={needsModifier ? "text-destructive" : "text-muted-foreground"}
+               role={showError ? "alert" : "status"}
+               className={cn(
+                  "min-w-0 flex-1",
+                  showError ? "select-text text-destructive" : "select-none",
+                  !showError &&
+                     (showSaved
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-muted-foreground"),
+               )}
             >
                {needsModifier
                   ? "Add a modifier: ⌘, ⌥, ⌃ or ⇧."
                   : recording
                     ? "Hold ⌘, ⌥, ⌃ or ⇧, then press a key."
-                    : "Click to record a new shortcut. Another app (Raycast, Alfred) may already use it."}
+                    : error
+                      ? error
+                      : saved
+                        ? "Saved."
+                        : "Click to record. Another app may already use the shortcut."}
             </span>
-            {saved && !recording && !error && (
-               <span className="text-emerald-700 dark:text-emerald-400">Saved.</span>
-            )}
-            {!recording && value !== defaultValue && (
-               <button
-                  type="button"
-                  className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                  onClick={() => commit(defaultValue)}
-               >
-                  Reset to {defaultKeys}
-               </button>
-            )}
+            <button
+               type="button"
+               aria-hidden={!canReset}
+               tabIndex={canReset ? undefined : -1}
+               className={cn(
+                  "shrink-0 select-none text-muted-foreground underline-offset-2 hover:text-foreground hover:underline",
+                  !canReset && "invisible",
+               )}
+               onClick={() => canReset && commit(defaultValue)}
+            >
+               Reset to {defaultKeys}
+            </button>
          </div>
-         {error && (
-            <p role="alert" className="select-text text-xs text-destructive">
-               {error}
-            </p>
-         )}
       </div>
    );
 }

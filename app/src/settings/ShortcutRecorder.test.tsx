@@ -78,6 +78,19 @@ describe("ShortcutRecorder", () => {
       expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
    });
 
+   it("no layout shift: one hint slot, Reset stays rendered (invisible) while recording (ADR 0045)", () => {
+      const { field } = setup();
+      const reset = () => screen.getByText("Reset to ⌥ Space");
+      const slot = reset().parentElement;
+      const shape = () => [slot?.childElementCount, reset().classList.contains("invisible")];
+      expect(shape()).toEqual([2, false]);
+      fireEvent.click(field);
+      expect(reset().parentElement).toBe(slot);
+      expect(shape()).toEqual([2, true]);
+      fireEvent.keyDown(field, { code: "KeyA" });
+      expect(shape()).toEqual([2, true]);
+   });
+
    it("shows the error and no Saved", async () => {
       setup("Alt+Space", "Another app uses this shortcut.");
       await waitFor(() =>
