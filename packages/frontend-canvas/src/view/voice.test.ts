@@ -4,10 +4,10 @@ import type { ActionInput } from "@harness/frontend-kit/voice";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Board } from "../board/board";
 import { DEFAULT_STYLE } from "../doc/look";
-import { makeShape } from "../doc/make";
+import { makeNote, makeShape } from "../doc/make";
 import type { CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
-import { boardContext, watchBoard } from "./voice";
+import { boardContext, boardText, noteTitle, watchBoard } from "./voice";
 
 let store: CanvasStore;
 let board: Board;
@@ -120,5 +120,28 @@ describe("canvas voice actions", () => {
       expect(ctx()).toBe('Selected rect "Login" (#r1)');
       board.select(["r1", "r2"]);
       expect(ctx()).toBe("Selected 2 elements");
+   });
+
+   it("names a note by its first line, not its file name", async () => {
+      const path = await store.notes.create("\n## **Shopping** list\n- milk");
+      board.apply([{ op: "create", element: { ...makeNote(path, { x: 0, y: 0 }), id: "n1" } }]);
+      board.select(["n1"]);
+      expect(boardContext(board.ui.get(), board.doc(), boardText(board))).toBe(
+         'Selected note "Shopping list" (#n1)',
+      );
+      const stop = record();
+      board.select([]);
+      vi.advanceTimersByTime(300);
+      stop();
+      expect(emitted[0]!.target).toEqual({ id: "n1", label: "Shopping list", type: "note" });
+   });
+
+   it("reads a note title without Markdown marks; an empty note has none", () => {
+      expect(noteTitle("# Plan")).toBe("Plan");
+      expect(noteTitle("- [x] buy *milk*")).toBe("buy milk");
+      expect(noteTitle("> quote")).toBe("quote");
+      expect(noteTitle("1. first")).toBe("first");
+      expect(noteTitle("  \n")).toBe("");
+      expect(noteTitle(undefined)).toBe("");
    });
 });
