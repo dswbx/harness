@@ -283,9 +283,9 @@ async fn a_recording_with_a_fake_helper() {
         rows,
         [
             (VoiceItemKind::Speech, None, "make this"),
-            (VoiceItemKind::Action, Some(0), "selected rect \"Login\" (#r1)"),
+            (VoiceItemKind::Action, Some(0), "selected rect \"Login\""),
             (VoiceItemKind::Speech, None, "bigger"),
-            (VoiceItemKind::Action, Some(1), "selected rect \"API notes\" (#r2)"),
+            (VoiceItemKind::Action, Some(1), "selected rect \"API notes\""),
         ]
     );
     assert!(timeline_md.contains("Login") && timeline_md.contains("API notes"), "{timeline_md}");

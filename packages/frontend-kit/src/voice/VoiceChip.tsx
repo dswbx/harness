@@ -59,14 +59,15 @@ function ActionChip({
          className={cn(
             "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 select-none",
             "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-            !checked && "opacity-60 [&>span]:line-through",
+            // Fade only the text and icon: the empty checkbox must stay easy to see, also in dark mode.
+            !checked && "[&>span]:line-through [&>span]:opacity-60 [&>svg]:opacity-60",
          )}
       >
          <Checkbox
             checked={checked}
             onCheckedChange={onToggle}
             aria-label={`Send to the Agent: ${item.text}`}
-            className="size-3.5 data-[state=checked]:border-sky-600 data-[state=checked]:bg-sky-600 data-[state=checked]:text-white [&_svg]:size-2.5"
+            className="size-3.5 data-[state=unchecked]:border-sky-700/70 data-[state=unchecked]:bg-transparent dark:data-[state=unchecked]:border-sky-300/80 data-[state=checked]:border-sky-600 data-[state=checked]:bg-sky-600 data-[state=checked]:text-white [&_svg]:size-2.5"
          />
          <Icon className="size-3 shrink-0" />
          <span className="truncate">{item.text}</span>

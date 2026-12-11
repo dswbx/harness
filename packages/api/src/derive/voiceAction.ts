@@ -26,14 +26,18 @@ const signed = (n: number) => (n === 0 ? "+0" : n > 0 ? `+${n}` : `${n}`);
 
 /**
  * The action's own text, or a description from its kind and target: `selected rect "Login" (#r1)`,
- * `moved #r1 (+40, -12)`. Other kinds get a generic one: `<kind> <type> "<label>" (#id)`.
+ * `moved #r1 (+40, -12)`. Other kinds get a generic one: `<kind> <type> "<label>" (#id)`. `ids: false`
+ * is for people: no element ids (`moved rect "Login" (+40, -12)`), as `describe_action_for_people`.
  */
-export function describeVoiceAction(a: VoiceAction): string {
+export function describeVoiceAction(a: VoiceAction, opts: { ids?: boolean } = {}): string {
    if (a.text?.trim()) return a.text;
+   const ids = opts.ids ?? true;
    const id = a.target?.id ?? "";
    const label = `"${a.target?.label ?? ""}"`;
    const type = a.target?.type ?? "";
-   const ref = id ? ` (#${id})` : "";
+   const ref = id && ids ? ` (#${id})` : "";
+   // What an element is called where the Agent text names it by id alone.
+   const el = ids ? `#${id}` : a.target?.label ? `${type} ${label}` : type;
    const detail = isRecord(a.detail) ? a.detail : {};
    const d = (k: string) => strOf(detail[k]);
    const n = (k: string) => numOf(detail[k]);
@@ -55,13 +59,13 @@ export function describeVoiceAction(a: VoiceAction): string {
       case "el.deselect":
          return `deselected ${type} ${label}${ref}`;
       case "el.move":
-         return `moved #${id} (${signed(n("toX") - n("fromX"))}, ${signed(n("toY") - n("fromY"))})`;
+         return `moved ${el} (${signed(n("toX") - n("fromX"))}, ${signed(n("toY") - n("fromY"))})`;
       case "el.edit":
-         return `edited #${id} label "${d("before")}" -> "${d("after")}"`;
+         return `edited ${ids ? el : type} label "${d("before")}" -> "${d("after")}"`;
       case "el.color":
-         return `colored #${id} ${d("from")} -> ${d("to")}`;
+         return `colored ${el} ${d("from")} -> ${d("to")}`;
       case "el.delete":
-         return `deleted ${type} ${label} (#${id})`;
+         return `deleted ${type} ${label}${ref}`;
       case "el.hover":
          return `hover ${type} ${label}${ref}`;
       default:

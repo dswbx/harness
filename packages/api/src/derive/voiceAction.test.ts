@@ -33,6 +33,33 @@ describe("describeVoiceAction", () => {
       );
    });
 
+   it("shows people no element ids, the Agent keeps them (people_see_no_element_ids_but_the_agent_does)", () => {
+      const target = { id: "rect_mxiq", label: "banana", type: "rect" };
+      const cases: [Partial<VoiceAction>, string, string][] = [
+         [{ kind: "el.select" }, 'selected rect "banana" (#rect_mxiq)', 'selected rect "banana"'],
+         [
+            { kind: "el.move", detail: { fromX: 0, toX: 40, fromY: 0, toY: -12 } },
+            "moved #rect_mxiq (+40, -12)",
+            'moved rect "banana" (+40, -12)',
+         ],
+         [
+            { kind: "el.color", detail: { from: "white", to: "blue" } },
+            "colored #rect_mxiq white -> blue",
+            'colored rect "banana" white -> blue',
+         ],
+         [
+            { kind: "el.edit", detail: { before: "banana", after: "apple" } },
+            'edited #rect_mxiq label "banana" -> "apple"',
+            'edited rect label "banana" -> "apple"',
+         ],
+         [{ kind: "el.delete" }, 'deleted rect "banana" (#rect_mxiq)', 'deleted rect "banana"'],
+      ];
+      for (const [a, agent, people] of cases) {
+         expect(describeVoiceAction(act({ target, ...a }))).toBe(agent);
+         expect(describeVoiceAction(act({ target, ...a }), { ids: false })).toBe(people);
+      }
+   });
+
    it("names a panel switch (describes_a_panel_switch)", () => {
       expect(
          describeVoiceAction(

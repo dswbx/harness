@@ -187,7 +187,7 @@ export function liveItems(m: VoiceModel): LiveItem[] {
    let wi = 0;
    for (const action of m.actions) {
       while (wi < words.length && starts[wi]! <= action.t_ms) out.push(words[wi++]!);
-      out.push({ type: "action", action, text: describeVoiceAction(action) });
+      out.push({ type: "action", action, text: describeVoiceAction(action, { ids: false }) });
    }
    out.push(...words.slice(wi));
    return out;

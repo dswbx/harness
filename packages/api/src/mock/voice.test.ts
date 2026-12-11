@@ -66,7 +66,7 @@ describe("mock voice input", () => {
       });
       expect(r.items.map((i) => [i.kind, i.action ?? null, i.text])).toEqual([
          ["speech", null, "Make this bigger."],
-         ["action", 0, 'selected rect "Login" (#r1)'],
+         ["action", 0, 'selected rect "Login"'],
          ["speech", null, "Move it next to the notes box."],
       ]);
       // Unticked action 0: the Turn's timeline and the attachment go without it.

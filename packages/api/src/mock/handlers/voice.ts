@@ -140,7 +140,7 @@ function timelineItems(rec: MockRecording, skip: number[] = []): VoiceTimelineIt
                  {
                     t_ms: Math.max(0, Math.floor(a.t_ms)),
                     kind: "action",
-                    text: describeVoiceAction(a),
+                    text: describeVoiceAction(a, { ids: false }),
                     action_kind: a.kind,
                     action: i,
                  },
@@ -149,13 +149,15 @@ function timelineItems(rec: MockRecording, skip: number[] = []): VoiceTimelineIt
    ].sort((a, b) => a.t_ms - b.t_ms);
 }
 
-/** The core's `timeline.md` of these lines. */
-const timelineMd = (items: VoiceTimelineItem[]) =>
+/** The core's `timeline.md` of these lines. Actions as the Agent gets them: with element ids. */
+const timelineMd = (rec: MockRecording, items: VoiceTimelineItem[]) =>
    items
-      .map(
-         (i) =>
-            `[${formatVoiceTime(i.t_ms)}] ${i.kind === "speech" ? `"${i.text}"` : `→ ${i.text}`}`,
-      )
+      .map((i) => {
+         const action =
+            i.action === undefined || i.action === null ? undefined : rec.actions[i.action];
+         const text = action ? describeVoiceAction(action) : i.text;
+         return `[${formatVoiceTime(i.t_ms)}] ${i.kind === "speech" ? `"${text}"` : `→ ${text}`}`;
+      })
       .join("\n");
 
 /**
@@ -182,7 +184,7 @@ export function voiceForPrompt(
          type: "data",
          name: "voice-timeline.md",
          mime: "text/markdown",
-         data: btoa(unescape(encodeURIComponent(timelineMd(items)))),
+         data: btoa(unescape(encodeURIComponent(timelineMd(rec, items)))),
       });
       timelines.push({
          recording_id: id,
@@ -214,7 +216,7 @@ export const voiceHandlers = {
       rec.actions = actions;
       rec.durationMs = Math.round(elapsed);
       const items = timelineItems(rec);
-      rec.timeline = timelineMd(items);
+      rec.timeline = timelineMd(rec, items);
       const text = said.map((u) => u.text).join(" ");
       mock.emit(
          rec.sessionId,

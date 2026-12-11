@@ -95,7 +95,7 @@ pub fn to_items(lines: &[timeline::Line]) -> Vec<VoiceTimelineItem> {
         .map(|l| VoiceTimelineItem {
             t_ms: l.t_ms,
             kind: if l.action.is_some() { VoiceItemKind::Action } else { VoiceItemKind::Speech },
-            text: l.text.clone(),
+            text: l.shown.clone(),
             action_kind: l.action_kind.clone(),
             action: l.action.and_then(|i| u32::try_from(i).ok()),
         })
@@ -493,6 +493,7 @@ mod tests {
         let line = |i: usize| timeline::Line {
             t_ms: i as u64,
             text: if i.is_multiple_of(2) { "one two".into() } else { "x".repeat(VOICE_ITEM_CHARS + 5) },
+            shown: if i.is_multiple_of(2) { "one two".into() } else { "x".repeat(VOICE_ITEM_CHARS + 5) },
             action: (i % 2 == 1).then_some(i),
             action_kind: (i % 2 == 1).then(|| "el.select".into()),
         };

@@ -82,8 +82,11 @@ pub enum TimelineItem<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     pub t_ms: u64,
-    /// The words without fillers, or the action as [`describe_action`] says it.
+    /// The words without fillers, or the action as [`describe_action`] says it (with element
+    /// ids, for the Agent).
     pub text: String,
+    /// The same for people: actions without element ids ([`describe_action_for_people`]).
+    pub shown: String,
     /// The action's index in the actions given to [`build`] (`actions.jsonl`); `None` for words.
     pub action: Option<usize>,
     /// The action's kind (`el.select`); `None` for words.
@@ -201,14 +204,32 @@ fn signed(n: f64) -> String {
 }
 
 /// The action's own text, or a description from its kind and target. The spike's kinds get a
-/// specific text; others a generic one (`<kind> <type> "<label>" (#id)`).
+/// specific text; others a generic one (`<kind> <type> "<label>" (#id)`). For the Agent: it keeps
+/// element ids so it can find the element.
 pub fn describe_action(a: &VoiceAction) -> String {
+    describe(a, true)
+}
+
+/// [`describe_action`] for people: no element ids (`moved rect "Login" (+40, -12)`).
+pub fn describe_action_for_people(a: &VoiceAction) -> String {
+    describe(a, false)
+}
+
+fn describe(a: &VoiceAction, ids: bool) -> String {
     if let Some(text) = a.text.as_deref().filter(|t| !t.trim().is_empty()) {
         return text.to_string();
     }
     let t = &a.target;
     let q = |s: &str| format!("\"{s}\"");
-    let r#ref = if t.id.is_empty() { String::new() } else { format!(" (#{})", t.id) };
+    let r#ref = if t.id.is_empty() || !ids { String::new() } else { format!(" (#{})", t.id) };
+    // What an element is called where the Agent text names it by id alone.
+    let el = if ids {
+        format!("#{}", t.id)
+    } else if t.label.is_empty() {
+        t.kind.clone()
+    } else {
+        format!("{} {}", t.kind, q(&t.label))
+    };
     let d = |k: &str| a.detail.get(k).map(str_of).unwrap_or_default();
     let n = |k: &str| a.detail.get(k).map_or(f64::NAN, num_of);
     match a.kind.as_str() {
@@ -220,10 +241,11 @@ pub fn describe_action(a: &VoiceAction) -> String {
         "message.select" => format!("selected message {}", q(&t.label)),
         "el.select" => format!("selected {} {}{}", t.kind, q(&t.label), r#ref),
         "el.deselect" => format!("deselected {} {}{}", t.kind, q(&t.label), r#ref),
-        "el.move" => format!("moved #{} ({}, {})", t.id, signed(n("toX") - n("fromX")), signed(n("toY") - n("fromY"))),
-        "el.edit" => format!("edited #{} label {} -> {}", t.id, q(&d("before")), q(&d("after"))),
-        "el.color" => format!("colored #{} {} -> {}", t.id, d("from"), d("to")),
-        "el.delete" => format!("deleted {} {} (#{})", t.kind, q(&t.label), t.id),
+        "el.move" => format!("moved {el} ({}, {})", signed(n("toX") - n("fromX")), signed(n("toY") - n("fromY"))),
+        "el.edit" if ids => format!("edited {el} label {} -> {}", q(&d("before")), q(&d("after"))),
+        "el.edit" => format!("edited {} label {} -> {}", t.kind, q(&d("before")), q(&d("after"))),
+        "el.color" => format!("colored {el} {} -> {}", d("from"), d("to")),
+        "el.delete" => format!("deleted {} {}{}", t.kind, q(&t.label), r#ref),
         "el.hover" => format!("hover {} {}{}", t.kind, q(&t.label), r#ref),
         kind => {
             let mut s = kind.to_string();
@@ -289,7 +311,7 @@ fn render(items: &[TimelineItem], fixes: &[LabelFix]) -> (String, Vec<Line>, Vec
         let (text, fillers) = join_words(group);
         decisions.extend(fillers.iter().map(|w| Decision::Filler { t: w.start_ms, utt: w.utt, word: w.w.clone() }));
         if let (false, Some(first)) = (text.is_empty(), group.first()) {
-            out.push(Line { t_ms: first.start_ms, text, action: None, action_kind: None });
+            out.push(Line { t_ms: first.start_ms, shown: text.clone(), text, action: None, action_kind: None });
         }
         group.clear();
     };
@@ -298,7 +320,13 @@ fn render(items: &[TimelineItem], fixes: &[LabelFix]) -> (String, Vec<Line>, Vec
             TimelineItem::Word(w) => group.push(w),
             TimelineItem::Action(i, a) => {
                 flush(&mut group, &mut out);
-                out.push(Line { t_ms: a.t_ms.max(0.0) as u64, text: describe_action(a), action: Some(*i), action_kind: Some(a.kind.clone()) });
+                out.push(Line {
+                    t_ms: a.t_ms.max(0.0) as u64,
+                    text: describe_action(a),
+                    shown: describe_action_for_people(a),
+                    action: Some(*i),
+                    action_kind: Some(a.kind.clone()),
+                });
             }
         }
     }
@@ -551,6 +579,35 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(describe_action(&a), "switched panel \"Files\" → \"Side chats\"");
+    }
+
+    #[test]
+    fn people_see_no_element_ids_but_the_agent_does() {
+        let a = |kind: &str, detail: serde_json::Value| VoiceAction {
+            kind: kind.into(),
+            target: Target { id: "rect_mxiq".into(), label: "banana".into(), kind: "rect".into() },
+            detail,
+            ..Default::default()
+        };
+        let cases = [
+            (a("el.select", serde_json::json!({})), "selected rect \"banana\" (#rect_mxiq)", "selected rect \"banana\""),
+            (
+                a("el.move", serde_json::json!({"fromX": 0, "toX": 40, "fromY": 0, "toY": -12})),
+                "moved #rect_mxiq (+40, -12)",
+                "moved rect \"banana\" (+40, -12)",
+            ),
+            (a("el.color", serde_json::json!({"from": "white", "to": "blue"})), "colored #rect_mxiq white -> blue", "colored rect \"banana\" white -> blue"),
+            (
+                a("el.edit", serde_json::json!({"before": "banana", "after": "apple"})),
+                "edited #rect_mxiq label \"banana\" -> \"apple\"",
+                "edited rect label \"banana\" -> \"apple\"",
+            ),
+            (a("el.delete", serde_json::json!({})), "deleted rect \"banana\" (#rect_mxiq)", "deleted rect \"banana\""),
+        ];
+        for (action, agent, people) in cases {
+            assert_eq!(describe_action(&action), agent);
+            assert_eq!(describe_action_for_people(&action), people);
+        }
     }
 
     #[test]
