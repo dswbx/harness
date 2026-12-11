@@ -25,6 +25,7 @@ import { CommandToken } from "./editor/CommandToken";
 import { config } from "./editor/config";
 import { handle } from "./editor/handle";
 import { type MenuKey, registerPromptKeys } from "./editor/keymap";
+import type { VoicePart } from "./editor/VoiceActionNode";
 import { registerCodeHighlight } from "./promptCodeHighlight";
 import {
    $exportMarkdown,
@@ -41,12 +42,28 @@ export type PromptEditorHandle = {
    getMarkdown(): string;
    /** Replace content with plain text (`owner/repo#N` and Linear URLs become chips), caret at end, focus. */
    setText(text: string): void;
+   /**
+    * A Voice Recording starts (ADR 0047): the editor is read-only, and its live text shows at the caret
+    * (else at the end). Not in the undo history.
+    */
+   startVoice(): void;
+   /**
+    * The recording ended; the editor is editable again, with focus. `parts` go where the live text was
+    * (a space before them when they would touch a word), caret after them: words as text, actions as
+    * chips (`VoiceActionNode`). One undo step takes them out. Null: the content as before the start.
+    */
+   endVoice(parts: VoicePart[] | null): void;
+   /** No text and no voice action chip. */
+   isEmpty(): boolean;
    /** Exact current content (for `restore`). */
    snapshot(): PromptSnapshot;
    /** Put a snapshot back, only if the editor is empty. Does not move focus. */
    restore(snapshot: PromptSnapshot): void;
-   /** Replace the content with a snapshot (empty for `null`), e.g. a saved draft. Does not move focus. */
-   load(snapshot: PromptSnapshot | null): void;
+   /**
+    * Replace the content with a snapshot (empty for `null`), e.g. a saved draft. Does not move focus.
+    * False when the snapshot could not be read: the editor is empty then.
+    */
+   load(snapshot: PromptSnapshot | null): boolean;
    /** Replace the content with Markdown (as `getMarkdown` writes it), e.g. a saved note. Not undoable; does not move focus. */
    loadMarkdown(markdown: string): void;
    /** Empty the editor; keeps the caret only if the editor has focus. */

@@ -127,7 +127,15 @@ fn indexer_batch_lines() -> usize {
 fn a_log_shorter_than_the_offset_is_read_again_from_zero() {
     let dir = tempfile::tempdir().unwrap();
     let s = session(dir.path(), "s");
-    let turn = |t: &str| EventKind::TurnStarted { turn_id: "t".into(), text: t.into(), attachments: vec![], context: None, origin: None };
+    let turn = |t: &str| EventKind::TurnStarted {
+        turn_id: "t".into(),
+        text: t.into(),
+        attachments: vec![],
+        context: None,
+        origin: None,
+        voice: vec![],
+        voice_timelines: vec![],
+    };
     append(&log_path(&s), &format!("{}{}", line(0, turn("apple orchard notes")), line(1, chunk("about the apple orchard and more"))));
     let fake = Arc::new(Fake::default());
     fake.sessions.lock().push(s.clone());
@@ -341,7 +349,7 @@ fn wait_ready(ix: &SearchIndex) {
 }
 
 fn turn(text: &str) -> EventKind {
-    EventKind::TurnStarted { turn_id: "t".into(), text: text.into(), attachments: vec![], context: None, origin: None }
+    EventKind::TurnStarted { turn_id: "t".into(), text: text.into(), attachments: vec![], context: None, origin: None, voice: vec![], voice_timelines: vec![] }
 }
 
 /// Sessions with logs (`(id, lines)`), indexed, embed settle time 0.

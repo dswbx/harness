@@ -114,6 +114,15 @@ pub enum EventKind {
         /// Set when another Session's Agent sent the prompt, not the user.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<PromptOrigin>,
+        /// Voice Recordings sent with this prompt (ADR 0047): their ids, Voice Bundles in
+        /// `voice/<id>/` of the Session Directory. Empty in older logs.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        voice: Vec<String>,
+        /// Those recordings as the message shows them: counts and the timeline the Agent got, in
+        /// the order of `voice`. Empty in older logs: the message then shows the
+        /// `voice-timeline.md` attachment.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        voice_timelines: Vec<VoiceTurnTimeline>,
     },
     TurnEnded {
         turn_id: TurnId,
@@ -418,6 +427,26 @@ pub enum EventKind {
     },
     Error {
         message: String,
+    },
+    /// A Voice Recording was stopped (ADR 0047). Its files are in `voice/<recording_id>/` of the
+    /// Session Directory (the Voice Bundle). Counts only, never the words: the text reaches the log
+    /// only if the user sends it. Older builds read this as `Unknown`.
+    VoiceRecorded {
+        recording_id: String,
+        /// `chat` or `canvas`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        surface: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(type = Option<specta_typescript::Number>)]
+        duration_ms: Option<u64>,
+        #[serde(default)]
+        utterances: u32,
+        #[serde(default)]
+        words: u32,
+        #[serde(default)]
+        actions: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_id: Option<String>,
     },
     /// Stands in for a line whose `type` this build does not know (written by a newer build) or
     /// whose fields do not parse, so `seq` stays contiguous. The Session Log file keeps the
@@ -856,6 +885,52 @@ mod tests {
         let k = EventKind::ThreadStarted { agent_id: "a".into(), main: false, forked_from: None, anchor: Some(anchor.clone()) };
         let back: EventKind = serde_json::from_value(serde_json::to_value(&k).unwrap()).unwrap();
         assert!(matches!(back, EventKind::ThreadStarted { anchor: Some(a), .. } if a == anchor));
+    }
+
+    /// ADR 0047: `TurnStarted.voice` is optional and left out when empty; `VoiceRecorded` needs only
+    /// its id; a kind of a newer build still reads as `Unknown`.
+    #[test]
+    fn voice_fields_are_optional_and_new_kinds_read_as_unknown() {
+        let old = r#"{"type":"TurnStarted","turn_id":"t","text":"hi"}"#;
+        let k: EventKind = serde_json::from_str(old).unwrap();
+        assert!(matches!(&k, EventKind::TurnStarted { voice, .. } if voice.is_empty()));
+        assert!(serde_json::to_value(&k).unwrap().get("voice").is_none());
+        assert!(matches!(&k, EventKind::TurnStarted { voice_timelines, .. } if voice_timelines.is_empty()));
+        assert!(serde_json::to_value(&k).unwrap().get("voice_timelines").is_none());
+        // A `TurnStarted` of the build before `voice_timelines`: ids only.
+        let older = r#"{"type":"TurnStarted","turn_id":"t","text":"hi","attachments":[{"name":"voice-timeline.md","mime":"text/markdown","path":"attachments/a.md","kind":"file"}],"voice":["rec_1"]}"#;
+        let k: EventKind = serde_json::from_str(older).unwrap();
+        assert!(matches!(&k, EventKind::TurnStarted { voice, voice_timelines, .. } if voice == &["rec_1"] && voice_timelines.is_empty()));
+        // And the new shape round-trips.
+        let item = VoiceTimelineItem {
+            t_ms: 700,
+            kind: VoiceItemKind::Action,
+            text: "opened panel \"Files\"".into(),
+            action_kind: Some("panel.open".into()),
+            action: Some(0),
+        };
+        let tl = VoiceTurnTimeline { recording_id: "rec_1".into(), duration_ms: Some(4000), words: 3, actions: 1, items: vec![item], more: 0 };
+        let v = serde_json::to_value(&tl).unwrap();
+        assert_eq!(
+            v["items"][0],
+            serde_json::json!({"t_ms": 700, "kind": "action", "text": "opened panel \"Files\"", "action_kind": "panel.open", "action": 0})
+        );
+        assert!(v.get("more").is_none());
+        assert_eq!(serde_json::from_value::<VoiceTurnTimeline>(v).unwrap(), tl);
+        let k: EventKind = serde_json::from_str(r#"{"type":"VoiceRecorded","recording_id":"rec_1"}"#).unwrap();
+        assert!(matches!(k, EventKind::VoiceRecorded { utterances: 0, duration_ms: None, .. }));
+        // Through the Session Log reader: `VoiceRecorded` reads, a newer kind stands in as `Unknown`.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log.jsonl");
+        let lines = [
+            r#"{"v":1,"seq":0,"session_id":"s","thread_id":"m","ts_ms":1,"kind":{"type":"VoiceRecorded","recording_id":"rec_1","words":3}}"#,
+            r#"{"v":1,"seq":1,"session_id":"s","thread_id":"m","ts_ms":2,"kind":{"type":"VoiceSomethingLater","x":1}}"#,
+        ];
+        std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        let log = crate::log::SessionLog::open("s".into(), &path).unwrap();
+        let events = log.events().unwrap();
+        assert!(matches!(events[0].kind, EventKind::VoiceRecorded { words: 3, .. }));
+        assert!(matches!(events[1].kind, EventKind::Unknown));
     }
 }
 

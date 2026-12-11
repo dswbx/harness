@@ -251,7 +251,15 @@ mod tests {
     }
 
     fn turn(text: &str) -> EventKind {
-        EventKind::TurnStarted { turn_id: "t".into(), text: text.into(), attachments: vec![], context: None, origin: None }
+        EventKind::TurnStarted {
+            turn_id: "t".into(),
+            text: text.into(),
+            attachments: vec![],
+            context: None,
+            origin: None,
+            voice: vec![],
+            voice_timelines: vec![],
+        }
     }
 
     #[test]

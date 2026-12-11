@@ -16,9 +16,16 @@ import type {
    SemanticState,
    SessionSummary,
    StartupNotice,
+   VoiceLive,
+   VoiceTurnTimeline,
    WorkspaceInfo,
 } from "../generated";
-import type { TerminalOutput, Transport, Unsubscribe } from "../transport/transport";
+import type {
+   TerminalOutput,
+   Transport,
+   Unsubscribe,
+   VoiceStartOptions,
+} from "../transport/transport";
 import { mockAccounts, seedAccounts } from "./agentAccounts";
 import { mockAgentSettings, seedAgentSettings } from "./agentSettings";
 import { mockUpdates, updatesSnapshot } from "./agentUpdates";
@@ -31,6 +38,7 @@ import { handlers } from "./handlers";
 import type { MockApp } from "./handlers/apps";
 import { mockInstructions } from "./handlers/instructions";
 import type { MockNote } from "./handlers/note";
+import { type MockRecording, startVoice } from "./handlers/voice";
 import { withSideMode } from "./sideMode";
 
 declare global {
@@ -187,6 +195,14 @@ export class MockTransport implements Transport {
    private terminalTabs = new Map<string, { next: number; ids: number[] }>();
    /** Apps' runtime state by `session:id` (ADR 0035); their definitions are in the log. @internal */
    apps = new Map<string, MockApp>();
+   /** Voice Recordings by id (ADR 0047). @internal */
+   voiceRecordings = new Map<string, MockRecording>();
+   /** @internal */
+   voiceN = 0;
+   /** When voice input was turned on (the pretend download starts). Null: on from the start. @internal */
+   voiceSince: number | null = null;
+   /** Recordings the next `TurnStarted` lists (a prompt that carries them). @internal */
+   nextTurnVoice: { ids: string[]; timelines: VoiceTurnTimeline[] } | null = null;
 
    constructor(
       /** @internal */
@@ -420,6 +436,14 @@ export class MockTransport implements Transport {
       if (thread_id === undefined) thread_id = this.mainThread(sessionId);
       if (kind.type === "ConfigOptionsChanged" && thread_id === this.mainThread(sessionId))
          kind = withSideMode(kind);
+      if (kind.type === "TurnStarted" && this.nextTurnVoice) {
+         kind = {
+            ...kind,
+            voice: this.nextTurnVoice.ids,
+            voice_timelines: this.nextTurnVoice.timelines,
+         };
+         this.nextTurnVoice = null;
+      }
       const e: Event = {
          v: 1,
          seq: log.length,
@@ -544,6 +568,20 @@ export class MockTransport implements Transport {
       onOutput({ replay: new Uint8Array() });
       set.add(onOutput);
       return () => set.delete(onOutput);
+   }
+
+   async voiceStart(
+      sessionId: string,
+      opts: VoiceStartOptions,
+      onLive: (l: VoiceLive) => void,
+   ): Promise<string> {
+      return startVoice(this, sessionId, opts, onLive);
+   }
+
+   async voiceAudio(recordingId: string, _firstSample: number, pcm: Uint8Array): Promise<void> {
+      const rec = this.voiceRecordings.get(recordingId);
+      if (!rec?.running) throw new CommandError("not_found", `no running recording ${recordingId}`);
+      rec.samples += pcm.length / 2;
    }
 
    /** Page limits of `readLogPage`, as the core's (`log::PAGE_EVENTS`, `PAGE_BYTES`). @internal */

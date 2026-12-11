@@ -6,6 +6,7 @@ import { groupConfigOptions, initialState, type ThreadState } from "@harness/fro
 import { ScrollArea, ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { MessagesSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CHAT_VOICE } from "../../lib/voice";
 import type { DiffScope } from "../changes/DiffPanel";
 import { MessageList, useRows } from "../conversation/MessageList";
 import type { UiEnv } from "../renderUi/RenderUi";
@@ -54,6 +55,7 @@ export function ThreadView({
                   state={thread}
                   threadId={threadId}
                   commands={thread.commands.length ? thread.commands : mainCommands}
+                  voice={CHAT_VOICE}
                />
             }
          >

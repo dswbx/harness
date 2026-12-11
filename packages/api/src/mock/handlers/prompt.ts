@@ -10,6 +10,7 @@ import { stressLiveTurn } from "../stressLive";
 import { startMockApp } from "./apps";
 import { markCommentsSent } from "./comments";
 import type { Handler, Handlers } from "./types";
+import { voiceForPrompt } from "./voice";
 
 export function storeAttachment(mock: MockTransport, a: AttachmentInput): Attachment {
    if (a.type === "path") {
@@ -652,7 +653,17 @@ export const promptHandlers = {
       return { type: "Attachment", mime: a.mime, data: a.data };
    },
    Prompt: async (mock, cmd) => {
-      const r = await promptMain(mock, cmd);
+      // Like the core: each recording's timeline goes with the prompt, and the Turn lists them.
+      const voice = cmd.voice_recording_ids ?? [];
+      const spoken = voiceForPrompt(mock, cmd.session_id, voice);
+      const attachments = [...(cmd.attachments ?? []), ...spoken.attachments];
+      mock.nextTurnVoice = voice.length ? { ids: voice, timelines: spoken.timelines } : null;
+      let r: CommandResult;
+      try {
+         r = await promptMain(mock, { ...cmd, attachments });
+      } finally {
+         mock.nextTurnVoice = null;
+      }
       // Like the core: once the Turn started, the pending comments it carries are sent (ADR 0027).
       markCommentsSent(mock, cmd.session_id, cmd.comment_ids);
       return r;

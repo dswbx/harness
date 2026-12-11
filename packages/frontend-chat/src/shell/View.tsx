@@ -52,6 +52,7 @@ import { useUiEnv } from "../features/renderUi/useUiEnv";
 import type { SideChatsModel } from "../features/sideChats/panel";
 import { tasksPanel } from "../features/tasks/panel";
 import { terminalPanel } from "../features/terminal/panel";
+import { CHAT_MAIN_VOICE } from "../lib/voice";
 import {
    createPanelMenus,
    PanelMenusContext,
@@ -81,6 +82,7 @@ import { useDockLayout, useHostPlaces } from "./dock/useDockLayout";
 import { useEndedWindows } from "./dock/useEndedWindows";
 import { useInbox } from "./dock/useInbox";
 import { useStripes } from "./dock/useStripes";
+import { useVoiceSources } from "./dock/voice";
 import { OverlayDock } from "./overlay/OverlayDock";
 import { useProcessStatus } from "./ProcessStatus";
 import { useJump } from "./useJump";
@@ -245,6 +247,8 @@ function ChatBody({
       popped,
       popout,
    });
+   // Voice actions (ADR 0047): panel changes, clicks and selections in messages; panel names as hotwords.
+   useVoiceSources(lay, panelHost.entries);
    // Opens another window sent for a panel this View owns (panel inbox).
    useInbox({
       sessionId: api.sessionId,
@@ -415,6 +419,8 @@ function ChatBody({
          tray={overlay && !overlayDraft}
          menuSide={overlayDraft ? "bottom" : "top"}
          context={overlay ? context : undefined}
+         // Not in the Quick overlay (ADR 0047): it may not have a Session Directory yet.
+         voice={overlay ? undefined : CHAT_MAIN_VOICE}
       />
    );
    const chat = (

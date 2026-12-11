@@ -32,12 +32,14 @@ export function sendFirstMessage(
    attachments: AttachmentInput[],
    item?: PendingMessage,
 ): Promise<unknown> {
-   const send = () => {
-      const ids = item ? lineCommentIds(item.comments) : [];
-      return ids.length
-         ? api.prompt(text, attachments, threadId, ids)
-         : api.prompt(text, attachments, threadId);
-   };
+   const send = () =>
+      api.prompt(
+         text,
+         attachments,
+         threadId,
+         item ? lineCommentIds(item.comments) : [],
+         item?.voice ?? [],
+      );
    return item
       ? deliverPending(
            composerKey(api.sessionId, threadId),

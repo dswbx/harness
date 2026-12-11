@@ -53,6 +53,8 @@ export const settingsHandlers = {
          mock.semanticForced = null;
          mock.semanticSince = semanticOn(mock) ? Date.now() : null;
       }
+      // Voice input turned on: the pretend download starts now.
+      if (cmd.key === "voice") mock.voiceSince = Date.now();
       return { type: "Ok" };
    },
    FetchJson: (_mock, cmd) => {

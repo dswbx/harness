@@ -18,6 +18,7 @@ export * from "./derive/taskTool";
 export * from "./derive/threads";
 export * from "./derive/time";
 export * from "./derive/toolFacts";
+export * from "./derive/voiceAction";
 export * from "./errors";
 export * from "./generated";
 export * from "./github/prGrammar";

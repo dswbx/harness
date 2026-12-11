@@ -2180,3 +2180,83 @@ exports[`golden Session Logs > shared-artifacts.jsonl reduces to the committed c
   "usage": null,
 }
 `;
+
+exports[`golden Session Logs > voice.jsonl reduces to the committed chat state 1`] = `
+{
+  "apps": [],
+  "archived": false,
+  "backgroundJobs": [],
+  "commands": [],
+  "configOptions": [],
+  "forkedFrom": null,
+  "items": [
+    {
+      "attachments": [
+        {
+          "kind": "file",
+          "mime": "text/markdown",
+          "name": "voice-timeline.md",
+          "path": "/data/sessions/golden-session-0008/attachments/0193-voice-timeline.md",
+        },
+      ],
+      "context": null,
+      "from": null,
+      "id": "e3",
+      "text": "Make this bigger and move it next to the notes box",
+      "ts": 1790000030411,
+      "turnId": "turn-1",
+      "type": "user",
+    },
+    {
+      "durationMs": 274,
+      "id": "e4",
+      "parent": null,
+      "text": "Done: the box is bigger and sits next to the notes box.",
+      "ts": 1790000030548,
+      "type": "agent",
+    },
+  ],
+  "lastMode": null,
+  "lastTurnErrored": false,
+  "lineComments": [],
+  "loaded": true,
+  "mainThreadId": "golden-thread-main",
+  "panelEdits": {
+    "deleted": {},
+    "overrides": {},
+  },
+  "plans": [],
+  "process": null,
+  "promptCaps": null,
+  "readOnly": false,
+  "recovery": null,
+  "restoring": null,
+  "sharedAttached": [],
+  "side": false,
+  "sideMode": null,
+  "startBoundary": null,
+  "taskList": [],
+  "taskListAt": 0,
+  "taskListTurn": null,
+  "threadList": [
+    {
+      "agentTitle": null,
+      "anchor": null,
+      "forkedFrom": null,
+      "id": "golden-thread-main",
+      "lastAt": 1790000030411,
+      "main": true,
+      "resolved": false,
+      "title": "Make this bigger and move it next to the notes…",
+      "turns": 1,
+    },
+  ],
+  "threads": {},
+  "title": null,
+  "turnEndedAt": 1790000030685,
+  "turnId": null,
+  "turnStartedAt": null,
+  "uiState": {},
+  "usage": null,
+}
+`;

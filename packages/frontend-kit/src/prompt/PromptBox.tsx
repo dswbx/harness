@@ -26,6 +26,7 @@ import {
 import type { ReviewComment } from "../state/reviewCommentText";
 import { type QuoteComment, withReviewComments } from "../state/reviewCommentText";
 import type { PromptThreadState } from "../state/types";
+import { VoiceLiveContext } from "../voice/VoiceLiveText";
 import { ConfigBar, type MenuSide } from "./ConfigBar";
 import { AttachmentChips } from "./chips/AttachmentChips";
 import { ContextChip } from "./chips/ContextChip";
@@ -43,6 +44,7 @@ import { useDraft } from "./useDraft";
 import { usePendingActions } from "./usePendingActions";
 import { usePendingSend } from "./usePendingSend";
 import { usePromptMenus } from "./usePromptMenus";
+import { type PromptVoice, usePromptVoice } from "./usePromptVoice";
 
 /** Box content width (px) under which the footer's option pickers collapse into one menu. */
 const NARROW_BOX = 460;
@@ -73,6 +75,7 @@ export function PromptBox({
    commands = state.commands,
    contextRing = true,
    tray = false,
+   voice,
    ref: handle,
 }: {
    api: SessionApi;
@@ -110,6 +113,11 @@ export function PromptBox({
     * (`ScrollUnder` with `docked`), not over it: the tray is opaque.
     */
    tray?: boolean;
+   /**
+    * Voice input (ADR 0047): a mic next to the paperclip, shown while voice input is ready. Only in an
+    * existing Session (not the new-session composer or the Quick overlay).
+    */
+   voice?: PromptVoice;
    ref?: Ref<PromptBoxHandle>;
 }) {
    const [text, setText] = useState("");
@@ -157,10 +165,12 @@ export function PromptBox({
       () => state.items.filter((i) => i.type === "user").length,
       [state.items],
    );
+   const promptOf = (p: PendingMessage) =>
+      api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments), p.voice ?? []);
    const { pending, failed, sending, deliver, retry } = usePendingSend({
       key,
       userCount,
-      send: (p) => api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments)),
+      send: promptOf,
       onError: setError,
    });
    // What waits in the box: quotes (stored here) and, in the Main Thread only, the core's pending line comments
@@ -197,6 +207,17 @@ export function PromptBox({
          main: threadId === null,
          setError,
       });
+   const speech = usePromptVoice({
+      api,
+      key,
+      // A Thread not started yet (`onSend`) has no id the core knows: the recording belongs to the Main Thread.
+      threadId: onSend ? null : threadId,
+      voice,
+      editor: ref,
+      boxRef,
+      readOnly,
+      setError,
+   });
 
    // The issue chips' details go along as `linear-issues.md` (Settings › Integrations), unless the user removed that chip.
    const [issueKeys, setIssueKeys] = useState<string[]>([]);
@@ -211,15 +232,20 @@ export function PromptBox({
       const sentQuotes = getQuotes(key);
       const sent = [...lineChips, ...sentQuotes];
       const files = attachments;
-      if (!ed || (!t && sent.length === 0 && files.length === 0) || readOnly) return;
+      // A running recording puts its text in the editor first: sending waits for it.
+      if (!ed || (!t && sent.length === 0 && files.length === 0) || readOnly || speech.active)
+         return;
       const snap = ed.snapshot();
+      // Our `/btw <question>` wins over an Agent command of the same name (Claude Code has one).
+      const btw = threadId || !onSideThread ? null : btwQuestion(t);
+      // Voice recordings go with the message, taken before the box empties (that would discard them). A
+      // `/btw` question does not take them: the emptied box discards them, as their words left it.
+      const spoken = btw ? [] : speech.take();
       ed.clear();
       setQuotes(key, []);
       setAttachments([]);
       setDropIssueContext(false);
       setError(null);
-      // Our `/btw <question>` wins over an Agent command of the same name (Claude Code has one).
-      const btw = threadId || !onSideThread ? null : btwQuestion(t);
       // The window context goes as an attachment: the message stays as typed.
       const inputs = [
          ...files.map((a) => a.input),
@@ -233,12 +259,13 @@ export function PromptBox({
          inputs,
          files,
          comments: sent,
+         ...(spoken.length > 0 && { voice: spoken }),
          snap,
          status: "sending",
          base: 0,
       };
       if (!btw && !onSend) {
-         void deliver(item, () => api.prompt(prompt, inputs, threadId, lineCommentIds(sent)));
+         void deliver(item, () => promptOf(item));
          return;
       }
       (btw && onSideThread
@@ -248,13 +275,14 @@ export function PromptBox({
          setError(errText(err));
          ref.current?.restore(snap);
          setAttachments((cur) => [...files, ...cur]);
+         speech.restore(spoken);
          // Put the quotes back ahead of any added since; the line comments are still pending in the core.
          setQuotes(key, [...sentQuotes, ...getQuotes(key)]);
       });
    };
    const editPending = (item: PendingMessage) => {
       const ed = ref.current;
-      if (!ed) return;
+      if (!ed || speech.active) return;
       if (ed.getMarkdown().trim()) {
          setError("Clear the prompt box to edit this message.");
          return;
@@ -262,6 +290,7 @@ export function PromptBox({
       setError(null);
       ed.restore(item.snap);
       setAttachments((cur) => [...item.files, ...cur]);
+      speech.restore(item.voice);
       setQuotes(key, [...item.comments.filter(isQuote), ...getQuotes(key)]);
       updatePendingMessages(key, (cur) => cur.filter((p) => p.id !== item.id));
    };
@@ -275,12 +304,7 @@ export function PromptBox({
          );
          if (!ok) return;
          for (const p of rest) {
-            if (
-               !(await deliver(p, () =>
-                  api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments)),
-               ))
-            )
-               return;
+            if (!(await deliver(p, () => promptOf(p)))) return;
          }
          return;
       }
@@ -337,6 +361,7 @@ export function PromptBox({
             {error && !(state.recovery && failed.length > 0) && (
                <div role="alert" className="mb-2 whitespace-pre-wrap text-xs text-destructive">
                   {error}
+                  {speech.errorAction(error)}
                </div>
             )}
             {state.backgroundJobs.length > 0 && <BackgroundJobs jobs={state.backgroundJobs} />}
@@ -348,6 +373,7 @@ export function PromptBox({
                tray
                   ? cn(
                        "border-t",
+                       speech.recording && "border-t-destructive/45",
                        dragging
                           ? "bg-accent/40"
                           : "bg-[color-mix(in_oklab,var(--foreground)_4%,var(--background))]",
@@ -357,7 +383,9 @@ export function PromptBox({
                        elevated ? "shadow-overlay" : "shadow-sm",
                        dragging
                           ? "border-ring bg-accent/40 dark:border-ring"
-                          : "focus-within:border-ring/50 dark:focus-within:border-border",
+                          : speech.recording
+                            ? "border-destructive/45 dark:border-destructive/45"
+                            : "focus-within:border-ring/50 dark:focus-within:border-border",
                     ),
             )}
             {...boxHandlers}
@@ -383,35 +411,39 @@ export function PromptBox({
                   }}
                />
             )}
-            <PromptEditor
-               ref={ref}
-               placeholder={
-                  running
-                     ? "Agent is working... (a message goes to it now)"
-                     : sending && (state.restoring || state.process?.state === "starting")
-                       ? "Agent is starting... (a message goes to it once ready)"
-                       : threadId
-                         ? "Ask in this side thread"
-                         : "Message the Agent. Type / for commands."
-               }
-               commands={used}
-               menuOpen={count > 0}
-               onMenuKey={onMenuKey}
-               onUnchip={onUnchip}
-               onToken={onToken}
-               onIssueKeys={(keys) => {
-                  setIssueKeys((cur) => (cur.join("\n") === keys.join("\n") ? cur : keys));
-                  if (!keys.length) setDropIssueContext(false);
-               }}
-               onChange={(t, md) => {
-                  onTextChange(t);
-                  setText(t);
-                  setLines(lineCount(md));
-                  saveDraft(t);
-               }}
-               onSubmit={send}
-               onOverflowChange={setOverflow}
-            />
+            {/* While recording, the live text shows in the editor, where the text goes at the stop. */}
+            <VoiceLiveContext value={speech.model}>
+               <PromptEditor
+                  ref={ref}
+                  placeholder={
+                     running
+                        ? "Agent is working... (a message goes to it now)"
+                        : sending && (state.restoring || state.process?.state === "starting")
+                          ? "Agent is starting... (a message goes to it once ready)"
+                          : threadId
+                            ? "Ask in this side thread"
+                            : "Message the Agent. Type / for commands."
+                  }
+                  commands={used}
+                  menuOpen={count > 0}
+                  onMenuKey={onMenuKey}
+                  onUnchip={onUnchip}
+                  onToken={onToken}
+                  onIssueKeys={(keys) => {
+                     setIssueKeys((cur) => (cur.join("\n") === keys.join("\n") ? cur : keys));
+                     if (!keys.length) setDropIssueContext(false);
+                  }}
+                  onChange={(t, md) => {
+                     onTextChange(t);
+                     setText(t);
+                     setLines(lineCount(md));
+                     saveDraft(t);
+                     speech.edited();
+                  }}
+                  onSubmit={send}
+                  onOverflowChange={setOverflow}
+               />
+            </VoiceLiveContext>
             <div className="flex flex-wrap items-center gap-1 pt-1">
                <Tooltip content="Attach files or images">
                   <button
@@ -424,22 +456,28 @@ export function PromptBox({
                      <Paperclip className="size-4" />
                   </button>
                </Tooltip>
-               {/* Side Threads follow Main's config except the mode, which they own: only the mode picker there. */}
-               <ConfigBar
-                  compact={narrow}
-                  modeOnly={!!threadId}
-                  agentSwitch={agentSwitch}
-                  side={menuSide}
-                  options={state.configOptions}
-                  onChange={(id, value) => {
-                     setError(null);
-                     if (onConfigChange) return onConfigChange(id, value);
-                     api.setConfigOption(id, value, threadId).catch((err) =>
-                        setError(errText(err)),
-                     );
-                  }}
-               />
-               <div className="flex-1" />
+               {speech.mic}
+               {/* While recording, its status in place of the pickers: no new line comes in. */}
+               {speech.status ?? (
+                  <>
+                     {/* Side Threads follow Main's config except the mode, which they own: only the mode picker there. */}
+                     <ConfigBar
+                        compact={narrow}
+                        modeOnly={!!threadId}
+                        agentSwitch={agentSwitch}
+                        side={menuSide}
+                        options={state.configOptions}
+                        onChange={(id, value) => {
+                           setError(null);
+                           if (onConfigChange) return onConfigChange(id, value);
+                           api.setConfigOption(id, value, threadId).catch((err) =>
+                              setError(errText(err)),
+                           );
+                        }}
+                     />
+                     <div className="flex-1" />
+                  </>
+               )}
                {overflow && (
                   <span className="text-xs tabular-nums text-muted-foreground">{lines} lines</span>
                )}
@@ -449,7 +487,9 @@ export function PromptBox({
                <SendStopButton
                   running={running}
                   disabled={
-                     (!text.trim() && comments.length === 0 && attachments.length === 0) || readOnly
+                     (!text.trim() && comments.length === 0 && attachments.length === 0) ||
+                     readOnly ||
+                     speech.active
                   }
                   onSend={send}
                   onStop={() => {

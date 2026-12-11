@@ -136,6 +136,7 @@ export function timelineSlice(c: Ctx, e: Event) {
             ts: e.ts_ms,
             attachments: k.attachments ?? [],
             context: k.context ?? null,
+            ...(k.voice_timelines?.length && { voice: k.voice_timelines }),
             from: k.origin
                ? {
                     sessionId: k.origin.session_id,

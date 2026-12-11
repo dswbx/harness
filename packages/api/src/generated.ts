@@ -325,6 +325,8 @@ export type AppSettingKey = "appearance" | "themes" |
 "quick_agent" | 
 /**  `SearchSettings`: semantic search on or off (ADR 0037 v2). */
 "search" | 
+/**  `VoiceSettings`: voice input (ADR 0047). */
+"voice" | 
 /**  `LinearSettings`: issue prefixes, issue context and the Agent tools (`linear.json`). */
 "linear";
 
@@ -866,7 +868,13 @@ account_id?: string | null } | { type: "ListMcpServers" } |
 /**  Sent after `text`, in order. `text` may be empty when there are attachments. */
 attachments?: AttachmentInput[]; 
 /**  Pending Review Comments this prompt carries: they become open once it is accepted. */
-comment_ids?: string[] } | 
+comment_ids?: string[]; 
+/**
+ *  Stopped Voice Recordings of this Session this prompt carries (ADR 0047). Each one's
+ *  `timeline.md` goes with the prompt as the attachment `voice-timeline.md`, the Turn lists
+ *  them in `TurnStarted.voice`, and each recording's outcome becomes `sent`.
+ */
+voice_recording_ids?: string[] } | 
 /**  Adds a pending Review Comment (ADR 0027) as the user. Returns it. */
 { type: "AddComment"; session_id: string; path: string; line: number; side: CommentSide | null; code: string; text: string } | 
 /**  Changes a pending comment's text. */
@@ -1010,7 +1018,28 @@ semantic?: boolean } |
  *  Deletes the downloaded embed helper and model of semantic search (v2). Fails while
  *  semantic search is on (`SearchSettings.semantic`). Turning it on again downloads them again.
  */
-{ type: "RemoveSemanticDownloads" };
+{ type: "RemoveSemanticDownloads" } | 
+/**
+ *  Stops a Voice Recording (ADR 0047; started with the host's `voice_start`): the helper
+ *  decodes the rest, the core merges words and `actions` into the timeline, writes the Voice
+ *  Bundle and logs `VoiceRecorded`. Returns `VoiceStopped`. The outcome stays open until a
+ *  `Prompt` sends it or `VoiceDiscard`.
+ */
+{ type: "VoiceStop"; session_id: string; recording_id: string; actions?: VoiceAction[]; clock?: VoiceClock } | 
+/**  Ends a Voice Recording without text (outcome `cancelled`). The bundle stays for debugging. */
+{ type: "VoiceCancel"; session_id: string; recording_id: string } | 
+/**
+ *  The user threw a recording's text away (outcome `discarded`). A recording that still runs
+ *  is ended first. The bundle stays.
+ */
+{ type: "VoiceDiscard"; session_id: string; recording_id: string } | 
+/**  Whether voice input can be used now. Returns `VoiceStatus`. */
+{ type: "GetVoiceStatus" } | 
+/**
+ *  Deletes the downloaded voice helper and models. Fails while voice input is on
+ *  (`VoiceSettings.enabled`).
+ */
+{ type: "RemoveVoiceDownloads" };
 
 export type CommandResult = { type: "Ok" } | 
 /**  `AddComment`. */
@@ -1092,7 +1121,13 @@ dir: string } | { type: "Tasks"; tasks: TaskSummary[] } | { type: "Task"; task: 
  */
 { type: "SearchResults"; hits: SearchHit[]; counts: SearchCount[]; index: IndexState; 
 /**  Semantic search state (v2), also when the query did not ask for it. */
-semantic?: SemanticState };
+semantic?: SemanticState } | 
+/**
+ *  `VoiceStop`: `text` is the words of all utterances; `items` the lines of the timeline the
+ *  Agent gets with the prompt (words and UI actions by time, without the label fixes), which
+ *  the stop puts in the editor.
+ */
+{ type: "VoiceStopped"; recording_id: string; text: string; items?: VoiceTimelineItem[] } | { type: "VoiceStatus"; status: VoiceStatus };
 
 /**  The side of a diff a comment is on. */
 export type CommentSide = "old" | "new";
@@ -1244,7 +1279,18 @@ transcript?: TranscriptSize | null } | { type: "AgentProcessState"; state: Proce
 /**  The `<harness_context>` block sent before `text`, on the first prompt of an Agent Session. */
 context?: string | null; 
 /**  Set when another Session's Agent sent the prompt, not the user. */
-origin?: PromptOrigin | null } | { type: "TurnEnded"; turn_id: string; 
+origin?: PromptOrigin | null; 
+/**
+ *  Voice Recordings sent with this prompt (ADR 0047): their ids, Voice Bundles in
+ *  `voice/<id>/` of the Session Directory. Empty in older logs.
+ */
+voice?: string[]; 
+/**
+ *  Those recordings as the message shows them: counts and the timeline the Agent got, in
+ *  the order of `voice`. Empty in older logs: the message then shows the
+ *  `voice-timeline.md` attachment.
+ */
+voice_timelines?: VoiceTurnTimeline[] } | { type: "TurnEnded"; turn_id: string; 
 /**  ACP stop reason (`end_turn`, `cancelled`, ...) or `error`. */
 stop_reason: string } | { type: "AgentMessageChunk"; text: string; 
 /**  The tool call (a subagent's Task) this chunk belongs to; `None` for the Thread's own text. */
@@ -1398,6 +1444,14 @@ files?: { [key in string]: string } } |
 { type: "AgentNotice"; severity: string; title: string; description: string | null } | 
 /**  An ACP update the Harness does not normalize yet; kept so nothing is lost. */
 { type: "AgentUpdate"; update: unknown } | { type: "Error"; message: string } | 
+/**
+ *  A Voice Recording was stopped (ADR 0047). Its files are in `voice/<recording_id>/` of the
+ *  Session Directory (the Voice Bundle). Counts only, never the words: the text reaches the log
+ *  only if the user sends it. Older builds read this as `Unknown`.
+ */
+{ type: "VoiceRecorded"; recording_id: string; 
+/**  `chat` or `canvas`. */
+surface?: string | null; duration_ms?: number | null; utterances?: number; words?: number; actions?: number; model_id?: string | null } | 
 /**
  *  Stands in for a line whose `type` this build does not know (written by a newer build) or
  *  whose fields do not parse, so `seq` stays contiguous. The Session Log file keeps the
@@ -2421,6 +2475,151 @@ export type UpdatePrefs = {
 	check_every?: CheckEvery,
 	notify?: UpdateNotify,
 	auto_install?: AutoInstall,
+};
+
+/**
+ *  One UI action during a recording. Times are audio ms since the first sample (the Frontend maps
+ *  its clock to audio time).
+ */
+export type VoiceAction = {
+	t_ms: number,
+	end_ms?: number | null,
+	/**  For example `el.select`, `el.move`, `text.select`. */
+	kind: string,
+	target?: VoiceTarget,
+	detail?: unknown,
+	/**  How the Frontend describes the action ("moved the Login box right"). */
+	text?: string | null,
+	/**  `performance.now()` at the action, to check the clock mapping later. */
+	perf_ms?: number | null,
+};
+
+/**
+ *  How the Frontend mapped its clock to audio time. Stored as is in the Voice Bundle, so a later
+ *  debug can see clock stalls. Every field is optional.
+ */
+export type VoiceClock = {
+	/**  `output-timestamp` or `perf-fallback`. */
+	method?: string | null,
+	sample_rate?: number | null,
+	/**  The audio context frame of the first sample sent. */
+	start_frame?: number | null,
+	/**  `performance.now()` when capture started. */
+	perf_at_start?: number | null,
+	samples?: VoiceClockSample[],
+	/**  The input device label, if the browser gave one. */
+	device?: string | null,
+};
+
+/**
+ *  One `AudioContext.getOutputTimestamp()` reading: the audio clock and `performance.now()` at the
+ *  same moment.
+ */
+export type VoiceClockSample = {
+	/**  Seconds of audio context time. */
+	context_time?: number,
+	/**  `performance.now()` ms. */
+	performance_time?: number,
+};
+
+/**  A row of a recording's timeline: what was said between two UI actions, or one UI action. */
+export type VoiceItemKind = "speech" | "action";
+
+/**
+ *  A label on screen when the recording started (a button, a box on the board). The core uses it
+ *  to suggest fixes when a spoken word sounds like it ("log in" for `Login`).
+ */
+export type VoiceLabel = {
+	/**  The element id, if the label belongs to one. */
+	id?: string | null,
+	label: string,
+};
+
+/**  Live text of a recording, while it runs. Sent on the recording's own channel, never logged. */
+export type VoiceLive = 
+/**  Speech started (`speaking`) or stopped, at `t_ms` audio ms. */
+{ type: "Vad"; speaking: boolean; t_ms: number } | 
+/**  Text so far of utterance `utt`; a later one replaces it. */
+{ type: "Partial"; utt: number; text: string } | 
+/**  The final text of utterance `utt`. */
+{ type: "Final"; utt: number; text: string } | 
+/**  Something went wrong. The recording may still be stopped. */
+{ type: "Error"; message: string };
+
+/**
+ *  Voice input settings (`AppSettingKey::Voice`, `voice.json`). Missing: voice off. Missing fields
+ *  take their defaults, so an older or hand-edited file still loads.
+ */
+export type VoiceSettings = {
+	/**  Voice input: download the voice helper and models, allow the mic. */
+	enabled?: boolean,
+	/**
+	 *  Delete a recording's `audio.wav` after this many days. `None`: keep it forever. The other
+	 *  files of a Voice Bundle stay.
+	 */
+	keep_audio_days?: number | null,
+	/**  Silence that ends an utterance, in ms. */
+	vad_silence_ms?: number,
+	/**  Hold-to-talk key in the `global-hotkey` format; `None`: no key. */
+	hold_key?: string | null,
+};
+
+/**
+ *  Whether voice input can be used now. `Off`: turned off. `Unsupported`: this Mac cannot run the
+ *  helper (v1 is Apple Silicon only). `Downloading`: bytes of the helper and models so far.
+ */
+export type VoiceState = { type: "Off" } | { type: "Unsupported" } | { type: "Downloading"; done: number; total: number } | { type: "Ready" } | 
+/**  The download or the helper failed. Saving the setting again (Retry) tries again. */
+{ type: "Failed"; error: string };
+
+/**  `GetVoiceStatus`. */
+export type VoiceStatus = {
+	state: VoiceState,
+	/**  The helper and models are on disk. */
+	installed: boolean,
+	/**  Size of the model download in bytes (the helper adds about 30 MB), for the consent text. */
+	download_bytes: number,
+};
+
+/**  Where the user spoke. */
+export type VoiceSurface = "chat" | "canvas";
+
+/**  What a UI action was done to. */
+export type VoiceTarget = {
+	id?: string,
+	label?: string,
+	/**  The element type, for example `rect` or `message`. */
+	type?: string,
+};
+
+/**  One row of a recording's timeline (the lines of `timeline.md` without the label fixes). */
+export type VoiceTimelineItem = {
+	/**  Audio ms since the first sample. */
+	t_ms: number,
+	kind: VoiceItemKind,
+	/**  The words (fillers left out), or the action as the timeline says it. */
+	text: string,
+	/**  The action's kind (`el.select`, `panel.switch`). Actions only. */
+	action_kind?: string | null,
+	/**  The action's line in `actions.jsonl`, from 0. Actions only. */
+	action?: number | null,
+};
+
+/**
+ *  A Voice Recording a prompt carried, as the message shows it (`TurnStarted.voice_timelines`):
+ *  counts and the timeline the Agent got.
+ */
+export type VoiceTurnTimeline = {
+	recording_id: string,
+	duration_ms?: number | null,
+	/**  Words the Agent got (fillers left out). */
+	words?: number,
+	/**  Actions the Agent got. */
+	actions?: number,
+	/**  At most `VOICE_TURN_ITEMS` rows, each text at most `VOICE_ITEM_CHARS` characters. */
+	items?: VoiceTimelineItem[],
+	/**  Rows left out after the cap. */
+	more?: number,
 };
 
 export type WorkspaceInfo = {

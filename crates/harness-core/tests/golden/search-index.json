@@ -21,5 +21,6 @@
       ["agent_message", 28],
       ["user_message", 30]
    ],
-   "shared-artifacts.jsonl": [["user_message", 2], ["agent_message", 6]]
+   "shared-artifacts.jsonl": [["user_message", 2], ["agent_message", 6]],
+   "voice.jsonl": [["user_message", 3], ["agent_message", 4]]
 }

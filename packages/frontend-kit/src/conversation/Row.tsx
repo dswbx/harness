@@ -110,6 +110,7 @@ function RowView({
                      attrs={{
                         ...quotableAttrs(threadId, side),
                         "data-item-id": item.id,
+                        "data-item-role": "agent",
                         ...(!streaming &&
                            !active &&
                            item.parent === null && { "data-anchorable": "" }),

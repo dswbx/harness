@@ -82,7 +82,15 @@ fn write_logs(root: &Path, vocab: &[String], rng: &mut Rng) -> (Vec<SessionSourc
             let text = text.join(" ");
             text_bytes += text.len() as u64;
             let kind = if m % 2 == 0 {
-                EventKind::TurnStarted { turn_id: format!("t{m}"), text, attachments: vec![], context: None, origin: None }
+                EventKind::TurnStarted {
+                    turn_id: format!("t{m}"),
+                    text,
+                    attachments: vec![],
+                    context: None,
+                    origin: None,
+                    voice: vec![],
+                    voice_timelines: vec![],
+                }
             } else {
                 EventKind::AgentMessageChunk { text, parent_tool_call_id: None }
             };

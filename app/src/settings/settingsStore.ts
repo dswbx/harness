@@ -7,6 +7,7 @@ export const SETTINGS_SECTIONS = [
    "git",
    "instructions",
    "overlay",
+   "voice",
    "permissions",
    "agents",
    "mcp",

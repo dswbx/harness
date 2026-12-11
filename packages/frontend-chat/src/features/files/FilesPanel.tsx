@@ -17,6 +17,7 @@ import { CommentCount } from "@harness/frontend-kit/changes";
 import { LockedNotice, ScopeBadge, useFileRefs } from "@harness/frontend-kit/files";
 import { Markdown, setWrapCode, useWrapCode } from "@harness/frontend-kit/markdown";
 import { activeCommentsOn, fileViewComments } from "@harness/frontend-kit/review";
+import { useHotwords } from "@harness/frontend-kit/voice";
 import {
    Button,
    cn,
@@ -38,7 +39,8 @@ import {
    RefreshCw,
    WrapText,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { fileTarget, recordChat, rowAction } from "../../lib/voice";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { type PanelTab, PanelTabs } from "../../panels/PanelTabs";
 import { dirRowKey, FileTreeList, fileRowKey, navRow } from "../fileTree/FileTreeList";
@@ -193,6 +195,16 @@ export function FilesPanel({
       const first = target?.path ?? saved.path;
       return first ? openTab(t, first) : t;
    });
+   // Voice actions (ADR 0047): the file the user opens, and the open files' names as hotwords.
+   const shownFile = useRef(selected);
+   useEffect(() => {
+      if (shownFile.current === selected) return;
+      shownFile.current = selected;
+      if (selected) recordChat(rowAction(fileTarget(selected), ` (${selected}) in Files`));
+   }, [selected]);
+   useHotwords("chat", () => ({
+      labels: tabs.map((t) => ({ id: t.path, label: fileTarget(t.path).label })),
+   }));
    const [range, setRange] = useState<LineRange | null>(null);
    /** The tree row the keyboard is on; null: the open file's row. */
    const [cursor, setCursor] = useState<string | null>(null);

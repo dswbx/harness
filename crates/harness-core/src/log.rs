@@ -1674,7 +1674,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let log = open_in(dir.path());
         let (a, b): (ThreadId, ThreadId) = ("a".into(), "b".into());
-        let start = |t: &str| EventKind::TurnStarted { turn_id: t.into(), text: "go".into(), attachments: vec![], context: None, origin: None };
+        let start = |t: &str| EventKind::TurnStarted {
+            turn_id: t.into(),
+            text: "go".into(),
+            attachments: vec![],
+            context: None,
+            origin: None,
+            voice: vec![],
+            voice_timelines: vec![],
+        };
         let end = |t: &str| EventKind::TurnEnded { turn_id: t.into(), stop_reason: "end_turn".into() };
         assert_eq!(log.thread_running_turn(&a).unwrap(), None);
         log.append(Some(a.clone()), start("t1")).unwrap();

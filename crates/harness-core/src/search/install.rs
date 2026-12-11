@@ -36,12 +36,15 @@ pub struct FilePin {
     pub size: u64,
 }
 
+/// The embed helper: `<data dir>/runtimes/embed/<version>-<arch>/harness-embed`.
+pub const HELPER: HelperKind = HelperKind { dir: "embed", exe: HELPER_EXE, env: HELPER_ENV, missing: NO_HELPER, name: "embed helper" };
+
 /// Where the helper comes from.
 #[derive(Debug, Clone)]
 pub enum HelperPin {
     /// Downloaded once per app version and arch.
     Download { url: String, sha256: String, version: String },
-    /// A local binary (`HARNESS_EMBED_HELPER`), used as is.
+    /// A local binary (the helper's dev env var, `HelperKind::env`), used as is.
     Local(PathBuf),
     /// Neither: semantic search cannot start.
     Missing,
@@ -66,7 +69,6 @@ fn pin(name: &str, sha256: &str, size: u64) -> FilePin {
 impl Pins {
     /// The pins of this build, with `HARNESS_EMBED_HELPER` from the env.
     pub fn current() -> Self {
-        let local = std::env::var_os(HELPER_ENV).filter(|v| !v.is_empty()).map(PathBuf::from);
         Self {
             model_id: MODEL_ID.into(),
             model_base: MODEL_BASE.into(),
@@ -75,7 +77,7 @@ impl Pins {
                 pin("tokenizer.json", "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66", 711_396),
                 pin("config.json", "094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750", 743),
             ],
-            helper: local.map_or_else(built_helper, HelperPin::Local),
+            helper: HELPER.pin(built_helper),
             insecure: false,
         }
     }
@@ -95,28 +97,93 @@ fn built_helper() -> HelperPin {
         "x86_64" => (option_env!("HARNESS_EMBED_URL_X86_64"), option_env!("HARNESS_EMBED_SHA256_X86_64")),
         _ => (None, None),
     };
+    release_pin(url, sha256, option_env!("HARNESS_EMBED_VERSION"))
+}
+
+/// A release build's helper pin from the values baked in at build time: `Missing` without a URL or
+/// sha256. Without a version, the app's version.
+pub(crate) fn release_pin(url: Option<&str>, sha256: Option<&str>, version: Option<&str>) -> HelperPin {
     match (url, sha256) {
         (Some(url), Some(sha256)) if !url.is_empty() && !sha256.is_empty() => HelperPin::Download {
             url: url.into(),
             sha256: sha256.into(),
-            version: option_env!("HARNESS_EMBED_VERSION").filter(|v| !v.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION")).into(),
+            version: version.filter(|v| !v.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION")).into(),
         },
         _ => HelperPin::Missing,
+    }
+}
+
+/// One helper program (the embed helper, the voice helper): where its downloads go, its file
+/// name and its dev env var.
+#[derive(Debug, Clone, Copy)]
+pub struct HelperKind {
+    /// `<data dir>/runtimes/<dir>/` holds every downloaded version.
+    pub dir: &'static str,
+    /// The file name in a version's folder.
+    pub exe: &'static str,
+    /// Env var with the path of a local helper (development): no download then.
+    pub env: &'static str,
+    /// The error when the build has no pin and no local helper.
+    pub missing: &'static str,
+    /// For error messages: "embed helper".
+    pub name: &'static str,
+}
+
+impl HelperKind {
+    /// `<data dir>/runtimes/<dir>/`: every downloaded version.
+    pub fn root(&self, data_dir: &Path) -> PathBuf {
+        data_dir.join("runtimes").join(self.dir)
+    }
+
+    fn version_dir(&self, data_dir: &Path, version: &str) -> PathBuf {
+        self.root(data_dir).join(format!("{version}-{}", std::env::consts::ARCH))
+    }
+
+    /// The local helper from the env, else `built` (the release build's pin).
+    pub(crate) fn pin(&self, built: fn() -> HelperPin) -> HelperPin {
+        std::env::var_os(self.env).filter(|v| !v.is_empty()).map(PathBuf::from).map_or_else(built, HelperPin::Local)
+    }
+
+    /// The helper file, if it is in place.
+    pub(crate) fn path(&self, data_dir: &Path, pin: &HelperPin) -> Option<PathBuf> {
+        match pin {
+            HelperPin::Missing => None,
+            HelperPin::Local(path) => path.is_file().then(|| path.clone()),
+            HelperPin::Download { version, .. } => Some(self.version_dir(data_dir, version).join(self.exe)).filter(|p| p.is_file()),
+        }
+    }
+
+    /// Puts the helper in place and returns its path: a local one as is; a pinned one is
+    /// downloaded once per version into a staging dir, renamed into place when its sha256
+    /// matched, and older versions are removed.
+    pub(crate) async fn install(&self, data_dir: &Path, pin: &HelperPin, insecure: bool, sum: &Arc<Sum>) -> anyhow::Result<PathBuf> {
+        match pin {
+            HelperPin::Missing => anyhow::bail!(self.missing),
+            HelperPin::Local(path) => {
+                anyhow::ensure!(path.is_file(), "{}={} is not a file", self.env, path.display());
+                Ok(path.clone())
+            }
+            HelperPin::Download { url, sha256, version } => {
+                let dir = self.version_dir(data_dir, version);
+                let exe = dir.join(self.exe);
+                if !exe.is_file() {
+                    let root = self.root(data_dir);
+                    let staging = Staging::new(&root)?;
+                    let file = staging.0.join(self.exe);
+                    download(url, &file, sha256, None, insecure, sum).await.map_err(|e| anyhow::anyhow!("downloading the {}: {e:#}", self.name))?;
+                    set_executable(&file)?;
+                    std::fs::rename(&staging.0, &dir)?;
+                    prune_helpers(&root, &dir);
+                }
+                Ok(exe)
+            }
+        }
     }
 }
 
 /// `<data dir>/models/<model id>/`.
 pub fn model_dir(data_dir: &Path, model_id: &str) -> PathBuf {
     data_dir.join("models").join(model_id)
-}
-
-/// `<data dir>/runtimes/embed/`: every downloaded helper version.
-pub fn helper_root(data_dir: &Path) -> PathBuf {
-    data_dir.join("runtimes").join("embed")
-}
-
-fn helper_dir(data_dir: &Path, version: &str) -> PathBuf {
-    helper_root(data_dir).join(format!("{version}-{}", std::env::consts::ARCH))
 }
 
 /// What `install` put in place.
@@ -135,18 +202,13 @@ fn model_present(dir: &Path, pins: &Pins) -> bool {
 /// Whether `install` has nothing to download: the model is there and the helper too (a local
 /// helper counts when its file exists).
 pub fn is_installed(data_dir: &Path, pins: &Pins) -> bool {
-    let helper = match &pins.helper {
-        HelperPin::Missing => false,
-        HelperPin::Local(path) => path.is_file(),
-        HelperPin::Download { version, .. } => helper_dir(data_dir, version).join(HELPER_EXE).is_file(),
-    };
-    helper && model_present(&model_dir(data_dir, &pins.model_id), pins)
+    HELPER.path(data_dir, &pins.helper).is_some() && model_present(&model_dir(data_dir, &pins.model_id), pins)
 }
 
 /// Removes staging dirs a crash or kill left behind (a drop removes them otherwise): in
-/// `models/` and in the helper root. Only while no install runs.
+/// `models/` and in the helper root.
 fn sweep_staging(data_dir: &Path) {
-    for parent in [data_dir.join("models"), helper_root(data_dir)] {
+    for parent in [data_dir.join("models"), HELPER.root(data_dir)] {
         crate::fsutil::sweep_staging(&parent);
     }
 }
@@ -156,33 +218,10 @@ fn sweep_staging(data_dir: &Path) {
 /// twice at once for one data dir: the caller runs one install at a time.
 pub async fn install(data_dir: &Path, pins: &Pins, progress: impl Fn(u64, u64) + Send + Sync + 'static) -> anyhow::Result<Installed> {
     sweep_staging(data_dir);
-    let progress = Arc::new(Sum { done: AtomicU64::new(0), total: AtomicU64::new(0), cb: Box::new(progress) });
     let model_dir = model_dir(data_dir, &pins.model_id);
     let model_missing = !model_present(&model_dir, pins);
-    if model_missing {
-        progress.total.store(pins.model_files.iter().map(|f| f.size).sum(), Ordering::SeqCst);
-    }
-    let helper = match &pins.helper {
-        HelperPin::Missing => anyhow::bail!(NO_HELPER),
-        HelperPin::Local(path) => {
-            anyhow::ensure!(path.is_file(), "{HELPER_ENV}={} is not a file", path.display());
-            path.clone()
-        }
-        HelperPin::Download { url, sha256, version } => {
-            let dir = helper_dir(data_dir, version);
-            let exe = dir.join(HELPER_EXE);
-            if !exe.is_file() {
-                let root = helper_root(data_dir);
-                let staging = Staging::new(&root)?;
-                let file = staging.0.join(HELPER_EXE);
-                download(url, &file, sha256, None, pins.insecure, &progress).await.map_err(|e| anyhow::anyhow!("downloading the embed helper: {e:#}"))?;
-                set_executable(&file)?;
-                std::fs::rename(&staging.0, &dir)?;
-                prune_helpers(&root, &dir);
-            }
-            exe
-        }
-    };
+    let progress = Sum::new(if model_missing { pins.model_files.iter().map(|f| f.size).sum() } else { 0 }, progress);
+    let helper = HELPER.install(data_dir, &pins.helper, pins.insecure, &progress).await?;
     if model_missing {
         let models = model_dir.parent().unwrap_or(data_dir);
         let staging = Staging::new(models)?;
@@ -201,13 +240,30 @@ pub async fn install(data_dir: &Path, pins: &Pins, progress: impl Fn(u64, u64) +
     Ok(Installed { helper, model_dir })
 }
 
-/// Deletes every downloaded model and every downloaded helper. A local helper
-/// (`HARNESS_EMBED_HELPER`) is not touched.
-pub fn remove(data_dir: &Path) -> anyhow::Result<()> {
+/// The model family of a model id: the part before `@` (`bge-small-en-v1.5`). `models/` is
+/// shared with voice input (ADR 0047): prune and remove touch only folders of their own family.
+pub(crate) fn family(model_id: &str) -> &str {
+    model_id.split_once('@').map_or(model_id, |(f, _)| f)
+}
+
+/// Whether `name` (a folder in `models/`) holds a model of family `family`.
+pub(crate) fn of_family(name: &str, family: &str) -> bool {
+    self::family(name) == family
+}
+
+/// Deletes every downloaded model of `model_id`'s family (all revisions) and every downloaded
+/// helper. A local helper (`HARNESS_EMBED_HELPER`) and other families' models are not touched.
+pub fn remove(data_dir: &Path, model_id: &str) -> anyhow::Result<()> {
     sweep_staging(data_dir);
     let models = data_dir.join("models");
-    let model_dirs = std::fs::read_dir(&models).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path());
-    for dir in model_dirs.chain([helper_root(data_dir)]) {
+    let family = family(model_id);
+    let model_dirs = std::fs::read_dir(&models)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && of_family(&e.file_name().to_string_lossy(), family))
+        .map(|e| e.path());
+    for dir in model_dirs.chain([HELPER.root(data_dir)]) {
         match std::fs::remove_dir_all(&dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(anyhow::anyhow!("removing {}: {e}", dir.display())),
             _ => {}
@@ -217,13 +273,20 @@ pub fn remove(data_dir: &Path) -> anyhow::Result<()> {
 }
 
 /// Bytes of all downloads of one install: `done` counts finished files, plus the one in flight.
-struct Sum {
+pub(crate) struct Sum {
     done: AtomicU64,
     total: AtomicU64,
     cb: Box<dyn Fn(u64, u64) + Send + Sync>,
 }
 
-async fn download(url: &str, dest: &Path, sha256: &str, size: Option<u64>, insecure: bool, sum: &Arc<Sum>) -> anyhow::Result<()> {
+impl Sum {
+    /// `total`: bytes known up front (0 if none yet).
+    pub(crate) fn new(total: u64, cb: impl Fn(u64, u64) + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self { done: AtomicU64::new(0), total: AtomicU64::new(total), cb: Box::new(cb) })
+    }
+}
+
+pub(crate) async fn download(url: &str, dest: &Path, sha256: &str, size: Option<u64>, insecure: bool, sum: &Arc<Sum>) -> anyhow::Result<()> {
     let base = sum.done.load(Ordering::SeqCst);
     // A file of unknown size (the helper) adds its size once the server says it.
     let counted = Arc::new(AtomicBool::new(size.is_some()));
@@ -244,7 +307,7 @@ async fn download(url: &str, dest: &Path, sha256: &str, size: Option<u64>, insec
     Ok(())
 }
 
-fn set_executable(file: &Path) -> anyhow::Result<()> {
+pub(crate) fn set_executable(file: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))?;
     Ok(())
@@ -261,13 +324,16 @@ fn prune_helpers(root: &Path, keep: &Path) {
     }
 }
 
-/// Removes model folders other than `keep` (a new model pin leaves the old one behind), beside
-/// it in `models/`. Staging dirs are left to `sweep_staging`, files are left alone.
-fn prune_models(keep: &Path) {
+/// Removes model folders of the same family other than `keep` (a new model pin leaves the old one
+/// behind), beside it in `models/`. Other families (voice input's models), staging dirs and files
+/// are left alone.
+pub(crate) fn prune_models(keep: &Path) {
     let Some(Ok(entries)) = keep.parent().map(std::fs::read_dir) else { return };
+    let family = family(keep.file_name().and_then(|n| n.to_str()).unwrap_or(""));
     for e in entries.flatten() {
         let path = e.path();
-        if path != keep && !e.file_name().to_string_lossy().starts_with('.') && e.file_type().is_ok_and(|t| t.is_dir()) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if path != keep && !name.starts_with('.') && of_family(&name, family) && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = std::fs::remove_dir_all(&path);
         }
     }
@@ -404,14 +470,14 @@ mod tests {
         std::fs::write(&local, HELPER).unwrap();
         let got = install(data.path(), &pins, |_, _| {}).await.unwrap();
         assert_eq!(got.helper, local);
-        assert!(!helper_root(data.path()).exists());
+        assert!(!super::HELPER.root(data.path()).exists());
     }
 
     #[tokio::test]
     async fn staging_dirs_left_by_a_crash_are_swept_by_install_and_remove() {
         let data = tempfile::tempdir().unwrap();
         let pins = pins().await;
-        let left = |d: &Path| [d.join("models/.staging-left"), helper_root(d).join(".staging-left")];
+        let left = |d: &Path| [d.join("models/.staging-left"), super::HELPER.root(d).join(".staging-left")];
         for dir in left(data.path()) {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("model.safetensors"), "partial").unwrap();
@@ -423,7 +489,7 @@ mod tests {
         for dir in left(data.path()) {
             std::fs::create_dir_all(&dir).unwrap();
         }
-        remove(data.path()).unwrap();
+        remove(data.path(), &pins.model_id).unwrap();
         assert!(tree(data.path()).iter().all(|p| !p.contains(".staging")), "{:?}", tree(data.path()));
         assert!(!is_installed(data.path(), &pins));
     }
@@ -437,15 +503,15 @@ mod tests {
             *version = "10.0.0".into();
         }
         let got = install(data.path(), &pins, |_, _| {}).await.unwrap();
-        let versions: Vec<_> = std::fs::read_dir(helper_root(data.path())).unwrap().flatten().map(|e| e.file_name()).collect();
+        let versions: Vec<_> = std::fs::read_dir(super::HELPER.root(data.path())).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(versions, vec![got.helper.parent().unwrap().file_name().unwrap().to_owned()]);
 
         std::fs::write(data.path().join("keep.json"), "{}").unwrap();
-        remove(data.path()).unwrap();
+        remove(data.path(), &pins.model_id).unwrap();
         assert!(!got.helper.exists() && !got.model_dir.exists());
         assert!(data.path().join("keep.json").exists());
         // Nothing to remove is fine.
-        remove(data.path()).unwrap();
+        remove(data.path(), &pins.model_id).unwrap();
     }
 
     #[tokio::test]
@@ -454,6 +520,8 @@ mod tests {
         let old = install(data.path(), &pins().await, |_, _| {}).await.unwrap().model_dir;
         let models = data.path().join("models");
         std::fs::write(models.join("notes.txt"), "made-up").unwrap();
+        // Another family's model (voice input) shares `models/` and is never touched.
+        std::fs::create_dir_all(models.join("other-model@1")).unwrap();
         // A new model whose download fails: the old one stays.
         let mut pins = pins().await;
         pins.model_id = "made-up-model@2".into();
@@ -463,12 +531,12 @@ mod tests {
         // Installed: the old model folder goes, a file beside it stays.
         let pins = Pins { model_id: "made-up-model@2".into(), ..self::pins().await };
         let new = install(data.path(), &pins, |_, _| {}).await.unwrap().model_dir;
-        assert_eq!(tree(&models), ["made-up-model@2", "made-up-model@2/tokenizer.json", "made-up-model@2/weights.bin", "notes.txt"]);
-        // Remove: every model folder, also one the current pins do not name.
+        assert_eq!(tree(&models), ["made-up-model@2", "made-up-model@2/tokenizer.json", "made-up-model@2/weights.bin", "notes.txt", "other-model@1"]);
+        // Remove: every model folder of the family, also one the current pins do not name.
         std::fs::create_dir_all(models.join("made-up-model@0")).unwrap();
-        remove(data.path()).unwrap();
+        remove(data.path(), &pins.model_id).unwrap();
         assert!(!new.exists());
-        assert_eq!(tree(&models), ["notes.txt"]);
+        assert_eq!(tree(&models), ["notes.txt", "other-model@1"]);
     }
 
     #[test]

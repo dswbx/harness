@@ -40,6 +40,7 @@ pub const USAGE: &str = "Usage: harness [command]
 Commands:
   diff [dir]      Open the diff window for a folder (default: the current folder)
   new [dir]       Start a new Session in a folder (default: the current folder)
+  voice ...       List and replay voice recordings (harness voice --help)
 
 Options:
   -h, --help      Show this help

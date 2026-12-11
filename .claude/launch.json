@@ -27,6 +27,25 @@
          "runtimeExecutable": "bun",
          "runtimeArgs": ["run", "--cwd", "spikes/reactflow-canvas", "dev"],
          "port": 1440
+      },
+      {
+         "name": "voice-parakeet-web",
+         "runtimeExecutable": "bun",
+         "runtimeArgs": ["run", "--cwd", "spikes/voice-parakeet/web", "dev"],
+         "port": 1441
+      },
+      {
+         "name": "voice-parakeet-server",
+         "runtimeExecutable": "cargo",
+         "runtimeArgs": [
+            "run",
+            "--release",
+            "--manifest-path",
+            "spikes/voice-parakeet/server/Cargo.toml",
+            "--",
+            "serve"
+         ],
+         "port": 7381
       }
    ]
 }

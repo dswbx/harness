@@ -1,0 +1,76 @@
+{
+   "v": 1,
+   "id": "bundle-mixed",
+   "session_id": null,
+   "thread_id": null,
+   "surface": "fixture",
+   "started_at_ms": null,
+   "app": null,
+   "helper": "0.1.0",
+   "models": {
+      "asr": {
+         "id": "tdt-v3-int8",
+         "files": []
+      },
+      "vad": {
+         "id": "silero-vad",
+         "sha256": null
+      }
+   },
+   "runtime": {
+      "ort": "2.0.0-rc.15",
+      "provider": "cpu",
+      "threads": 4
+   },
+   "settings": {
+      "speech_on": 0.5,
+      "speech_off": 0.35,
+      "min_speech_frames": 2,
+      "preroll_ms": 1000,
+      "postroll_ms": 200,
+      "report_silence_ms": 150,
+      "vad_silence_ms": 700,
+      "max_utt_ms": 25000,
+      "partial_interval_ms": 500,
+      "partial_min_ms": 300,
+      "hotword_alpha": 1.0,
+      "onset_max_back_ms": 500,
+      "onset_win_ms": 10,
+      "noise_from_ms": 1300,
+      "noise_to_ms": 300,
+      "noise_quantile": 0.2,
+      "onset_noise_factor": 3.0,
+      "onset_min_level": 0.002,
+      "cut_window_ms": 2000,
+      "cut_min_ms": 1000,
+      "cut_win_ms": 20
+   },
+   "hotwords": ["Login", "Old note", "Style notes"],
+   "labels": [
+      {
+         "id": "r1",
+         "label": "Login"
+      },
+      {
+         "id": "n2",
+         "label": "Old note"
+      },
+      {
+         "id": "m3",
+         "label": "Style notes"
+      }
+   ],
+   "input": {
+      "format": "s16le",
+      "sample_rate": 16000,
+      "channels": 1,
+      "device": "file"
+   },
+   "clock": null,
+   "duration_ms": 6558,
+   "outcome": null,
+   "audio": {
+      "bytes": 209904,
+      "pruned_at_ms": null
+   }
+}

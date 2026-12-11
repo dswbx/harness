@@ -306,7 +306,15 @@ fn random_event(r: &mut Rng) -> (Option<String>, EventKind) {
         },
         4 | 5 => EventKind::ArtifactAttached { id: format!("a{}", r.next(3)), by: StateWriter::Agent },
         6 => EventKind::ArtifactDetached { id: format!("a{}", r.next(3)), by: StateWriter::User },
-        7 | 8 => EventKind::TurnStarted { turn_id: format!("t{}", r.next(100)), text: "x".into(), attachments: vec![], context: None, origin: None },
+        7 | 8 => EventKind::TurnStarted {
+            turn_id: format!("t{}", r.next(100)),
+            text: "x".into(),
+            attachments: vec![],
+            context: None,
+            origin: None,
+            voice: vec![],
+            voice_timelines: vec![],
+        },
         9 => EventKind::TurnEnded { turn_id: "t".into(), stop_reason: "end_turn".into() },
         10 | 11 => {
             let input = match r.next(4) {

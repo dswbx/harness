@@ -50,6 +50,7 @@ const FAMILY: Record<EventKind["type"], string> = {
    GitPushed: "Session",
    AppDefined: "Session",
    AppRemoved: "Session",
+   VoiceRecorded: "Session",
    Error: "Errors",
    Unknown: "Other",
 };

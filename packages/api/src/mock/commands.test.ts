@@ -324,6 +324,11 @@ const table: Record<Command["type"], () => Command> = {
    Search: () => ({ type: "Search", query: "port" }),
    RebuildSearchIndex: () => ({ type: "RebuildSearchIndex" }),
    RemoveSemanticDownloads: () => ({ type: "RemoveSemanticDownloads" }),
+   VoiceStop: () => ({ type: "VoiceStop", session_id: S, recording_id: "rec_mock1" }),
+   VoiceCancel: () => ({ type: "VoiceCancel", session_id: S, recording_id: "rec_mock1" }),
+   VoiceDiscard: () => ({ type: "VoiceDiscard", session_id: S, recording_id: "rec_mock1" }),
+   GetVoiceStatus: () => ({ type: "GetVoiceStatus" }),
+   RemoveVoiceDownloads: () => ({ type: "RemoveVoiceDownloads" }),
 };
 
 describe("MockTransport handles every Command", () => {

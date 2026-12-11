@@ -341,7 +341,10 @@ impl Env {
     /// Starts a Turn that works until `gate` exists.
     async fn work(&self, sid: &str, gate: &Path) {
         let text = format!("gated {}", gate.display());
-        self.h.execute(Command::Prompt { session_id: sid.into(), thread_id: None, text, attachments: vec![], comment_ids: vec![] }).await.unwrap();
+        self.h
+            .execute(Command::Prompt { session_id: sid.into(), thread_id: None, text, attachments: vec![], comment_ids: vec![], voice_recording_ids: vec![] })
+            .await
+            .unwrap();
         wait_until("the session works", Duration::from_secs(20), || self.h.busy_sessions() == 1).await;
     }
 }

@@ -31,9 +31,18 @@ import type {
    TerminalInfo,
    TextAnchor,
    ThreadStart,
+   VoiceAction,
+   VoiceClock,
+   VoiceLive,
+   VoiceTimelineItem,
    WorkspaceInfo,
 } from "../generated";
-import type { TerminalOutput, Transport, Unsubscribe } from "../transport/transport";
+import type {
+   TerminalOutput,
+   Transport,
+   Unsubscribe,
+   VoiceStartOptions,
+} from "../transport/transport";
 import { appsApi } from "./session/apps";
 import { commentsApi } from "./session/comments";
 import { coreApi } from "./session/core";
@@ -46,6 +55,7 @@ import { prsApi } from "./session/prs";
 import { sharedApi } from "./session/shared";
 import { tasksApi } from "./session/tasks";
 import { terminalApi } from "./session/terminal";
+import { voiceApi } from "./session/voice";
 import type { SharedArtifactData } from "./shared";
 import type { TaskStore } from "./taskStore";
 import type { NewTask } from "./tasks";
@@ -74,6 +84,11 @@ export interface SessionApi {
       threadId?: string | null,
       /** Pending Review Comments this prompt carries: the core marks them sent (ADR 0027). */
       commentIds?: string[],
+      /**
+       * Stopped Voice Recordings this prompt carries (ADR 0047): each one's timeline goes with the
+       * prompt as `voice-timeline.md`, and the core marks it sent.
+       */
+      voiceRecordingIds?: string[],
    ): Promise<void>;
    /** Adds a line comment as the user (pending until a prompt carrying it is sent). */
    addComment(c: {
@@ -388,6 +403,32 @@ export interface SessionApi {
    removeNoteImage(path: string): Promise<Note>;
    /** Calls back when this Session's note was written (any window). */
    noteChanged(onChange: () => void): Promise<Unsubscribe>;
+   /**
+    * Starts a Voice Recording (ADR 0047); returns its id. Live text comes on `onLive` until it ends.
+    * Fails (`unavailable`) when voice input is off, not ready, or this window has none.
+    */
+   voiceStart(opts: VoiceStartOptions, onLive: (l: VoiceLive) => void): Promise<string>;
+   /** 16 kHz mono s16le audio of a running recording; `firstSample` counts from its start. */
+   voiceAudio(recordingId: string, firstSample: number, pcm: Uint8Array): Promise<void>;
+   /**
+    * Stops a recording: the rest is decoded and the Voice Bundle written. `text` is the words of
+    * all utterances; `items` the lines of the timeline the Agent gets when it is sent, which go in
+    * the editor (empty from an older core). `actions`: UI actions during the recording, in audio
+    * ms; `clock`: how the window mapped its clock to audio time.
+    */
+   voiceStop(
+      recordingId: string,
+      actions?: VoiceAction[],
+      clock?: VoiceClock,
+   ): Promise<{
+      recording_id: string;
+      text: string;
+      items: VoiceTimelineItem[];
+   }>;
+   /** Ends a recording without text. Its bundle stays for debugging. */
+   voiceCancel(recordingId: string): Promise<void>;
+   /** The user threw a stopped recording's text away. Its bundle stays. */
+   voiceDiscard(recordingId: string): Promise<void>;
 }
 
 /** The Session's facade: one object composed of per-domain method groups. */
@@ -406,5 +447,6 @@ export function createSessionApi(transport: Transport, sessionId: string): Sessi
       ...tasksApi(transport, sessionId),
       ...noteApi(transport, sessionId),
       ...commentsApi(transport, sessionId),
+      ...voiceApi(transport, sessionId),
    };
 }

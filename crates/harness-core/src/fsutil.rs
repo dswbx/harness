@@ -46,10 +46,20 @@ pub struct Staging(pub PathBuf);
 /// The name prefix of staging dirs.
 const STAGING: &str = ".staging-";
 
+/// The names of this process's staging dirs that are still in use (each name is unique). Installs
+/// of different features share a parent (`models/`) and run at the same time: a sweep must not
+/// delete another's live dir.
+static LIVE: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+
 impl Staging {
     pub fn new(parent: &Path) -> anyhow::Result<Self> {
-        let dir = parent.join(format!("{STAGING}{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(&dir)?;
+        let name = format!("{STAGING}{}", uuid::Uuid::now_v7());
+        let dir = parent.join(&name);
+        LIVE.lock().push(name.clone());
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            LIVE.lock().retain(|n| n != &name);
+            return Err(e.into());
+        }
         Ok(Self(dir))
     }
 }
@@ -57,15 +67,18 @@ impl Staging {
 impl Drop for Staging {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+        let name = self.0.file_name().map(|n| n.to_string_lossy().into_owned());
+        LIVE.lock().retain(|n| Some(n) != name.as_ref());
     }
 }
 
 /// Removes the staging dirs in `parent` that a crash or kill left behind (a drop removes them
-/// otherwise). Only while no install into `parent` runs.
+/// otherwise). A staging dir this process still uses stays.
 pub fn sweep_staging(parent: &Path) {
     let Ok(entries) = std::fs::read_dir(parent) else { return };
     for e in entries.flatten() {
-        if e.file_name().to_string_lossy().starts_with(STAGING) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with(STAGING) && !LIVE.lock().contains(&name) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -226,6 +239,26 @@ pub fn parent_of(path: &Path) -> anyhow::Result<&Path> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sweep_keeps_the_staging_dirs_in_use() {
+        let tmp = tempfile::tempdir().unwrap();
+        let left = tmp.path().join(".staging-left-by-a-crash");
+        std::fs::create_dir_all(&left).unwrap();
+        // Another feature's install runs in the same parent.
+        let live = Staging::new(tmp.path()).unwrap();
+        std::fs::write(live.0.join("part"), "x").unwrap();
+        sweep_staging(tmp.path());
+        assert!(!left.exists(), "a leftover goes");
+        assert!(live.0.join("part").exists(), "a live one stays");
+        let dir = live.0.clone();
+        drop(live);
+        assert!(!dir.exists());
+        // Once dropped, a dir of that name is a leftover.
+        std::fs::create_dir_all(&dir).unwrap();
+        sweep_staging(tmp.path());
+        assert!(!dir.exists());
+    }
 
     #[test]
     fn resolve_physical_follows_links_and_applies_dotdot_to_the_real_directory() {

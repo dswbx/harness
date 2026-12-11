@@ -1,13 +1,14 @@
-//! What each webview is subscribed to (Session Logs, AppEvents, Terminals), so a reload or a
-//! closed window drops them all and never leaks one. Knows labels and the `Harness`, not Tauri.
+//! What each webview is subscribed to (Session Logs, AppEvents, Terminals, Voice Recordings), so a
+//! reload or a closed window drops them all and never leaks one. Knows labels and the `Harness`, not Tauri.
 
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
 use harness_core::Harness;
-use harness_core::api::{AppEvent, EventSink};
+use harness_core::api::{AppEvent, EventSink, HarnessError, VoiceLabel, VoiceSurface};
 use harness_core::terminal::TerminalSink;
+use harness_core::voice::VoiceSink;
 
 /// Receives AppEvents; returns `false` to unsubscribe.
 type AppSink = Box<dyn Fn(&AppEvent) -> bool + Send + Sync>;
@@ -23,6 +24,8 @@ pub struct Subscriptions {
     app_by_webview: Mutex<HashMap<String, Vec<u64>>>,
     /// Webview label -> (session id, terminal id, terminal attach id).
     terminals_by_webview: Mutex<HashMap<String, Vec<TerminalAttach>>>,
+    /// Webview label -> ids of the Voice Recordings it started (ADR 0047).
+    voice_by_webview: Mutex<HashMap<String, Vec<String>>>,
     /// Webview label -> how many times it was dropped (reload, closed). A subscription started
     /// before a drop must not register after it.
     generations: Mutex<HashMap<String, u64>>,
@@ -35,6 +38,7 @@ pub struct Dropped {
     sessions: Vec<(String, u64)>,
     app: Vec<u64>,
     terminals: Vec<TerminalAttach>,
+    voice: Vec<String>,
 }
 
 impl Dropped {
@@ -47,6 +51,10 @@ impl Dropped {
         }
         for (session_id, terminal_id, id) in self.terminals {
             harness.terminal_detach(&session_id, terminal_id, id);
+        }
+        // A recording that still runs is cancelled; an ended one is left alone.
+        for id in self.voice {
+            harness.voice_release(&id);
         }
     }
 }
@@ -147,6 +155,32 @@ impl Subscriptions {
         }
     }
 
+    /// Starts a Voice Recording for the webview as of `generation`. When the webview was dropped
+    /// meanwhile, the recording is cancelled again and this fails.
+    #[allow(clippy::too_many_arguments, reason = "mirrors the Tauri command's IPC arguments")]
+    pub fn voice_start_at(
+        &self,
+        harness: &Harness,
+        label: &str,
+        generation: u64,
+        session_id: &str,
+        thread_id: Option<String>,
+        surface: VoiceSurface,
+        hotwords: Vec<String>,
+        labels: Vec<VoiceLabel>,
+        sink: VoiceSink,
+    ) -> Result<String, HarnessError> {
+        let id = harness.voice_start(session_id, thread_id, surface, hotwords, labels, sink)?;
+        let mut map = self.voice_by_webview.lock();
+        if self.generation(label) != generation {
+            drop(map);
+            harness.voice_release(&id);
+            return Err(harness_core::error::conflict("the window was reloaded").into());
+        }
+        map.entry(label.to_owned()).or_default().push(id.clone());
+        Ok(id)
+    }
+
     /// The window is gone for good: its generation is no longer needed.
     pub fn forget_label(&self, label: &str) {
         self.generations.lock().remove(label);
@@ -161,6 +195,7 @@ impl Subscriptions {
             sessions: self.by_webview.lock().remove(label).unwrap_or_default(),
             app: self.app_by_webview.lock().remove(label).unwrap_or_default(),
             terminals: self.terminals_by_webview.lock().remove(label).unwrap_or_default(),
+            voice: self.voice_by_webview.lock().remove(label).unwrap_or_default(),
         }
     }
 
@@ -411,5 +446,96 @@ mod tests {
         subs.terminal_detach(&h, "main", &sid, terminal_id, id_b);
         assert_eq!(subs.counts("main"), (0, 0, 0));
         h.execute(Command::TerminalClose { session_id: sid.clone(), terminal_id }).await.unwrap();
+    }
+
+    /// A Harness with voice input on: made-up models and a helper in sh that only loads.
+    async fn voice_harness() -> (Arc<Harness>, String, tempfile::TempDir) {
+        use harness_core::search::install::HelperPin;
+        use harness_core::voice::install::{ModelFile, ModelPin, Pins};
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let model = |id: &str| {
+            std::fs::create_dir_all(data.join("models").join(id)).unwrap();
+            std::fs::write(data.join("models").join(id).join("m"), b"x").unwrap();
+            ModelPin { id: id.into(), files: vec![ModelFile { name: "m".into(), url: "https://example.invalid/m".into(), sha256: "0".repeat(64), size: 1 }] }
+        };
+        let exe = dir.path().join("fake-voice");
+        let script = r#"#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in *'"op":"load"'*) echo '{"ev":"ready","models":{"asr":"a","vad":"v","provider":"cpu","threads":1,"ort":"-"},"load_ms":1}' ;; esac
+done
+"#;
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let pins = Pins { asr: model("made-up-asr@1"), vad: model("made-up-vad@1"), helper: HelperPin::Local(exe), insecure: false };
+        let agent = AgentInfo {
+            id: "a".into(),
+            name: "A".into(),
+            command: "true".into(),
+            args: vec![],
+            env: Default::default(),
+            source: Default::default(),
+            version: None,
+            icon: None,
+            install: Default::default(),
+        };
+        let options = harness_core::host::Options { voice_pins: Some(pins), ..Default::default() };
+        let h = Harness::with_options(data, vec![agent], options).unwrap();
+        h.register_frontend(FrontendManifest { id: "chat".into(), name: "C".into(), version: "0".into(), instructions: None, frontend_tools: vec![] });
+        let create = Command::CreateSession {
+            folder: dir.path().display().to_string(),
+            agent_id: "a".into(),
+            frontend_id: "chat".into(),
+            title: None,
+            branch: None,
+            worktree: false,
+            new_branch: None,
+            pr: None,
+            mcp_servers: vec![],
+            task: None,
+            account_id: None,
+        };
+        let CommandResult::SessionCreated { session_id } = h.execute(create).await.unwrap() else { panic!() };
+        let on = Some(serde_json::json!({ "enabled": true }));
+        h.execute(Command::SetAppSetting { key: harness_core::api::AppSettingKey::Voice, value: on }).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let CommandResult::VoiceStatus { status } = h.execute(Command::GetVoiceStatus).await.unwrap() else { panic!() };
+            if status.state == harness_core::api::VoiceState::Ready {
+                break;
+            }
+            assert!(Instant::now() < deadline, "voice not ready: {status:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        (h, session_id, dir)
+    }
+
+    fn outcome(dir: &tempfile::TempDir, sid: &str, id: &str) -> serde_json::Value {
+        let path = dir.path().join("data/sessions").join(sid).join("voice").join(id).join("recording.json");
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()["outcome"]["state"].clone()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reload_cancels_the_voice_recordings_the_webview_started() {
+        let (h, sid, dir) = voice_harness().await;
+        let subs = Subscriptions::default();
+        let start = |label: &str, generation: u64| {
+            subs.voice_start_at(&h, label, generation, &sid, None, VoiceSurface::Chat, vec![], vec![], Box::new(|_: &harness_core::api::VoiceLive| true))
+        };
+        let mine = start("main", subs.generation("main")).unwrap();
+        let other = start("overlay", subs.generation("overlay")).unwrap();
+        assert_eq!(outcome(&dir, &sid, &mine), serde_json::Value::Null, "running");
+
+        subs.drop_webview(&h, "main");
+        assert_eq!(outcome(&dir, &sid, &mine), "cancelled");
+        assert_eq!(outcome(&dir, &sid, &other), serde_json::Value::Null, "the other webview's recording runs on");
+        assert!(h.voice_audio(&mine, 0, &[0, 0]).is_err());
+        h.voice_audio(&other, 0, &[0, 0]).unwrap();
+
+        // A start that raced a reload is cancelled again and fails.
+        let started_at = subs.generation("main");
+        subs.take_webview("main").release(&h);
+        assert!(start("main", started_at).is_err());
+        h.shutdown().await;
     }
 }

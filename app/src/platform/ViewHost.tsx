@@ -11,6 +11,7 @@ import {
    type Transport,
    type ViewVariant,
 } from "@harness/api";
+import { setVoiceHost } from "@harness/frontend-kit/voice";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { useStartFromTask } from "../composer/useStartFromTask";
 import { taskDetail } from "./frontends";
@@ -74,6 +75,8 @@ export function ViewHost({
    const startFromTask = onStartFromTask ?? (onOpenSession ? fromTask.start : undefined);
    // Frontend requests of this Session go to a window that shows it first (`FrontendRequests`).
    useEffect(() => markShown(sessionId), [sessionId]);
+   // The prompt boxes read whether voice input is ready (ADR 0047) through this window's client.
+   useEffect(() => setVoiceHost(client), [client]);
    const fe = registry[frontendId];
    if (!fe)
       return <div className="p-6 text-sm text-destructive">Unknown Frontend: {frontendId}</div>;

@@ -5,6 +5,7 @@ mod create;
 mod dispatch;
 mod semantic;
 mod task_start;
+mod voice;
 
 use parking_lot::RwLock;
 use std::collections::HashMap;
@@ -57,6 +58,9 @@ pub struct Options {
     /// Semantic search uses this embedder instead of downloading and starting the `harness-embed`
     /// helper (tests).
     pub embedder: Option<Arc<dyn crate::search::Embedder>>,
+    /// Voice input installs and runs these instead of the build's pins (tests: made-up models
+    /// and a fake helper). `None`: `voice::install::Pins::current()`.
+    pub voice_pins: Option<crate::voice::install::Pins>,
 }
 
 impl Default for Options {
@@ -75,6 +79,7 @@ impl Default for Options {
             app_ready_timeout: APP_READY_TIMEOUT,
             agent_update_poll: crate::agent_updates::WAIT_POLL,
             embedder: None,
+            voice_pins: None,
         }
     }
 }
@@ -88,6 +93,9 @@ pub struct Harness {
     apps: crate::apps::Apps,
     /// Semantic search: the helper install and process, following the Search setting.
     semantic: Arc<semantic::SemanticControl>,
+    /// Voice input (ADR 0047): the helper install and process, following the Voice setting, and
+    /// the recordings that run.
+    voice: Arc<voice::VoiceControl>,
     /// When the PR states of the Session list were last refreshed.
     prs_refreshed: parking_lot::Mutex<Option<std::time::Instant>>,
     /// Background fetches that refresh a Worktree's base; stopped by `shutdown`.
@@ -217,6 +225,7 @@ impl Harness {
             None => semantic::SemanticBackend::Helper,
         };
         let semantic = Arc::new(semantic::SemanticControl::start(Arc::downgrade(&shared), &data_dir, backend, semantic::setting_on(&data_dir)));
+        let voice = Arc::new(voice::VoiceControl::start(&data_dir, voice::settings(&data_dir).enabled, options.voice_pins));
         let host = Arc::new(Self {
             data_dir,
             shared,
@@ -224,6 +233,7 @@ impl Harness {
             terminals,
             apps,
             semantic,
+            voice,
             prs_refreshed: Default::default(),
             base_fetches: Default::default(),
             account_claims: Default::default(),
@@ -350,11 +360,13 @@ impl Harness {
         // The helper first (it is killed, so a batch in flight fails at once), then the indexer
         // and embed worker (they end after their current batch); joined off the runtime. Both
         // share one deadline.
-        let (shared, semantic) = (self.shared.clone(), self.semantic.clone());
+        let (shared, semantic, voice) = (self.shared.clone(), self.semantic.clone(), self.voice.clone());
         let stop_timeout = self.shutdown_timeout / 5;
         let search = tokio::task::spawn_blocking(move || {
             let until = std::time::Instant::now() + stop_timeout;
-            semantic.shutdown(stop_timeout);
+            // Running recordings are marked `failed`, the voice helper is killed.
+            voice.shutdown(stop_timeout / 2);
+            semantic.shutdown(until.saturating_duration_since(std::time::Instant::now()));
             shared.search.shutdown(until.saturating_duration_since(std::time::Instant::now()));
         });
         self.base_fetches.abort_all().await;
@@ -533,8 +545,8 @@ impl Harness {
             Command::CreateQuickSession { agent_id, frontend_id, title, mcp_servers, account_id } => {
                 self.cmd_create_quick_session(agent_id, frontend_id, title, mcp_servers, account_id).await
             }
-            Command::Prompt { session_id, thread_id, text, attachments, comment_ids } => {
-                self.cmd_prompt(session_id, thread_id, text, attachments, comment_ids).await
+            Command::Prompt { session_id, thread_id, text, attachments, comment_ids, voice_recording_ids } => {
+                self.cmd_prompt(session_id, thread_id, text, attachments, comment_ids, voice_recording_ids).await
             }
             Command::AddComment { session_id, path, line, side, code, text } => self.cmd_add_comment(session_id, path, line, side, code, text),
             Command::EditComment { session_id, id, text } => self.cmd_edit_comment(session_id, id, text),
@@ -673,6 +685,11 @@ impl Harness {
             Command::Search { query, scopes, filters, limit, semantic } => self.cmd_search(query, scopes, filters, limit, semantic).await,
             Command::RebuildSearchIndex => self.cmd_rebuild_search_index(),
             Command::RemoveSemanticDownloads => self.cmd_remove_semantic_downloads().await,
+            Command::VoiceStop { session_id, recording_id, actions, clock } => self.cmd_voice_stop(session_id, recording_id, actions, clock).await,
+            Command::VoiceCancel { session_id, recording_id } => self.cmd_voice_end(session_id, recording_id, harness_voice::bundle::OutcomeState::Cancelled),
+            Command::VoiceDiscard { session_id, recording_id } => self.cmd_voice_end(session_id, recording_id, harness_voice::bundle::OutcomeState::Discarded),
+            Command::GetVoiceStatus => self.cmd_get_voice_status(),
+            Command::RemoveVoiceDownloads => self.cmd_remove_voice_downloads().await,
         }
     }
 

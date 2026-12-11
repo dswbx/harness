@@ -43,14 +43,27 @@ describe("startSideThreadWith", () => {
       expect(api.startSideThread).toHaveBeenCalledWith({ source: "fork" });
       expect(getPendingMessages(composerKey("s-1", "t-9")).map((p) => p.id)).toEqual(["m1"]);
       await sent;
-      expect(api.prompt).toHaveBeenCalledWith("Plan the route", [], "t-9", ["c1", "c2"]);
+      expect(api.prompt).toHaveBeenCalledWith("Plan the route", [], "t-9", ["c1", "c2"], []);
+   });
+
+   it("sends the voice recordings the message carries", async () => {
+      const api = fakeApi();
+      const voice = ["rec_1"];
+      const { sent } = await startSideThreadWith(api, undefined, "Hi", [], {
+         ...item,
+         id: "m2",
+         comments: [],
+         voice,
+      });
+      await sent;
+      expect(api.prompt).toHaveBeenCalledWith("Hi", [], "t-9", [], ["rec_1"]);
    });
 
    it("without a pending message, only sends", async () => {
       const api = fakeApi();
       const { sent } = await startSideThreadWith(api, undefined, "Hi", []);
       await sent;
-      expect(api.prompt).toHaveBeenCalledWith("Hi", [], "t-9");
+      expect(api.prompt).toHaveBeenCalledWith("Hi", [], "t-9", [], []);
    });
 
    it("throws when the Thread does not start, and sends nothing", async () => {
@@ -73,7 +86,7 @@ describe("sendFirstMessage", () => {
       const sent = sendFirstMessage(api, "t-7", "Why?", [], quoteOnly);
       expect(getPendingMessages(composerKey("s-1", "t-7")).map((p) => p.id)).toEqual(["m2"]);
       await sent;
-      expect(api.prompt).toHaveBeenCalledWith("Why?", [], "t-7");
+      expect(api.prompt).toHaveBeenCalledWith("Why?", [], "t-7", [], []);
       expect(api.startSideThread).not.toHaveBeenCalled();
    });
 });

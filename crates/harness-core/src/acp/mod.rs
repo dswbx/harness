@@ -32,16 +32,32 @@ use restore::{ensure_agent_session, follow_main_config};
 /// Why a Thread's Agent Session is not available; see `ThreadReadOnly`.
 const NOT_RESTORED: &str = "The Agent could not reopen its earlier session.";
 
+/// What `prompt` started: the Turn and the `seq` of its `TurnStarted` in the Session Log.
+#[derive(Debug, Clone)]
+pub struct TurnStart {
+    pub thread_id: ThreadId,
+    pub turn_id: String,
+    pub seq: u64,
+}
+
+/// The Voice Recordings a prompt carries (ADR 0047): `TurnStarted.voice` and `voice_timelines`.
+#[derive(Debug, Clone, Default)]
+pub struct TurnVoice {
+    pub ids: Vec<String>,
+    pub timelines: Vec<crate::api::VoiceTurnTimeline>,
+}
+
 /// Starts a Turn: ensures the Agent process and the Thread's Agent Session, then sends the prompt
 /// in the background. Returns once the Turn has started. Attachments are checked first: a rejected
-/// one fails the prompt before any Turn is logged.
+/// one fails the prompt before any Turn is logged. `voice`: the Voice Recordings it carries.
 pub async fn prompt(
     session: Arc<Session>,
     thread: ThreadId,
     text: String,
     attachments: Vec<AttachmentInput>,
     origin: Option<crate::api::PromptOrigin>,
-) -> anyhow::Result<()> {
+    voice: TurnVoice,
+) -> anyhow::Result<TurnStart> {
     let meta = session.meta();
     if meta.archived {
         return Err(crate::error::conflict("this Session is archived; unarchive it first"));
@@ -85,7 +101,7 @@ pub async fn prompt(
     let from = origin.as_ref().map(|o| crate::harness_context::origin_note(&session.shared().prompts_dir, o));
     let context = [context, errors, from].into_iter().flatten().reduce(|a, b| format!("{a}\n\n{b}"));
     let turn_id = uuid::Uuid::now_v7().to_string();
-    session.log().append(
+    let logged = session.log().append(
         Some(thread.clone()),
         EventKind::TurnStarted {
             turn_id: turn_id.clone(),
@@ -93,8 +109,11 @@ pub async fn prompt(
             attachments: attachments.iter().map(|a| a.attachment.clone()).collect(),
             context: context.clone(),
             origin,
+            voice: voice.ids,
+            voice_timelines: voice.timelines,
         },
     )?;
+    let started = TurnStart { thread_id: thread.clone(), turn_id: turn_id.clone(), seq: logged.seq };
     slot.update(&session, |s| {
         *s.turns.entry(thread.clone()).or_default() += 1;
         s.unlogged += 1;
@@ -183,7 +202,7 @@ pub async fn prompt(
         }
         session.sync_log().await;
     });
-    Ok(())
+    Ok(started)
 }
 
 fn is_auth_required(e: &anyhow::Error) -> bool {

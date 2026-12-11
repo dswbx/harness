@@ -21,3 +21,4 @@ export {
 } from "./pendingMessages";
 export { sendFirstMessage, startSideThreadWith } from "./startSideThread";
 export { deliverPending } from "./usePendingSend";
+export type { PromptVoice } from "./usePromptVoice";

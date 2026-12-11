@@ -15,6 +15,7 @@ import {
    splitPatch,
 } from "@harness/frontend-kit/changes";
 import { activeCommentsOn } from "@harness/frontend-kit/review";
+import { shortText, useHotwords } from "@harness/frontend-kit/voice";
 import {
    Button,
    cn,
@@ -30,6 +31,7 @@ import {
 } from "@harness/ui";
 import { AppWindow, ChevronRight, Copy, MoreHorizontal, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { fileTarget, recordChat, rowAction } from "../../lib/voice";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { useLineComments } from "../review/useLineComments";
 import { CommitsPane, useCommits } from "./CommitsPane";
@@ -192,12 +194,19 @@ export function DiffPanel({
    }, [api, workspace, scope.from, scope.to, refreshKey, tick]);
 
    const files = useMemo(() => (diff ? splitPatch(diff.patch) : []), [diff]);
-   const toggle = (path: string) =>
+   // Voice actions (ADR 0047): the files the user opens and the range picked; changed files' names as hotwords.
+   useHotwords("chat", () => ({
+      labels: files.map((f) => ({ id: f.path, label: fileTarget(f.path).label })),
+   }));
+   const toggle = (path: string) => {
+      if (!open.has(path))
+         recordChat(rowAction(fileTarget(path, "changed file"), ` (${path}) in Changes`));
       setOpen((o) => {
          const n = new Set(o);
          if (!n.delete(path)) n.add(path);
          return n;
       });
+   };
    const sum = (k: "additions" | "deletions") => files.reduce((s, f) => s + f[k], 0);
 
    return (
@@ -285,7 +294,15 @@ export function DiffPanel({
                   sel={scope.sel}
                   tipSide="left"
                   uncommitted={status?.files.length}
-                  onSelect={(sel) => onScope(selectionScope(sel, commits))}
+                  onSelect={(sel) => {
+                     const next = selectionScope(sel, commits);
+                     recordChat({
+                        kind: "row.select",
+                        target: { id: next.label, label: next.label, type: "diff range" },
+                        text: `showed the changes of "${shortText(next.label)}"`,
+                     });
+                     onScope(next);
+                  }}
                />
             </>
          )}

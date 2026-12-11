@@ -84,9 +84,16 @@ async fn create(h: &Harness, folder: &Path, agent_id: &str) -> String {
 
 async fn turn_ends(h: &Harness, sid: &str, text: &str) -> Result<(), String> {
     let before = events(h, sid).len();
-    h.execute(Command::Prompt { session_id: sid.into(), thread_id: None, text: text.into(), attachments: vec![], comment_ids: vec![] })
-        .await
-        .map_err(|e| e.message)?;
+    h.execute(Command::Prompt {
+        session_id: sid.into(),
+        thread_id: None,
+        text: text.into(),
+        attachments: vec![],
+        comment_ids: vec![],
+        voice_recording_ids: vec![],
+    })
+    .await
+    .map_err(|e| e.message)?;
     for _ in 0..400 {
         if events(h, sid)[before..].iter().any(|e| matches!(e.kind, EventKind::TurnEnded { .. })) {
             return Ok(());
@@ -367,6 +374,7 @@ async fn a_changed_setting_marks_processes_stale_and_restart_skips_working_ones(
         text: format!("gated {}", gate.display()),
         attachments: vec![],
         comment_ids: vec![],
+        voice_recording_ids: vec![],
     })
     .await
     .unwrap();

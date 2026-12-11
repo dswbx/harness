@@ -62,7 +62,16 @@ async fn session(h: &Harness, folder: &Path) -> String {
 async fn mcp(h: &Harness, sid: &str, tool: &str, args: serde_json::Value) -> String {
     let text = format!("mcp {tool} {args}");
     let before = h.session_events(sid).unwrap().len();
-    h.execute(Command::Prompt { session_id: sid.into(), thread_id: None, text: text.clone(), attachments: vec![], comment_ids: vec![] }).await.unwrap();
+    h.execute(Command::Prompt {
+        session_id: sid.into(),
+        thread_id: None,
+        text: text.clone(),
+        attachments: vec![],
+        comment_ids: vec![],
+        voice_recording_ids: vec![],
+    })
+    .await
+    .unwrap();
     let mut answered = std::collections::HashSet::new();
     for _ in 0..2000 {
         let evs = h.session_events(sid).unwrap();

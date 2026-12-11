@@ -324,6 +324,8 @@ export function DockLayout({
                         )}
                         <section
                            aria-label={p.label}
+                           // The active panel while recording voice (`voice.ts` PANEL_ATTR).
+                           data-panel-id={p.id}
                            className={cn(
                               // Panels use the UI font size: chat-sized content (Markdown, render_ui) follows it here.
                               "flex flex-col overflow-hidden bg-background [--chat-font-size:var(--app-font-size)]",

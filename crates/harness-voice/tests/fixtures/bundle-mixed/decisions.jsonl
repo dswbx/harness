@@ -1,0 +1,34 @@
+{"k":"vad","t":64,"at":0,"speaking":true,"p":0.997}
+{"k":"open","utt":1,"t":64,"vad_start":0,"onset":0,"onset_why":"no level above 0.0020 before the VAD start (noise 0.0000)","preroll_from":0}
+{"k":"partial","utt":1,"t":576,"from":0,"to":576,"decode_ms":76,"text":"Move this button."}
+{"k":"partial","utt":1,"t":1088,"from":0,"to":1088,"decode_ms":99,"text":"Move this box to the right."}
+{"k":"partial","utt":1,"t":1568,"from":0,"to":1568,"decode_ms":99,"text":"Move this box to the right."}
+{"k":"vad","t":1600,"at":1440,"speaking":false,"p":0.01}
+{"k":"partial","utt":1,"t":2080,"from":0,"to":2080,"decode_ms":100,"text":"Move this box to the right."}
+{"k":"close","utt":1,"t":2144,"why":"vad","speech_end":1440,"silence_ms":704,"cut":1640}
+{"k":"final","utt":1,"t":2144,"start":0,"end":1640,"decode_ms":84,"text":"Move this box to the right.","words":[{"w":"Move","s":0,"e":320},{"w":"this","s":320,"e":480},{"w":"box","s":480,"e":800},{"w":"to","s":800,"e":960},{"w":"the","s":960,"e":1120},{"w":"right.","s":1120,"e":1440}]}
+{"k":"lang","utt":1,"t":2144,"segments":[{"text":"Move this box to the right.","code":"eng","conf":1.0,"reliable":true,"why":"ok: 21 letters, confidence 1"}]}
+{"k":"vad","t":2272,"at":2208,"speaking":true,"p":0.995}
+{"k":"open","utt":2,"t":2272,"vad_start":2208,"onset":2208,"onset_why":"no level above 0.0020 before the VAD start (noise 0.0000)","preroll_from":1640}
+{"k":"partial","utt":2,"t":2784,"from":1640,"to":2784,"decode_ms":49,"text":"Und macht die Schwierigkeiten."}
+{"k":"partial","utt":2,"t":3296,"from":1640,"to":3296,"decode_ms":55,"text":"Und mach die Schriftbildung."}
+{"k":"partial","utt":2,"t":3776,"from":1640,"to":3776,"decode_ms":70,"text":"Und mach die Schrift bitte etwas."}
+{"k":"partial","utt":2,"t":4288,"from":1640,"to":4288,"decode_ms":75,"text":"Und mach die Schrift bitte etwas größer."}
+{"k":"vad","t":4576,"at":4416,"speaking":false,"p":0.006}
+{"k":"partial","utt":2,"t":4800,"from":1640,"to":4800,"decode_ms":78,"text":"Und mach die Schrift bitte etwas größer."}
+{"k":"close","utt":2,"t":5120,"why":"vad","speech_end":4416,"silence_ms":704,"cut":4616}
+{"k":"final","utt":2,"t":5120,"start":1640,"end":4616,"decode_ms":99,"text":"Und mach die Schrift bitte etwas größer.","words":[{"w":"Und","s":2208,"e":2280,"clamped":true},{"w":"mach","s":2280,"e":2680},{"w":"die","s":2680,"e":2840},{"w":"Schrift","s":2840,"e":3240},{"w":"bitte","s":3240,"e":3560},{"w":"etwas","s":3560,"e":3880},{"w":"größer.","s":3880,"e":4440}]}
+{"k":"lang","utt":2,"t":5120,"segments":[{"text":"Und mach die Schrift bitte etwas größer.","code":"deu","conf":1.0,"reliable":true,"why":"ok: 33 letters, confidence 1"}]}
+{"k":"vad","t":5280,"at":5206,"speaking":true,"p":0.999}
+{"k":"open","utt":3,"t":5280,"vad_start":5216,"onset":5206,"onset_why":"level above 0.0020 (noise 0.0000) from 10 ms before the VAD start","preroll_from":4616}
+{"k":"partial","utt":3,"t":5792,"from":4616,"to":5792,"decode_ms":46,"text":"Then delete the state."}
+{"k":"partial","utt":3,"t":6304,"from":4616,"to":6304,"decode_ms":54,"text":"Then delete the old note."}
+{"k":"vad","t":6558,"at":6558,"speaking":false,"p":0.0}
+{"k":"close","utt":3,"t":6558,"why":"stop","silence_ms":0,"cut":6558}
+{"k":"final","utt":3,"t":6558,"start":4616,"end":6558,"decode_ms":58,"text":"Then delete the old note.","words":[{"w":"Then","s":5206,"e":5256,"clamped":true},{"w":"delete","s":5256,"e":5736},{"w":"the","s":5736,"e":5816},{"w":"old","s":5816,"e":6136},{"w":"note.","s":6136,"e":6296}]}
+{"k":"lang","utt":3,"t":6558,"segments":[{"text":"Then delete the old note.","code":"eng","conf":0.28,"reliable":false,"why":"low confidence 0.28 < 0.5"}]}
+{"k":"merge","t":420,"action":0,"kind":"el.select","after":{"w":"this","s":320},"rule":"after the last word that starts at or before the action"}
+{"k":"merge","t":1150,"action":1,"kind":"el.move","after":{"w":"right.","s":1120},"rule":"after the last word that starts at or before the action"}
+{"k":"merge","t":3300,"action":2,"kind":"text.select","after":{"w":"bitte","s":3240},"rule":"after the last word that starts at or before the action"}
+{"k":"merge","t":5700,"action":3,"kind":"el.select","after":{"w":"delete","s":5256},"rule":"after the last word that starts at or before the action"}
+{"k":"merge","t":6000,"action":4,"kind":"el.delete","after":{"w":"old","s":5816},"rule":"after the last word that starts at or before the action"}

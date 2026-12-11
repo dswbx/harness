@@ -1,0 +1,18 @@
+[package]
+name = "harness-voice"
+edition.workspace = true
+version.workspace = true
+publish = false
+description = "Voice input logic without models: segmenter, decisions, language, timeline, Voice Bundle files."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+whatlang = "0.16"
+hound = "3.5"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

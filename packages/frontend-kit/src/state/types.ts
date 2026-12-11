@@ -15,6 +15,7 @@ import type {
    ThreadInfo,
    ToolDetail,
    TranscriptSize,
+   VoiceTurnTimeline,
 } from "@harness/api";
 
 export type ContentBlock = Record<string, unknown>;
@@ -74,6 +75,11 @@ export type Item =
         ts: number;
         attachments: Attachment[];
         context: string | null;
+        /**
+         * The Voice Recordings it carried, as the Agent got them (`TurnStarted.voice_timelines`). Missing in
+         * older logs: the message shows the `voice-timeline.md` attachment instead.
+         */
+        voice?: VoiceTurnTimeline[];
         /** Who sent it when not the user: a parent's Agent, or the Harness with news from sub sessions. */
         from: {
            sessionId: string;

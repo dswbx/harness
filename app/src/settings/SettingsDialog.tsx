@@ -17,6 +17,7 @@ import {
    GitBranch,
    Info,
    LayoutGrid,
+   Mic,
    NotebookPen,
    Palette,
    Plug,
@@ -37,6 +38,7 @@ import { McpPanel } from "./McpPanel";
 import { OverlayPanel } from "./OverlayPanel";
 import { PermissionsPanel } from "./PermissionsPanel";
 import { frameStore, type SettingsSection } from "./settingsStore";
+import { VoicePanel } from "./VoicePanel";
 
 export type { SettingsSection };
 
@@ -54,6 +56,7 @@ const NAV: { id: SettingsSection; label: string; icon: typeof Shield }[] = [
    { id: "git", label: "Git", icon: GitBranch },
    { id: "instructions", label: "Instructions", icon: NotebookPen },
    { id: "overlay", label: "Quick overlay", icon: Zap },
+   { id: "voice", label: "Voice", icon: Mic },
    { id: "permissions", label: "Permissions", icon: Shield },
    { id: "agents", label: "Agents", icon: Bot },
    { id: "mcp", label: "MCP servers", icon: Plug },
@@ -180,6 +183,7 @@ export function SettingsDialog({
                            {section === "editor" && <EditorPanel client={client} />}
                            {section === "git" && <GitPanel client={client} />}
                            {section === "overlay" && <OverlayPanel client={client} />}
+                           {section === "voice" && <VoicePanel client={client} />}
                            {section === "permissions" && (
                               <PermissionsPanel
                                  client={client}

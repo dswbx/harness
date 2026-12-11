@@ -43,6 +43,7 @@ import {
    snapSpot,
 } from "./layout";
 import { useReceiptSlots } from "./ReceiptRow";
+import { CANVAS_MAIN_VOICE } from "./voice";
 
 type Status = "working" | "waiting" | "idle";
 
@@ -325,6 +326,7 @@ export function MasterChat({
                                  api={api}
                                  state={state}
                                  context={context}
+                                 voice={CANVAS_MAIN_VOICE}
                                  tray
                               />
                            )

@@ -7,7 +7,7 @@ use super::*;
 use crate::api::{PermissionOption, Resolver};
 
 fn started(turn: &str) -> EventKind {
-    EventKind::TurnStarted { turn_id: turn.into(), text: "go".into(), attachments: vec![], context: None, origin: None }
+    EventKind::TurnStarted { turn_id: turn.into(), text: "go".into(), attachments: vec![], context: None, origin: None, voice: vec![], voice_timelines: vec![] }
 }
 
 fn asked(id: &str) -> EventKind {

@@ -19,7 +19,8 @@
       "./state": "./src/state/index.ts",
       "./tasks": "./src/tasks/index.ts",
       "./terminal": "./src/terminal/index.ts",
-      "./toolDisplay": "./src/toolDisplay/index.tsx"
+      "./toolDisplay": "./src/toolDisplay/index.tsx",
+      "./voice": "./src/voice/index.ts"
    },
    "scripts": {
       "typecheck": "tsc -p ."

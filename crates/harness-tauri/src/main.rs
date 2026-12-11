@@ -14,6 +14,11 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("app-run") {
         harness_core::apps::supervisor::run(std::env::args().skip(2));
     }
+    // `harness voice list|replay ...`: read Voice Bundles to debug voice input (docs/debugging.md).
+    if std::env::args().nth(1).as_deref() == Some("voice") {
+        let args: Vec<_> = std::env::args_os().skip(2).collect();
+        std::process::exit(harness_tauri::voice_cli::run(&args));
+    }
     // `harness diff|new [dir]`, `--help`, `--version`; with no command, a running instance of this
     // data dir comes to the front instead of a second app starting (ADR 0030).
     let args: Vec<_> = std::env::args_os().skip(1).collect();

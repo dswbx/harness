@@ -7,7 +7,9 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 
 use harness_core::Harness;
-use harness_core::api::{AppEvent, Command, CommandResult, Event, EventSink, HarnessError, Lagged, LogPage, SessionMessage, SessionStatus};
+use harness_core::api::{
+    AppEvent, Command, CommandResult, Event, EventSink, HarnessError, Lagged, LogPage, SessionMessage, SessionStatus, VoiceLabel, VoiceLive, VoiceSurface,
+};
 use harness_core::terminal::TerminalOutput;
 use subscriptions::Subscriptions;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -17,10 +19,13 @@ pub mod cli;
 mod context;
 pub mod host_types;
 mod links;
+pub mod logs;
 mod menu;
+mod mic;
 mod overlay;
 mod subscriptions;
 mod updates;
+pub mod voice_cli;
 
 /// Sets the color behind the webview, which replaces its default white until the page paints.
 /// `show` puts the window, which starts hidden, on screen after the color is set, still fully
@@ -259,6 +264,47 @@ async fn terminal_attach(
     .await?
 }
 
+/// Starts a Voice Recording (ADR 0047) in the Session and returns its id. Its live text
+/// (`VoiceLive`) goes to `channel` until it ends. Tied to the webview: a reload or a closed window
+/// cancels a recording that still runs.
+#[tauri::command]
+#[allow(clippy::too_many_arguments, reason = "Tauri maps each IPC argument to a parameter")]
+async fn voice_start(
+    webview: Webview,
+    generation: Generation,
+    harness: tauri::State<'_, Arc<Harness>>,
+    session_id: String,
+    thread_id: Option<String>,
+    surface: VoiceSurface,
+    hotwords: Vec<String>,
+    labels: Vec<VoiceLabel>,
+    channel: Channel<VoiceLive>,
+) -> Result<String, HarnessError> {
+    let harness = harness.inner().clone();
+    let app = webview.app_handle().clone();
+    let label = webview.label().to_owned();
+    let generation = generation.0;
+    let sink = Box::new(move |l: &VoiceLive| channel.send(l.clone()).is_ok());
+    let started =
+        blocking(move || app.state::<Subscriptions>().voice_start_at(&harness, &label, generation, &session_id, thread_id, surface, hotwords, labels, sink));
+    started.await.map_err(|e| HarnessError::from(harness_core::error::coded(harness_core::api::ErrorCode::Internal, e)))?
+}
+
+/// Audio of a running recording, as the raw request body (no JSON): 16 kHz mono s16le. Headers:
+/// `x-recording-id`, and `x-first-sample`, the index of the first sample since the recording
+/// started.
+#[tauri::command]
+fn voice_audio(harness: tauri::State<'_, Arc<Harness>>, request: tauri::ipc::Request<'_>) -> Result<(), HarnessError> {
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
+    let invalid = |m: &str| HarnessError::from(harness_core::error::invalid(m));
+    let id = header("x-recording-id").ok_or_else(|| invalid("voice_audio needs the x-recording-id header"))?;
+    let first = header("x-first-sample").and_then(|v| v.parse::<u64>().ok()).ok_or_else(|| invalid("voice_audio needs a number in x-first-sample"))?;
+    let tauri::ipc::InvokeBody::Raw(pcm) = request.body() else {
+        return Err(invalid("voice_audio takes raw bytes"));
+    };
+    Ok(harness.voice_audio(id, first, pcm)?)
+}
+
 #[tauri::command]
 async fn terminal_detach(webview: Webview, harness: tauri::State<'_, Arc<Harness>>, session_id: String, terminal_id: u32, id: u64) -> Result<(), String> {
     let harness = harness.inner().clone();
@@ -357,15 +403,28 @@ fn frame_response() -> tauri::http::Response<Vec<u8>> {
     tauri::http::Response::builder()
         .header("Content-Type", "text/html; charset=utf-8")
         .header("Content-Security-Policy", FRAME_CSP)
+        // An Html frame never gets the mic or camera, even when voice input is on (`mic.rs`).
+        .header("Permissions-Policy", "microphone=(), camera=(), display-capture=()")
         .body(FRAME_LOADER.as_bytes().to_vec())
         .expect("static response")
 }
 
+/// Logs go to stderr and to `<data dir>/logs/harness-YYYY-MM-DD.log` (`logs.rs`). `RUST_LOG`
+/// sets the filter for both.
+fn init_tracing() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,agent_stderr=off".into());
+    // The same data dir as `setup` below; no home folder means no log file.
+    let file = std::env::home_dir()
+        .map(|home| logs::dir(&harness_core::host::default_data_dir(home, std::env::var_os("HARNESS_HOME"), cfg!(debug_assertions))))
+        .and_then(|dir| logs::DailyLog::open(dir.clone(), logs::KEEP).inspect_err(|e| eprintln!("harness: no log file in {}: {e}", dir.display())).ok())
+        .map(|log| tracing_subscriber::fmt::layer().with_ansi(false).with_writer(Arc::new(log)));
+    tracing_subscriber::registry().with(filter).with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr)).with(file).init();
+}
+
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,agent_stderr=off".into()))
-        .with_writer(std::io::stderr)
-        .init();
+    init_tracing();
 
     let builder = tauri::Builder::default();
     // The Quick overlay's NSPanel (`overlay/`).
@@ -373,6 +432,11 @@ pub fn run() {
     let builder = builder.plugin(tauri_nspanel::init());
     builder
         .register_uri_scheme_protocol("harness-frame", |_ctx, _request| frame_response())
+        .on_permission_request(|webview, kind| {
+            // Before setup there is no Harness yet, and no page that could ask.
+            let voice_on = webview.app_handle().try_state::<Arc<Harness>>().is_some_and(|h| h.voice_enabled());
+            mic::decide(webview.label(), kind, voice_on)
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(links::init())
@@ -401,7 +465,9 @@ pub fn run() {
         .manage(cli::CliQueue::default())
         .manage(cli::CliServer::default())
         .setup(|app| {
+            mic::init();
             let data_dir = harness_core::host::default_data_dir(app.path().home_dir()?, std::env::var_os("HARNESS_HOME"), cfg!(debug_assertions));
+            tracing::info!(version = %app.package_info().version, data_dir = %data_dir.display(), dev = cfg!(debug_assertions), "harness started");
             let exe = std::env::current_exe()?.display().to_string();
             let options = harness_core::host::Options {
                 mcp_shim: Some((exe.clone(), vec!["mcp-shim".to_owned()])),
@@ -486,6 +552,8 @@ pub fn run() {
             subscribe_app,
             terminal_attach,
             terminal_detach,
+            voice_start,
+            voice_audio,
             cli::cli_take,
             updates::update_state,
             updates::update_check,
