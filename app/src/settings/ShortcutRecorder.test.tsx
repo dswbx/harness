@@ -55,7 +55,7 @@ describe("ShortcutRecorder", () => {
       fireEvent.click(field);
       fireEvent.keyDown(field, { code: "KeyA", key: "a" });
       expect(onChange).not.toHaveBeenCalled();
-      expect(screen.getByText("Add a modifier: ⌘, ⌥, ⌃ or ⇧.")).toBeTruthy();
+      expect(screen.getByText("Add ⌘, ⌥ or ⌃ (⇧ alone is not enough).")).toBeTruthy();
       expect(field.getAttribute("aria-label")).toMatch(/recording/);
    });
 
@@ -91,10 +91,15 @@ describe("ShortcutRecorder", () => {
       expect(shape()).toEqual([2, true]);
    });
 
+   it("Reset is hidden when the value is the default in another spelling", () => {
+      setup("alt+space");
+      expect(screen.getByText("Reset to ⌥ Space").classList.contains("invisible")).toBe(true);
+   });
+
    it("shows the error and no Saved", async () => {
       setup("Alt+Space", "Another app uses this shortcut.");
       await waitFor(() =>
-         expect(screen.getByRole("alert").textContent).toBe("Another app uses this shortcut."),
+         expect(screen.getByRole("status").textContent).toBe("Another app uses this shortcut."),
       );
       expect(screen.queryByText("Saved.")).toBeNull();
    });

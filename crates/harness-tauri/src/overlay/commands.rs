@@ -11,7 +11,7 @@ use crate::context::WindowContext;
 use harness_core::Harness;
 use harness_core::api::{AppSettingKey, Command, OverlaySettings};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_global_shortcut::GlobalShortcutExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 /// The page painted its first frame: the window may show now, and does when a shortcut waited.
 #[tauri::command]
@@ -123,6 +123,15 @@ pub fn overlay_settings(overlay: tauri::State<'_, Overlay>) -> OverlayStatus {
     OverlayStatus { settings: overlay.settings.lock().clone(), shortcut_error: overlay.shortcut_error.lock().clone() }
 }
 
+/// Two shortcut strings name the same key combo (`alt+space` and `Alt+Space`). Registering the
+/// same combo again fails with "already registered", so a new spelling is not a switch.
+fn same_shortcut(a: &str, b: &str) -> bool {
+    match (a.parse::<Shortcut>(), b.parse::<Shortcut>()) {
+        (Ok(a), Ok(b)) => a.id() == b.id(),
+        _ => a == b,
+    }
+}
+
 /// Registers a changed shortcut (the old one stays when that fails) and saves the settings. When
 /// the save fails the shortcut change is undone, so the registration always matches the stored settings.
 #[tauri::command]
@@ -137,7 +146,7 @@ pub async fn overlay_set_settings(
     let prev_error = overlay.shortcut_error.lock().clone();
     let registered = prev_error.is_none();
     let gs = app.global_shortcut();
-    let switched = settings.shortcut != old;
+    let switched = !same_shortcut(&settings.shortcut, &old);
     if switched {
         gs.register(settings.shortcut.as_str()).map_err(|e| format!("{}: {e}", settings.shortcut))?;
         if registered {
@@ -178,4 +187,18 @@ pub async fn overlay_set_settings(
         });
     }
     Ok(OverlayStatus { settings: overlay.settings.lock().clone(), shortcut_error: overlay.shortcut_error.lock().clone() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_shortcut;
+
+    #[test]
+    fn same_shortcut_ignores_spelling() {
+        assert!(same_shortcut("alt+space", "Alt+Space"));
+        assert!(same_shortcut("Option+Space", "Alt+Space"));
+        assert!(same_shortcut("Shift+CmdOrCtrl+K", "CmdOrCtrl+Shift+KeyK"));
+        assert!(!same_shortcut("Alt+Space", "Ctrl+Space"));
+        assert!(!same_shortcut("not a key", "Alt+Space"));
+    }
 }

@@ -24,7 +24,8 @@ export function ShortcutRecorder({
    const ref = useRef<HTMLButtonElement>(null);
    const [recording, setRecording] = useState(false);
    const [held, setHeld] = useState<string[]>([]);
-   const [needsModifier, setNeedsModifier] = useState(false);
+   /** Why the last key press was not taken, shown while recording. */
+   const [problem, setProblem] = useState<string | null>(null);
    const [saved, setSaved] = useState(false);
    // The keyup of the Space/Enter that saved must not "click" the button and start again.
    const skipClick = useRef(false);
@@ -33,14 +34,14 @@ export function ShortcutRecorder({
    const start = () => {
       setRecording(true);
       setHeld([]);
-      setNeedsModifier(false);
+      setProblem(null);
       setSaved(false);
       ref.current?.focus();
    };
    const stop = () => {
       setRecording(false);
       setHeld([]);
-      setNeedsModifier(false);
+      setProblem(null);
    };
    const commit = (next: string) => {
       stop();
@@ -59,7 +60,9 @@ export function ShortcutRecorder({
       const read = readHotkey(e);
       if (read.kind === "held") setHeld(read.keys);
       else if (read.kind === "cancel") stop();
-      else if (read.kind === "needs-modifier") setNeedsModifier(true);
+      else if (read.kind === "needs-modifier") setProblem("Add ⌘, ⌥ or ⌃ (⇧ alone is not enough).");
+      else if (read.kind === "unsupported")
+         setProblem("This key cannot be used in a global shortcut.");
       else {
          skipClick.current = true;
          commit(read.value);
@@ -83,9 +86,9 @@ export function ShortcutRecorder({
 
    const keys = hotkeyKeys(value);
    const defaultKeys = hotkeyKeys(defaultValue).join(" ");
-   const showError = needsModifier || (!recording && !!error);
+   const showError = !!problem || (!recording && !!error);
    const showSaved = !recording && !error && saved;
-   const canReset = !recording && value !== defaultValue;
+   const canReset = !recording && keys.join(" ") !== defaultKeys;
    return (
       <div className="grid grid-cols-1 gap-1.5">
          <button
@@ -149,7 +152,9 @@ export function ShortcutRecorder({
          <div className="flex min-h-5 items-start gap-3 text-xs">
             <span
                id={hintId}
-               role={showError ? "alert" : "status"}
+               // One live region with fixed settings: a role swap is often not read out (VoiceOver).
+               role="status"
+               aria-live="polite"
                className={cn(
                   "min-w-0 flex-1",
                   showError ? "select-text text-destructive" : "select-none",
@@ -159,10 +164,10 @@ export function ShortcutRecorder({
                         : "text-muted-foreground"),
                )}
             >
-               {needsModifier
-                  ? "Add a modifier: ⌘, ⌥, ⌃ or ⇧."
+               {problem
+                  ? problem
                   : recording
-                    ? "Hold ⌘, ⌥, ⌃ or ⇧, then press a key."
+                    ? "Hold ⌘, ⌥ or ⌃ (and ⇧ if you like), then press a key."
                     : error
                       ? error
                       : saved

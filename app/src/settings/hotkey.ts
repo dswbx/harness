@@ -10,6 +10,8 @@ export const RECORDING_ATTR = "data-recording-shortcut";
 const MODIFIERS: Record<string, string> = {
    cmdorctrl: "⌘",
    commandorcontrol: "⌘",
+   cmdorcontrol: "⌘",
+   commandorctrl: "⌘",
    cmd: "⌘",
    command: "⌘",
    super: "⌘",
@@ -57,7 +59,7 @@ const KEYS: Record<string, string> = {
 function keyLabel(key: string): string {
    const known = KEYS[key.toLowerCase()];
    if (known) return known;
-   const m = /^(?:Key([A-Za-z])|Digit(\d))$/.exec(key);
+   const m = /^(?:key([a-z])|digit(\d))$/i.exec(key);
    if (m) return (m[1] ?? m[2] ?? "").toUpperCase();
    return key.length === 1 ? key.toUpperCase() : key;
 }
@@ -94,6 +96,9 @@ const MODIFIER_CODES = new Set([
    "Fn",
 ]);
 
+/** Key codes `global-hotkey` does not parse (it fails with UnsupportedKey). */
+const UNSUPPORTED = /^(Intl|Lang|ContextMenu|Help|Fn|Unidentified|Convert|NonConvert|KanaMode)/;
+
 type KeyState = Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
 
 export type HotkeyRead =
@@ -101,8 +106,10 @@ export type HotkeyRead =
    | { kind: "held"; keys: string[] }
    /** Escape alone: stop recording. */
    | { kind: "cancel" }
-   /** A plain key without a modifier (only F1–F24 may be alone). */
+   /** A key without ⌘, ⌥ or ⌃ (⇧ alone is not enough; only F1–F24 may be alone). */
    | { kind: "needs-modifier" }
+   /** A key `global-hotkey` cannot register (e.g. the § key, input-source keys). */
+   | { kind: "unsupported" }
    /** A full hotkey string for `global-hotkey`. */
    | { kind: "hotkey"; value: string };
 
@@ -117,10 +124,11 @@ export function readHotkey(e: KeyState): HotkeyRead {
    const down = mods.filter(([on]) => on);
    if (MODIFIER_CODES.has(e.code) || !e.code)
       return { kind: "held", keys: down.map(([, , sym]) => sym) };
-   if (down.length === 0) {
-      if (e.code === "Escape") return { kind: "cancel" };
-      if (!/^F([1-9]|1\d|2[0-4])$/.test(e.code)) return { kind: "needs-modifier" };
-   }
+   if (down.length === 0 && e.code === "Escape") return { kind: "cancel" };
+   if (UNSUPPORTED.test(e.code)) return { kind: "unsupported" };
+   // ⇧ alone would take a capital letter (or ⇧Tab) away from every app.
+   const strong = e.ctrlKey || e.altKey || e.metaKey;
+   if (!strong && !/^F([1-9]|1\d|2[0-4])$/.test(e.code)) return { kind: "needs-modifier" };
    const m = /^(?:Key([A-Z])|Digit(\d))$/.exec(e.code);
    const key = m ? (m[1] ?? m[2] ?? "") : e.code;
    return { kind: "hotkey", value: [...down.map(([, name]) => name), key].join("+") };

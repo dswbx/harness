@@ -69,4 +69,29 @@ describe("readHotkey", () => {
       expect(readHotkey(ev("F5"))).toEqual({ kind: "hotkey", value: "F5" });
       expect(readHotkey(ev("F24"))).toEqual({ kind: "hotkey", value: "F24" });
    });
+
+   it("⇧ alone is not enough (it would take capitals and ⇧Tab from every app)", () => {
+      expect(readHotkey(ev("KeyA", { shift: true }))).toEqual({ kind: "needs-modifier" });
+      expect(readHotkey(ev("Tab", { shift: true }))).toEqual({ kind: "needs-modifier" });
+      expect(readHotkey(ev("KeyA", { shift: true, alt: true }))).toEqual({
+         kind: "hotkey",
+         value: "Alt+Shift+A",
+      });
+      expect(readHotkey(ev("F5", { shift: true }))).toEqual({ kind: "hotkey", value: "Shift+F5" });
+   });
+
+   it("keys global-hotkey cannot register are refused", () => {
+      expect(readHotkey(ev("IntlBackslash", { meta: true }))).toEqual({ kind: "unsupported" });
+      expect(readHotkey(ev("Lang1", { alt: true }))).toEqual({ kind: "unsupported" });
+   });
+});
+
+describe("hotkeyKeys: older spellings a user may have typed", () => {
+   it("reads aliases and any letter case", () => {
+      expect(hotkeyKeys("CmdOrControl+K")).toEqual(["⌘", "K"]);
+      expect(hotkeyKeys("CommandOrCtrl+K")).toEqual(["⌘", "K"]);
+      expect(hotkeyKeys("cmd+keyk")).toEqual(["⌘", "K"]);
+      expect(hotkeyKeys("option + space")).toEqual(["⌥", "Space"]);
+      expect(hotkeyKeys("alt+digit1")).toEqual(["⌥", "1"]);
+   });
 });
