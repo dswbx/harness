@@ -14,6 +14,7 @@ import type { VoiceCapture } from "../voice/useVoice";
 import { getDraft, setDraft } from "./drafts";
 import { PromptBox } from "./PromptBox";
 import { PROMPT_NODES, type PromptSnapshot, snapshot } from "./promptMarkdown";
+import { MIC_SETTINGS_URL } from "./usePromptVoice";
 
 beforeEach(() => {
    const m = new Map<string, string>();
@@ -267,16 +268,20 @@ describe("PromptBox voice input", () => {
       );
    });
 
-   it("no mic access: the error line says so and where to allow it; the editor stays editable", async () => {
+   it("no mic access: the error line says so, where to allow it, and opens that page; the editor stays editable", async () => {
       setup({
          capture: async () => {
             throw new CaptureError("permission", "not allowed");
          },
       });
       fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
-      expect((await screen.findByRole("alert")).textContent).toBe(
-         "Harness has no mic access. Allow it in System Settings › Privacy & Security › Microphone.",
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(
+         "Harness has no mic access. Allow it in System Settings › Privacy & Security › Microphone.Open System Settings",
       );
+      fireEvent.click(within(alert).getByRole("button", { name: "Open System Settings" }));
+      expect(open).toHaveBeenCalledWith(MIC_SETTINGS_URL, "_blank", "noopener,noreferrer");
       expect(editable()).toBe(true);
       expect(screen.queryByRole("status", { name: "Voice input" })).toBeNull();
    });

@@ -341,6 +341,7 @@ export function PromptBox({
             {error && !(state.recovery && failed.length > 0) && (
                <div role="alert" className="mb-2 whitespace-pre-wrap text-xs text-destructive">
                   {error}
+                  {speech.errorAction(error)}
                </div>
             )}
             {state.backgroundJobs.length > 0 && <BackgroundJobs jobs={state.backgroundJobs} />}

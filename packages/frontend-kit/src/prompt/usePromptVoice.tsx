@@ -1,5 +1,6 @@
 import type { SessionApi, VoiceSurface } from "@harness/api";
-import { errText } from "@harness/api";
+import { errText, openExternalUrl } from "@harness/api";
+import { Button } from "@harness/ui";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVoiceAvailability } from "../voice/availability";
 import { getVoiceChips, setVoiceChips, useVoiceChips, type VoiceChipItem } from "../voice/chips";
@@ -20,12 +21,15 @@ export type PromptVoice = {
    capture?: () => Promise<VoiceCapture>;
 };
 
-/**
- * The error line when macOS blocks the mic. Text only: the opener's scope allows web links only, so the
- * app cannot open the settings page (`x-apple.systempreferences:`) for the user.
- */
+/** The error line when macOS blocks the mic; a button next to it opens `MIC_SETTINGS_URL`. */
 const NO_MIC_ACCESS =
    "Harness has no mic access. Allow it in System Settings › Privacy & Security › Microphone.";
+/**
+ * The Microphone page of System Settings. The only non-web link the app may open: the opener scope in
+ * `crates/harness-tauri/capabilities/default.json` allows exactly this one.
+ */
+export const MIC_SETTINGS_URL =
+   "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 /** How long the footer says "Recording cancelled". */
 const CANCELLED_MS = 2000;
 
@@ -182,6 +186,18 @@ export function usePromptVoice({
       chips: chips.map((c) => (
          <VoiceChip key={c.recordingId} item={c} onDiscard={() => discard(c.recordingId)} />
       )),
+      /** What goes next to the error line: "Open System Settings" when macOS blocks the mic. */
+      errorAction: (error: string | null) =>
+         error === NO_MIC_ACCESS ? (
+            <Button
+               variant="outline"
+               size="sm"
+               className="ml-2 h-6 px-2 text-xs"
+               onClick={() => openExternalUrl(MIC_SETTINGS_URL, (e) => setError(errText(e)))}
+            >
+               Open System Settings
+            </Button>
+         ) : null,
       /** Recording, or about to: sending waits. */
       active,
       /** The chips a message takes with it: removed from the box. */
