@@ -1,4 +1,4 @@
-//! Linear (ADR 0044): issues by key and search over Linear's GraphQL API with a personal API key,
+//! Linear (ADR 0045): issues by key and search over Linear's GraphQL API with a personal API key,
 //! cached for all Sessions. The key comes from `LINEAR_API_KEY`, else the Keychain; never from JSON.
 
 mod client;

@@ -16,7 +16,7 @@ import {
 export const LINK_CARD = { w: 320, h: 280 };
 export const LINK_CARD_PLAIN = { w: 320, h: 120 };
 /**
- * A Linear issue card (ADR 0044) as pasted: header, a 1-line title and one row of chips, wide so
+ * A Linear issue card (ADR 0045) as pasted: header, a 1-line title and one row of chips, wide so
  * the chips fit on one line. The description and the URL footer show when the user makes it taller.
  */
 export const LINK_CARD_ISSUE = { w: 404, h: 87 };

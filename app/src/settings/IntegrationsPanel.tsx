@@ -8,7 +8,7 @@ import { SectionHeader } from "./SectionHeader";
 /** A team key as Linear builds issue keys from it. Also the rule the core uses for bare keys. */
 const PREFIX_RE = /^[A-Z][A-Z0-9_]{0,9}$/;
 
-/** Settings > Integrations: outside services the Harness reads with the user's own key (ADR 0044). */
+/** Settings > Integrations: outside services the Harness reads with the user's own key (ADR 0045). */
 export function IntegrationsPanel({ client }: { client: HarnessClient }) {
    return (
       <div>

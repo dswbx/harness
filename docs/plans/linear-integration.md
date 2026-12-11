@@ -1,6 +1,6 @@
 # Linear integration, v1 (read)
 
-Design canvas: https://claude.ai/artifact/VUMa5iZmu4U6VGBbn6YMCN. ADR: `docs/adr/0044-linear-integration.md`.
+Design canvas: https://claude.ai/artifact/VUMa5iZmu4U6VGBbn6YMCN. ADR: `docs/adr/0045-linear-integration.md`.
 
 Work happens in: `crates/harness-core/src/{linear/, api/, host/, mcp/, session/shared.rs, app_settings.rs}`, `crates/harness-core/prompts/harness.md`, `packages/api/src/{linear/, client/, mock/}`, `packages/frontend-kit/src/{issueRefs/, prompt/, prRefs/, markdown/}`, `packages/frontend-chat/src/{shell/, features/references/, features/tasks/}`, `packages/frontend-canvas/src/{View.tsx, view/, elements/LinkNode.tsx, agent/get.ts}`, `app/src/settings/`, `docs/`.
 
@@ -55,7 +55,7 @@ Status map: triage and backlog → backlog; unstarted → todo; started → in_p
 ### D. Settings and docs
 
 - Settings section `integrations` with `IntegrationsPanel.tsx`: GitHub row, Linear card (key field, connect, test, disconnect, workspace and teams, prefixes editor with team key suggestions, two toggles).
-- ADR 0044, GLOSSARY entries "Issue Chip" and "Integration".
+- ADR 0045, GLOSSARY entries "Issue Chip" and "Integration".
 
 Order: A → gen-ts → B → C1 and D in parallel → C2.
 

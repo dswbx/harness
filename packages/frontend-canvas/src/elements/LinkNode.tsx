@@ -152,7 +152,7 @@ const CARD_FRAME =
    "flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-card px-3 py-2.5 text-card-foreground shadow-sm";
 
 /**
- * A link to a Linear issue while Linear is connected (ADR 0044): the live issue, not the page's
+ * A link to a Linear issue while Linear is connected (ADR 0045): the live issue, not the page's
  * preview (the page needs a login). A chip (`display` "link"): `IssueChip`, bare (this node opens
  * the link itself). A card: `IssueCardBody`, a skeleton while it loads. An issue that is missing or
  * not allowed shows its key, with a hint.
