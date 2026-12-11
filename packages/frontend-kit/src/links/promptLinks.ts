@@ -72,7 +72,7 @@ const blockOf = (n: LexicalNode) =>
    [n, ...n.getParents()].find((p) => $isElementNode(p) && !p.isInline()) ?? null;
 
 /** After Enter: the caret is at the start of a new block; the text that ended the block before it. */
-function $enteredAfter(prev: EditorState): { key: NodeKey; text: string } | null {
+export function $enteredAfter(prev: EditorState): { key: NodeKey; text: string } | null {
    const sel = $getSelection();
    if (!$isRangeSelection(sel) || !sel.isCollapsed() || sel.anchor.offset !== 0) return null;
    const block = blockOf(sel.anchor.getNode());

@@ -2,7 +2,7 @@ import type { HarnessClient, LinearStatus } from "@harness/api";
 import { errText } from "@harness/api";
 import { Badge, Button, Input, Switch } from "@harness/ui";
 import { X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SectionHeader } from "./SectionHeader";
 
 /** A team key as Linear builds issue keys from it. Also the rule the core uses for bare keys. */
@@ -281,7 +281,7 @@ function Connection({
             </div>
          )}
          {tested && <p className="select-text text-xs text-muted-foreground">{tested}</p>}
-         {status.error && !status.connected && (
+         {status.error && !status.connected && !tested && (
             <p role="alert" className="select-text text-xs text-destructive">
                {status.error}
             </p>
@@ -299,16 +299,37 @@ function Connection({
 function useLinearSettings(client: HarnessClient, status: LinearStatus) {
    const [settings, setSettings] = useState(status.settings);
    const [error, setError] = useState<string | null>(null);
-   useEffect(() => setSettings(status.settings), [status.settings]);
+   // The newest settings, the number of saves in flight and the number of the last save.
+   const latest = useRef(status.settings);
+   const inflight = useRef(0);
+   const seq = useRef(0);
+   // A status that arrives while a save is in flight may be older than that save: keep the local copy then.
+   useEffect(() => {
+      if (inflight.current > 0) return;
+      latest.current = status.settings;
+      setSettings(status.settings);
+   }, [status.settings]);
    const save = (patch: Partial<typeof settings>) => {
-      const before = settings;
-      const next = { ...settings, ...patch };
+      const mine = ++seq.current;
+      const before = latest.current;
+      const next = { ...before, ...patch };
+      latest.current = next;
       setSettings(next);
       setError(null);
-      client.setLinearSettings(next).catch((e) => {
-         setSettings(before);
-         setError(errText(e));
-      });
+      inflight.current++;
+      client
+         .setLinearSettings(next)
+         .catch((e) => {
+            // Only the newest save may undo the screen; an older one is already replaced by it.
+            if (mine === seq.current) {
+               latest.current = before;
+               setSettings(before);
+            }
+            setError(errText(e));
+         })
+         .finally(() => {
+            inflight.current--;
+         });
    };
    return { settings, save, error };
 }
@@ -336,16 +357,25 @@ function Prefixes({ linear, teams }: { linear: LinearSettingsState; teams: strin
    const [text, setText] = useState("");
    const [bad, setBad] = useState<string | null>(null);
    const prefixes = settings.prefixes ?? [];
+   // "HAR, ENG" or "HAR ENG" adds each valid key; an invalid one is reported and kept in the field.
    const add = (raw: string) => {
-      const p = raw.trim().toUpperCase();
-      if (!p) return;
-      if (!PREFIX_RE.test(p)) {
-         setBad(`"${p}" is not a valid key: use A-Z, 0-9 and _, up to 10 characters.`);
+      const parts = raw
+         .split(/[\s,]+/)
+         .map((p) => p.toUpperCase())
+         .filter(Boolean);
+      if (!parts.length) return;
+      const valid = parts.filter((p) => PREFIX_RE.test(p));
+      const invalid = parts.filter((p) => !PREFIX_RE.test(p));
+      const next = [...prefixes];
+      for (const p of valid) if (!next.includes(p)) next.push(p);
+      if (next.length !== prefixes.length) save({ prefixes: next });
+      if (invalid.length) {
+         setText(invalid.join(" "));
+         setBad(`"${invalid[0]}" is not a valid key: use A-Z, 0-9 and _, up to 10 characters.`);
          return;
       }
       setBad(null);
       setText("");
-      if (!prefixes.includes(p)) save({ prefixes: [...prefixes, p] });
    };
    const suggestions = teams.filter((k) => !prefixes.includes(k));
    return (
@@ -372,7 +402,7 @@ function Prefixes({ linear, teams }: { linear: LinearSettingsState; teams: strin
                placeholder={prefixes.length ? "" : "HAR"}
                onChange={(e) => {
                   const v = e.target.value;
-                  if (v.endsWith(",")) add(v.slice(0, -1));
+                  if (/[\s,]/.test(v)) add(v);
                   else setText(v);
                }}
                onKeyDown={(e) => {

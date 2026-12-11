@@ -71,6 +71,15 @@ describe("issueToNewTask", () => {
    });
 });
 
+describe("issueToNewTask emoji", () => {
+   it("does not split a surrogate pair at the limit", () => {
+      const t = issueToNewTask(issue({ project: `${"x".repeat(63)}😀tail` }));
+      const v = t.props?.project ?? "";
+      expect(v).toBe(`${"x".repeat(63)}😀`);
+      expect(v).not.toMatch(/[\ud800-\udbff]$/);
+   });
+});
+
 describe("taskForIssue", () => {
    const task = (id: string, url: string | null) =>
       ({ id, upstream: url ? { url } : null }) as TaskSummary;

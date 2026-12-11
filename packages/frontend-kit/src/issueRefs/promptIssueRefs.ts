@@ -16,6 +16,7 @@ import {
    PASTE_TAG,
    type TextNode,
 } from "lexical";
+import { $enteredAfter } from "../links/promptLinks";
 import { $inputRanges, $noChips, justEnded } from "../prRefs/promptPrRefs";
 import { $createIssueRefNode, $isIssueRefNode, IssueRefNode } from "./IssueRefNode";
 
@@ -99,12 +100,21 @@ export function registerIssueAutoChip(
    return editor.registerUpdateListener(({ editorState, prevEditorState, dirtyLeaves, tags }) => {
       const r = refs();
       if (!r?.connected || tags.has("historic")) return;
-      const found = editorState.read(() =>
-         $inputRanges(prevEditorState, dirtyLeaves, tags.has(PASTE_TAG)).flatMap(
+      const found = editorState.read(() => {
+         // Enter right after a ref (or its trailing punctuation) chips it, as for link chips.
+         const entered = $enteredAfter(prevEditorState);
+         if (entered) {
+            const { key, text } = entered;
+            // A space after the text stands for the Enter, as the typed boundary.
+            return issueAutoChips(`${text} `, text.length, text.length + 1, r.prefixes)
+               .filter((c) => /^[.,;:!?]*$/.test(text.slice(c.end)))
+               .map((c) => ({ key, c }));
+         }
+         return $inputRanges(prevEditorState, dirtyLeaves, tags.has(PASTE_TAG)).flatMap(
             ({ key, text, from, to, paste }) =>
                issueAutoChips(text, from, to, r.prefixes, paste).map((c) => ({ key, c })),
-         ),
-      );
+         );
+      });
       if (!found.length) return;
       // Last first: splitting keeps the node's key on the text before, where the earlier refs are.
       editor.update(() => found.reverse().forEach(({ key, c }) => $chipIssue(key, c)));

@@ -7,6 +7,7 @@ import {
    $createTextNode,
    $getRoot,
    $getSelection,
+   KEY_BACKSPACE_COMMAND,
    KEY_ENTER_COMMAND,
    KEY_ESCAPE_COMMAND,
    type LexicalCommand,
@@ -129,6 +130,33 @@ describe("PromptBox issue menu", () => {
       expect(chips[0]!.textContent).toContain("HAR-480");
       expect(t.shape()).not.toContain("HAR-48 ");
       expect(t.menu()).toBeNull();
+   });
+
+   it("Backspace turning a picked chip back into text does not reopen the menu", async () => {
+      const t = await setup();
+      await t.set("see HAR-48");
+      await waitFor(() => expect(t.keys()).toEqual(["HAR-480", "HAR-482"]), { timeout: 3000 });
+      await t.press(KEY_ENTER_COMMAND);
+      expect(t.box.querySelectorAll("[data-issue-chip]")).toHaveLength(1);
+      // Remove the space the pick added, then Backspace un-chips.
+      await act(async () =>
+         t.editor.update(
+            () => {
+               const chip = $getRoot().getAllTextNodes()[0]!.getNextSibling()!;
+               chip.getNextSibling()?.remove();
+               chip.selectNext(0, 0);
+            },
+            { discrete: true },
+         ),
+      );
+      await t.press(KEY_BACKSPACE_COMMAND);
+      expect(t.box.querySelectorAll("[data-issue-chip]")).toHaveLength(0);
+      expect(t.shape()).toContain("HAR-480");
+      await settle();
+      expect(t.menu()).toBeNull();
+      // Changing the token opens it again.
+      await t.type("1");
+      await waitFor(() => expect(t.menu()).not.toBeNull(), { timeout: 3000 });
    });
 
    it("Escape closes and keeps the text; a space closes it too", async () => {

@@ -1,5 +1,5 @@
 import { type SlashCommand, sameRepo } from "@harness/api";
-import { type RefObject, useMemo, useState } from "react";
+import { type RefObject, useMemo, useRef, useState } from "react";
 import { type IssueMenu, useIssueMenu } from "../issueRefs/issueMenu";
 import { useIssueRefs } from "../issueRefs/issueRefs";
 import { repoToken } from "../prRefs/prMenu";
@@ -96,10 +96,20 @@ export function usePromptMenus({
       else if (open.kind === "pr") pickPr(index);
       else pickIssue(index);
    };
-   const onToken = (t: CaretToken | null) =>
+   // Set when a chip became text: the next token (the chip's typed text) keeps its menu closed, as after Escape.
+   const unchipped = useRef(false);
+   const onUnchip = () => {
+      unchipped.current = true;
+   };
+   const onToken = (t: CaretToken | null) => {
+      if (unchipped.current) {
+         unchipped.current = false;
+         if (t) setClosedAt(`${t.text.includes("#") ? "#" : "-"}${t.nodeKey}:${t.start}:${t.text}`);
+      }
       setToken((cur) =>
          cur?.text === t?.text && cur?.start === t?.start && cur?.nodeKey === t?.nodeKey ? cur : t,
       );
+   };
    /** The editor's text changed to `t`: a new text starts at the first row, with the menu open. */
    const onTextChange = (t: string) => {
       if (t !== text) {
@@ -120,5 +130,6 @@ export function usePromptMenus({
       onMenuKey,
       onToken,
       onTextChange,
+      onUnchip,
    };
 }

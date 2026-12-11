@@ -43,6 +43,20 @@ describe("issueContextMarkdown", () => {
       expect(md).not.toContain("cut");
    });
 
+   it("closes a code fence a cut left open", () => {
+      const code = `\`\`\`\n${"x = 1;\n".repeat(300)}\`\`\``;
+      const md = issueContextMarkdown([issue(1, code), issue(2, "Second.")]);
+      const fences = md.split("\n").filter((l) => l.startsWith("```")).length;
+      expect(fences % 2).toBe(0);
+      expect(md.indexOf("## HAR-2")).toBeGreaterThan(
+         md.lastIndexOf("```", md.indexOf("## HAR-2")) - 1,
+      );
+      const many = Array.from({ length: 30 }, (_, n) => issue(n + 1, `\`\`\`\n${"y".repeat(400)}`));
+      const cut = issueContextMarkdown(many);
+      expect(bytes(cut)).toBeLessThanOrEqual(ISSUE_CONTEXT_MAX);
+      expect(cut.split("\n").filter((l) => l.startsWith("```")).length % 2).toBe(0);
+   });
+
    it("caps the total at 4 KB, cleanly, and says so", () => {
       const many = Array.from({ length: 30 }, (_, n) => issue(n + 1, "é".repeat(500)));
       const md = issueContextMarkdown(many);

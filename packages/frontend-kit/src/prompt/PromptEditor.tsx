@@ -64,6 +64,8 @@ type Props = {
    /** While true, ArrowUp/ArrowDown/Tab/Enter/Escape go to `onMenuKey` instead of the editor. Otherwise Tab/Shift+Tab nest lists and indent code. */
    menuOpen: boolean;
    onMenuKey(key: MenuKey): void;
+   /** A chip was turned back into text: keep the menu for the token it leaves closed. */
+   onUnchip?(): void;
    /** The known command the content starts with: its `/name` is colored, with its description on hover. */
    command?: SlashCommand | null;
    /** `text`: plain text (for matching); `markdown`: what would be sent. */

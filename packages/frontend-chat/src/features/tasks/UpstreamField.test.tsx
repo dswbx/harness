@@ -29,4 +29,14 @@ describe("UpstreamField", () => {
          "true",
       );
    });
+
+   it("shows a Linear upstream's label when Linear is not connected", () => {
+      render(
+         <UpstreamField
+            upstream={{ url: "https://linear.app/x/issue/ABC-1/t", label: "Fix the widget" }}
+            onChange={vi.fn()}
+         />,
+      );
+      expect(screen.getByText("Fix the widget")).toBeTruthy();
+   });
 });

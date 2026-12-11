@@ -1,5 +1,5 @@
 import { issueKeyOfUrl, type TaskUpstream, upstreamId, webLink } from "@harness/api";
-import { IssueChip } from "@harness/frontend-kit/issueRefs";
+import { IssueChip, useIssueRefs } from "@harness/frontend-kit/issueRefs";
 import { FIELD_CHIP } from "@harness/frontend-kit/tasks";
 import {
    Button,
@@ -59,6 +59,9 @@ export function UpstreamField({
       onChange({ url: u, label: label.trim() || null });
    };
    const issue = upstream ? issueKeyOfUrl(upstream.url) : null;
+   // Linear not connected: the chip would show only the key, so show the link with its label.
+   const connected = !!useIssueRefs()?.connected;
+   const label2 = issue && !connected ? upstream?.label?.trim() : null;
    const link = upstream && (
       <a
          href={upstream.url}
@@ -69,11 +72,12 @@ export function UpstreamField({
       >
          <Link2 className="size-3" />
          <span className="truncate">{upstreamText(upstream)}</span>
+         {label2 && <span className="truncate text-muted-foreground">{label2}</span>}
       </a>
    );
    return (
       <div className="flex min-w-0 items-center gap-1.5">
-         {upstream && issue ? (
+         {upstream && issue && connected ? (
             <span className="min-w-0 text-[13px]">
                <IssueChip issueKey={issue} url={upstream.url} fallback={link} />
             </span>

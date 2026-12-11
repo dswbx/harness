@@ -138,6 +138,7 @@ export function PromptBox({
       onMenuKey,
       onToken,
       onTextChange,
+      onUnchip,
    } = usePromptMenus({
       text,
       commands,
@@ -396,6 +397,7 @@ export function PromptBox({
                command={used}
                menuOpen={count > 0}
                onMenuKey={onMenuKey}
+               onUnchip={onUnchip}
                onToken={onToken}
                onIssueKeys={(keys) => {
                   setIssueKeys((cur) => (cur.join("\n") === keys.join("\n") ? cur : keys));

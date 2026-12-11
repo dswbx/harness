@@ -37,7 +37,8 @@ const propKey = (s: string) =>
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, "")
       .slice(0, 32);
-const propValue = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 64);
+const propValue = (s: string) =>
+   Array.from(s.replace(/\s+/g, " ").trim()).slice(0, 64).join("").trim();
 
 /** The Task a Linear issue imports as. Pass `sessionId` etc. on top as needed. */
 export function issueToNewTask(issue: LinearIssue): NewTask {

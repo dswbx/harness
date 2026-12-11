@@ -1,5 +1,6 @@
 import { createHeadlessEditor } from "@lexical/headless";
 import { $convertFromMarkdownString } from "@lexical/markdown";
+import { registerRichText } from "@lexical/rich-text";
 import {
    $createParagraphNode,
    $createTextNode,
@@ -7,6 +8,7 @@ import {
    $getSelection,
    $isRangeSelection,
    type ElementNode,
+   INSERT_PARAGRAPH_COMMAND,
    type LexicalEditor,
 } from "lexical";
 import { describe, expect, it } from "vitest";
@@ -232,6 +234,21 @@ describe("auto-chip", () => {
       await type(" ");
       expect(shape(ed)).toEqual([`[ACM-7|${URL}] `]);
       expect(mdOf(ed)).toBe(`${URL} `);
+   });
+   it("Enter right after a Linear URL (or a URL and a period) chips it", async () => {
+      for (const text of [URL, `${URL}.`]) {
+         const ed = newEditor();
+         registerRichText(ed);
+         registerIssueAutoChip(ed, () => ({ prefixes: [], connected: true }));
+         run(ed, () => {
+            const t = $createTextNode(`see ${text}`);
+            $getRoot().append($createParagraphNode().append(t));
+            t.selectEnd();
+         });
+         run(ed, () => void ed.dispatchCommand(INSERT_PARAGRAPH_COMMAND, undefined));
+         await new Promise((r) => setTimeout(r));
+         expect(shape(ed)).toEqual([`see [ACM-7|${URL}]${text.slice(URL.length)}`, ""]);
+      }
    });
    it("not connected: keys stay text and a Linear URL is a link chip", async () => {
       const a = setup("ACM-3", { prefixes: ["ACM"], connected: false });

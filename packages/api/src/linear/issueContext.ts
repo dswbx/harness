@@ -4,7 +4,8 @@ import { base64 } from "../platform/base64";
 
 /** The whole file is at most this many bytes. */
 export const ISSUE_CONTEXT_MAX = 4096;
-const NOTE = "\n\n_(more issues cut: over 4 KB)_\n";
+const NOTE = "\n\n_(cut: over 4 KB)_\n";
+const FENCE = "\n```";
 /** The most characters of one issue's description: a short one, so one long issue does not crowd out the others. */
 export const ISSUE_CONTEXT_DESCRIPTION_MAX = 600;
 const enc = new TextEncoder();
@@ -27,10 +28,18 @@ function section(i: LinearIssue): string {
 function shorten(text: string, max: number): string {
    const chars = [...text];
    if (chars.length <= max) return text;
-   return `${chars
-      .slice(0, max - 1)
-      .join("")
-      .trimEnd()}…`;
+   return closeFence(
+      `${chars
+         .slice(0, max - 1)
+         .join("")
+         .trimEnd()}…`,
+   );
+}
+
+/** Closes a ``` fence a cut left open, so later text is not inside a code block. */
+function closeFence(text: string): string {
+   const open = text.split("\n").filter((l) => l.trimStart().startsWith("```")).length % 2 === 1;
+   return open ? `${text}${FENCE}` : text;
 }
 
 /** Cuts a string to `max` bytes without splitting a character. */
@@ -49,8 +58,8 @@ function cutBytes(text: string, max: number): string {
 export function issueContextMarkdown(issues: readonly LinearIssue[]): string {
    const full = `# Linear issues\n\n${issues.map(section).join("\n\n")}\n`;
    if (enc.encode(full).length <= ISSUE_CONTEXT_MAX) return full;
-   const room = ISSUE_CONTEXT_MAX - enc.encode(NOTE).length;
-   return `${cutBytes(full, room - 3).trimEnd()}…${NOTE}`;
+   const room = ISSUE_CONTEXT_MAX - enc.encode(NOTE).length - enc.encode(FENCE).length;
+   return `${closeFence(`${cutBytes(full, room - 3).trimEnd()}…`)}${NOTE}`;
 }
 
 /** The context as a pasted Markdown file: the core stores it and gives it to the Agent. */

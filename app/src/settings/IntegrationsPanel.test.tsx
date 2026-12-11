@@ -95,6 +95,88 @@ describe("IntegrationsPanel", () => {
       await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
    });
 
+   it("a stale reload during a save does not revert it, and the next save keeps both", async () => {
+      const client = new HarnessClient(new MockTransport([], []));
+      const status = await client.linearStatus();
+      let changed: () => void = () => {};
+      vi.spyOn(client, "onLinearChanged").mockImplementation(async (cb) => {
+         changed = cb;
+         return () => {};
+      });
+      const stale = vi.spyOn(client, "linearStatus").mockResolvedValue(status);
+      let finish: () => void = () => {};
+      const save = vi
+         .spyOn(client, "setLinearSettings")
+         .mockImplementation(() => new Promise<void>((r) => (finish = r)) as never);
+      render(<IntegrationsPanel client={client} />);
+      await screen.findByText("Harness");
+      fireEvent.click(screen.getByRole("button", { name: "+ OPS" }));
+      await screen.findByRole("button", { name: "Remove OPS" });
+      stale.mockClear();
+      changed();
+      await waitFor(() => expect(stale).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.getByRole("button", { name: "Remove OPS" })).toBeTruthy();
+      const field = screen.getByLabelText("Add issue key prefix");
+      fireEvent.change(field, { target: { value: "eng" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      await waitFor(() =>
+         expect(save).toHaveBeenLastCalledWith(
+            expect.objectContaining({ prefixes: ["HAR", "OPS", "ENG"] }),
+         ),
+      );
+      finish();
+   });
+
+   it("an older failed save does not revert a newer one", async () => {
+      const client = new HarnessClient(new MockTransport([], []));
+      const rejects: ((e: Error) => void)[] = [];
+      vi.spyOn(client, "setLinearSettings").mockImplementation(
+         () => new Promise<void>((_, rej) => rejects.push(rej)) as never,
+      );
+      render(<IntegrationsPanel client={client} />);
+      await screen.findByText("Harness");
+      fireEvent.click(screen.getByRole("button", { name: "+ OPS" }));
+      fireEvent.click(screen.getByRole("switch", { name: /linear_get/ }));
+      rejects[0]!(new Error("boom"));
+      await screen.findByText(/boom/);
+      expect(screen.getByRole("button", { name: "Remove OPS" })).toBeTruthy();
+      expect(screen.getByRole("switch", { name: /linear_get/ }).getAttribute("aria-checked")).toBe(
+         "false",
+      );
+   });
+
+   it("pasting several prefixes adds each valid one", async () => {
+      const { save } = await setup();
+      const field = screen.getByLabelText("Add issue key prefix");
+      fireEvent.change(field, { target: { value: "ops, eng" } });
+      await waitFor(() =>
+         expect(save).toHaveBeenLastCalledWith(
+            expect.objectContaining({ prefixes: ["HAR", "OPS", "ENG"] }),
+         ),
+      );
+      fireEvent.change(field, { target: { value: "1ab ZZ" } });
+      expect(screen.getByRole("alert").textContent).toContain("1AB");
+      await waitFor(() =>
+         expect(save).toHaveBeenLastCalledWith(
+            expect.objectContaining({ prefixes: ["HAR", "OPS", "ENG", "ZZ"] }),
+         ),
+      );
+   });
+
+   it("a failed Test shows its error once", async () => {
+      const client = new HarnessClient(new MockTransport([], []));
+      const ok = await client.linearStatus();
+      const spy = vi.spyOn(client, "linearStatus");
+      spy.mockResolvedValueOnce(ok);
+      render(<IntegrationsPanel client={client} />);
+      await screen.findByText("Harness");
+      spy.mockResolvedValue({ ...ok, connected: false, error: "Key rejected" });
+      fireEvent.click(screen.getByRole("button", { name: "Test" }));
+      await screen.findByText("Key rejected");
+      expect(screen.getAllByText("Key rejected")).toHaveLength(1);
+   });
+
    it("unreachable: keeps the key, says it can't reach Linear, Test checks again", async () => {
       const transport = new MockTransport([], []);
       transport.linearOffline = true;
