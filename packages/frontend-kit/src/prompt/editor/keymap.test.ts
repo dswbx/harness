@@ -15,6 +15,7 @@ import {
    PASTE_COMMAND,
 } from "lexical";
 import { describe, expect, it, vi } from "vitest";
+import { $issueKeys } from "../../issueRefs/promptIssueRefs";
 import { $isPrRefNode } from "../../prRefs/PrRefNode";
 import { $exportMarkdown, PROMPT_NODES, PROMPT_TRANSFORMERS } from "../promptMarkdown";
 import { linkTarget, type MenuKey, type PromptKeyProps, registerPromptKeys } from "./keymap";
@@ -137,6 +138,20 @@ describe("registerPromptKeys", () => {
       expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toContain(
          "owner/repo#12",
       );
+   });
+
+   it("Backspace after an issue chip turns it back into the typed URL", () => {
+      const url = "https://linear.app/acme/issue/ACM-4/a-slug";
+      const { editor } = setup(`see ${url}`, endOfLast);
+      expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe(`see ${url}`);
+      expect(editor.getEditorState().read(() => $issueKeys())).toEqual(["ACM-4"]);
+      const e = key({ keyCode: 8 });
+      expect(press(editor, KEY_BACKSPACE_COMMAND, e)).toBe(true);
+      expect(e.preventDefault).toHaveBeenCalled();
+      expect(editor.getEditorState().read(() => $issueKeys())).toEqual([]);
+      // One text node: the chip became text and joined the text before it.
+      expect(editor.getEditorState().read(() => $getRoot().getAllTextNodes().length)).toBe(1);
+      expect(editor.getEditorState().read(() => $getRoot().getTextContent())).toBe(`see ${url}`);
    });
 });
 

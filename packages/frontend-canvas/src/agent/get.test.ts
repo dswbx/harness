@@ -488,3 +488,46 @@ describe("canvas_get", () => {
       expect(getSchema.validate({ ids: [] }).valid).toBe(false);
    });
 });
+
+describe("canvas_get on Linear links", () => {
+   const link = (id: string, url: string): CanvasElement => ({
+      ...base,
+      id,
+      type: "link",
+      x: 0,
+      y: 0,
+      w: 320,
+      h: 280,
+      url,
+      display: "card",
+   });
+   const d: CanvasDoc = {
+      version: 1,
+      elements: [
+         link("l1", "https://linear.app/acme/issue/ACM-7/fix-the-widget"),
+         link("l2", "https://example.test/page"),
+      ],
+   };
+   const entry = (key: string) =>
+      key === "ACM-7"
+         ? ({
+              status: "found",
+              issue: { title: "Fix the widget", state: { name: "In Progress" } },
+           } as never)
+         : undefined;
+
+   it("gives key, title and state of a cached issue; other links get nothing", () => {
+      const r = JSON.parse(canvasGet(d, {}, undefined, undefined, undefined, null, null, entry));
+      expect(r.elements[0].linear).toEqual({
+         key: "ACM-7",
+         title: "Fix the widget",
+         state: "In Progress",
+      });
+      expect(r.elements[1].linear).toBeUndefined();
+   });
+
+   it("gives the key alone when the issue is not known", () => {
+      const r = JSON.parse(canvasGet(d, {}));
+      expect(r.elements[0].linear).toEqual({ key: "ACM-7" });
+   });
+});

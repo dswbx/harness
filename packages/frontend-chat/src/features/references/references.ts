@@ -1,6 +1,10 @@
 import {
+   findIssueRefs,
    findPrRefs,
+   type IssueEntry,
    isExplicit,
+   issueKeyOfUrl,
+   type LinearIssue,
    linkPrRef,
    type PrEntry,
    type PrInfo,
@@ -39,12 +43,22 @@ export type Mention = {
 /** What a message names, before anyone checked that it exists. */
 export type ReferenceCandidate =
    | { kind: "pr"; key: string; ref: PrRefKey; mentions: Mention[] }
+   /** `key`: the issue key, upper case; `url`: the first Linear URL that named it. */
+   | { kind: "issue"; key: string; url: string | null; mentions: Mention[] }
    | { kind: "file"; key: string; ref: FileRef; mentions: Mention[] }
    | { kind: "link"; key: string; url: string; title: string | null; mentions: Mention[] };
 
-/** A file, PR or link named in the Session's messages; one per target, mentions newest first. */
+/** A file, PR, Linear issue or link named in the Session's messages; one per target, mentions newest first. */
 export type Reference =
    | { kind: "pr"; key: string; pr: PrInfo; ts: number; mentions: Mention[] }
+   | {
+        kind: "issue";
+        key: string;
+        issue: LinearIssue;
+        url: string;
+        ts: number;
+        mentions: Mention[];
+     }
    | {
         kind: "code";
         key: string;
@@ -93,13 +107,15 @@ const prUrl = (url: string) => PULL.test(url);
 
 type Target =
    | { kind: "pr"; ref: PrRefKey }
+   | { kind: "issue"; key: string; url: string | null }
    | { kind: "file"; ref: FileRef }
    | { kind: "link"; url: string; title: string | null };
 type Found = { start: number; end: number; hit: string; target: Target };
 
-/** The refs of one Markdown line, the same ones the chat marks: file refs in inline code and links, PR refs in text
- * (not a bare `#N` unless written `PR #N`, not headings) and bare PR URLs, every other http link. */
-function scanLine(line: string, ctx: PrRefContext): Found[] {
+/** The refs of one Markdown line, the same ones the chat marks: file refs in inline code and links, PR refs and issue
+ * keys of `prefixes` in text (not a bare `#N` unless written `PR #N`, not headings), bare PR and Linear issue URLs (and
+ * links whose text is the issue's URL or key), every other http link. */
+function scanLine(line: string, ctx: PrRefContext, prefixes: readonly string[]): Found[] {
    const out: Found[] = [];
    const heading = /^\s{0,3}#{1,6}\s/.test(line);
    const text = (from: number, to: number) => {
@@ -115,15 +131,27 @@ function scanLine(line: string, ctx: PrRefContext): Found[] {
                target: { kind: "pr", ref },
             });
       }
+      for (const m of findIssueRefs(line.slice(from, to), prefixes))
+         out.push({
+            start: from + m.start,
+            end: from + m.end,
+            hit: line.slice(from + m.start, from + m.end),
+            target: { kind: "issue", key: m.key, url: m.url ?? null },
+         });
    };
    const url = (raw: string, start: number, end: number) => {
       const clean = raw.replace(/[.,;:!?'"]+$/, "");
       const ref = prUrl(clean) ? qualify(clean, ctx) : null;
+      const issue = ref ? null : issueKeyOfUrl(clean);
       out.push({
          start,
          end: start + clean.length + (end - start - raw.length),
          hit: clean,
-         target: ref ? { kind: "pr", ref } : { kind: "link", url: clean, title: null },
+         target: ref
+            ? { kind: "pr", ref }
+            : issue
+              ? { kind: "issue", key: issue, url: clean }
+              : { kind: "link", url: clean, title: null },
       });
    };
    let at = 0;
@@ -142,8 +170,11 @@ function scanLine(line: string, ctx: PrRefContext): Found[] {
          const name = label!.replace(/[*_`~]/g, "");
          const ref = linkFileRef(href, name);
          const pr = ref ? null : linkPrRef(href, name, ctx);
+         const issue = ref || pr ? null : issueKeyOfUrl(href);
          if (ref) out.push({ start, end, hit: name, target: { kind: "file", ref } });
          else if (pr) out.push({ start, end, hit: name, target: { kind: "pr", ref: pr } });
+         else if (issue && name.trim().toUpperCase() === issue)
+            out.push({ start, end, hit: name, target: { kind: "issue", key: issue, url: href } });
          else if (name === href) url(href, start, end);
          else if (http(href))
             out.push({ start, end, hit: name, target: { kind: "link", url: href, title: name } });
@@ -156,12 +187,19 @@ function scanLine(line: string, ctx: PrRefContext): Found[] {
 /** One mention of a message, without its Turn (that depends on the items before it). */
 type Found1 = { id: string; key: string; target: Target; mention: Omit<Mention, "turn"> };
 
-/** The refs of one message. Items are immutable, so this is computed once per item and context. */
-const scanned = new WeakMap<Item, { ctx: PrRefContext | null; found: Found1[] }>();
+/** The refs of one message. Items are immutable, so this is computed once per item, context and prefixes. */
+const scanned = new WeakMap<
+   Item,
+   { ctx: PrRefContext | null; prefixes: readonly string[]; found: Found1[] }
+>();
 
-function scanItem(it: Item & { type: "user" | "agent" }, ctx: PrRefContext | null): Found1[] {
+function scanItem(
+   it: Item & { type: "user" | "agent" },
+   ctx: PrRefContext | null,
+   prefixes: readonly string[],
+): Found1[] {
    const hit = scanned.get(it);
-   if (hit && hit.ctx === ctx) return hit.found;
+   if (hit && hit.ctx === ctx && hit.prefixes === prefixes) return hit.found;
    const who = it.type === "user" ? "you" : "agent";
    const found: Found1[] = [];
    let fence: RegExp | null = null;
@@ -175,9 +213,16 @@ function scanItem(it: Item & { type: "user" | "agent" }, ctx: PrRefContext | nul
          fence = new RegExp(`^\\s*${open[1]![0]}{${open[1]!.length},}\\s*$`);
          continue;
       }
-      for (const f of scanLine(line, ctx ?? NO_CONTEXT)) {
+      for (const f of scanLine(line, ctx ?? NO_CONTEXT, prefixes)) {
          const t = f.target;
-         const key = t.kind === "pr" ? prKey(t.ref) : t.kind === "file" ? fileRefKey(t.ref) : t.url;
+         const key =
+            t.kind === "pr"
+               ? prKey(t.ref)
+               : t.kind === "issue"
+                 ? t.key
+                 : t.kind === "file"
+                   ? fileRefKey(t.ref)
+                   : t.url;
          found.push({
             id: `${t.kind}:${key}`,
             key,
@@ -194,27 +239,32 @@ function scanItem(it: Item & { type: "user" | "agent" }, ctx: PrRefContext | nul
          });
       }
    }
-   scanned.set(it, { ctx, found });
+   scanned.set(it, { ctx, prefixes, found });
    return found;
 }
 
-/** Everything the Session's user and Agent messages name, one candidate per target, in order of first mention. */
+const NO_PREFIXES: readonly string[] = [];
+
+/** Everything the Session's user and Agent messages name, one candidate per target, in order of first mention.
+ * `prefixes`: the Linear team keys whose bare issue keys count (Linear URLs always do). */
 export function collectReferences(
    items: Item[],
    ctx: PrRefContext | null = null,
+   prefixes: readonly string[] = NO_PREFIXES,
 ): ReferenceCandidate[] {
    const byKey = new Map<string, ReferenceCandidate>();
    let turn = 0;
    for (const it of items) {
       if (it.type !== "user" && it.type !== "agent") continue;
       if (it.type === "user") turn++;
-      for (const { id, key, target: t, mention } of scanItem(it, ctx)) {
+      for (const { id, key, target: t, mention } of scanItem(it, ctx, prefixes)) {
          let c = byKey.get(id);
          if (!c) {
             c = { ...t, key, mentions: [] } as ReferenceCandidate;
             byKey.set(id, c);
          }
          if (c.kind === "link" && !c.title && t.kind === "link") c.title = t.title;
+         if (c.kind === "issue" && !c.url && t.kind === "issue") c.url = t.url;
          c.mentions.push({ ...mention, turn });
       }
    }
@@ -239,22 +289,25 @@ const siteOf = (url: string) => {
    }
 };
 
-/** What resolving needs: the PR store's entry, and a file's real path (undefined: not read yet; null: no such file or
- * locked). `inside: false`: read, but outside the Session's folder. */
+/** What resolving needs: the PR store's entry, the issue store's (null: Linear can't be asked, not connected), and a
+ * file's real path (undefined: not read yet; null: no such file or locked). `inside: false`: read, but outside the
+ * Session's folder. */
 export type ReferenceLookups = {
    pr: (ref: PrRefKey) => PrEntry | null;
+   issue?: (key: string) => IssueEntry | null;
    file: (ref: FileRef) => { path: string; inside?: boolean } | null | undefined;
    changed: ReadonlySet<string>;
 };
 
 /**
- * The candidates that exist. PRs: found by a lookup. Files: read, merged by the real path (a name can be the end of a
+ * The candidates that exist. PRs: found by a lookup. Issues: found by a lookup; one named by a URL that can't be
+ * found (or with Linear not connected) is a link. Files: read, merged by the real path (a name can be the end of a
  * path); only files read in the Session's folder are `inside`. Absolute, `../` and `~/` paths stay even when the read
  * found nothing (locked, or gone). Links always stay.
  */
 export function resolveReferences(
    candidates: ReferenceCandidate[],
-   { pr, file, changed }: ReferenceLookups,
+   { pr, issue, file, changed }: ReferenceLookups,
 ): { refs: Reference[]; prsUnavailable: boolean } {
    const refs: Reference[] = [];
    const files = new Map<string, Extract<Reference, { kind: "code" }>>();
@@ -268,6 +321,28 @@ export function resolveReferences(
                kind: "pr",
                key: c.key,
                pr: entry.pr,
+               ts: latest(c.mentions),
+               mentions: newestFirst(c.mentions),
+            });
+      } else if (c.kind === "issue") {
+         const entry = issue?.(c.key) ?? null;
+         if (entry?.status === "loading") continue;
+         if (entry?.status === "found")
+            refs.push({
+               kind: "issue",
+               key: c.key,
+               issue: entry.issue,
+               url: c.url ?? entry.issue.url,
+               ts: latest(c.mentions),
+               mentions: newestFirst(c.mentions),
+            });
+         else if (c.url)
+            refs.push({
+               kind: "link",
+               key: c.url,
+               url: c.url,
+               site: siteOf(c.url),
+               title: c.url.replace(/^https?:\/\//i, ""),
                ts: latest(c.mentions),
                mentions: newestFirst(c.mentions),
             });
@@ -318,9 +393,11 @@ export function resolveReferences(
 const haystack = (r: Reference) =>
    r.kind === "pr"
       ? `${repoName(r.pr.repo)}#${r.pr.number} ${r.pr.title} ${r.pr.state}`
-      : r.kind === "code"
-        ? r.path
-        : `${r.title} ${r.url}`;
+      : r.kind === "issue"
+        ? `${r.key} ${r.issue.title} ${r.issue.state.name} ${r.issue.team.name}`
+        : r.kind === "code"
+          ? r.path
+          : `${r.title} ${r.url}`;
 
 export const filterReferences = (refs: Reference[], query: string) => {
    const q = query.trim().toLowerCase();
@@ -340,6 +417,17 @@ export type ReferenceSection = {
 };
 
 const STATE_ORDER = { open: 0, draft: 1, merged: 2, closed: 3 };
+/** Issues in work first, done ones last. */
+const ISSUE_ORDER: Record<string, number> = {
+   started: 0,
+   unstarted: 1,
+   triage: 2,
+   backlog: 3,
+   completed: 5,
+   canceled: 6,
+};
+const issueOrder = (r: Extract<Reference, { kind: "issue" }>) =>
+   ISSUE_ORDER[r.issue.state.type] ?? 4;
 
 /** Newest first. */
 export const byRecency = (refs: Reference[]) => [...refs].sort((a, b) => b.ts - a.ts);
@@ -347,7 +435,7 @@ export const byRecency = (refs: Reference[]) => [...refs].sort((a, b) => b.ts - 
 /**
  * One kind's references by where they live: code by workspace (the Session's folder first, its files by folder; a
  * folder of its own for each other path, as nothing here knows other workspaces' roots), PRs by repository (the
- * Session's first; open ones first), links by site.
+ * Session's first; open ones first), Linear issues in one "Linear issues" section (in work first), links by site.
  */
 export function groupReferences(
    refs: Reference[],
@@ -378,6 +466,15 @@ export function groupReferences(
          add(out, section(repoName(name), repoName(name))).items.push(r);
       }
       return [...out.values()];
+   }
+   if (kind === "issue") {
+      const issues = (of as Extract<Reference, { kind: "issue" }>[]).sort(
+         (a, b) => issueOrder(a) - issueOrder(b) || b.ts - a.ts,
+      );
+      if (!issues.length) return [];
+      const s: ReferenceSection = section("linear", "Linear issues");
+      s.items = issues;
+      return [s];
    }
    if (kind === "link") {
       const out = new Map<string, ReferenceSection>();

@@ -15,6 +15,8 @@ pub enum AppSettingKey {
     QuickAgent,
     /// `SearchSettings`: semantic search on or off (ADR 0037 v2).
     Search,
+    /// `LinearSettings`: issue prefixes, issue context and the Agent tools (`linear.json`).
+    Linear,
 }
 
 /// Search settings (`AppSettingKey::Search`, `search.json`). Missing: semantic search off.

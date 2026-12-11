@@ -2,6 +2,8 @@ import {
    type AttachmentInput,
    errText,
    inTauri,
+   issueToNewTask,
+   type LinearIssue,
    openExternalUrl,
    revealPath,
    type TaskDepKind,
@@ -37,7 +39,7 @@ import {
    topGroup,
    ungroupOps,
 } from "../doc/groups";
-import { LINK_CARD, labelOp, linkSize, makeLink, showsAsChip, urlOp, webUrls } from "../doc/link";
+import { labelOp, linkSize, makeLink, showsAsChip, urlOp, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
 import {
    ICON_SIZE,
@@ -701,12 +703,16 @@ export class Board {
    /** Link elements for `urls` around `at` (canvas px), as one undo step, selected; then their previews. Returns them. */
    addLinks(urls: readonly string[], at: Point): LinkElement[] {
       if (!urls.length) return [];
-      const corners = layoutAround(
-         urls.map(() => LINK_CARD),
-         at,
-      );
+      const sizes = urls.map((url) => linkSize("card", undefined, this.store.isIssueUrl(url)));
+      const corners = layoutAround(sizes, at);
       const els = urls.map((url, i) =>
-         makeLink(url, { x: corners[i]!.x + LINK_CARD.w / 2, y: corners[i]!.y + LINK_CARD.h / 2 }),
+         makeLink(
+            url,
+            { x: corners[i]!.x + sizes[i]!.w / 2, y: corners[i]!.y + sizes[i]!.h / 2 },
+            "card",
+            "user",
+            this.store.isIssueUrl(url),
+         ),
       );
       if (!this.apply(els.map((element) => ({ op: "create", element })))) return [];
       this.stopEditing();
@@ -736,7 +742,7 @@ export class Board {
    setLinkDisplay = (id: string, display: LinkDisplay) => {
       const el = this.find(id);
       if (el?.type !== "link" || el.display === display) return;
-      const { w, h } = linkSize(display, el.preview);
+      const { w, h } = linkSize(display, el.preview, this.store.isIssueUrl(el.url));
       this.apply([
          {
             op: "update",
@@ -853,6 +859,51 @@ export class Board {
       this.ui.set({ tool: "select" });
       this.select(cards.map((e) => e.id));
       // Far left of the card they may be off screen.
+      this.reveal(cards.map((e) => e.id));
+   };
+
+   /**
+    * "Import as task" on link `linkId`: makes the Task for `issue` (`issueToNewTask`), then its
+    * card to the right of the link, selected: one undo step. A Task that has a card gets it shown.
+    */
+   importIssueTask = (linkId: string, issue: LinearIssue): Promise<void> => {
+      // One import per issue at a time: a second click (or another toolbar) waits for the first.
+      const key = issue.identifier.toUpperCase();
+      const had = this.importing.get(key);
+      if (had) return had;
+      const p = this.importIssue(linkId, issue).finally(() => this.importing.delete(key));
+      this.importing.set(key, p);
+      return p;
+   };
+
+   /** Issue imports in flight, by issue key. */
+   private readonly importing = new Map<string, Promise<void>>();
+
+   private async importIssue(linkId: string, issue: LinearIssue): Promise<void> {
+      let id: string;
+      try {
+         id = (await this.store.api.createTask(issueToNewTask(issue))).id;
+      } catch (e) {
+         return this.notify(`The task could not be made: ${errText(e)}`);
+      }
+      await this.inTaskList(id);
+      this.showTaskOf(linkId, id);
+   }
+
+   /** The card of task `taskId` selected, or made to the right of element `besideId` (one undo step). */
+   showTaskOf = (besideId: string, taskId: string) => {
+      const had = this.doc().elements.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) return this.showCard(had.id);
+      const cards = placeLeftOf(this.doc(), besideId, [taskId], this.sizes, "right");
+      if (
+         !this.apply(
+            cards.map((element) => ({ op: "create", element })),
+            { undoKey: newGestureKey("tasks") },
+         )
+      )
+         return;
+      this.ui.set({ tool: "select" });
+      this.select(cards.map((e) => e.id));
       this.reveal(cards.map((e) => e.id));
    };
 

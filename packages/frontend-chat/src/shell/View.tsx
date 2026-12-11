@@ -15,6 +15,7 @@ import {
 } from "@harness/api";
 import { ArchivedNotice, ScrollUnder } from "@harness/frontend-kit/conversation";
 import { FileRefProvider, FileViewProvider } from "@harness/frontend-kit/files";
+import { IssueRefProvider } from "@harness/frontend-kit/issueRefs";
 import { OpenTerminal } from "@harness/frontend-kit/lib";
 import { ShareBlock } from "@harness/frontend-kit/markdown";
 import {
@@ -118,15 +119,17 @@ export type ChatProps = {
 };
 
 /**
- * The PR and file ref lookups sit above the chat, so the panels' models (which run in `ChatBody`) can use them.
+ * The PR, Linear issue and file ref lookups sit above the chat, so the panels' models (which run in `ChatBody`) can use them.
  * `ChatBody` adds the viewer that shows a file in the Files panel.
  */
 export function ChatView(props: ChatProps) {
    return (
       <PrRefProvider api={props.api}>
-         <FileRefProvider api={props.api}>
-            <ChatBody {...props} />
-         </FileRefProvider>
+         <IssueRefProvider api={props.api}>
+            <FileRefProvider api={props.api}>
+               <ChatBody {...props} />
+            </FileRefProvider>
+         </IssueRefProvider>
       </PrRefProvider>
    );
 }

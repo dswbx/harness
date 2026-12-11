@@ -139,6 +139,7 @@ exports[`HarnessClient wire shape > sends these Commands 1`] = `
     "due": "2026-12-01",
     "parent_id": "t1",
     "priority": null,
+    "props": undefined,
     "session_id": null,
     "status": null,
     "title": "T",
@@ -162,6 +163,57 @@ exports[`HarnessClient wire shape > sends these Commands 1`] = `
   {
     "id": "t1",
     "type": "DeleteTask",
+  },
+  {
+    "body": null,
+    "due": null,
+    "parent_id": null,
+    "priority": null,
+    "props": {
+      "team": "HAR",
+    },
+    "session_id": null,
+    "status": null,
+    "title": "L",
+    "type": "CreateTask",
+    "upstream": null,
+  },
+  {
+    "refresh": false,
+    "type": "LinearStatus",
+  },
+  {
+    "key": "k",
+    "type": "LinearSetKey",
+  },
+  {
+    "type": "LinearClearKey",
+  },
+  {
+    "keys": [
+      "HAR-1",
+    ],
+    "type": "LookupIssues",
+  },
+  {
+    "query": null,
+    "type": "SearchIssues",
+  },
+  {
+    "type": "GithubStatus",
+  },
+  {
+    "key": "linear",
+    "type": "GetAppSetting",
+  },
+  {
+    "key": "linear",
+    "type": "SetAppSetting",
+    "value": {
+      "prefixes": [
+        "HAR",
+      ],
+    },
   },
 ]
 `;
@@ -310,6 +362,7 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "due": null,
       "parent_id": null,
       "priority": null,
+      "props": undefined,
       "session_id": "s1",
       "status": null,
       "title": "T",
@@ -504,6 +557,12 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "GitStatus",
     },
   ],
+  "linearStatus": [
+    {
+      "refresh": true,
+      "type": "LinearStatus",
+    },
+  ],
   "listApps": [
     {
       "session_id": "s1",
@@ -525,6 +584,14 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
   "listTasks": [
     {
       "type": "ListTasks",
+    },
+  ],
+  "lookupIssues": [
+    {
+      "keys": [
+        "HAR-1",
+      ],
+      "type": "LookupIssues",
     },
   ],
   "lookupPrs": [
@@ -730,6 +797,12 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "path": "~/.x/a.md",
       "session_id": "s1",
       "type": "RevokeSessionFile",
+    },
+  ],
+  "searchIssues": [
+    {
+      "query": "fix",
+      "type": "SearchIssues",
     },
   ],
   "searchPrs": [

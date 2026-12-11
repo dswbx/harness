@@ -15,6 +15,16 @@ import {
 /** Size of a card with a preview image, of one without, and of a chip. */
 export const LINK_CARD = { w: 320, h: 280 };
 export const LINK_CARD_PLAIN = { w: 320, h: 120 };
+/**
+ * A Linear issue card (ADR 0045) as pasted: header, a 1-line title and one row of chips, wide so
+ * the chips fit on one line. The description and the URL footer show when the user makes it taller.
+ */
+export const LINK_CARD_ISSUE = { w: 404, h: 87 };
+/** Earlier default sizes of an issue card, shrunk once to `LINK_CARD_ISSUE` while unchanged. */
+export const LINK_CARD_ISSUE_OLD = [
+   { w: 360, h: 200 },
+   { w: 440, h: 96 },
+] as const;
 export const LINK_CHIP = { w: 300, h: 40 };
 
 /** An http or https URL, normalized; null for anything else. */
@@ -49,12 +59,17 @@ export const linkLabel = shortUrl;
 /** The page's host without `www.`, for the card's footer when the page names no site. */
 export const linkHost = shortHost;
 
-/** The size for `display` and what is known of the page. */
+/**
+ * The size for `display` and what is known of the page. `issue`: the link is a Linear issue shown
+ * from Linear (the card is the issue, not a page preview).
+ */
 export function linkSize(
    display: LinkDisplay,
    preview?: LinkPreviewData,
+   issue = false,
 ): { w: number; h: number } {
    if (display === "link") return LINK_CHIP;
+   if (issue) return LINK_CARD_ISSUE;
    if (!preview) return LINK_CARD;
    return preview.error || !(preview.imagePath || preview.image) ? LINK_CARD_PLAIN : LINK_CARD;
 }
@@ -65,8 +80,9 @@ export function makeLink(
    at: { x: number; y: number },
    display: LinkDisplay = "card",
    createdBy = "user",
+   issue = false,
 ): LinkElement {
-   const { w, h } = linkSize(display);
+   const { w, h } = linkSize(display, undefined, issue);
    return {
       id: newId("link"),
       type: "link",

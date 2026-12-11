@@ -1,4 +1,4 @@
-import type { PrEntry, PrInfo, PrRefKey, RepoId } from "@harness/api";
+import type { IssueEntry, LinearIssue, PrEntry, PrInfo, PrRefKey, RepoId } from "@harness/api";
 import { CASE_CTX, REF_CASES } from "@harness/api/testing";
 import type { FileRef } from "@harness/frontend-kit/files";
 import type { Item } from "@harness/frontend-kit/state";
@@ -257,6 +257,87 @@ describe("groupReferences", () => {
       ]);
       expect(byRecency(refs).map((r) => r.ts)).toEqual([3, 2, 1]);
       expect(filterReferences(refs, " B.DEV ").map((r) => r.ts)).toEqual([3]);
+   });
+});
+
+describe("Linear issues", () => {
+   const URL = "https://linear.app/acme/issue/ACM-7/fix-the-widget";
+   const issue = (n: number, type = "started"): LinearIssue => ({
+      identifier: `ACM-${n}`,
+      title: `Issue ${n}`,
+      url: `https://linear.app/acme/issue/ACM-${n}/slug`,
+      state: { name: type, type, color: "#000000" },
+      priority: 0,
+      priority_label: "No priority",
+      assignee: null,
+      project: null,
+      team: { key: "ACM", name: "Acme" },
+      labels: [],
+      description: null,
+      updated_at: "2026-11-04T00:00:00Z",
+   });
+   const items = [
+      user("u1", `see ACM-7 and OPS-2, \`ACM-9\``, 1),
+      agent(
+         "a1",
+         `Done: ${URL}. Also [ACM-8](https://linear.app/acme/issue/ACM-8), [notes](${URL})`,
+         2,
+      ),
+      user("u2", "# ACM-5 heading\nnot `ACM-6`", 3),
+   ];
+
+   it("bare keys of the prefixes, Linear URLs and links named by their key; one per issue", () => {
+      const all = collectReferences(items, null, ["ACM"]);
+      const found = all.filter((c) => c.kind === "issue");
+      expect(found.map((c) => [c.key, c.kind === "issue" && c.url, c.mentions.length])).toEqual([
+         ["ACM-7", URL, 2],
+         ["ACM-8", "https://linear.app/acme/issue/ACM-8", 1],
+      ]);
+      // A link with a name of its own stays a link, as in the chat.
+      expect(all.filter((c) => c.kind === "link").map((c) => c.key)).toEqual([URL]);
+   });
+
+   it("without prefixes only URLs count", () => {
+      const keys = collectReferences(items, null, []).flatMap((c) =>
+         c.kind === "issue" ? [c.key] : [],
+      );
+      expect(keys).toEqual(["ACM-7", "ACM-8"]);
+   });
+
+   it("found issues resolve; a URL that can't be checked stays a link; a bare key then hides", () => {
+      const cands = collectReferences([user("u1", `ACM-3 and ${URL}`, 1)], null, ["ACM"]);
+      const entries: Record<string, IssueEntry | null> = {
+         "ACM-3": { status: "found", issue: issue(3) },
+      };
+      const found = resolveReferences(cands, {
+         ...lookups(),
+         issue: (k) => entries[k] ?? null,
+      }).refs;
+      expect(found.map((r) => `${r.kind} ${r.key}`)).toEqual([`issue ACM-3`, `link ${URL}`]);
+      const offline = resolveReferences(cands, { ...lookups(), issue: () => null }).refs;
+      expect(offline.map((r) => `${r.kind} ${r.key}`)).toEqual([`link ${URL}`]);
+      const pending = resolveReferences(cands, {
+         ...lookups(),
+         issue: () => ({ status: "loading" }),
+      }).refs;
+      expect(pending).toEqual([]);
+   });
+
+   it("one Linear issues section, in-work first; the filter matches key, title and state", () => {
+      const r = (n: number, type: string, ts: number): Reference => ({
+         kind: "issue",
+         key: `ACM-${n}`,
+         issue: issue(n, type),
+         url: issue(n).url,
+         ts,
+         mentions: [],
+      });
+      const refs = [r(1, "completed", 5), r(2, "backlog", 4), r(3, "started", 1)];
+      const sections = groupReferences(refs, "issue", null);
+      expect(sections.map((s) => s.title)).toEqual(["Linear issues"]);
+      expect(sections[0]!.items.map((x) => x.key)).toEqual(["ACM-3", "ACM-2", "ACM-1"]);
+      expect(filterReferences(refs, "backlog").map((x) => x.key)).toEqual(["ACM-2"]);
+      expect(filterReferences(refs, "acm-3").map((x) => x.key)).toEqual(["ACM-3"]);
    });
 });
 

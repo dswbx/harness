@@ -4,6 +4,7 @@ import { commentsHandlers } from "./comments";
 import { frontendFilesHandlers } from "./frontendFiles";
 import { gitHandlers } from "./git";
 import { instructionsHandlers } from "./instructions";
+import { linearHandlers } from "./linear";
 import { noteHandlers } from "./note";
 import { promptHandlers } from "./prompt";
 import { prsHandlers } from "./prs";
@@ -21,6 +22,7 @@ export const handlers: Handlers = {
    ...sessionsHandlers,
    ...gitHandlers,
    ...prsHandlers,
+   ...linearHandlers,
    ...sharedHandlers,
    ...tasksHandlers,
    ...noteHandlers,

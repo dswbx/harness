@@ -47,6 +47,8 @@ export type PromptKeyProps = {
    menuOpen: boolean;
    onMenuKey(key: MenuKey): void;
    onSubmit(): void;
+   /** A chip just became text again (Backspace/Delete): the menu stays closed until the text changes. */
+   onUnchip?(): void;
    /** One line: every Enter submits, nothing makes a new paragraph, pasted lines are joined. */
    singleLine?: boolean;
    /** Enter makes a new line (as Shift+Enter); Mod+Enter submits. */
@@ -90,6 +92,7 @@ export function registerPromptKeys(
             (e: KeyboardEvent) => {
                if (e.altKey || e.metaKey || e.ctrlKey || !$unchip(dir)) return false;
                e.preventDefault();
+               getProps().onUnchip?.();
                return true;
             },
             COMMAND_PRIORITY_HIGH,

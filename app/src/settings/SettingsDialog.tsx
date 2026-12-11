@@ -11,6 +11,7 @@ import {
    useMovableResizable,
 } from "@harness/ui";
 import {
+   Blocks,
    Bot,
    Code,
    GitBranch,
@@ -31,6 +32,7 @@ import type { AgentUpdatesApi } from "./agents/useAgentUpdates";
 import { EditorPanel } from "./EditorPanel";
 import { GitPanel } from "./GitPanel";
 import { InstructionsPanel } from "./InstructionsPanel";
+import { IntegrationsPanel } from "./IntegrationsPanel";
 import { McpPanel } from "./McpPanel";
 import { OverlayPanel } from "./OverlayPanel";
 import { PermissionsPanel } from "./PermissionsPanel";
@@ -55,6 +57,7 @@ const NAV: { id: SettingsSection; label: string; icon: typeof Shield }[] = [
    { id: "permissions", label: "Permissions", icon: Shield },
    { id: "agents", label: "Agents", icon: Bot },
    { id: "mcp", label: "MCP servers", icon: Plug },
+   { id: "integrations", label: "Integrations", icon: Blocks },
    { id: "components", label: "UI components", icon: LayoutGrid },
    { id: "about", label: "About", icon: Info },
 ];
@@ -197,6 +200,7 @@ export function SettingsDialog({
                            {section === "mcp" && (
                               <McpPanel client={client} onChanged={onMcpChanged} />
                            )}
+                           {section === "integrations" && <IntegrationsPanel client={client} />}
                            {section === "components" && Gallery && <Gallery />}
                            {section === "about" && <AboutPanel busy={busy} client={client} />}
                         </div>

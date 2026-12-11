@@ -1,8 +1,10 @@
 // Bare web URLs in text and their short display, for link chips (messages, prompt) and References. Pure.
 
-/** A bare `http(s)://` URL, as regex source: no whitespace, brackets, quotes or angle brackets in it, and it does not end
+/** The rest of a bare URL, as regex source: no whitespace, brackets, quotes or angle brackets in it, and it does not end
  * in punctuation (`see https://x.dev.` ends before the dot). */
-export const BARE_URL = String.raw`https?:\/\/[^\s<>()[\]{}"'\x60]*[^\s<>()[\]{}"'\x60.,;:!?*_~]`;
+export const URL_REST = String.raw`[^\s<>()[\]{}"'\x60]*[^\s<>()[\]{}"'\x60.,;:!?*_~]`;
+/** A bare `http(s)://` URL, as regex source (see `URL_REST`). */
+export const BARE_URL = String.raw`https?:\/\/${URL_REST}`;
 
 /** A URL starts at the start, after whitespace or `(`. */
 const URLS = new RegExp(String.raw`(?<=^|[\s(])${BARE_URL}`, "g");

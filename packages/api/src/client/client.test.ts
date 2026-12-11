@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommandError } from "../errors";
-import type { Command, CommandResult, Note, SearchHit, Task } from "../generated";
+import type { Command, CommandResult, LinearStatus, Note, SearchHit, Task } from "../generated";
 import type { Transport } from "../transport/transport";
 import { createSessionApi, folderGit, HarnessClient, type SessionApi } from "./client";
 
@@ -13,6 +13,16 @@ const meta = {
    updated_ms: 0,
    created_by: { session_id: "s1", session_title: "S" },
 } as const;
+
+const linearStatus: LinearStatus = {
+   connected: false,
+   source: null,
+   workspace: null,
+   user: null,
+   teams: [],
+   settings: {},
+   error: null,
+};
 
 const task: Task = {
    v: 1,
@@ -82,6 +92,10 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
    PrContext: { type: "PrContext", session_repo: null, known_repos: [], me: null },
    LookupPrs: { type: "PrLookup", prs: [] },
    SearchPrs: { type: "PrSearch", prs: [] },
+   LinearStatus: { type: "LinearStatus", status: linearStatus },
+   LookupIssues: { type: "LinearIssues", issues: [] },
+   SearchIssues: { type: "LinearSearch", issues: [] },
+   GithubStatus: { type: "GithubStatus", login: "u" },
    BranchPr: { type: "BranchPr", repo: null, pr: null, base: null },
    ClaimFrontendRequest: { type: "Claimed", claimed: true },
    PanelSourceRead: { type: "PanelSource", content: "c", hash: "h", path: "p", mtime_ms: 1 },
@@ -152,6 +166,7 @@ type Plain = Exclude<
    | "sharedChanged"
    | "sharedListChanged"
    | "tasksChanged"
+   | "onLinearChanged"
    | "taskStore"
    | "noteChanged"
 >;
@@ -182,6 +197,9 @@ const calls: Record<Plain, (api: SessionApi) => Promise<unknown>> = {
    prContext: (a) => a.prContext(),
    lookupPrs: (a) => a.lookupPrs([{ repo: { owner: "o", name: "n" }, number: 1 }]),
    searchPrs: (a) => a.searchPrs({ owner: "o", name: "n" }),
+   linearStatus: (a) => a.linearStatus(true),
+   lookupIssues: (a) => a.lookupIssues(["HAR-1"]),
+   searchIssues: (a) => a.searchIssues("fix"),
    branchPr: (a) => a.branchPr(),
    frontendRead: (a) => a.frontendRead("p"),
    panelSourceRead: (a) => a.panelSourceRead("n"),
@@ -294,6 +312,9 @@ describe("HarnessClient wire shape", () => {
             ListMcpServers: { type: "McpServers", servers: [] },
             ListPermissionRules: { type: "PermissionRules", rules: [] },
             GetAppSetting: { type: "Json", value: null },
+            GithubStatus: { type: "GithubStatus", login: null },
+            LinearSetKey: { type: "LinearStatus", status: linearStatus },
+            LinearClearKey: { type: "LinearStatus", status: linearStatus },
             GetEditor: { type: "Editor", editor: null },
             CreateSession: { type: "SessionCreated", session_id: "n1" },
             CreateQuickSession: { type: "SessionCreated", session_id: "n2" },
@@ -335,6 +356,15 @@ describe("HarnessClient wire shape", () => {
       await c.updateTask("t1", { body: "b" }, 5);
       await c.moveTask("t2", "t1", "t3");
       await c.deleteTask("t1");
+      await c.createTask({ title: "L", props: { team: "HAR" } });
+      await c.linearStatus();
+      await c.linearSetKey("k");
+      await c.linearClearKey();
+      await c.lookupIssues(["HAR-1"]);
+      await c.searchIssues();
+      await c.githubStatus();
+      await c.getLinearSettings();
+      await c.setLinearSettings({ prefixes: ["HAR"] });
       expect(sent).toMatchSnapshot();
    });
 });

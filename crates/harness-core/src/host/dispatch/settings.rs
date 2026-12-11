@@ -13,6 +13,9 @@ impl Harness {
         if key == AppSettingKey::Search {
             self.semantic.apply(crate::host::semantic::is_on(value.as_ref()));
         }
+        if key == AppSettingKey::Linear {
+            self.shared.app_events.emit(AppEvent::LinearChanged);
+        }
         Ok(CommandResult::Ok)
     }
 

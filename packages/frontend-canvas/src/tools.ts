@@ -166,6 +166,7 @@ export const frontendTools: {
          "A collapsed frame is a subcanvas: `collapsed: true`, `subcanvas: true` and `card` (the size of its card on the board). Its members are in a space of their own, not on the board: they are not in this answer (an id of one is in `missing`, and `inSubcanvas` gives its subcanvas by id). " +
          "`in`: a subcanvas's id: read its members instead, in its local canvas px (0, 0 is the frame's top-left corner); `ids`, `area` and `query` apply inside it, and the answer has `subcanvas` {id, name}. " +
          "A task card has `taskId` and the Task's `title`, `status` and `waitsOn` (open Tasks it waits on); `deps` [{from, to, kind}] lists the dependency lines between the returned cards (card ids; `to` waits on `from`; kind blocks or follow_up). " +
+         "A link to a Linear issue has `linear` {key, title, state} (title and state when the issue is cached; the user's Linear connection is used, no network wait). " +
          "Images and files the user dropped on the board have `absPath`: the copied file, read it there. " +
          "A note's Markdown and an html element's HTML are files: `path` (in panels_dir) and `absPath`; read and change them with your file tools. `content: true` also gives each note's and html element's text as `content` (cut when long). An html element whose scripts failed has `errors`. A terminal is one of the user's shells (`terminalId`); its output is not given.",
       schema: getSchema,

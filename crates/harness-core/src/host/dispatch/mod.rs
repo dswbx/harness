@@ -5,6 +5,7 @@ mod apps;
 mod artifacts;
 mod frontend;
 mod git;
+mod linear;
 mod search;
 mod sessions;
 mod settings;

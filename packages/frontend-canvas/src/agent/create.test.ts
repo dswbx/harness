@@ -2,7 +2,7 @@ import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fileElements } from "../doc/files";
-import { LINK_CARD, makeLink } from "../doc/link";
+import { LINK_CARD, LINK_CARD_ISSUE, makeLink } from "../doc/link";
 import { parse, serialize } from "../doc/parse";
 import type { CanvasDoc, CanvasElement, LinkElement } from "../doc/schema";
 import { CANVAS_FILE, CanvasStore } from "../store";
@@ -70,6 +70,16 @@ describe("canvas_edit create link", () => {
          .toBe("Posts hello world");
       await store.flush();
       expect(file()?.elements[0]).toMatchObject({ preview: { title: "Posts hello world" } });
+   });
+
+   it("gives a Linear issue the issue card size while Linear is connected", async () => {
+      const url = "https://linear.app/acme/issue/ACM-7/fix-the-widget";
+      store.setIssueLookup({ connected: true, peek: () => ({ status: "loading" }) as never });
+      await edit([{ op: "create", type: "link", x: 0, y: 0, url }]);
+      expect(els()[0]).toMatchObject({ w: LINK_CARD_ISSUE.w, h: LINK_CARD_ISSUE.h });
+      store.setIssueLookup({ connected: false, peek: () => ({ status: "loading" }) as never });
+      await edit([{ op: "create", type: "link", x: 0, y: 400, url }]);
+      expect(els()[1]).toMatchObject({ w: LINK_CARD.w, h: LINK_CARD.h });
    });
 
    it("takes display and a size, keeps the card size by default", async () => {
