@@ -25,4 +25,4 @@ export { parseHoldKey } from "./holdKey";
 export { MicButton } from "./MicButton";
 export type { VoicePhase, VoiceResult } from "./model";
 export { useVoice, type VoiceCapture, type VoiceController } from "./useVoice";
-export { debugReference, VoiceChip } from "./VoiceChip";
+export { VoiceChip } from "./VoiceChip";

@@ -1,23 +1,10 @@
 import type { VoiceTimelineItem } from "@harness/api";
-import {
-   Button,
-   DropdownMenu,
-   DropdownMenuContent,
-   DropdownMenuItem,
-   DropdownMenuTrigger,
-   ScrollArea,
-   Tooltip,
-   useCopied,
-} from "@harness/ui";
-import { Copy, Mic, MoreHorizontal, Trash2, X } from "lucide-react";
+import { Button, ScrollArea, Tooltip } from "@harness/ui";
+import { Mic, Trash2, X } from "lucide-react";
 import { plural } from "../lib/plural";
 import { voiceActionIcon } from "./actionIcon";
 import type { VoiceChipItem } from "./chips";
 import { formatVoiceDuration } from "./model";
-
-/** What "Copy debug reference" copies: enough for an agent to find the Voice Bundle. */
-export const debugReference = (sessionId: string, recordingId: string) =>
-   `session ${sessionId} · recording ${recordingId}`;
 
 /** Words of a recording: those of its timeline when it has one (fillers left out). */
 const wordsOf = (item: VoiceChipItem) =>
@@ -64,21 +51,12 @@ function ActionChip({ item }: { item: VoiceTimelineItem }) {
 }
 
 /**
- * A stopped Voice Recording in the prompt box, open (E): a header (length, words, actions), a menu
- * with "Copy debug reference", "Discard", then the timeline in order: what was said as dimmed quotes,
+ * A stopped Voice Recording in the prompt box, open (E): a header (length, words, actions), "Discard",
+ * then the timeline in order: what was said as dimmed quotes,
  * each action as a chip. The Agent gets every action. The text it put in the editor stays plain and
  * editable.
  */
-export function VoiceStrip({
-   item,
-   sessionId,
-   onDiscard,
-}: {
-   item: VoiceChipItem;
-   sessionId: string;
-   onDiscard: () => void;
-}) {
-   const [, copy] = useCopied();
+export function VoiceStrip({ item, onDiscard }: { item: VoiceChipItem; onDiscard: () => void }) {
    const rows = item.items ?? [];
    return (
       <div
@@ -90,25 +68,6 @@ export function VoiceStrip({
             <Mic className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 truncate tabular-nums">{voiceChipLabel(item)}</span>
             <div className="flex-1" />
-            <DropdownMenu>
-               <DropdownMenuTrigger asChild>
-                  <Button
-                     variant="ghost"
-                     size="icon"
-                     className="size-6"
-                     aria-label="More voice actions"
-                  >
-                     <MoreHorizontal />
-                  </Button>
-               </DropdownMenuTrigger>
-               <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                     onSelect={() => void copy(debugReference(sessionId, item.recordingId))}
-                  >
-                     <Copy /> Copy debug reference
-                  </DropdownMenuItem>
-               </DropdownMenuContent>
-            </DropdownMenu>
             <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs" onClick={onDiscard}>
                <Trash2 /> Discard
             </Button>
@@ -175,13 +134,11 @@ export function VoiceChip({
 /** The voice recordings of a prompt box: open strips, or folded chips while the user types. */
 export function VoiceChips({
    items,
-   sessionId,
    open,
    onOpen,
    onDiscard,
 }: {
    items: VoiceChipItem[];
-   sessionId: string;
    open: boolean;
    onOpen: () => void;
    onDiscard: (recordingId: string) => void;
@@ -193,7 +150,6 @@ export function VoiceChips({
                <VoiceStrip
                   key={v.recordingId}
                   item={v}
-                  sessionId={sessionId}
                   onDiscard={() => onDiscard(v.recordingId)}
                />
             ))}

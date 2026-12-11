@@ -161,7 +161,6 @@ export function usePromptVoice({
          chips.length > 0 ? (
             <VoiceChips
                items={chips}
-               sessionId={api.sessionId}
                open={open}
                onOpen={() => setOpen(true)}
                onDiscard={discard}

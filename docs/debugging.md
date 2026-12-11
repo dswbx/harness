@@ -19,7 +19,7 @@ The app keeps all its data in one data dir (`crates/harness-core/src/host/boot.r
 | `bun run dev` (debug build)       | `~/.harness-dev` |
 | Any build with `HARNESS_HOME` set | `$HARNESS_HOME`  |
 
-Ask the user which one, or look for the Session id in both. The "Copy debug reference" action in the app copies a line like `session <id> · recording <rec> · <data dir>`.
+Ask the user which one, or look for the Session id in both.
 
 What is in a data dir:
 

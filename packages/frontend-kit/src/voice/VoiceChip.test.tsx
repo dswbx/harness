@@ -77,18 +77,18 @@ describe("shortActionText", () => {
 });
 
 describe("VoiceStrip", () => {
-   it("shows the timeline in order, actions without checkboxes; Discard calls back", () => {
+   it("shows the timeline in order, actions without checkboxes or a menu; Discard calls back", () => {
       const onDiscard = vi.fn();
-      render(<VoiceStrip item={strip} sessionId="s1" onDiscard={onDiscard} />);
+      render(<VoiceStrip item={strip} onDiscard={onDiscard} />);
       const group = screen.getByRole("group", { name: "Voice recording" });
       expect(group.textContent).toContain("Voice 0:10 · 3 words · 2 actions");
       expect(screen.getByLabelText("Voice timeline").textContent).toBe(
          '“Make this”selected rect“bigger.”switched panel "Files" → "Side chats"',
       );
       expect(screen.queryAllByRole("checkbox")).toEqual([]);
+      expect(screen.queryByRole("button", { name: "More voice actions" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /^Discard$/ }));
       expect(onDiscard).toHaveBeenCalledOnce();
-      expect(screen.getByRole("button", { name: "More voice actions" })).toBeTruthy();
    });
 });
 
