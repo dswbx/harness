@@ -192,18 +192,21 @@ const chromeMenu = (p: PanelChrome): PanelMenuModel => ({
 /**
  * The header every panel shares: `title`, the panel's own controls (`children`), a menu (the panel's own
  * entries in `menu`, then Expand, Move to), Open in window (when offered) and the hide button. Dragging the header drags the panel to another zone.
+ * `openWindow`: the window button opens the panel's own window instead (e.g. the diff viewer).
  */
 export function PanelHeader({
    title,
    titleHint,
    children,
    menu,
+   openWindow,
    className,
 }: {
    title?: ReactNode;
    titleHint?: string;
    children?: ReactNode;
    menu?: ReactNode;
+   openWindow?: { label: string; onOpen: () => void; disabled?: boolean };
    className?: string;
 }) {
    const p = useContext(PanelContext);
@@ -248,18 +251,33 @@ export function PanelHeader({
          {children}
          {p && (
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
-               {p.onPopOut && (
-                  <Tooltip content="Open in window" side="bottom">
+               {openWindow ? (
+                  <Tooltip content={openWindow.label} side="bottom">
                      <Button
                         size="icon"
                         variant="ghost"
                         className="size-7"
-                        aria-label={`Open ${p.label} in window`}
-                        onClick={p.onPopOut}
+                        aria-label={openWindow.label}
+                        disabled={openWindow.disabled}
+                        onClick={openWindow.onOpen}
                      >
                         <Maximize2 />
                      </Button>
                   </Tooltip>
+               ) : (
+                  p.onPopOut && (
+                     <Tooltip content="Open in window" side="bottom">
+                        <Button
+                           size="icon"
+                           variant="ghost"
+                           className="size-7"
+                           aria-label={`Open ${p.label} in window`}
+                           onClick={p.onPopOut}
+                        >
+                           <Maximize2 />
+                        </Button>
+                     </Tooltip>
+                  )
                )}
                <DropdownMenu>
                   <DropdownMenuTrigger asChild>

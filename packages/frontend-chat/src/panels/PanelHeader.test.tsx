@@ -139,6 +139,20 @@ describe("PanelHeader", () => {
       expect(onPopOut).toHaveBeenCalledTimes(2);
    });
 
+   it("with openWindow: its button replaces Open in window", () => {
+      const onOpen = vi.fn();
+      render(
+         <TooltipProvider>
+            <PanelContext.Provider value={chrome({ onPopOut: () => {} })}>
+               <PanelHeader title="Plan" openWindow={{ label: "Open diff viewer", onOpen }} />
+            </PanelContext.Provider>
+         </TooltipProvider>,
+      );
+      expect(screen.queryByRole("button", { name: "Open Plan in window" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Open diff viewer" }));
+      expect(onOpen).toHaveBeenCalledTimes(1);
+   });
+
    it("without onPopOut: no Open in window, no New window", () => {
       setup(chrome());
       expect(screen.queryByRole("button", { name: "Open Plan in window" })).toBeNull();

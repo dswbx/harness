@@ -29,6 +29,8 @@ export type DockPanel = {
    id: string;
    label: string;
    expandable?: boolean;
+   /** Offers a window of its own. Default true. */
+   popOut?: boolean;
    children: ReactNode;
 };
 
@@ -313,7 +315,8 @@ export function DockLayout({
                            onMove: (z) => onMove(p.id, z as Zone),
                            onHide: () => onHide(p.id),
                            onDragStart: (e) => onDragStart(p.id, p.label, e),
-                           onPopOut: onPopOut ? () => onPopOut(p.id) : undefined,
+                           onPopOut:
+                              onPopOut && p.popOut !== false ? () => onPopOut(p.id) : undefined,
                         }}
                      >
                         {isExpanded && (

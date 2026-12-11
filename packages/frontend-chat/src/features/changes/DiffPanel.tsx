@@ -209,26 +209,21 @@ export function DiffPanel({
    };
    const sum = (k: "additions" | "deletions") => files.reduce((s, f) => s + f[k], 0);
 
+   const openViewer = () =>
+      void openWindow(`diff-${api.sessionId}`, diffWindowUrl({ sessionId: api.sessionId }, scope), {
+         title: `Diff: ${scope.label}`,
+         remember: "diff",
+         overlayTitleBar: true,
+      });
+
    return (
       <>
          <PanelHeader
             title={scope.label}
             titleHint={scope.label}
+            openWindow={{ label: "Open diff viewer", onOpen: openViewer, disabled: noRepo }}
             menu={
-               <DropdownMenuItem
-                  disabled={noRepo}
-                  onSelect={() =>
-                     void openWindow(
-                        `diff-${api.sessionId}`,
-                        diffWindowUrl({ sessionId: api.sessionId }, scope),
-                        {
-                           title: `Diff: ${scope.label}`,
-                           remember: "diff",
-                           overlayTitleBar: true,
-                        },
-                     )
-                  }
-               >
+               <DropdownMenuItem disabled={noRepo} onSelect={openViewer}>
                   <AppWindow /> Open diff viewer
                </DropdownMenuItem>
             }

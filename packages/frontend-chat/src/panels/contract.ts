@@ -80,6 +80,8 @@ export type PanelDef<M = unknown, T = void> = PanelRef<T> & {
    placement: PlacementHint;
    shortcut?: { keys: string[]; match: (e: KeyboardEvent) => boolean };
    expandable?: boolean;
+   /** Offers a window of its own (Open in window, Move to › New window). Default true. */
+   popOut?: boolean;
    /** `whenOpen` (default): mounted while open. `afterFirstOpen`: stays mounted once opened. `whileReady`: mounted while it can show. */
    mount?: "whenOpen" | "afterFirstOpen" | "whileReady";
    /** Shown in the Quick Overlay (default false). */

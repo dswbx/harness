@@ -45,6 +45,8 @@ export const changesPanel = definePanel<ChangesModel, DiffScope>({
    label: "Changes",
    icon: GitCompare,
    placement: { edge: "right" },
+   // Its window is the diff viewer (the header's window button opens it).
+   popOut: false,
    useModel: ({ api, state }, self) => {
       const [scope, setScope] = useState<DiffScope>(ALL_CHANGES);
       // Opened at a scope, it shows that one (also while hidden: the scope outlives the panel's body).
