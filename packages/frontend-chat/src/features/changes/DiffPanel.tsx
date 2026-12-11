@@ -6,12 +6,14 @@ import {
    openWindow,
    type SessionApi,
    useGitStatus,
+   useStoredValue,
    type WorkspaceInfo,
 } from "@harness/api";
 import {
    CommentCount,
    DiffViewer,
    type FilePatch,
+   LineCounts,
    splitPatch,
 } from "@harness/frontend-kit/changes";
 import { activeCommentsOn } from "@harness/frontend-kit/review";
@@ -28,12 +30,21 @@ import {
    ScrollArea,
    Tooltip,
 } from "@harness/ui";
-import { AppWindow, ChevronRight, Copy, MoreHorizontal, RefreshCw } from "lucide-react";
+import {
+   AppWindow,
+   ChevronRight,
+   Circle,
+   CircleCheck,
+   Copy,
+   MoreHorizontal,
+   RefreshCw,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { useLineComments } from "../review/useLineComments";
 import { CommitsPane, useCommits } from "./CommitsPane";
 import { type DiffScope, selectionScope } from "./scope";
+import { isViewed, setViewed, viewedStore } from "./viewed";
 
 export { ALL_CHANGES, type DiffScope } from "./scope";
 
@@ -71,7 +82,7 @@ function FileMenu({ path, root }: { path: string; root: string | null | undefine
    );
 }
 
-/** One collapsible file: name, folder, +/− and actions; the condensed unified diff when open. */
+/** One collapsible file: name, folder, +/−, viewed and actions; the condensed unified diff when open. */
 function FileRow({
    api,
    file,
@@ -79,6 +90,8 @@ function FileRow({
    root,
    open,
    onToggle,
+   viewed,
+   onViewed,
 }: {
    api: SessionApi;
    file: FilePatch;
@@ -86,6 +99,8 @@ function FileRow({
    root: string | null | undefined;
    open: boolean;
    onToggle: () => void;
+   viewed: boolean;
+   onViewed: (on: boolean) => void;
 }) {
    const slash = file.path.lastIndexOf("/");
    return (
@@ -108,18 +123,35 @@ function FileRow({
                      open && "rotate-90",
                   )}
                />
-               <span className="shrink-0 truncate">{file.path.slice(slash + 1)}</span>
+               <span className={cn("shrink-0 truncate", viewed && "text-muted-foreground")}>
+                  {file.path.slice(slash + 1)}
+               </span>
                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                   {slash > 0 ? file.path.slice(0, slash) : ""}
                </span>
                <CommentCount n={activeCommentsOn(comments, file.path)} />
-               <span className="shrink-0 font-mono text-xs text-emerald-500">
-                  +{file.additions}
-               </span>
-               <span className="w-8 shrink-0 font-mono text-xs text-red-500">
-                  −{file.deletions}
-               </span>
+               <LineCounts
+                  additions={file.additions}
+                  deletions={file.deletions}
+                  className={cn(viewed && "opacity-50")}
+               />
             </button>
+            <Tooltip content={viewed ? "Mark as not viewed" : "Mark as viewed"}>
+               <button
+                  aria-label={
+                     viewed ? `Mark ${file.path} as not viewed` : `Mark ${file.path} as viewed`
+                  }
+                  aria-pressed={viewed}
+                  className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  onClick={() => onViewed(!viewed)}
+               >
+                  {viewed ? (
+                     <CircleCheck className="size-4 text-emerald-500" />
+                  ) : (
+                     <Circle className="size-4" />
+                  )}
+               </button>
+            </Tooltip>
             <FileMenu path={file.path} root={root} />
          </div>
          {open && (
@@ -199,6 +231,14 @@ export function DiffPanel({
          return n;
       });
    const sum = (k: "additions" | "deletions") => files.reduce((s, f) => s + f[k], 0);
+   const vStore = viewedStore(api.sessionId);
+   const viewed = useStoredValue(vStore);
+   const viewedCount = files.filter((f) => isViewed(viewed, f)).length;
+   const markViewed = (f: FilePatch, on: boolean) => {
+      vStore.set(setViewed(vStore.get(), f, on));
+      // Done with it: fold it away.
+      if (on) setOpen((o) => (o.has(f.path) ? new Set([...o].filter((p) => p !== f.path)) : o));
+   };
 
    return (
       <>
@@ -227,8 +267,12 @@ export function DiffPanel({
             {diff && (
                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
                   {files.length} {files.length === 1 ? "file" : "files"}
-                  <span className="font-mono text-emerald-500">+{sum("additions")}</span>
-                  <span className="font-mono text-red-500">−{sum("deletions")}</span>
+                  <LineCounts additions={sum("additions")} deletions={sum("deletions")} />
+               </span>
+            )}
+            {files.length > 0 && (
+               <span className="ml-2 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                  {viewedCount}/{files.length} viewed
                </span>
             )}
             <div className="flex-1" />
@@ -275,6 +319,8 @@ export function DiffPanel({
                               root={workspace?.repo_root}
                               open={open.has(f.path)}
                               onToggle={() => toggle(f.path)}
+                              viewed={isViewed(viewed, f)}
+                              onViewed={(on) => markViewed(f, on)}
                            />
                         ))
                      )}

@@ -27,6 +27,24 @@ export function CommentCount({ n }: { n: number }) {
    );
 }
 
+/** `+n −n` at their natural width; a zero count is left out. */
+export function LineCounts({
+   additions,
+   deletions,
+   className,
+}: {
+   additions: number;
+   deletions: number;
+   className?: string;
+}) {
+   return (
+      <span className={cn("flex shrink-0 gap-2 font-mono text-xs tabular-nums", className)}>
+         {additions > 0 && <span className="text-emerald-500">+{additions}</span>}
+         {deletions > 0 && <span className="text-red-500">−{deletions}</span>}
+      </span>
+   );
+}
+
 const splitStore = storedNumber("harness:diff-split");
 const SPLIT_MIN = 0.2;
 const SPLIT_MAX = 0.8;
