@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-   audioMsToPerf,
-   type ClockState,
-   MAX_CLOCK_SAMPLES,
-   perfToAudioMs,
-   VoiceClockRecorder,
-} from "./clock";
+import { type ClockState, MAX_CLOCK_SAMPLES, perfToAudioMs, VoiceClockRecorder } from "./clock";
 
 const state = (over: Partial<ClockState> = {}): ClockState => ({
    sampleRate: 16000,
@@ -37,14 +31,6 @@ describe("perfToAudioMs", () => {
          ts: { contextTime: 3.6, performanceTime: 4000 },
       });
       expect(perfToAudioMs(s, 4000).tMs).toBeCloseTo(3600);
-   });
-
-   it("audioMsToPerf is its inverse", () => {
-      for (const perf of [1000, 5000, 7321.5]) {
-         const { tMs } = perfToAudioMs(state(), perf);
-         expect(audioMsToPerf(state(), tMs)).toBeCloseTo(perf);
-      }
-      expect(audioMsToPerf(state({ ts: null }), 250)).toBe(1250);
    });
 });
 

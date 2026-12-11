@@ -1094,12 +1094,11 @@ dir: string } | { type: "Tasks"; tasks: TaskSummary[] } | { type: "Task"; task: 
 /**  Semantic search state (v2), also when the query did not ask for it. */
 semantic?: SemanticState } | 
 /**
- *  `VoiceStop`: `text` is the words of all utterances (for the editor); `timeline_md` what the
- *  Agent gets with the prompt (words and UI actions by time).
+ *  `VoiceStop`: `text` is the words of all utterances; `items` the lines of the timeline the
+ *  Agent gets with the prompt (words and UI actions by time, without the label fixes), which
+ *  the stop puts in the editor.
  */
-{ type: "VoiceStopped"; recording_id: string; text: string; timeline_md: string; 
-/**  The lines of `timeline_md` (without the label fixes), for the prompt box's review. */
-items?: VoiceTimelineItem[] } | { type: "VoiceStatus"; status: VoiceStatus };
+{ type: "VoiceStopped"; recording_id: string; text: string; items?: VoiceTimelineItem[] } | { type: "VoiceStatus"; status: VoiceStatus };
 
 /**  The side of a diff a comment is on. */
 export type CommentSide = "old" | "new";
@@ -2422,11 +2421,8 @@ export type VoiceLive =
 { type: "Vad"; speaking: boolean; t_ms: number } | 
 /**  Text so far of utterance `utt`; a later one replaces it. */
 { type: "Partial"; utt: number; text: string } | 
-/**
- *  The final text of utterance `utt`. `lang`: ISO 639-3 code (`eng`, `deu`) of its longest
- *  sentence, when the guess is reliable.
- */
-{ type: "Final"; utt: number; text: string; lang: string | null } | 
+/**  The final text of utterance `utt`. */
+{ type: "Final"; utt: number; text: string } | 
 /**  Something went wrong. The recording may still be stopped. */
 { type: "Error"; message: string };
 

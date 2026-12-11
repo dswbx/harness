@@ -399,9 +399,10 @@ export interface SessionApi {
    /** 16 kHz mono s16le audio of a running recording; `firstSample` counts from its start. */
    voiceAudio(recordingId: string, firstSample: number, pcm: Uint8Array): Promise<void>;
    /**
-    * Stops a recording: the rest is decoded and the Voice Bundle written. `text` goes in the prompt
-    * box for review; `timeline_md` is what the Agent gets when it is sent. `actions`: UI actions
-    * during the recording, in audio ms; `clock`: how the window mapped its clock to audio time.
+    * Stops a recording: the rest is decoded and the Voice Bundle written. `text` is the words of
+    * all utterances; `items` the lines of the timeline the Agent gets when it is sent, which go in
+    * the editor (empty from an older core). `actions`: UI actions during the recording, in audio
+    * ms; `clock`: how the window mapped its clock to audio time.
     */
    voiceStop(
       recordingId: string,
@@ -410,8 +411,6 @@ export interface SessionApi {
    ): Promise<{
       recording_id: string;
       text: string;
-      timeline_md: string;
-      /** The lines of `timeline_md`, for the prompt box's review (empty from an older core). */
       items: VoiceTimelineItem[];
    }>;
    /** Ends a recording without text. Its bundle stays for debugging. */

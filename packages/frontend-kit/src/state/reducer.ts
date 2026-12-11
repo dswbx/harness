@@ -101,7 +101,7 @@ const ROUTES: Record<EventKind["type"], readonly Slice[]> = {
    CommentResolved: NONE,
    AppDefined: NONE,
    AppRemoved: NONE,
-   // Counts only; the prompt box shows the recording from `TurnStarted.voice` (ADR 0044).
+   // Counts only; the sent message shows its recordings from `TurnStarted.voice_timelines` (ADR 0044).
    VoiceRecorded: NONE,
    SideThreadResolved: NONE,
    AgentUpdate: NONE,

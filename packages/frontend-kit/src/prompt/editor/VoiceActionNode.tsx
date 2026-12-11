@@ -9,11 +9,11 @@ import {
 import type { ReactNode } from "react";
 import { VoiceActionChip } from "../../voice/ActionChip";
 
-/** A UI action of a stopped Voice Recording, as its chip in the prompt box keeps it. */
+/**
+ * A UI action of a stopped Voice Recording, as its chip in the prompt box keeps it. An older draft also
+ * has `recordingId` and `action` (its line in `actions.jsonl`): nothing read them, they are dropped.
+ */
 export type VoiceActionData = {
-   recordingId: string;
-   /** The action's line in the recording's `actions.jsonl`, from 0. */
-   action: number | null;
    /** `el.select`, `panel.switch`. */
    kind: string | null;
    /** The action as the timeline says it, without ids. */
@@ -42,8 +42,6 @@ export class VoiceActionNode extends DecoratorNode<ReactNode> {
    }
    static importJSON(s: SerializedVoiceActionNode) {
       return $createVoiceActionNode({
-         recordingId: s.recordingId,
-         action: s.action ?? null,
          kind: s.kind ?? null,
          text: s.text ?? "",
       });

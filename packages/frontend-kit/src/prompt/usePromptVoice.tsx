@@ -3,10 +3,10 @@ import { errText, openExternalUrl } from "@harness/api";
 import { Button } from "@harness/ui";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVoiceAvailability } from "../voice/availability";
-import { getVoiceChips, setVoiceChips, type VoiceChipItem } from "../voice/chips";
 import { parseHoldKey, registerHoldTarget } from "../voice/holdKey";
 import { MicButton } from "../voice/MicButton";
-import { type VoiceResult, wordCount } from "../voice/model";
+import type { VoiceResult } from "../voice/model";
+import { getStoppedRecordings, setStoppedRecordings } from "../voice/stoppedRecordings";
 import { useVoice, type VoiceCapture } from "../voice/useVoice";
 import { VoiceStatus } from "../voice/VoiceStatus";
 import type { VoicePart } from "./editor/VoiceActionNode";
@@ -40,14 +40,7 @@ const CANCELLED_MS = 2000;
 export function voiceParts(r: VoiceResult): VoicePart[] {
    if (r.items.length === 0) return [r.text];
    return r.items.map((i) =>
-      i.kind === "action"
-         ? {
-              recordingId: r.recordingId,
-              action: i.action ?? null,
-              kind: i.action_kind ?? null,
-              text: i.text,
-           }
-         : i.text,
+      i.kind === "action" ? { kind: i.action_kind ?? null, text: i.text } : i.text,
    );
 }
 
@@ -107,17 +100,7 @@ export function usePromptVoice({
             return;
          }
          endLive(voiceParts(r));
-         setVoiceChips(key, [
-            ...getVoiceChips(key),
-            {
-               recordingId: r.recordingId,
-               durationMs: r.durationMs,
-               words: wordCount(r.text),
-               actions: r.actions,
-               timeline: r.timelineMd,
-               items: r.items,
-            },
-         ]);
+         setStoppedRecordings(key, [...getStoppedRecordings(key), r.recordingId]);
       },
    });
    const ctl = useRef(v);
@@ -223,24 +206,20 @@ export function usePromptVoice({
          const prev = wasEmpty.current;
          wasEmpty.current = { key, empty };
          if (!empty || !prev || prev.key !== key || prev.empty || live.current) return;
-         const items = getVoiceChips(key);
-         if (items.length === 0) return;
-         setVoiceChips(key, []);
-         for (const c of items) api.voiceDiscard(c.recordingId).catch((e) => setError(errText(e)));
+         const ids = getStoppedRecordings(key);
+         if (ids.length === 0) return;
+         setStoppedRecordings(key, []);
+         for (const id of ids) api.voiceDiscard(id).catch((e) => setError(errText(e)));
       },
-      /** The recordings a message takes with it: removed from the box. */
-      take(): VoiceChipItem[] {
-         const items = getVoiceChips(key);
-         setVoiceChips(key, []);
-         return items;
+      /** The ids of the recordings a message takes with it: removed from the box. */
+      take(): string[] {
+         const ids = getStoppedRecordings(key);
+         setStoppedRecordings(key, []);
+         return ids;
       },
       /** Puts recordings back (a send failed, or "Edit" on a pending message). */
-      restore(items: VoiceChipItem[] | undefined) {
-         if (items?.length) setVoiceChips(key, [...items, ...getVoiceChips(key)]);
+      restore(ids: string[] | undefined) {
+         if (ids?.length) setStoppedRecordings(key, [...ids, ...getStoppedRecordings(key)]);
       },
    };
 }
-
-/** The recording ids of a message's voice recordings. */
-export const voiceIds = (items: VoiceChipItem[] | undefined) =>
-   (items ?? []).map((c) => c.recordingId);

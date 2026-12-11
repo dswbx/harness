@@ -29,28 +29,16 @@ export type RawTs = { contextTime?: number; performanceTime?: number };
 export const isValidTs = (ts: RawTs | null | undefined): ts is OutputTs =>
    !!ts && (ts.performanceTime ?? 0) > 0 && (ts.contextTime ?? 0) > 0;
 
-export const frameToMs = (frame: number, startFrame: number, sampleRate = SAMPLE_RATE) =>
-   ((frame - startFrame) / sampleRate) * 1000;
-
 /** Audio ms (since the first sample sent) at `perf` (`performance.now()`). */
 export function perfToAudioMs(s: ClockState, perf: number): { tMs: number; method: ClockMethod } {
    if (s.startFrame !== null && isValidTs(s.ts)) {
       const ctxTime = s.ts.contextTime + (perf - s.ts.performanceTime) / 1000;
       return {
-         tMs: frameToMs(ctxTime * s.sampleRate, s.startFrame, s.sampleRate),
+         tMs: ((ctxTime * s.sampleRate - s.startFrame) / s.sampleRate) * 1000,
          method: "output-timestamp",
       };
    }
    return { tMs: perf - s.perfAtStart, method: "perf-fallback" };
-}
-
-/** `performance.now()` at audio ms `tMs`: the inverse of `perfToAudioMs`. */
-export function audioMsToPerf(s: ClockState, tMs: number): number {
-   if (s.startFrame !== null && isValidTs(s.ts)) {
-      const ctxTime = (s.startFrame + (tMs / 1000) * s.sampleRate) / s.sampleRate;
-      return s.ts.performanceTime + (ctxTime - s.ts.contextTime) * 1000;
-   }
-   return s.perfAtStart + tMs;
 }
 
 /** The clock of one recording: its state and the readings kept for the Voice Bundle. */

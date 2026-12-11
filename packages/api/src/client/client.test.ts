@@ -54,7 +54,6 @@ const replies: Partial<Record<Command["type"], CommandResult>> = {
       type: "VoiceStopped",
       recording_id: "rec_1",
       text: "make it bigger",
-      timeline_md: "",
    },
    GetVoiceStatus: {
       type: "VoiceStatus",

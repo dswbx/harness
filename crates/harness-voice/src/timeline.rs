@@ -283,13 +283,7 @@ pub fn join_words<'a>(words: &[&'a TimelineWord]) -> (String, Vec<&'a TimelineWo
 }
 
 /// Groups words between actions into one quoted line; each action is its own line. Returns the
-/// Markdown and one filler decision per word left out.
-pub fn to_markdown(items: &[TimelineItem], fixes: &[LabelFix]) -> (String, Vec<Decision>) {
-    let (md, _, decisions) = render(items, fixes);
-    (md, decisions)
-}
-
-/// [`to_markdown`], also returning its lines.
+/// Markdown, its lines and one filler decision per word left out.
 fn render(items: &[TimelineItem], fixes: &[LabelFix]) -> (String, Vec<Line>, Vec<Decision>) {
     let mut out: Vec<Line> = Vec::new();
     let mut decisions = Vec::new();
@@ -523,7 +517,7 @@ mod tests {
         let words = [w("make", 1200), w("this", 1500), w("bigger", 2000)];
         let actions = [act(1800.0, "r1")];
         let (items, _) = merge(&words, &actions);
-        let (md, _) = to_markdown(&items, &[]);
+        let (md, _, _) = render(&items, &[]);
         assert_eq!(md, ["[00:01.2] \"make this\"", "[00:01.8] → selected rect \"Login\" (#r1)", "[00:02.0] \"bigger\""].join("\n"));
     }
 
@@ -539,7 +533,7 @@ mod tests {
         let actions = [mv];
         let (items, _) = merge(&[], &actions);
         let fix = LabelFix { from: "log in".into(), to: "Login".into(), id: Some("r12".into()), score: 0.0, start_ms: 0 };
-        let (md, _) = to_markdown(&items, &[fix]);
+        let (md, _, _) = render(&items, &[fix]);
         assert!(md.contains("[00:03.4] → moved #r12 (+240, +0)"), "{md}");
         assert!(md.contains("- \"log in\" → \"Login\" (#r12)"), "{md}");
     }

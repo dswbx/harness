@@ -96,8 +96,6 @@ mod tests {
         assert_eq!(v, VoiceSettings { enabled: true, ..Default::default() });
         let forever: VoiceSettings = serde_json::from_value(serde_json::json!({ "keep_audio_days": null, "later": 1 })).unwrap();
         assert_eq!(forever.keep_audio_days, None);
-        assert!(crate::host::voice_setting_on(Some(&serde_json::json!({ "enabled": true }))));
-        assert!(!crate::host::voice_setting_on(None));
     }
 
     #[tokio::test]

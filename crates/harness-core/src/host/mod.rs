@@ -19,8 +19,6 @@ use crate::session::{Session, Shared};
 
 pub use boot::{builtin_frontends, default_data_dir};
 pub(crate) use create::{AccountPick, NewSession};
-#[cfg(test)]
-pub(crate) use voice::is_on as voice_setting_on;
 
 /// Default for `Shared::idle_timeout`.
 pub const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);

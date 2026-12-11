@@ -167,15 +167,16 @@ export function handle(editor: LexicalEditor, transformers: Transformer[]): Prom
          if (s) {
             try {
                editor.setEditorState(editor.parseEditorState(s));
-               return;
+               return true;
             } catch {
-               // A draft from an older editor that no longer parses: start empty.
+               // A draft this build cannot read (a newer or an older editor): start empty.
             }
          }
          editor.update(() => {
             $reset();
             $setSelection(null);
          });
+         return !s;
       },
       loadMarkdown: (md) => {
          // Discrete: committed before the history is cleared, so undo cannot go back past the load.

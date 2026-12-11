@@ -58,7 +58,7 @@ impl Harness {
     ) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
         let s = self.voice.stop(&session, &recording_id, actions, clock).await?;
-        Ok(CommandResult::VoiceStopped { recording_id, text: s.text, timeline_md: s.timeline_md, items: s.items })
+        Ok(CommandResult::VoiceStopped { recording_id, text: s.text, items: s.items })
     }
 
     pub(in crate::host) fn cmd_voice_end(&self, session_id: SessionId, recording_id: String, state: OutcomeState) -> anyhow::Result<CommandResult> {

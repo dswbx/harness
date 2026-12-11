@@ -22,22 +22,16 @@ export type VoiceError = { kind: VoiceErrorKind; message: string };
 
 export type VoicePhase = "idle" | "starting" | "recording" | "stopping" | "done" | "error";
 
-/** A stopped recording: its words and action chips went into the editor. */
+/** A stopped recording: its words and action chips go into the editor. */
 export type VoiceResult = {
    recordingId: string;
    text: string;
-   durationMs: number;
-   /** UI actions recorded with it (without the note on dropped ones). */
-   actions: number;
-   /** What the Agent gets with the message (`voice-timeline.md`). */
-   timelineMd: string;
-   /** Its lines: what was said between actions, and each action. */
+   /** The lines of its timeline: what was said between actions, and each action. */
    items: VoiceTimelineItem[];
 };
 
 export type VoiceModel = {
    phase: VoicePhase;
-   recordingId: string | null;
    /** Final text by utterance. */
    finals: Record<number, string>;
    /** Live text by utterance, until its final comes. */
@@ -71,7 +65,6 @@ export type VoiceModel = {
    /** A problem the recording survived (a lost chunk, a helper error on the live channel). */
    warning: string | null;
    error: VoiceError | null;
-   result: VoiceResult | null;
 };
 
 /** An action inside utterance `utt`: after its first `words` words. */
@@ -79,19 +72,18 @@ export type VoiceAnchor = { utt: number; words: number };
 
 export type VoiceEvent =
    | { type: "start" }
-   | { type: "started"; recordingId: string }
+   | { type: "started" }
    | { type: "live"; live: VoiceLive }
    | { type: "chunk"; rms: number; ms: number; context?: string | null }
    | { type: "actions"; actions: VoiceAction[] }
    | { type: "warn"; message: string }
    | { type: "stop" }
-   | { type: "stopped"; result: VoiceResult }
+   | { type: "stopped" }
    | { type: "cancel" }
    | { type: "fail"; error: VoiceError };
 
 export const initialVoice: VoiceModel = {
    phase: "idle",
-   recordingId: null,
    finals: {},
    partials: {},
    uttStart: {},
@@ -106,7 +98,6 @@ export const initialVoice: VoiceModel = {
    audioMs: 0,
    warning: null,
    error: null,
-   result: null,
 };
 
 /** Starting, recording or stopping: the mic or the helper is busy. */
@@ -118,9 +109,7 @@ export function voiceReducer(m: VoiceModel, e: VoiceEvent): VoiceModel {
       case "start":
          return isActive(m.phase) ? m : { ...initialVoice, phase: "starting" };
       case "started":
-         return m.phase === "starting"
-            ? { ...m, phase: "recording", recordingId: e.recordingId }
-            : m;
+         return m.phase === "starting" ? { ...m, phase: "recording" } : m;
       case "live": {
          if (!isActive(m.phase)) return m;
          const l = e.live;
@@ -174,7 +163,7 @@ export function voiceReducer(m: VoiceModel, e: VoiceEvent): VoiceModel {
          return m.phase === "recording" ? { ...m, phase: "stopping" } : m;
       case "stopped":
          return m.phase === "stopping" || m.phase === "recording"
-            ? { ...m, phase: "done", result: e.result, level: 0, silent: false }
+            ? { ...m, phase: "done", level: 0, silent: false }
             : m;
       case "cancel":
          return initialVoice;

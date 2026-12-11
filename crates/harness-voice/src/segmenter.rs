@@ -1,6 +1,10 @@
 //! Splits audio into utterances: VAD with hysteresis and pre-roll, onset from the signal level,
 //! close on silence, stop or max length. No transport, no clock: it only sees samples, one VAD
 //! frame per [`Segmenter::step`], so the result does not depend on how the audio was chunked.
+//!
+//! It keeps only the audio it can still read (the open utterance, or the look-back of the next
+//! onset and pre-roll), so a long recording does not grow its memory. Sample indexes stay
+//! absolute: sample 0 is the first sample of the recording.
 
 use crate::audio::samples_to_ms as ms;
 use crate::config::PipelineConfig;
@@ -38,10 +42,49 @@ struct OpenUtt {
     silence_start: Option<usize>,
 }
 
+/// Audio that is dropped only when at least this much can go (30 s), so the copy of what is kept
+/// happens rarely.
+const DROP_AT_LEAST: usize = 30 * 16_000;
+
+/// The audio the segmenter can still read, with absolute sample indexes: `buf[0]` is sample
+/// `base`. Older samples are dropped.
+pub(crate) struct Audio {
+    base: usize,
+    buf: Vec<f32>,
+}
+
+impl Audio {
+    /// Samples received so far (dropped ones too).
+    pub fn received(&self) -> usize {
+        self.base + self.buf.len()
+    }
+
+    /// Samples `from..to`, absolute. They must not have been dropped.
+    pub fn get(&self, from: usize, to: usize) -> &[f32] {
+        debug_assert!(from >= self.base, "sample {from} was dropped (audio kept from {})", self.base);
+        let from = from.saturating_sub(self.base);
+        &self.buf[from..to.saturating_sub(self.base).max(from)]
+    }
+
+    fn drop_before(&mut self, at: usize) {
+        let n = at.saturating_sub(self.base).min(self.buf.len());
+        self.buf.drain(..n);
+        self.base += n;
+    }
+}
+
+impl From<Vec<f32>> for Audio {
+    fn from(buf: Vec<f32>) -> Self {
+        Self { base: 0, buf }
+    }
+}
+
 pub(crate) struct Segmenter<V: Vad> {
     cfg: PipelineConfig,
     vad: V,
-    audio: Vec<f32>,
+    audio: Audio,
+    /// Drop old audio once this much can go (tests set it to never).
+    drop_at_least: usize,
     /// Next sample the VAD looks at.
     pos: usize,
     cand_start: Option<usize>,
@@ -55,11 +98,28 @@ pub(crate) struct Segmenter<V: Vad> {
 impl<V: Vad> Segmenter<V> {
     pub fn new(cfg: PipelineConfig, mut vad: V) -> Self {
         vad.reset();
-        Self { cfg, vad, audio: Vec::new(), pos: 0, cand_start: None, cand_frames: 0, utt: None, next_id: 1, last_end: 0 }
+        Self {
+            cfg,
+            vad,
+            audio: Audio::from(Vec::new()),
+            drop_at_least: DROP_AT_LEAST,
+            pos: 0,
+            cand_start: None,
+            cand_frames: 0,
+            utt: None,
+            next_id: 1,
+            last_end: 0,
+        }
     }
 
-    pub fn audio(&self) -> &[f32] {
-        &self.audio
+    /// Samples `from..to` (absolute) of audio still kept: the open or just closed utterance.
+    pub fn audio(&self, from: usize, to: usize) -> &[f32] {
+        self.audio.get(from, to)
+    }
+
+    /// Samples received so far.
+    pub fn received(&self) -> usize {
+        self.audio.received()
     }
 
     /// Samples the VAD has looked at.
@@ -73,17 +133,34 @@ impl<V: Vad> Segmenter<V> {
     }
 
     pub fn push_audio(&mut self, samples: &[f32]) {
-        self.audio.extend_from_slice(samples);
+        let keep = self.keep_from();
+        if keep.saturating_sub(self.audio.base) >= self.drop_at_least {
+            self.audio.drop_before(keep);
+        }
+        self.audio.buf.extend_from_slice(samples);
+    }
+
+    /// The first sample a later step can read. In an utterance: its start (decodes, partials and
+    /// the max-length cut read from there; the next onset never goes before its end). Outside one:
+    /// how far the next onset search and pre-roll can look back from the next speech start, but
+    /// never before the end of the last utterance.
+    fn keep_from(&self) -> usize {
+        if let Some(u) = &self.utt {
+            return u.start;
+        }
+        let c = &self.cfg;
+        let back = samples(c.noise_from_ms.max(c.noise_to_ms).max(c.onset_max_back_ms.saturating_add(c.preroll_ms)));
+        self.cand_start.unwrap_or(self.pos).saturating_sub(back).max(self.last_end)
     }
 
     /// Runs one VAD frame if enough audio is there. Returns false if not.
     pub fn step(&mut self, out: &mut Vec<SegEvent>) -> bool {
         let n = self.vad.frame_len().max(1);
-        if self.pos + n > self.audio.len() {
+        if self.pos + n > self.audio.received() {
             return false;
         }
         let s = self.pos;
-        let p = self.vad.prob(&self.audio[s..s + n]);
+        let p = self.vad.prob(self.audio.get(s, s + n));
         self.pos += n;
         let now = self.pos;
         if let Some(msg) = self.vad.take_error() {
@@ -154,7 +231,7 @@ impl<V: Vad> Segmenter<V> {
     /// End of input: closes the open utterance with reason `stop`.
     pub fn finish(&mut self, out: &mut Vec<SegEvent>) {
         if self.utt.is_some() {
-            let end = self.audio.len();
+            let end = self.audio.received();
             self.close(CloseWhy::Stop, end, end, None, 0.0, out);
         }
     }
@@ -198,8 +275,9 @@ impl<V: Vad> Segmenter<V> {
 }
 
 /// RMS level of `win` samples from `at` (fewer at the end of the audio).
-fn rms(audio: &[f32], at: usize, win: usize) -> f32 {
-    let w = &audio[at.min(audio.len())..(at + win).min(audio.len())];
+fn rms(audio: &Audio, at: usize, win: usize) -> f32 {
+    let len = audio.received();
+    let w = audio.get(at.min(len), (at + win).min(len));
     (w.iter().map(|x| x * x).sum::<f32>() / w.len().max(1) as f32).sqrt()
 }
 
@@ -207,7 +285,7 @@ fn rms(audio: &[f32], at: usize, win: usize) -> f32 {
 /// above the noise floor. The noise floor is measured in a window before the VAD start. Never
 /// further back than `onset_max_back_ms` and never before `min` (the end of the last utterance).
 /// Returns the onset sample and why it is there.
-pub(crate) fn onset(audio: &[f32], vad_start: usize, min: usize, cfg: &PipelineConfig) -> (usize, String) {
+pub(crate) fn onset(audio: &Audio, vad_start: usize, min: usize, cfg: &PipelineConfig) -> (usize, String) {
     let win = samples(cfg.onset_win_ms).max(1);
     let noise_from = vad_start.saturating_sub(samples(cfg.noise_from_ms)).max(min);
     let noise_to = vad_start.saturating_sub(samples(cfg.noise_to_ms)).max(noise_from);
@@ -232,11 +310,11 @@ pub(crate) fn onset(audio: &[f32], vad_start: usize, min: usize, cfg: &PipelineC
 }
 
 /// Middle of the quietest window in `from..to` (falls back to `to`). Ties go to the earliest.
-pub(crate) fn quietest(audio: &[f32], from: usize, to: usize, win: usize) -> usize {
+pub(crate) fn quietest(audio: &Audio, from: usize, to: usize, win: usize) -> usize {
     let win = win.max(2);
     (from..to.saturating_sub(win))
         .step_by(win / 2)
-        .map(|at| (at, audio[at..at + win].iter().map(|x| x * x).sum::<f32>()))
+        .map(|at| (at, audio.get(at, at + win).iter().map(|x| x * x).sum::<f32>()))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map_or(to, |(at, _)| at + win / 2)
 }
@@ -251,9 +329,62 @@ mod tests {
         for x in &mut a[8000..8640] {
             *x = 0.01;
         }
-        let at = quietest(&a, 0, a.len(), 320);
+        let len = a.len();
+        let a = Audio::from(a);
+        let at = quietest(&a, 0, len, 320);
         assert!((8000..8640).contains(&at), "{at}");
         assert_eq!(quietest(&a, 100, 100, 320), 100);
+    }
+
+    #[test]
+    fn a_long_recording_keeps_little_audio_and_gives_the_same_decisions() {
+        use crate::traits::EnergyVad;
+        // A 47 s pattern: noise, 3 s of speech, 1 s pause, 32 s of speech (cut at max length),
+        // 9 s of noise. The speech has short soft spots between "words".
+        let sample = |i: usize| {
+            let t = i % (47 * 16_000) / 16;
+            if (2000..5000).contains(&t) || (6000..38_000).contains(&t) {
+                0.2 * (i as f32 * 0.0864).sin() * if t % 1500 < 60 { 0.05 } else { 1.0 }
+            } else {
+                0.0005 * ((i % 7) as f32 - 3.0)
+            }
+        };
+        let total = 20 * 60 * 16_000;
+        let run = |drop: bool| {
+            let mut seg = Segmenter::new(PipelineConfig::default(), EnergyVad);
+            if !drop {
+                seg.drop_at_least = usize::MAX;
+            }
+            let (mut out, mut kept, mut ev, mut chunk) = (Vec::new(), 0, Vec::new(), Vec::new());
+            let take = |seg: &Segmenter<EnergyVad>, ev: &mut Vec<SegEvent>, out: &mut Vec<String>| {
+                for e in ev.drain(..) {
+                    out.push(match e {
+                        SegEvent::Decision(d) => format!("{d:?}"),
+                        // What the Recorder decodes must still be there.
+                        SegEvent::Closed(s) => format!("{:?} {}..{} {}", s.close, s.start, s.end, seg.audio(s.start, s.end).iter().sum::<f32>()),
+                    });
+                }
+            };
+            for start in (0..total).step_by(1600) {
+                chunk.clear();
+                chunk.extend((start..start + 1600).map(sample));
+                seg.push_audio(&chunk);
+                kept = seg.audio.buf.len().max(kept);
+                while seg.step(&mut ev) {
+                    take(&seg, &mut ev, &mut out);
+                }
+            }
+            seg.finish(&mut ev);
+            take(&seg, &mut ev, &mut out);
+            (out, kept)
+        };
+        let (out, kept) = run(true);
+        let (all, kept_all) = run(false);
+        assert_eq!(kept_all, total);
+        assert!(kept < 60 * 16_000, "kept {kept} samples");
+        assert!(out.iter().filter(|d| d.contains("why: Max")).count() >= 20, "max-length cuts happen");
+        assert!(out.iter().filter(|d| d.starts_with("Close")).count() >= 50);
+        assert_eq!(out, all, "dropping old audio changes no decision");
     }
 
     #[test]
@@ -264,6 +395,7 @@ mod tests {
         a.extend(std::iter::repeat_n(0.004, 3200));
         let vad_start = a.len();
         a.extend(std::iter::repeat_n(0.2, 8000));
+        let a = Audio::from(a);
         let (at, why) = onset(&a, vad_start, 0, &cfg);
         assert!((24_000..24_000 + 160).contains(&at), "{at} {why}");
         assert!(why.contains("200 ms before"), "{why}");

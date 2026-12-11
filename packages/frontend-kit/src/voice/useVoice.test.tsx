@@ -27,23 +27,41 @@ function fakeMic() {
    return { cap, chunk };
 }
 
+type Stopped = { recording_id: string; text: string; items: [] };
+
 function fakeApi() {
    let live: (l: VoiceLive) => void = () => {};
+   let n = 0;
    return {
       live: (l: VoiceLive) => live(l),
+      /** Each recording gets the next id: `rec_1`, `rec_2`. */
       voiceStart: vi.fn(async (_o: unknown, onLive: (l: VoiceLive) => void) => {
          live = onLive;
-         return "rec_1";
+         return `rec_${++n}`;
       }),
       voiceAudio: vi.fn(async (_id: string, _first: number, _pcm: Uint8Array) => {}),
-      voiceStop: vi.fn(async (_id: string, _actions?: unknown, _clock?: unknown) => ({
-         recording_id: "rec_1",
-         text: " Make this bigger. ",
-         timeline_md: '[00:00.0] "Make this bigger."',
-         items: [],
-      })),
-      voiceCancel: vi.fn(async () => {}),
+      voiceStop: vi.fn(
+         async (id: string, _actions?: unknown, _clock?: unknown): Promise<Stopped> => ({
+            recording_id: id,
+            text: " Make this bigger. ",
+            items: [],
+         }),
+      ),
+      voiceCancel: vi.fn(async (_id: string) => {}),
+      voiceDiscard: vi.fn(async (_id: string) => {}),
    };
+}
+
+/** Makes the next `voiceStop` wait until the returned function is called. */
+function holdStop(api: ReturnType<typeof fakeApi>) {
+   let release: () => void = () => {};
+   api.voiceStop.mockImplementationOnce(
+      (id) =>
+         new Promise((r) => {
+            release = () => r({ recording_id: id, text: "Old words.", items: [] });
+         }),
+   );
+   return () => release();
 }
 
 function setup(
@@ -95,9 +113,6 @@ describe("useVoice", () => {
       expect(onDone).toHaveBeenCalledWith({
          recordingId: "rec_1",
          text: "Make this bigger.",
-         durationMs: 200,
-         actions: 0,
-         timelineMd: '[00:00.0] "Make this bigger."',
          items: [],
       });
    });
@@ -138,7 +153,7 @@ describe("useVoice", () => {
                perf_ms: 50,
             },
          ]);
-         expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ actions: 1 }));
+         expect(onDone).toHaveBeenCalledOnce();
          // The source stopped listening with the recording.
          emit({ kind: "panel.open", target: { id: "tasks", label: "Tasks" } });
          expect(hook.result.current.model.actions).toHaveLength(1);
@@ -228,5 +243,109 @@ describe("useVoice", () => {
       await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
       hook.unmount();
       expect(api.voiceCancel).toHaveBeenCalledWith("rec_1");
+   });
+
+   describe("a cancel while it stops", () => {
+      it("Escape while VoiceStop runs: no result, the stopped recording is discarded, no error", async () => {
+         const api = fakeApi();
+         const release = holdStop(api);
+         const { onDone, hook } = setup({ api });
+         act(() => hook.result.current.start());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+         act(() => hook.result.current.stop());
+         await waitFor(() => expect(api.voiceStop).toHaveBeenCalledOnce());
+         expect(hook.result.current.model.phase).toBe("stopping");
+         act(() => hook.result.current.cancel());
+         expect(hook.result.current.model.phase).toBe("idle");
+         await act(async () => release());
+         await waitFor(() => expect(api.voiceDiscard).toHaveBeenCalledWith("rec_1"));
+         expect(onDone).not.toHaveBeenCalled();
+         expect(hook.result.current.model).toMatchObject({ phase: "idle", error: null });
+         // The stop was sent: the core gets no cancel after it.
+         expect(api.voiceCancel).not.toHaveBeenCalled();
+      });
+
+      it("Escape before VoiceStop was sent: cancelled, VoiceStop never goes", async () => {
+         const { mic, api, onDone, hook } = setup();
+         let flushed: () => void = () => {};
+         vi.mocked(mic.cap.flush).mockImplementationOnce(
+            () => new Promise<void>((r) => (flushed = r)),
+         );
+         act(() => hook.result.current.start());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+         act(() => hook.result.current.stop());
+         act(() => hook.result.current.cancel());
+         await act(async () => flushed());
+         expect(api.voiceCancel).toHaveBeenCalledWith("rec_1");
+         expect(api.voiceStop).not.toHaveBeenCalled();
+         expect(onDone).not.toHaveBeenCalled();
+         expect(hook.result.current.model).toMatchObject({ phase: "idle", error: null });
+      });
+
+      it("a failed VoiceStop after the cancel shows no error", async () => {
+         const api = fakeApi();
+         let reject: (e: Error) => void = () => {};
+         api.voiceStop.mockImplementationOnce(() => new Promise((_, r) => (reject = r)));
+         const { hook } = setup({ api });
+         act(() => hook.result.current.start());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+         act(() => hook.result.current.stop());
+         await waitFor(() => expect(api.voiceStop).toHaveBeenCalledOnce());
+         act(() => hook.result.current.cancel());
+         await act(async () => reject(new Error("recording rec_1 was cancelled")));
+         expect(hook.result.current.model).toMatchObject({ phase: "idle", error: null });
+      });
+
+      it("a new recording started after the cancel keeps its own state: the old result does not land", async () => {
+         const api = fakeApi();
+         const release = holdStop(api);
+         const { onDone, hook } = setup({ api });
+         act(() => hook.result.current.start());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+         act(() => hook.result.current.stop());
+         await waitFor(() => expect(api.voiceStop).toHaveBeenCalledOnce());
+         act(() => hook.result.current.cancel());
+         act(() => hook.result.current.start());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+         await act(async () => release());
+         await waitFor(() => expect(api.voiceDiscard).toHaveBeenCalledWith("rec_1"));
+         expect(hook.result.current.model.phase).toBe("recording");
+         expect(onDone).not.toHaveBeenCalled();
+         // The new one still stops with its own result.
+         await act(async () => hook.result.current.stop());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("done"));
+         expect(onDone).toHaveBeenCalledOnce();
+         expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ recordingId: "rec_2" }));
+      });
+
+      it("unmount (a Session switch) while VoiceStop runs: no result for that box, the recording is discarded", async () => {
+         const api = fakeApi();
+         const release = holdStop(api);
+         const { onDone, hook } = setup({ api });
+         act(() => hook.result.current.start());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+         act(() => hook.result.current.stop());
+         await waitFor(() => expect(api.voiceStop).toHaveBeenCalledOnce());
+         hook.unmount();
+         await act(async () => release());
+         await waitFor(() => expect(api.voiceDiscard).toHaveBeenCalledWith("rec_1"));
+         expect(onDone).not.toHaveBeenCalled();
+      });
+
+      it("unmount before VoiceStop was sent cancels the recording", async () => {
+         const { mic, api, onDone, hook } = setup();
+         let flushed: () => void = () => {};
+         vi.mocked(mic.cap.flush).mockImplementationOnce(
+            () => new Promise<void>((r) => (flushed = r)),
+         );
+         act(() => hook.result.current.start());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+         act(() => hook.result.current.stop());
+         hook.unmount();
+         await act(async () => flushed());
+         expect(api.voiceCancel).toHaveBeenCalledWith("rec_1");
+         expect(api.voiceStop).not.toHaveBeenCalled();
+         expect(onDone).not.toHaveBeenCalled();
+      });
    });
 });

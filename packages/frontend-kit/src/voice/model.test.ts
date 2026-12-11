@@ -12,28 +12,17 @@ import {
 
 const run = (events: VoiceEvent[], from: VoiceModel = initialVoice) =>
    events.reduce(voiceReducer, from);
-const recording = run([{ type: "start" }, { type: "started", recordingId: "rec_1" }]);
+const recording = run([{ type: "start" }, { type: "started" }]);
 const chunk = (rms: number): VoiceEvent => ({ type: "chunk", rms, ms: 100 });
 
 describe("voiceReducer", () => {
    it("goes idle → starting → recording → stopping → done", () => {
       const s1 = run([{ type: "start" }]);
       expect(s1.phase).toBe("starting");
-      expect(recording).toMatchObject({ phase: "recording", recordingId: "rec_1" });
+      expect(recording.phase).toBe("recording");
       const s3 = voiceReducer(recording, { type: "stop" });
       expect(s3.phase).toBe("stopping");
-      const result = {
-         recordingId: "rec_1",
-         text: "Hi.",
-         durationMs: 1200,
-         actions: 0,
-         timelineMd: '[00:00.0] "Hi."',
-         items: [],
-      };
-      expect(voiceReducer(s3, { type: "stopped", result })).toMatchObject({
-         phase: "done",
-         result,
-      });
+      expect(voiceReducer(s3, { type: "stopped" }).phase).toBe("done");
    });
 
    it("ignores a second start while busy, and allows one after done or an error", () => {
@@ -57,7 +46,7 @@ describe("voiceReducer", () => {
             { type: "live", live: { type: "Partial", utt: 0, text: "Make this" } },
             {
                type: "live",
-               live: { type: "Final", utt: 0, text: "Make this bigger.", lang: "eng" },
+               live: { type: "Final", utt: 0, text: "Make this bigger." },
             },
             { type: "live", live: { type: "Partial", utt: 0, text: "Make th" } },
             { type: "live", live: { type: "Partial", utt: 1, text: "Move it" } },
@@ -92,7 +81,7 @@ describe("live items: words and actions by audio time", () => {
    });
    const final = (utt: number, text: string): VoiceEvent => ({
       type: "live",
-      live: { type: "Final", utt, text, lang: null },
+      live: { type: "Final", utt, text },
    });
    const action = (t_ms: number, label: string) => ({
       t_ms,

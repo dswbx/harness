@@ -4,6 +4,43 @@
 //! Layout after download: `<models dir>/<MODEL_ID>/` with the three ASR files, and
 //! `<models dir>/<VAD_ID>/silero_vad.onnx`.
 
+use serde::{Deserialize, Serialize};
+
+use crate::bundle::{AsrModel, FileHash, ModelsInfo, RuntimeInfo, VadModel};
+
+/// What the helper loaded: its `ready` line, and the models and runtime in `recording.json`.
+/// Missing fields take defaults.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoadedInfo {
+    /// ASR model id ([`MODEL_ID`] for the pinned model).
+    pub asr: String,
+    /// VAD model id, or `energy` if the Silero model is missing.
+    pub vad: String,
+    pub provider: String,
+    pub threads: u32,
+    pub ort: String,
+}
+
+impl LoadedInfo {
+    /// Model info for `recording.json`. The sha256 values are the pins (the core checks them on
+    /// download); for other models they are left out.
+    pub fn models(&self) -> ModelsInfo {
+        let pinned = self.asr == MODEL_ID;
+        ModelsInfo {
+            asr: Some(AsrModel {
+                id: self.asr.clone(),
+                files: if pinned { ASR_FILES.iter().map(|f| FileHash { name: f.name.into(), sha256: f.sha256.into() }).collect() } else { vec![] },
+            }),
+            vad: Some(VadModel { id: self.vad.clone(), sha256: (self.vad == VAD_ID).then(|| VAD_FILE.sha256.to_string()) }),
+        }
+    }
+
+    pub fn runtime(&self) -> RuntimeInfo {
+        RuntimeInfo { ort: Some(self.ort.clone()), provider: Some(self.provider.clone()), threads: Some(self.threads) }
+    }
+}
+
 /// One file to download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FilePin {

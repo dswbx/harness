@@ -52,8 +52,11 @@ export type PromptEditorHandle = {
    snapshot(): PromptSnapshot;
    /** Put a snapshot back, only if the editor is empty. Does not move focus. */
    restore(snapshot: PromptSnapshot): void;
-   /** Replace the content with a snapshot (empty for `null`), e.g. a saved draft. Does not move focus. */
-   load(snapshot: PromptSnapshot | null): void;
+   /**
+    * Replace the content with a snapshot (empty for `null`), e.g. a saved draft. Does not move focus.
+    * False when the snapshot could not be read: the editor is empty then.
+    */
+   load(snapshot: PromptSnapshot | null): boolean;
    /** Replace the content with Markdown (as `getMarkdown` writes it), e.g. a saved note. Not undoable; does not move focus. */
    loadMarkdown(markdown: string): void;
    /** Empty the editor; keeps the caret only if the editor has focus. */

@@ -20,8 +20,8 @@ use std::time::Duration;
 
 use harness_core::Harness;
 use harness_core::api::{
-    AgentInfo, AppSettingKey, Command, CommandResult, EventKind, FrontendManifest, VoiceAction, VoiceClock, VoiceClockSample, VoiceItemKind, VoiceLabel,
-    VoiceLive, VoiceState, VoiceSurface, VoiceTarget, VoiceTimelineItem, VoiceTurnTimeline,
+    AgentInfo, AppSettingKey, Command, CommandResult, ErrorCode, EventKind, FrontendManifest, VoiceAction, VoiceClock, VoiceClockSample, VoiceItemKind,
+    VoiceLabel, VoiceLive, VoiceState, VoiceSurface, VoiceTarget, VoiceTimelineItem, VoiceTurnTimeline,
 };
 use harness_core::search::install::HelperPin;
 use harness_core::voice::install::{ModelFile, ModelPin, Pins};
@@ -152,19 +152,18 @@ fn feed(h: &Harness, id: &str, audio: &[f32]) {
     }
 }
 
-async fn stop(h: &Harness, sid: &str, id: &str) -> (String, String) {
-    let (text, md, _) = stop_items(h, sid, id).await;
-    (text, md)
+async fn stop(h: &Harness, sid: &str, id: &str) -> String {
+    stop_items(h, sid, id).await.0
 }
 
-async fn stop_items(h: &Harness, sid: &str, id: &str) -> (String, String, Vec<VoiceTimelineItem>) {
+async fn stop_items(h: &Harness, sid: &str, id: &str) -> (String, Vec<VoiceTimelineItem>) {
     let r = h
         .execute(Command::VoiceStop { session_id: sid.into(), recording_id: id.into(), actions: actions(), clock: clock() })
         .await
         .unwrap_or_else(|e| panic!("VoiceStop: {e:?}"));
-    let CommandResult::VoiceStopped { recording_id, text, timeline_md, items } = r else { panic!("{r:?}") };
+    let CommandResult::VoiceStopped { recording_id, text, items } = r else { panic!("{r:?}") };
     assert_eq!(recording_id, id);
-    (text, timeline_md, items)
+    (text, items)
 }
 
 fn bundle_dir(data: &Path, sid: &str, id: &str) -> PathBuf {
@@ -209,6 +208,7 @@ fn outcome(data: &Path, sid: &str, id: &str) -> Option<files::Outcome> {
 }
 
 /// A fake helper in sh: speech on the first audio (VAD and a partial), a final with words at stop.
+/// With a file `<helper>.slow`, it answers `stop` after 1 s.
 const FAKE_HELPER: &str = r#"#!/bin/sh
 spoke=""
 while IFS= read -r line; do
@@ -223,6 +223,7 @@ while IFS= read -r line; do
         printf '{"ev":"decision","id":"%s","d":{"k":"partial","utt":1,"t":100,"from":0,"to":100,"decode_ms":5,"text":"make this"}}\n' "$id" ;;
       esac ;;
     *'"op":"stop"'*)
+      if [ -e "$0.slow" ]; then sleep 1; fi
       printf '{"ev":"decision","id":"%s","d":{"k":"close","utt":1,"t":300,"why":"stop","silence_ms":0,"cut":300}}\n' "$id"
       printf '{"ev":"decision","id":"%s","d":{"k":"final","utt":1,"t":300,"start":0,"end":300,"decode_ms":5,"text":"make this bigger","words":[{"w":"make","s":100,"e":300},{"w":"this","s":400,"e":600},{"w":"bigger","s":1000,"e":1400}]}}\n' "$id"
       printf '{"ev":"stopped","id":"%s","duration_ms":300}\n' "$id" ;;
@@ -275,7 +276,7 @@ async fn a_recording_with_a_fake_helper() {
     let audio = vec![0.1f32; 16_000];
     feed(&h, &id, &audio);
     wait_until("a partial", Duration::from_secs(5), || live.lock().iter().any(|l| matches!(l, VoiceLive::Partial { .. }))).await;
-    let (text, timeline_md, items) = stop_items(&h, &sid, &id).await;
+    let (text, items) = stop_items(&h, &sid, &id).await;
     assert_eq!(text, "make this bigger");
     // The lines of the timeline, in order, with each action's line in `actions.jsonl`.
     let rows: Vec<(VoiceItemKind, Option<u32>, &str)> = items.iter().map(|i| (i.kind, i.action, i.text.as_str())).collect();
@@ -288,11 +289,11 @@ async fn a_recording_with_a_fake_helper() {
             (VoiceItemKind::Action, Some(1), "selected rect \"API notes\""),
         ]
     );
-    assert!(timeline_md.contains("Login") && timeline_md.contains("API notes"), "{timeline_md}");
     assert!(live.lock().iter().any(|l| matches!(l, VoiceLive::Final { text, .. } if text == "make this bigger")));
     assert!(h.voice_audio(&id, 16_000, &pcm(&[0.0; 10])).is_err(), "no audio after stop");
     let b = check_bundle(&data, &sid, &id, audio.len());
-    assert_eq!(b.timeline.as_deref(), Some(timeline_md.as_str()));
+    let timeline_md = b.timeline.clone().unwrap();
+    assert!(timeline_md.contains("Login") && timeline_md.contains("API notes"), "{timeline_md}");
     assert_eq!(b.meta.outcome, None, "open until sent or discarded");
     assert_eq!(voice_recorded(&h, &sid), vec![(id.clone(), 3, 2)]);
     // A second stop is a conflict.
@@ -386,6 +387,35 @@ async fn a_recording_with_a_fake_helper() {
     h.shutdown().await;
 }
 
+/// A second `VoiceStop` while the first waits for the helper is a conflict and changes nothing:
+/// the first one still gets the text and logs the recording.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_stop_while_the_first_runs_is_a_conflict() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let h = harness(&data, Some(fake_pins(&data, dir.path())));
+    let sid = create(&h, dir.path()).await;
+    set_voice(&h, true).await;
+    wait_ready(&h).await;
+    std::fs::write(dir.path().join("fake-voice.slow"), "").unwrap();
+    let id = start(&h, &sid, sink().1);
+    feed(&h, &id, &[0.1; 3200]);
+    let first = tokio::spawn({
+        let (h, sid, id) = (h.clone(), sid.clone(), id.clone());
+        async move { stop_items(&h, &sid, &id).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let second = Command::VoiceStop { session_id: sid.clone(), recording_id: id.clone(), actions: vec![], clock: VoiceClock::default() };
+    let e = h.execute(second).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
+    let (text, items) = first.await.unwrap();
+    assert_eq!(text, "make this bigger");
+    assert_eq!(items.len(), 4);
+    assert_eq!(voice_recorded(&h, &sid), vec![(id.clone(), 3, 2)]);
+    assert_eq!(outcome(&data, &sid, &id), None, "open until sent or discarded");
+    h.shutdown().await;
+}
+
 /// The real helper and models: live partials and finals, a complete bundle, and a replay of it
 /// that matches.
 #[tokio::test(flavor = "multi_thread")]
@@ -421,14 +451,15 @@ async fn a_recording_with_the_real_models() {
     let (live, s) = sink();
     let id = start(&h, &sid, s);
     feed(&h, &id, &audio);
-    let (text, timeline_md) = stop(&h, &sid, &id).await;
-    eprintln!("text: {text}\ntimeline:\n{timeline_md}");
+    let text = stop(&h, &sid, &id).await;
+    eprintln!("text: {text}");
     assert!(text.to_lowercase().contains("bigger"), "{text}");
     let live = live.lock().clone();
     assert!(live.iter().any(|l| matches!(l, VoiceLive::Partial { .. })), "{live:?}");
     assert!(live.iter().any(|l| matches!(l, VoiceLive::Final { .. })), "{live:?}");
     assert!(live.iter().any(|l| matches!(l, VoiceLive::Vad { speaking: true, .. })), "{live:?}");
     let b = check_bundle(&data, &sid, &id, audio.len());
+    eprintln!("timeline:\n{}", b.timeline.as_deref().unwrap_or(""));
     assert_eq!(b.meta.models.asr.as_ref().map(|m| m.id.as_str()), Some(MODEL_ID));
     assert_eq!(b.meta.models.vad.as_ref().map(|m| m.id.as_str()), Some(VAD_ID));
     assert_eq!(voice_recorded(&h, &sid).len(), 1);

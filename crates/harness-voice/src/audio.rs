@@ -11,6 +11,17 @@ pub const SAMPLE_RATE: u32 = 16_000;
 /// Samples per millisecond at [`SAMPLE_RATE`].
 pub const SAMPLES_PER_MS: usize = 16;
 
+/// The longest gap in a recording's audio that is filled with silence: 60 s. Audio that says it
+/// starts later is put right after this much silence. The core and the helper both apply it, so
+/// `audio.wav` holds what the helper decoded.
+pub const MAX_GAP_SAMPLES: u64 = SAMPLE_RATE as u64 * 60;
+
+/// Where a chunk of audio goes, given the next sample expected: `first_sample`, or at most
+/// [`MAX_GAP_SAMPLES`] after `next` when it says it starts later than that.
+pub fn place_chunk(next: u64, first_sample: u64) -> u64 {
+    first_sample.min(next.saturating_add(MAX_GAP_SAMPLES))
+}
+
 /// One s16 sample as f32. Divides by 32768, so every i16 maps to exactly one f32. The live path
 /// and replay use this same function, so both see the same numbers.
 pub fn i16_to_f32(v: i16) -> f32 {
@@ -40,11 +51,6 @@ pub fn f32_to_s16le(samples: &[f32]) -> Vec<u8> {
 /// Sample count to audio ms, rounded to the nearest ms.
 pub fn samples_to_ms(n: usize) -> u64 {
     (n as u64 * 1000 + u64::from(SAMPLE_RATE) / 2) / u64::from(SAMPLE_RATE)
-}
-
-/// Audio ms to a sample count.
-pub fn ms_to_samples(ms: u64) -> usize {
-    (ms as usize) * SAMPLES_PER_MS
 }
 
 fn wav_err(e: hound::Error) -> io::Error {
@@ -103,13 +109,6 @@ pub fn write_wav(path: &Path, samples: &[f32]) -> io::Result<()> {
     w.finish()
 }
 
-/// Writes s16 samples as a 16 kHz mono s16 WAV.
-pub fn write_wav_i16(path: &Path, samples: &[i16]) -> io::Result<()> {
-    let mut w = WavAppender::create(path)?;
-    w.append_i16(samples)?;
-    w.finish()
-}
-
 /// Writes a WAV file piece by piece while a recording runs. Call [`WavAppender::finish`] at the
 /// end: it writes the final length into the header.
 pub struct WavAppender {
@@ -128,10 +127,6 @@ impl WavAppender {
         }
         self.samples += samples.len() as u64;
         Ok(())
-    }
-
-    pub fn append_s16le(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.append_i16(&s16le_to_i16(bytes))
     }
 
     pub fn append_f32(&mut self, samples: &[f32]) -> io::Result<()> {
@@ -177,7 +172,14 @@ mod tests {
         assert_eq!(samples_to_ms(16_000), 1000);
         assert_eq!(samples_to_ms(8), 1); // rounds half up
         assert_eq!(samples_to_ms(7), 0);
-        assert_eq!(ms_to_samples(500), 8000);
+    }
+
+    #[test]
+    fn a_chunk_goes_at_most_one_max_gap_after_the_next_sample() {
+        assert_eq!(place_chunk(100, 50), 50, "an overlap stays");
+        assert_eq!(place_chunk(100, 3200), 3200);
+        assert_eq!(place_chunk(100, 100 + MAX_GAP_SAMPLES + 1), 100 + MAX_GAP_SAMPLES);
+        assert_eq!(place_chunk(u64::MAX - 5, u64::MAX), u64::MAX);
     }
 
     #[test]
@@ -187,7 +189,7 @@ mod tests {
         let ints: Vec<i16> = (0..1000).map(|i| ((i * 37) % 2000 - 1000) as i16).collect();
         let mut w = WavAppender::create(&p).expect("create");
         w.append_i16(&ints[..400]).expect("append");
-        w.append_s16le(&ints[400..].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).expect("append");
+        w.append_i16(&ints[400..]).expect("append");
         assert_eq!(w.samples(), 1000);
         w.finish().expect("finish");
         let back = read_wav(&p).expect("read");

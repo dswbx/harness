@@ -263,13 +263,12 @@ pub enum CommandResult {
         #[serde(default)]
         semantic: SemanticState,
     },
-    /// `VoiceStop`: `text` is the words of all utterances (for the editor); `timeline_md` what the
-    /// Agent gets with the prompt (words and UI actions by time).
+    /// `VoiceStop`: `text` is the words of all utterances; `items` the lines of the timeline the
+    /// Agent gets with the prompt (words and UI actions by time, without the label fixes), which
+    /// the stop puts in the editor.
     VoiceStopped {
         recording_id: String,
         text: String,
-        timeline_md: String,
-        /// The lines of `timeline_md` (without the label fixes), for the prompt box's review.
         #[serde(default)]
         items: Vec<VoiceTimelineItem>,
     },

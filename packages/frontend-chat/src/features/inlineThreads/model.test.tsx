@@ -101,7 +101,7 @@ describe("useInlineThreads", () => {
          { id: "x", kind: "quote", quote: quote.quote, text: "" },
       ]);
       expect(prompt.startsWith("Comments on the conversation:")).toBe(true);
-      expect(api.prompt).toHaveBeenCalledWith(prompt, [], "t9");
+      expect(api.prompt).toHaveBeenCalledWith(prompt, [], "t9", [], []);
       // The draft became the Thread, which the popover now shows (its Anchor kept until its replay arrives).
       expect(out.current.drafts).toEqual({});
       expect(out.current.openIds).toEqual(["t9"]);

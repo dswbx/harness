@@ -28,23 +28,9 @@ impl<V: Vad, A: Asr> Recorder<V, A> {
         Self { seg: Segmenter::new(cfg.clone(), vad), cfg, asr, partial_due: None }
     }
 
-    pub fn config(&self) -> &PipelineConfig {
-        &self.cfg
-    }
-
-    /// All audio so far.
-    pub fn audio(&self) -> &[f32] {
-        self.seg.audio()
-    }
-
-    /// Samples received so far.
-    pub fn samples(&self) -> usize {
-        self.seg.audio().len()
-    }
-
     /// Length of the audio so far in ms.
     pub fn duration_ms(&self) -> u64 {
-        ms(self.seg.audio().len())
+        ms(self.seg.received())
     }
 
     /// The speech model, to reuse it after the recording.
@@ -113,7 +99,7 @@ impl<V: Vad, A: Asr> Recorder<V, A> {
         self.partial_due = Some((id, next));
         let t = ms(pos);
         let started = Instant::now();
-        match self.asr.transcribe(&self.seg.audio()[start..pos]) {
+        match self.asr.transcribe(self.seg.audio(start, pos)) {
             Ok(tr) => out.push(Decision::Partial { utt: id, t, from: ms(start), to: t, decode_ms: elapsed_ms(started), text: tr.text }),
             Err(e) => out.push(Decision::Error { t, msg: format!("partial utt {id}: {e}") }),
         }
@@ -123,7 +109,7 @@ impl<V: Vad, A: Asr> Recorder<V, A> {
         let t = span.close.t();
         out.push(span.close);
         let started = Instant::now();
-        let tr = match self.asr.transcribe(&self.seg.audio()[span.start..span.end]) {
+        let tr = match self.asr.transcribe(self.seg.audio(span.start, span.end)) {
             Ok(tr) => tr,
             Err(e) => {
                 out.push(Decision::Error { t, msg: format!("final utt {}: {e}", span.utt) });

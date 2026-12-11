@@ -43,54 +43,6 @@ pub trait Asr {
     fn set_hotwords(&mut self, words: &[String], alpha: f32);
 }
 
-impl<T: Vad + ?Sized> Vad for &mut T {
-    fn frame_len(&self) -> usize {
-        (**self).frame_len()
-    }
-    fn prob(&mut self, frame: &[f32]) -> f32 {
-        (**self).prob(frame)
-    }
-    fn reset(&mut self) {
-        (**self).reset();
-    }
-    fn take_error(&mut self) -> Option<String> {
-        (**self).take_error()
-    }
-}
-
-impl<T: Vad + ?Sized> Vad for Box<T> {
-    fn frame_len(&self) -> usize {
-        (**self).frame_len()
-    }
-    fn prob(&mut self, frame: &[f32]) -> f32 {
-        (**self).prob(frame)
-    }
-    fn reset(&mut self) {
-        (**self).reset();
-    }
-    fn take_error(&mut self) -> Option<String> {
-        (**self).take_error()
-    }
-}
-
-impl<T: Asr + ?Sized> Asr for &mut T {
-    fn transcribe(&mut self, samples: &[f32]) -> Result<Transcript, AsrError> {
-        (**self).transcribe(samples)
-    }
-    fn set_hotwords(&mut self, words: &[String], alpha: f32) {
-        (**self).set_hotwords(words, alpha);
-    }
-}
-
-impl<T: Asr + ?Sized> Asr for Box<T> {
-    fn transcribe(&mut self, samples: &[f32]) -> Result<Transcript, AsrError> {
-        (**self).transcribe(samples)
-    }
-    fn set_hotwords(&mut self, words: &[String], alpha: f32) {
-        (**self).set_hotwords(words, alpha);
-    }
-}
-
 /// A VAD from the signal level alone: -50 dBFS gives 0, -35 dBFS gives 1. No model, no state.
 /// Used in tests, and by the helper when the Silero model is missing.
 #[derive(Debug, Clone, Copy, Default)]

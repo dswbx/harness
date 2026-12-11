@@ -117,9 +117,8 @@ pub enum VoiceLive {
     },
     /// Text so far of utterance `utt`; a later one replaces it.
     Partial { utt: u32, text: String },
-    /// The final text of utterance `utt`. `lang`: ISO 639-3 code (`eng`, `deu`) of its longest
-    /// sentence, when the guess is reliable.
-    Final { utt: u32, text: String, lang: Option<String> },
+    /// The final text of utterance `utt`.
+    Final { utt: u32, text: String },
     /// Something went wrong. The recording may still be stopped.
     Error { message: String },
 }
@@ -218,8 +217,8 @@ mod tests {
 
     #[test]
     fn shapes() {
-        let l = serde_json::to_value(VoiceLive::Final { utt: 1, text: "hi".into(), lang: Some("eng".into()) }).unwrap();
-        assert_eq!(l, serde_json::json!({"type": "Final", "utt": 1, "text": "hi", "lang": "eng"}));
+        let l = serde_json::to_value(VoiceLive::Final { utt: 1, text: "hi".into() }).unwrap();
+        assert_eq!(l, serde_json::json!({"type": "Final", "utt": 1, "text": "hi"}));
         let a: VoiceAction = serde_json::from_str(r#"{"t_ms":1.5,"kind":"el.select"}"#).unwrap();
         assert_eq!((a.target, a.detail, a.text), (VoiceTarget::default(), Json::Null, None));
         let c: VoiceClock = serde_json::from_str(r#"{"method":"output-timestamp","samples":[{"context_time":1.0}],"later":1}"#).unwrap();

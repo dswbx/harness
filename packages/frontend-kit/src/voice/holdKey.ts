@@ -92,7 +92,7 @@ export type HoldTarget = {
 };
 
 const targets: HoldTarget[] = [];
-let held: { target: HoldTarget; code: string } | null = null;
+let held: { target: HoldTarget; key: HoldKey; code: string } | null = null;
 
 const editable = (el: Element) =>
    el instanceof HTMLInputElement ||
@@ -123,7 +123,7 @@ function onDown(e: KeyboardEvent) {
    if (!t || !k || !matchesHoldKey(k, e)) return;
    e.preventDefault();
    e.stopPropagation();
-   held = { target: t, code: e.code };
+   held = { target: t, key: k, code: e.code };
    t.down();
 }
 
@@ -133,8 +133,23 @@ function release() {
    h?.target.up();
 }
 
+/**
+ * Whether `e` lets go of the held key: its own key up, or any key up while a modifier it needs is no longer
+ * down. With Cmd held, macOS sends no key up for the other key, only for Cmd.
+ */
+function letGo(h: NonNullable<typeof held>, e: KeyLike): boolean {
+   if (e.code === h.code) return true;
+   const k = h.key;
+   return (
+      (k.alt && !e.altKey) ||
+      (k.ctrl && !e.ctrlKey) ||
+      (k.shift && !e.shiftKey) ||
+      (k.meta && !e.metaKey)
+   );
+}
+
 function onUp(e: KeyboardEvent) {
-   if (!held || e.code !== held.code) return;
+   if (!held || !letGo(held, e)) return;
    e.preventDefault();
    release();
 }
@@ -150,7 +165,8 @@ export function registerHoldTarget(t: HoldTarget): () => void {
    return () => {
       const i = targets.indexOf(t);
       if (i >= 0) targets.splice(i, 1);
-      if (held?.target === t) held = null;
+      // A box that goes away while its key is held stops its recording.
+      if (held?.target === t) release();
       if (targets.length === 0) {
          window.removeEventListener("keydown", onDown, true);
          window.removeEventListener("keyup", onUp, true);

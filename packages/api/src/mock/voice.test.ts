@@ -37,7 +37,6 @@ describe("mock voice input", () => {
          type: "Final",
          utt: 0,
          text: "Make this bigger.",
-         lang: "eng",
       });
       const r = await api.voiceStop(id, [
          {
@@ -49,11 +48,6 @@ describe("mock voice input", () => {
       ]);
       // The second utterance had started: the stop finishes it.
       expect(r.text).toBe("Make this bigger. Move it next to the notes box.");
-      expect(r.timeline_md.split("\n")).toEqual([
-         '[00:00.4] "Make this bigger."',
-         '[00:00.9] → selected rect "Login" (#r1)',
-         '[00:02.2] "Move it next to the notes box."',
-      ]);
       expect(live.at(-1)).toMatchObject({ type: "Final", utt: 1 });
       await expect(api.voiceStop(id)).rejects.toMatchObject({ code: "conflict" });
 

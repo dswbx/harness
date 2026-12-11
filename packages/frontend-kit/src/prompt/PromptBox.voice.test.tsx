@@ -17,8 +17,8 @@ import { initialState } from "../state/draft";
 import { recordAction, registerActionSource } from "../voice/actions";
 import { resetVoiceAvailability, setVoiceHost, type VoiceHost } from "../voice/availability";
 import { type CaptureChunk, CaptureError } from "../voice/capture";
-import { getVoiceChips, setVoiceChips } from "../voice/chips";
 import { unavailable } from "../voice/MicButton";
+import { getStoppedRecordings, setStoppedRecordings } from "../voice/stoppedRecordings";
 import type { VoiceCapture } from "../voice/useVoice";
 import { getDraft, setDraft } from "./drafts";
 import { PromptBox } from "./PromptBox";
@@ -37,7 +37,7 @@ beforeEach(() => {
 afterEach(() => {
    cleanup();
    resetVoiceAvailability();
-   setVoiceChips("mock-1", []);
+   setStoppedRecordings("mock-1", []);
    setDraft("mock-1", null);
    vi.restoreAllMocks();
    vi.unstubAllGlobals();
@@ -115,7 +115,7 @@ async function speak() {
    fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
    await within(editor()).findByText(/^Make/, {}, { timeout: 3000 });
    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-   await waitFor(() => expect(getVoiceChips("mock-1")).toHaveLength(1));
+   await waitFor(() => expect(getStoppedRecordings("mock-1")).toHaveLength(1));
    expect(editable()).toBe(true);
 }
 
@@ -184,21 +184,21 @@ describe("PromptBox voice input", () => {
       await within(editor()).findByText("Listening… talk now.");
       await within(editor()).findByText(/^Make/, {}, { timeout: 3000 });
       expect(screen.queryByText("Listening… talk now.")).toBeNull();
-      // No live area above the editor and no send while it records.
+      // No send while it records.
       expect(screen.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(true);
       fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
       await waitFor(() => expect(editable()).toBe(true));
       expect(editorText()).toBe("Make this bigger.");
       expect(within(editor()).queryByLabelText("Live text")).toBeNull();
-      // No strip above the editor and no chip in the footer: the recording is in the text.
+      // The recording is in the text, nowhere else.
       expect(screen.queryByRole("group", { name: "Voice recording" })).toBeNull();
       expect(screen.queryByRole("button", { name: /show timeline/ })).toBeNull();
-      expect(getVoiceChips("mock-1")[0]?.recordingId).toBe("rec_mock1");
+      expect(getStoppedRecordings("mock-1")).toEqual(["rec_mock1"]);
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await waitFor(() =>
          expect(prompt).toHaveBeenCalledWith("Make this bigger.", [], null, [], ["rec_mock1"]),
       );
-      expect(getVoiceChips("mock-1")).toEqual([]);
+      expect(getStoppedRecordings("mock-1")).toEqual([]);
    });
 
    it("text typed before stays; the words go after it, underlined until the stop", async () => {
@@ -278,14 +278,14 @@ describe("PromptBox voice input", () => {
       await speak();
       await edit(() => $getRoot().getAllTextNodes()[0]?.setTextContent("Make this").select());
       expect(editorText()).toBe("Make this");
-      expect(getVoiceChips("mock-1")).toHaveLength(1);
+      expect(getStoppedRecordings("mock-1")).toHaveLength(1);
       await edit(() => {
          $selectAll();
          ($getSelection() as RangeSelection).removeText();
       });
       await waitFor(() => expect(discard).toHaveBeenCalledWith("rec_mock1"));
       expect(editorText()).toBe("");
-      expect(getVoiceChips("mock-1")).toEqual([]);
+      expect(getStoppedRecordings("mock-1")).toEqual([]);
    });
 
    it("Escape cancels: the box is as before, editable; the footer says so for a moment", async () => {
@@ -299,7 +299,7 @@ describe("PromptBox voice input", () => {
       expect(await screen.findByRole("button", { name: "Talk" })).toBeTruthy();
       expect(editorText()).toBe("Fix the login page:");
       expect(editable()).toBe(true);
-      expect(getVoiceChips("mock-1")).toEqual([]);
+      expect(getStoppedRecordings("mock-1")).toEqual([]);
       expect(status().textContent).toBe("Recording cancelled");
       await waitFor(
          () => expect(screen.queryByRole("status", { name: "Voice input" })).toBeNull(),
@@ -376,7 +376,6 @@ describe("PromptBox voice input", () => {
       vi.spyOn(api, "voiceStop").mockImplementation(async (id) => ({
          recording_id: id,
          text: "No hey, could you please um here at this one just add Lorem Ipsum and make this one with a blue background please",
-         timeline_md: "(the timeline)",
          items: [
             { t_ms: 500, kind: "speech", text: "No hey, could you" },
             act(3455, 0, 'selected text "Title"'),
@@ -425,7 +424,6 @@ describe("PromptBox voice input", () => {
       vi.spyOn(api, "voiceStop").mockImplementation(async (id) => ({
          recording_id: id,
          text: "Make this bigger.",
-         timeline_md: "(the timeline)",
          items: [
             { t_ms: 400, kind: "speech", text: "Make this bigger." },
             {
@@ -443,7 +441,7 @@ describe("PromptBox voice input", () => {
       await backspace();
       expect(chips()).toEqual([]);
       expect(editorText()).toBe("Make this bigger. ");
-      expect(getVoiceChips("mock-1")).toHaveLength(1);
+      expect(getStoppedRecordings("mock-1")).toHaveLength(1);
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await waitFor(() =>
          expect(prompt).toHaveBeenCalledWith("Make this bigger.", [], null, [], ["rec_mock1"]),
@@ -456,7 +454,6 @@ describe("PromptBox voice input", () => {
       vi.spyOn(api, "voiceStop").mockImplementation(async (id) => ({
          recording_id: id,
          text: "Make this bigger.",
-         timeline_md: "(the timeline)",
          items: [
             { t_ms: 400, kind: "speech", text: "Make this" },
             {
@@ -474,5 +471,28 @@ describe("PromptBox voice input", () => {
       fireEvent.keyDown(editor(), { key: "z", code: "KeyZ", ctrlKey: true });
       await waitFor(() => expect(editorText()).toBe("Fix:"));
       expect(chips()).toEqual([]);
+   });
+});
+
+describe("PromptBox drafts", () => {
+   it("a stored draft this build cannot read stays stored until the user writes", async () => {
+      // A draft from another build, with a node this one does not know (a newer chip, say).
+      const unread = JSON.parse(JSON.stringify(draftOf("Fix:"))) as {
+         root: { children: { children: unknown[] }[] };
+      };
+      unread.root.children[0]!.children.push({ type: "voice-thing-v9", version: 1, text: "x" });
+      const stored = unread as unknown as PromptSnapshot;
+      setup({ voice: null, draft: stored });
+      await waitFor(() => expect(editorText()).toBe(""));
+      expect(getDraft("mock-1")).toEqual(stored);
+      // The user writes: the draft is theirs now; emptying the box then clears it.
+      edit(() => void $getRoot().selectEnd().insertText("New"));
+      await waitFor(() => expect(getDraft("mock-1")).not.toEqual(stored));
+      expect(JSON.stringify(getDraft("mock-1"))).toContain("New");
+      edit(() => {
+         $selectAll();
+         ($getSelection() as RangeSelection).removeText();
+      });
+      await waitFor(() => expect(getDraft("mock-1")).toBeNull());
    });
 });

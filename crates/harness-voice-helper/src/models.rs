@@ -2,14 +2,12 @@
 //! environment, CPU only. They implement the `Asr` and `Vad` traits of `harness-voice`.
 
 use anyhow::{Context, Result, anyhow};
-use harness_voice::bundle::{AsrModel, FileHash, ModelsInfo, RuntimeInfo, VadModel};
-use harness_voice::models::{ASR_FILES, MODEL_ID, VAD_FILE, VAD_ID};
+use harness_voice::models::{LoadedInfo, MODEL_ID, VAD_FILE, VAD_ID};
 use harness_voice::{Asr, AsrError, EnergyVad, Transcript, Vad, Word};
 use parakeet_rs::ort::environment::Environment;
 use parakeet_rs::ort::session::Session;
 use parakeet_rs::ort::value::Tensor;
 use parakeet_rs::{ExecutionConfig, ParakeetTDT, TimestampMode, Transcriber};
-use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -21,66 +19,20 @@ pub const DEFAULT_THREADS: usize = 4;
 
 const SR: u32 = 16_000;
 
-/// What was loaded, for the `ready` line and `recording.json`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LoadedInfo {
-    /// ASR model id (`MODEL_ID` in the planned layout, else the folder name).
-    pub asr: String,
-    /// VAD model id, or `energy` if the Silero model is missing.
-    pub vad: String,
-    pub provider: String,
-    pub threads: u32,
-    pub ort: String,
-}
-
-impl LoadedInfo {
-    /// Model info for `recording.json`. The sha256 values are the pins (the core checks them on
-    /// download); in another layout they are left out.
-    pub fn models(&self) -> ModelsInfo {
-        let pinned = self.asr == MODEL_ID;
-        ModelsInfo {
-            asr: Some(AsrModel {
-                id: self.asr.clone(),
-                files: if pinned { ASR_FILES.iter().map(|f| FileHash { name: f.name.into(), sha256: f.sha256.into() }).collect() } else { vec![] },
-            }),
-            vad: Some(VadModel { id: self.vad.clone(), sha256: (self.vad == VAD_ID).then(|| VAD_FILE.sha256.to_string()) }),
-        }
-    }
-
-    pub fn runtime(&self) -> RuntimeInfo {
-        RuntimeInfo { ort: Some(self.ort.clone()), provider: Some(self.provider.clone()), threads: Some(self.threads) }
-    }
-}
-
-/// Where the model files are. Accepts the planned layout (`<dir>/<MODEL_ID>/`,
-/// `<dir>/<VAD_ID>/silero_vad.onnx`) and the spike layout (`<dir>/tdt-v3-int8/`,
-/// `<dir>/silero_vad.onnx`).
+/// Where the model files are: the layout the core installs, `<dir>/<MODEL_ID>/` and
+/// `<dir>/<VAD_ID>/silero_vad.onnx`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelPaths {
     pub asr_dir: PathBuf,
-    pub asr_id: String,
     /// None: no Silero model, use the energy VAD.
-    pub vad: Option<(PathBuf, String)>,
+    pub vad: Option<PathBuf>,
 }
 
 pub fn resolve(dir: &Path) -> Result<ModelPaths> {
-    let has_vocab = |d: &Path| d.join("vocab.txt").is_file();
-    let (asr_dir, asr_id) = [dir.join(MODEL_ID), dir.join("tdt-v3-int8"), dir.to_path_buf()]
-        .into_iter()
-        .find(|d| has_vocab(d))
-        .map(|d| {
-            let id = if d.ends_with(MODEL_ID) { MODEL_ID.to_string() } else { d.file_name().map_or("tdt".into(), |n| n.to_string_lossy().into_owned()) };
-            (d, id)
-        })
-        .with_context(|| format!("no Parakeet TDT model (vocab.txt) in {} or {}/{{{MODEL_ID},tdt-v3-int8}}", dir.display(), dir.display()))?;
-    let vad = [
-        (dir.join(VAD_ID).join(VAD_FILE.name), VAD_ID.to_string()),
-        (dir.join(VAD_FILE.name), "silero-vad".to_string()),
-        (asr_dir.join(VAD_FILE.name), "silero-vad".to_string()),
-    ]
-    .into_iter()
-    .find(|(p, _)| p.is_file());
-    Ok(ModelPaths { asr_dir, asr_id, vad })
+    let asr_dir = dir.join(MODEL_ID);
+    anyhow::ensure!(asr_dir.join("vocab.txt").is_file(), "no Parakeet TDT model (vocab.txt) in {}", asr_dir.display());
+    let vad = Some(dir.join(VAD_ID).join(VAD_FILE.name)).filter(|p| p.is_file());
+    Ok(ModelPaths { asr_dir, vad })
 }
 
 /// Parakeet TDT with the hotwords last set on it.
@@ -269,20 +221,20 @@ impl Models {
         )
         .map_err(|e| anyhow!("load TDT from {}: {e}", paths.asr_dir.display()))?;
         let (silero, vad_id) = match &paths.vad {
-            Some((path, id)) => {
+            Some(path) => {
                 let session = base.clone().with_intra_threads(1).build_session(path).map_err(|e| anyhow!("load Silero VAD from {}: {e}", path.display()))?;
                 let session = Rc::new(RefCell::new(session));
                 // Smoke test on silence, so a broken file fails at load, not mid-recording.
                 let mut v = SileroVad::new(session.clone());
                 v.run(&[0.0; VAD_FRAME]).context("Silero VAD test run")?;
-                (Some(session), id.clone())
+                (Some(session), VAD_ID.to_string())
             }
             None => (None, "energy".to_string()),
         };
         Ok(Self {
             tdt: Rc::new(RefCell::new(Tdt { model: tdt, hotwords: vec![], alpha: 0.0 })),
             silero,
-            info: LoadedInfo { asr: paths.asr_id, vad: vad_id, provider: "cpu".into(), threads: threads as u32, ort: ORT_VERSION.into() },
+            info: LoadedInfo { asr: MODEL_ID.into(), vad: vad_id, provider: "cpu".into(), threads: threads as u32, ort: ORT_VERSION.into() },
         })
     }
 
@@ -330,23 +282,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolves_both_layouts() {
+    fn resolves_the_installed_layout() {
         let dir = tempfile::tempdir().expect("tempdir");
         let d = dir.path();
         assert!(resolve(d).is_err());
-        // Spike layout.
-        std::fs::create_dir_all(d.join("tdt-v3-int8")).expect("mkdir");
-        std::fs::write(d.join("tdt-v3-int8/vocab.txt"), "x").expect("write");
-        std::fs::write(d.join("silero_vad.onnx"), "x").expect("write");
-        let p = resolve(d).expect("spike layout");
-        assert_eq!((p.asr_id.as_str(), p.vad.as_ref().map(|v| v.1.as_str())), ("tdt-v3-int8", Some("silero-vad")));
-        // Planned layout wins.
         std::fs::create_dir_all(d.join(MODEL_ID)).expect("mkdir");
         std::fs::write(d.join(MODEL_ID).join("vocab.txt"), "x").expect("write");
+        assert_eq!(resolve(d).expect("no VAD").vad, None);
         std::fs::create_dir_all(d.join(VAD_ID)).expect("mkdir");
         std::fs::write(d.join(VAD_ID).join(VAD_FILE.name), "x").expect("write");
-        let p = resolve(d).expect("planned layout");
-        assert_eq!(p.asr_id, MODEL_ID);
-        assert_eq!(p.vad.map(|v| v.1), Some(VAD_ID.to_string()));
+        let p = resolve(d).expect("installed layout");
+        assert_eq!(p.asr_dir, d.join(MODEL_ID));
+        assert_eq!(p.vad, Some(d.join(VAD_ID).join(VAD_FILE.name)));
     }
 }

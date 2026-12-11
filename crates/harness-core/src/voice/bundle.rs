@@ -3,8 +3,9 @@
 //!
 //! - `recording.json` is written at the start (so a crash leaves a bundle that says what it was)
 //!   and again at every change of the outcome.
-//! - `audio.wav` gets the samples as they arrive. A gap is filled with silence and an overlap is
-//!   dropped, exactly as the helper does, so the file holds the samples the helper decoded.
+//! - `audio.wav` gets the samples as they arrive. A gap is filled with silence (at most
+//!   `MAX_GAP_SAMPLES`) and an overlap is dropped. The helper gets each chunk with the sample
+//!   where it went here and does the same, so the file holds the samples the helper decoded.
 //! - `decisions.jsonl` gets each helper decision as it arrives; at the stop the timeline's merge,
 //!   label fix and filler decisions follow.
 //! - `actions.jsonl` and `timeline.md` are written at the stop.
@@ -13,10 +14,10 @@
 
 use std::path::{Path, PathBuf};
 
-use harness_voice::audio::{SAMPLE_RATE, WavAppender, s16le_to_i16, samples_to_ms};
+use harness_voice::Decision;
+use harness_voice::audio::{MAX_GAP_SAMPLES, WavAppender, place_chunk, s16le_to_i16, samples_to_ms};
 use harness_voice::bundle::{self as files, Outcome, OutcomeState, RecordingMeta};
 use harness_voice::timeline::{self, LabelRef, Target};
-use harness_voice::{Decision, lang};
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
@@ -43,16 +44,12 @@ pub fn valid_id(id: &str) -> bool {
     id.len() <= 64 && id.starts_with("rec_") && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// What the live channel gets for a decision. Speech start and stop, partials, finals (with the
-/// language of their longest sentence, when reliable) and errors.
+/// What the live channel gets for a decision. Speech start and stop, partials, finals and errors.
 pub fn live_of(d: &Decision) -> Option<VoiceLive> {
     match d {
         Decision::Vad { at, speaking, .. } => Some(VoiceLive::Vad { speaking: *speaking, t_ms: *at }),
         Decision::Partial { utt, text, .. } => Some(VoiceLive::Partial { utt: *utt, text: text.clone() }),
-        Decision::Final { utt, text, .. } => {
-            let lang = lang::segments(text).into_iter().filter(|s| s.reliable).max_by_key(|s| s.text.len()).and_then(|s| s.code);
-            Some(VoiceLive::Final { utt: *utt, text: text.clone(), lang })
-        }
+        Decision::Final { utt, text, .. } => Some(VoiceLive::Final { utt: *utt, text: text.clone() }),
         Decision::Error { msg, .. } => Some(VoiceLive::Error { message: msg.clone() }),
         _ => None,
     }
@@ -156,8 +153,7 @@ struct Inner {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stopped {
     pub text: String,
-    pub timeline_md: String,
-    /// The lines of `timeline_md`.
+    /// The lines of `timeline.md`.
     pub items: Vec<VoiceTimelineItem>,
     pub duration_ms: u64,
     pub utterances: u32,
@@ -206,24 +202,35 @@ impl Recording {
         }
     }
 
-    /// Appends audio to `audio.wav`: s16le bytes starting at sample `first_sample`. A gap is
-    /// filled with silence and an overlap dropped, like the helper does.
-    pub fn append_audio(&self, first_sample: u64, pcm: &[u8]) -> anyhow::Result<()> {
+    /// Appends audio to `audio.wav`: s16le bytes that say they start at sample `first_sample`.
+    /// A gap is filled with silence and an overlap dropped. A gap longer than `MAX_GAP_SAMPLES`
+    /// (a bad `first_sample`) is cut to that, and `decisions.jsonl` notes it. `send` gets the
+    /// sample where the chunk went, under the same lock: the helper gets the chunks in this order
+    /// and places them the same way, so it decodes what `audio.wav` holds.
+    pub fn append_audio(&self, first_sample: u64, pcm: &[u8], send: impl FnOnce(u64) -> anyhow::Result<()>) -> anyhow::Result<()> {
         let mut s = self.inner.lock();
         anyhow::ensure!(s.phase == Phase::Recording, crate::error::conflict(format!("recording {} is not running", self.id)));
-        let mut samples = s16le_to_i16(pcm);
         let next = s.next_sample;
+        let at = place_chunk(next, first_sample);
+        if at < first_sample {
+            let t = samples_to_ms(usize::try_from(next).unwrap_or(usize::MAX));
+            let why = format!("audio said it starts at sample {first_sample}, expected {next}: put after {MAX_GAP_SAMPLES} samples of silence");
+            tracing::warn!(recording = self.id, "voice {why}");
+            self.record(&mut s, Decision::host_error(t, &why));
+        }
+        let mut samples = s16le_to_i16(pcm);
         let Some(wav) = s.wav.as_mut() else { anyhow::bail!("recording {} has no audio file", self.id) };
-        if first_sample > next {
-            let gap = usize::try_from(first_sample - next).unwrap_or(usize::MAX).min(SAMPLE_RATE as usize * 60);
+        if at > next {
+            // At most `MAX_GAP_SAMPLES`.
+            let gap = usize::try_from(at - next).unwrap_or(usize::MAX);
             wav.append_i16(&vec![0; gap]).map_err(|e| io(e, "audio.wav"))?;
-        } else if first_sample < next {
-            let overlap = usize::try_from(next - first_sample).unwrap_or(usize::MAX).min(samples.len());
+        } else if at < next {
+            let overlap = usize::try_from(next - at).unwrap_or(usize::MAX).min(samples.len());
             samples.drain(..overlap);
         }
         wav.append_i16(&samples).map_err(|e| io(e, "audio.wav"))?;
         s.next_sample = wav.samples();
-        Ok(())
+        send(at)
     }
 
     /// An event from the helper for this recording.
@@ -293,20 +300,22 @@ impl Recording {
         f(&mut self.inner.lock().meta);
     }
 
-    /// Starts stopping: returns a receiver for the helper's `Stopped`, or the reason it cannot
-    /// finish. No audio is taken after this.
-    pub fn begin_stop(&self) -> Result<oneshot::Receiver<Result<u64, String>>, String> {
+    /// Starts stopping: returns a receiver for the helper's `Stopped`, or (inner `Err`) the
+    /// reason the helper cannot finish. No audio is taken after this. Fails with a conflict when
+    /// a stop runs already or the recording ended: that changes nothing.
+    pub fn begin_stop(&self) -> anyhow::Result<Result<oneshot::Receiver<Result<u64, String>>, String>> {
         let mut s = self.inner.lock();
-        if s.phase != Phase::Recording {
-            return Err(format!("recording {} is already stopping", self.id));
-        }
+        anyhow::ensure!(
+            s.phase == Phase::Recording,
+            crate::error::conflict(format!("voice recording {} is {}", self.id, if s.phase == Phase::Stopping { "already stopping" } else { "not running" }))
+        );
         s.phase = Phase::Stopping;
         if let Some(why) = &s.broken {
-            return Err(why.clone());
+            return Ok(Err(why.clone()));
         }
         let (tx, rx) = oneshot::channel();
         s.stopped = Some(tx);
-        Ok(rx)
+        Ok(Ok(rx))
     }
 
     /// Closes `audio.wav` and notes its size.
@@ -340,9 +349,11 @@ impl Recording {
     }
 
     /// After `Stopped`: merges words and actions, writes the rest of the bundle. `update` fills
-    /// in what is known only now (models, clock). The outcome stays open.
+    /// in what is known only now (models, clock). The outcome stays open. Fails (a conflict) when
+    /// the recording ended meanwhile (cancel, discard, a reload): its bundle keeps that outcome.
     pub fn finish(&self, duration_ms: u64, actions: Vec<VoiceAction>, update: impl FnOnce(&mut RecordingMeta)) -> anyhow::Result<Stopped> {
         let mut s = self.inner.lock();
+        anyhow::ensure!(s.phase != Phase::Ended, crate::error::conflict(format!("voice recording {} was ended while it stopped", self.id)));
         s.phase = Phase::Ended;
         s.sink = None;
         self.finish_audio(&mut s);
@@ -358,7 +369,6 @@ impl Recording {
         let words = timeline::words_from(&s.decisions);
         Ok(Stopped {
             text: text_of(&s.decisions),
-            timeline_md: t.markdown,
             items: to_items(&t.lines),
             duration_ms,
             utterances: s.decisions.iter().filter(|d| matches!(d, Decision::Final { .. })).count() as u32,
@@ -435,17 +445,24 @@ mod tests {
         assert_eq!(r.id, "rec_1");
         assert!(files::read_meta(&dir).unwrap().outcome.is_none());
         // 100 samples, a gap of 50, then 100 with an overlap of 20.
-        r.append_audio(0, &pcm(&[7; 100])).unwrap();
-        r.append_audio(150, &pcm(&[8; 100])).unwrap();
-        r.append_audio(230, &pcm(&[9; 100])).unwrap();
+        let sent = Mutex::new(Vec::new());
+        let send = |at: u64| -> anyhow::Result<()> {
+            sent.lock().push(at);
+            Ok(())
+        };
+        r.append_audio(0, &pcm(&[7; 100]), send).unwrap();
+        r.append_audio(150, &pcm(&[8; 100]), send).unwrap();
+        r.append_audio(230, &pcm(&[9; 100]), send).unwrap();
+        assert_eq!(*sent.lock(), [0, 150, 230], "the helper gets the same starts");
         r.on_helper(HelperEvent::Decision(Decision::Vad { t: 10, at: 5, speaking: true, p: 0.9 }));
         r.on_helper(HelperEvent::Decision(Decision::Partial { utt: 1, t: 20, from: 0, to: 20, decode_ms: 1, text: "make".into() }));
         r.on_helper(HelperEvent::Decision(Decision::Close { utt: 1, t: 30, why: CloseWhy::Stop, speech_end: None, silence_ms: 0, cut: 30, cut_window: None }));
         r.on_helper(HelperEvent::Decision(final_(1, "make this bigger", &[("make", 0), ("this", 300), ("bigger", 600)])));
         r.on_helper(HelperEvent::Error("bad pcm: x".into()));
         r.on_helper(HelperEvent::Error("bad pcm: x".into()));
-        let rx = r.begin_stop().unwrap();
-        assert!(r.append_audio(330, &pcm(&[1])).is_err(), "no audio after stop");
+        let rx = r.begin_stop().unwrap().unwrap();
+        assert!(r.append_audio(330, &pcm(&[1]), |_| Ok(())).is_err(), "no audio after stop");
+        assert!(r.begin_stop().is_err(), "a second stop is refused");
         r.on_helper(HelperEvent::Stopped { duration_ms: 21 });
         assert_eq!(rx.blocking_recv().unwrap(), Ok(21));
         let action = VoiceAction {
@@ -460,7 +477,7 @@ mod tests {
         let out = r.finish(21, vec![action], |m| m.clock = serde_json::json!({ "method": "output-timestamp" })).unwrap();
         assert_eq!(out.text, "make this bigger");
         assert_eq!((out.utterances, out.words, out.actions), (1, 3, 1));
-        assert!(out.timeline_md.contains("Login"), "{}", out.timeline_md);
+        assert!(out.items.iter().any(|i| i.text.contains("Login")), "{:?}", out.items);
 
         let live = seen.lock().clone();
         assert_eq!(live[0], VoiceLive::Vad { speaking: true, t_ms: 5 });
@@ -476,11 +493,58 @@ mod tests {
         assert_eq!(b.decisions[4], Decision::host_error(21, "bad pcm: x"), "at the audio time it came (330 samples)");
         assert!(matches!(b.decisions.last(), Some(Decision::Merge { action: 0, .. })));
         assert_eq!(b.actions.len(), 1);
-        assert_eq!(b.timeline.as_deref(), Some(out.timeline_md.as_str()));
+        assert!(b.timeline.is_some_and(|t| t.contains("Login") && t.contains("bigger")));
         assert_eq!(b.meta.duration_ms, Some(21));
         assert_eq!(b.meta.audio.bytes, Some(44 + 2 * 330));
         assert_eq!(b.meta.clock["method"], "output-timestamp");
         assert!(b.meta.outcome.is_none(), "open until sent or discarded");
+    }
+
+    #[test]
+    fn a_gap_is_capped_and_the_helper_gets_where_the_chunk_went() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = bundle_dir(tmp.path(), "rec_g");
+        let r = Recording::create(dir.clone(), "s-1", meta("rec_g"), sink().1).unwrap();
+        let sent = Mutex::new(Vec::new());
+        let send = |at: u64| -> anyhow::Result<()> {
+            sent.lock().push(at);
+            Ok(())
+        };
+        r.append_audio(0, &pcm(&[5; 1600]), send).unwrap();
+        // A big gap (30 s) is filled as it is.
+        r.append_audio(16_000 * 31, &pcm(&[6; 10]), send).unwrap();
+        // An absurd start goes right after 60 s of silence, and later chunks follow it.
+        let next = 16_000 * 31 + 10;
+        r.append_audio(u64::MAX - 3, &pcm(&[7; 10]), send).unwrap();
+        r.append_audio(next + MAX_GAP_SAMPLES + 10, &pcm(&[8; 10]), send).unwrap();
+        assert_eq!(*sent.lock(), [0, 16_000 * 31, next + MAX_GAP_SAMPLES, next + MAX_GAP_SAMPLES + 10]);
+        r.end(OutcomeState::Cancelled, None);
+        let b = files::read(&dir).unwrap();
+        let audio = b.audio.unwrap();
+        let want = usize::try_from(next + MAX_GAP_SAMPLES).unwrap() + 20;
+        assert_eq!(audio.len(), want);
+        assert_eq!((audio[1600], audio[16_000 * 31]), (0.0, 6.0 / 32768.0));
+        assert_eq!(audio[want - 20..want - 10], [7.0 / 32768.0; 10]);
+        assert_eq!(audio[want - 10..], [8.0 / 32768.0; 10]);
+        assert!(matches!(&b.decisions[..], [d] if d.is_host_error() && format!("{d:?}").contains(&(u64::MAX - 3).to_string())), "{:?}", b.decisions);
+    }
+
+    #[test]
+    fn a_recording_ended_while_it_stops_does_not_finish() {
+        use super::super::helper::HelperEvent;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = bundle_dir(tmp.path(), "rec_e");
+        let r = Recording::create(dir.clone(), "s-1", meta("rec_e"), sink().1).unwrap();
+        let rx = r.begin_stop().unwrap().unwrap();
+        r.on_helper(HelperEvent::Decision(final_(1, "made up", &[("made", 0), ("up", 300)])));
+        r.on_helper(HelperEvent::Stopped { duration_ms: 500 });
+        assert_eq!(rx.blocking_recv().unwrap(), Ok(500));
+        // A cancel comes after `Stopped`, before the stop writes the bundle.
+        r.end(OutcomeState::Cancelled, None);
+        assert!(r.finish(500, vec![], |_| {}).is_err());
+        let b = files::read(&dir).unwrap();
+        assert_eq!(b.meta.outcome.map(|o| o.state), Some(OutcomeState::Cancelled));
+        assert_eq!((b.timeline, b.actions.len()), (None, 0), "no timeline in a cancelled bundle");
     }
 
     #[test]
@@ -507,7 +571,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = bundle_dir(tmp.path(), "rec_2");
         let r = Recording::create(dir.clone(), "s-1", meta("rec_2"), sink().1).unwrap();
-        r.append_audio(0, &pcm(&[1; 1600])).unwrap();
+        r.append_audio(0, &pcm(&[1; 1600]), |_| Ok(())).unwrap();
         r.end(OutcomeState::Cancelled, None);
         let m = files::read_meta(&dir).unwrap();
         assert_eq!(m.outcome.as_ref().map(|o| o.state), Some(OutcomeState::Cancelled));
@@ -526,7 +590,7 @@ mod tests {
         let dir = bundle_dir(tmp.path(), "rec_3");
         let r = Recording::create(dir, "s-1", meta("rec_3"), sink().1).unwrap();
         r.on_helper(super::super::helper::HelperEvent::Exited("the voice helper exited".into()));
-        assert_eq!(r.begin_stop().unwrap_err(), "the voice helper exited");
+        assert_eq!(r.begin_stop().unwrap().unwrap_err(), "the voice helper exited");
         // The exit is in decisions.jsonl, and the models the helper had loaded are in recording.json.
         r.update_meta(|m| m.runtime.threads = Some(4));
         r.end(OutcomeState::Failed, Some("the voice helper exited".into()));

@@ -5,7 +5,8 @@
 //! - `{"op":"start","id","config":PipelineConfig,"hotwords":[..]}`: start a recording.
 //! - `{"op":"audio","id","first_sample":N,"pcm":"<base64 s16le>"}`: audio of a recording.
 //!   `first_sample` is the index of the first sample in the recording. A gap is filled with
-//!   silence and an overlap is dropped, so audio times stay right; both give an error decision.
+//!   silence (at most `MAX_GAP_SAMPLES`; later audio goes right after that) and an overlap is
+//!   dropped, so audio times stay right; both give an error decision.
 //! - `{"op":"stop","id"}`: decode the rest; answers the last decisions, then `stopped`.
 //! - `{"op":"cancel","id"}`: drop the recording without decoding. No answer.
 //!
@@ -16,14 +17,14 @@
 //! - `{"ev":"error","id"?,"message"}`
 
 use base64::Engine;
-use harness_voice::audio::{s16le_to_f32, samples_to_ms};
+use harness_voice::audio::{place_chunk, s16le_to_f32, samples_to_ms};
 use harness_voice::{Asr, Decision, PipelineConfig, Recorder, Vad};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::time::Instant;
 
-use crate::models::LoadedInfo;
+use harness_voice::models::LoadedInfo;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -185,14 +186,17 @@ impl<B: Backend> Server<B> {
                 let mut samples = s16le_to_f32(&bytes);
                 let mut decisions = Vec::new();
                 let t = samples_to_ms(rec.next_sample as usize);
-                if first_sample > rec.next_sample {
-                    let gap = first_sample - rec.next_sample;
+                // The core caps a gap already; this keeps a bad request from asking for any size.
+                let at = place_chunk(rec.next_sample, first_sample);
+                if at > rec.next_sample {
+                    let gap = at - rec.next_sample;
+                    let capped = if at < first_sample { " (the most there can be)" } else { "" };
                     decisions.push(Decision::Error {
                         t,
-                        msg: format!("audio gap: expected sample {}, got {first_sample}; filled {gap} samples of silence", rec.next_sample),
+                        msg: format!("audio gap: expected sample {}, got {first_sample}; filled {gap} samples of silence{capped}", rec.next_sample),
                     });
                     decisions.extend(rec.recorder.push(&vec![0.0; gap as usize]));
-                    rec.next_sample = first_sample;
+                    rec.next_sample = at;
                 } else if first_sample < rec.next_sample {
                     let overlap = ((rec.next_sample - first_sample) as usize).min(samples.len());
                     decisions.push(Decision::Error {
@@ -243,6 +247,7 @@ pub fn encode_pcm(samples: &[f32]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use harness_voice::audio::MAX_GAP_SAMPLES;
     use harness_voice::decision::CloseWhy;
     use harness_voice::{AsrError, EnergyVad, Transcript};
 
@@ -342,10 +347,17 @@ mod tests {
         assert!(matches!(&o[0], Out::Decision { d: Decision::Error { t: 100, msg }, .. } if msg.contains("filled 1600 samples")), "{o:?}");
         let o = handle(4000);
         assert!(matches!(&o[0], Out::Decision { d: Decision::Error { msg, .. }, .. } if msg.contains("dropped 800 samples")), "{o:?}");
+        // An absurd start fills at most 60 s, and the chunk goes right after that.
+        let o = handle(u64::MAX - 10);
+        assert!(
+            matches!(&o[0], Out::Decision { d: Decision::Error { msg, .. }, .. } if msg.contains(&format!("filled {MAX_GAP_SAMPLES} samples of silence (the most"))),
+            "{o:?}"
+        );
         let mut o = Vec::new();
         s.handle(Request::Stop { id: "r".into() }, &mut o);
-        // 1600 + 1600 gap + 1600 + 800 = 5600 samples = 350 ms.
-        assert!(matches!(o.last(), Some(Out::Stopped { duration_ms: 350, .. })), "{o:?}");
+        // 1600 + 1600 gap + 1600 + 800 + 60 s + 1600 = 967_200 samples.
+        let want = samples_to_ms(7200 + MAX_GAP_SAMPLES as usize);
+        assert!(matches!(o.last(), Some(Out::Stopped { duration_ms, .. }) if *duration_ms == want), "{o:?}");
     }
 
     #[test]

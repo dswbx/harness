@@ -111,7 +111,7 @@ describe("Side chats panel", () => {
       again(1);
       expect(out.model.open).toEqual(["t9"]);
       expect(out.model.active).toBe("t9");
-      expect(api.prompt).toHaveBeenCalledWith("hi", [], "t9");
+      expect(api.prompt).toHaveBeenCalledWith("hi", [], "t9", [], []);
       expect(stored()).toEqual({ v: 1, threads: ["t9"], thread: "t9" });
    });
 

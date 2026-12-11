@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use harness_voice::models::{ASR_FILES, MODEL_ID, VAD_FILE, VAD_ID};
 
 use crate::fsutil::Staging;
-use crate::search::install::{self as embed_install, HelperPin, Sum};
+use crate::search::install::{self as embed_install, HelperKind, HelperPin, Sum};
 
 /// The helper's file name in its dir.
 pub const HELPER_EXE: &str = "harness-voice";
@@ -24,6 +24,8 @@ pub const HELPER_EXE: &str = "harness-voice";
 pub const HELPER_ENV: &str = "HARNESS_VOICE_HELPER";
 pub const NO_HELPER: &str = "this build has no voice helper; set HARNESS_VOICE_HELPER for dev";
 pub const UNSUPPORTED: &str = "voice input needs a Mac with Apple Silicon";
+/// The voice helper: `<data dir>/runtimes/voice/<version>-<arch>/harness-voice`.
+pub const HELPER: HelperKind = HelperKind { dir: "voice", exe: HELPER_EXE, env: HELPER_ENV, missing: NO_HELPER, name: "voice helper" };
 
 /// One pinned model file.
 #[derive(Debug, Clone)]
@@ -58,11 +60,10 @@ fn file(f: &harness_voice::models::FilePin) -> ModelFile {
 impl Pins {
     /// The pins of this build, with `HARNESS_VOICE_HELPER` from the env.
     pub fn current() -> Self {
-        let local = std::env::var_os(HELPER_ENV).filter(|v| !v.is_empty()).map(PathBuf::from);
         Self {
             asr: ModelPin { id: MODEL_ID.into(), files: ASR_FILES.iter().map(file).collect() },
             vad: ModelPin { id: VAD_ID.into(), files: vec![file(&VAD_FILE)] },
-            helper: local.map_or_else(built_helper, HelperPin::Local),
+            helper: HELPER.pin(built_helper),
             insecure: false,
         }
     }
@@ -84,28 +85,12 @@ fn built_helper() -> HelperPin {
         "aarch64" => (option_env!("HARNESS_VOICE_URL_AARCH64"), option_env!("HARNESS_VOICE_SHA256_AARCH64")),
         _ => (None, None),
     };
-    match (url, sha256) {
-        (Some(url), Some(sha256)) if !url.is_empty() && !sha256.is_empty() => HelperPin::Download {
-            url: url.into(),
-            sha256: sha256.into(),
-            version: option_env!("HARNESS_VOICE_VERSION").filter(|v| !v.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION")).into(),
-        },
-        _ => HelperPin::Missing,
-    }
+    embed_install::release_pin(url, sha256, option_env!("HARNESS_VOICE_VERSION"))
 }
 
 /// `<data dir>/models/`: the helper gets this as `--models` and finds both models in it.
 pub fn models_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("models")
-}
-
-/// `<data dir>/runtimes/voice/`: every downloaded helper version.
-pub fn helper_root(data_dir: &Path) -> PathBuf {
-    data_dir.join("runtimes").join("voice")
-}
-
-fn helper_dir(data_dir: &Path, version: &str) -> PathBuf {
-    helper_root(data_dir).join(format!("{version}-{}", std::env::consts::ARCH))
 }
 
 /// What `install` put in place.
@@ -123,27 +108,18 @@ fn model_present(data_dir: &Path, m: &ModelPin) -> bool {
     m.files.iter().all(|f| std::fs::metadata(dir.join(&f.name)).is_ok_and(|meta| meta.is_file() && meta.len() == f.size))
 }
 
-/// The helper file, if it is in place.
-fn helper_path(data_dir: &Path, pins: &Pins) -> Option<PathBuf> {
-    match &pins.helper {
-        HelperPin::Missing => None,
-        HelperPin::Local(path) => path.is_file().then(|| path.clone()),
-        HelperPin::Download { version, .. } => Some(helper_dir(data_dir, version).join(HELPER_EXE)).filter(|p| p.is_file()),
-    }
-}
-
 /// Whether `install` has nothing to download.
 pub fn is_installed(data_dir: &Path, pins: &Pins) -> bool {
-    helper_path(data_dir, pins).is_some() && model_present(data_dir, &pins.asr) && model_present(data_dir, &pins.vad)
+    HELPER.path(data_dir, &pins.helper).is_some() && model_present(data_dir, &pins.asr) && model_present(data_dir, &pins.vad)
 }
 
 /// What is installed now, without downloading.
 pub fn installed(data_dir: &Path, pins: &Pins) -> Option<Installed> {
-    is_installed(data_dir, pins).then(|| Installed { helper: helper_path(data_dir, pins).unwrap_or_default(), models_dir: models_dir(data_dir) })
+    is_installed(data_dir, pins).then(|| Installed { helper: HELPER.path(data_dir, &pins.helper).unwrap_or_default(), models_dir: models_dir(data_dir) })
 }
 
 fn sweep_staging(data_dir: &Path) {
-    for parent in [models_dir(data_dir), helper_root(data_dir)] {
+    for parent in [models_dir(data_dir), HELPER.root(data_dir)] {
         crate::fsutil::sweep_staging(&parent);
     }
 }
@@ -155,29 +131,7 @@ pub async fn install(data_dir: &Path, pins: &Pins, progress: impl Fn(u64, u64) +
     sweep_staging(data_dir);
     let missing: Vec<&ModelPin> = [&pins.asr, &pins.vad].into_iter().filter(|m| !model_present(data_dir, m)).collect();
     let sum = Sum::new(missing.iter().flat_map(|m| &m.files).map(|f| f.size).sum(), progress);
-    let helper = match &pins.helper {
-        HelperPin::Missing => anyhow::bail!(NO_HELPER),
-        HelperPin::Local(path) => {
-            anyhow::ensure!(path.is_file(), "{HELPER_ENV}={} is not a file", path.display());
-            path.clone()
-        }
-        HelperPin::Download { url, sha256, version } => {
-            let dir = helper_dir(data_dir, version);
-            let exe = dir.join(HELPER_EXE);
-            if !exe.is_file() {
-                let root = helper_root(data_dir);
-                let staging = Staging::new(&root)?;
-                let file = staging.0.join(HELPER_EXE);
-                embed_install::download(url, &file, sha256, None, pins.insecure, &sum)
-                    .await
-                    .map_err(|e| anyhow::anyhow!("downloading the voice helper: {e:#}"))?;
-                embed_install::set_executable(&file)?;
-                std::fs::rename(&staging.0, &dir)?;
-                embed_install::prune_helpers(&root, &dir);
-            }
-            exe
-        }
-    };
+    let helper = HELPER.install(data_dir, &pins.helper, pins.insecure, &sum).await?;
     let models = models_dir(data_dir);
     for m in missing {
         let staging = Staging::new(&models)?;
@@ -209,7 +163,7 @@ pub fn remove(data_dir: &Path, pins: &Pins) -> anyhow::Result<()> {
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && families.iter().any(|f| embed_install::of_family(&e.file_name().to_string_lossy(), f)))
         .map(|e| e.path());
-    for dir in model_dirs.chain([helper_root(data_dir)]) {
+    for dir in model_dirs.chain([HELPER.root(data_dir)]) {
         match std::fs::remove_dir_all(&dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(anyhow::anyhow!("removing {}: {e}", dir.display())),
             _ => {}

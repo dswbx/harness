@@ -108,4 +108,40 @@ describe("hold targets", () => {
       fire("keydown", { code: "F5" });
       expect(t.down).toHaveBeenCalledTimes(2);
    });
+
+   const fire = (type: string, init: KeyboardEventInit) =>
+      window.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }));
+
+   it("with Cmd: letting go of Cmd first stops (macOS sends no key up for the other key then)", () => {
+      document.body.innerHTML = `<div id="b"></div>`;
+      const t = target(document.getElementById("b"), true, { key: () => parseHoldKey("Cmd+K") });
+      const off = registerHoldTarget(t);
+      try {
+         fire("keydown", { code: "MetaLeft", metaKey: true });
+         fire("keydown", { code: "KeyK", metaKey: true });
+         expect(t.down).toHaveBeenCalledOnce();
+         // Another key up while Cmd is still down does not let go.
+         fire("keyup", { code: "KeyJ", metaKey: true });
+         expect(t.up).not.toHaveBeenCalled();
+         fire("keyup", { code: "MetaLeft", metaKey: false });
+         expect(t.up).toHaveBeenCalledOnce();
+         // The late K up (if any) does nothing more.
+         fire("keyup", { code: "KeyK" });
+         expect(t.up).toHaveBeenCalledOnce();
+      } finally {
+         off();
+      }
+   });
+
+   it("a box removed while its key is held stops its recording", () => {
+      document.body.innerHTML = `<div id="b"></div>`;
+      const t = target(document.getElementById("b"), true);
+      const off = registerHoldTarget(t);
+      fire("keydown", { code: "F5" });
+      expect(t.down).toHaveBeenCalledOnce();
+      off();
+      expect(t.up).toHaveBeenCalledOnce();
+      fire("keyup", { code: "F5" });
+      expect(t.up).toHaveBeenCalledOnce();
+   });
 });

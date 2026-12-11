@@ -24,6 +24,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
+use harness_voice::models::LoadedInfo;
 use harness_voice::{Decision, PipelineConfig};
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -52,17 +53,6 @@ impl HelperConfig {
     }
 }
 
-/// What the helper loaded (its `ready` line).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-#[serde(default)]
-pub struct Loaded {
-    pub asr: String,
-    pub vad: String,
-    pub provider: String,
-    pub threads: u32,
-    pub ort: String,
-}
-
 /// What the helper says about one recording.
 #[derive(Debug, Clone, PartialEq)]
 pub enum HelperEvent {
@@ -84,7 +74,7 @@ pub type Listener = Arc<dyn Fn(HelperEvent) + Send + Sync>;
 #[serde(tag = "ev", rename_all = "snake_case")]
 enum Out {
     Ready {
-        models: Loaded,
+        models: LoadedInfo,
         /// How long the models took to load (0 when they were loaded already).
         #[serde(default)]
         load_ms: u64,
@@ -111,7 +101,7 @@ enum Out {
 #[derive(Default)]
 struct ProcShared {
     listeners: Mutex<HashMap<String, Listener>>,
-    loaded: Mutex<Option<Loaded>>,
+    loaded: Mutex<Option<LoadedInfo>>,
     /// An error line without a recording (the models did not load).
     load_error: Mutex<Option<String>>,
     /// Set when the process ended: why. Checked under `listeners`, so no listener is added after.
@@ -392,7 +382,7 @@ impl VoiceHelper {
     }
 
     /// What the running helper loaded, once it said so.
-    pub fn loaded(&self) -> Option<Loaded> {
+    pub fn loaded(&self) -> Option<LoadedInfo> {
         self.state.lock().proc.as_ref().and_then(|p| p.shared.loaded.lock().clone())
     }
 

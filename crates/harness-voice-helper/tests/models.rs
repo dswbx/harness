@@ -8,6 +8,7 @@
 //! The fixtures are made with macOS `say` from made-up text.
 
 use harness_voice::bundle;
+use harness_voice::models::{MODEL_ID, VAD_FILE, VAD_ID};
 use harness_voice::replay::Settings;
 use harness_voice_helper::commands::{self, ModelBackend};
 use harness_voice_helper::models::{DEFAULT_THREADS, Models};
@@ -17,12 +18,30 @@ use std::path::{Path, PathBuf};
 const EN: &str = "Make this bigger. Move the login box next to API notes. Open the changes panel.";
 const MIXED: &str = "Move this box to the right. Und mach die Schrift bitte etwas größer. Then delete the old note.";
 
-fn models_dir() -> Option<PathBuf> {
-    let dir = std::env::var_os("HARNESS_VOICE_MODELS").filter(|v| !v.is_empty()).map(PathBuf::from);
-    if dir.is_none() {
+/// A models dir in the layout the core installs (`<MODEL_ID>/`, `<VAD_ID>/silero_vad.onnx`).
+struct ModelsDir {
+    path: PathBuf,
+    _links: Option<tempfile::TempDir>,
+}
+
+/// `HARNESS_VOICE_MODELS`, in the installed layout or in the spike's (`tdt-v3-int8/`,
+/// `silero_vad.onnx`). The spike's files are linked into the installed layout in a temp dir.
+fn models_dir() -> Option<ModelsDir> {
+    let Some(dir) = std::env::var_os("HARNESS_VOICE_MODELS").filter(|v| !v.is_empty()).map(PathBuf::from) else {
         eprintln!("skipped: set HARNESS_VOICE_MODELS to run the model tests");
+        return None;
+    };
+    if dir.join(MODEL_ID).is_dir() {
+        return Some(ModelsDir { path: dir, _links: None });
     }
-    dir
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let link = |from: PathBuf, to: PathBuf| {
+        std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
+        std::os::unix::fs::symlink(from, to).expect("symlink");
+    };
+    link(dir.join("tdt-v3-int8"), tmp.path().join(MODEL_ID));
+    link(dir.join(VAD_FILE.name), tmp.path().join(VAD_ID).join(VAD_FILE.name));
+    Some(ModelsDir { path: tmp.path().to_owned(), _links: Some(tmp) })
 }
 
 fn fixtures() -> PathBuf {
@@ -36,7 +55,7 @@ fn read(name: &str) -> Vec<f32> {
 #[test]
 fn transcribes_the_fixtures() {
     let Some(dir) = models_dir() else { return };
-    let m = Models::load(&dir, DEFAULT_THREADS).expect("load models");
+    let m = Models::load(&dir.path, DEFAULT_THREADS).expect("load models");
     assert_eq!(commands::transcribe_text(&read("en-commands.wav"), &m, &[]).expect("transcribe"), EN);
     assert_eq!(commands::transcribe_text(&read("bundle-mixed/audio.wav"), &m, &[]).expect("transcribe"), MIXED);
 }
@@ -53,7 +72,7 @@ fn serve_end_to_end() {
     lines.push(r#"{"op":"stop","id":"rec-1"}"#.into());
     let input = lines.join("\n");
     let mut output = Vec::new();
-    let code = serve(ModelBackend::new(Some(dir), DEFAULT_THREADS), input.as_bytes(), &mut output).expect("serve");
+    let code = serve(ModelBackend::new(Some(dir.path.clone()), DEFAULT_THREADS), input.as_bytes(), &mut output).expect("serve");
     assert_eq!(code, 0);
     let out: Vec<serde_json::Value> = String::from_utf8(output).expect("utf8").lines().map(|l| serde_json::from_str(l).expect("json")).collect();
 
@@ -79,7 +98,7 @@ fn fixture_bundle_replays_without_a_diff() {
     let Some(dir) = models_dir() else { return };
     let b = bundle::read(&fixtures().join("bundle-mixed")).expect("read bundle");
     let threads = b.meta.runtime.threads.map_or(DEFAULT_THREADS, |t| t as usize);
-    let m = Models::load(&dir, threads).expect("load models");
+    let m = Models::load(&dir.path, threads).expect("load models");
     let diff = commands::replay_with(&b, Settings::Recorded, &m).expect("replay");
     assert!(diff.is_same(), "{diff}");
 

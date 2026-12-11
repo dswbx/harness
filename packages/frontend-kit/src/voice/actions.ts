@@ -376,15 +376,14 @@ export function useActionSource(
 }
 
 /**
- * Reports a hover (`kind`) when the pointer rests `dwellMs` on one target under `root`. `find` names the
- * target of an element (null: none). The action's time is when the pointer arrived. A press or a drag
- * is no hover. Returns the function that stops listening.
+ * Reports a hover (`el.hover`) when the pointer rests `HOVER_DWELL_MS` on one target under `root`. `find`
+ * names the target of an element (null: none). The action's time is when the pointer arrived. A press or
+ * a drag is no hover. Returns the function that stops listening.
  */
 export function watchHover(
    root: HTMLElement,
    find: (el: Element) => VoiceTarget | null,
    emit: (a: ActionInput) => void,
-   { dwellMs = HOVER_DWELL_MS, kind = "el.hover" }: { dwellMs?: number; kind?: string } = {},
 ): () => void {
    let cur: { target: VoiceTarget; timer: ReturnType<typeof setTimeout> } | null = null;
    const clear = () => {
@@ -400,7 +399,10 @@ export function watchHover(
       const at = performance.now();
       cur = {
          target: t,
-         timer: setTimeout(() => emit({ kind, target: t, at, detail: { dwellMs } }), dwellMs),
+         timer: setTimeout(
+            () => emit({ kind: "el.hover", target: t, at, detail: { dwellMs: HOVER_DWELL_MS } }),
+            HOVER_DWELL_MS,
+         ),
       };
    };
    const stop = () => clear();

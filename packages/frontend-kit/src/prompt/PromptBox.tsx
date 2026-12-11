@@ -42,7 +42,7 @@ import { useDraft } from "./useDraft";
 import { usePendingActions } from "./usePendingActions";
 import { usePendingSend } from "./usePendingSend";
 import { usePromptMenus } from "./usePromptMenus";
-import { type PromptVoice, usePromptVoice, voiceIds } from "./usePromptVoice";
+import { type PromptVoice, usePromptVoice } from "./usePromptVoice";
 
 /** Box content width (px) under which the footer's option pickers collapse into one menu. */
 const NARROW_BOX = 460;
@@ -161,13 +161,8 @@ export function PromptBox({
       () => state.items.filter((i) => i.type === "user").length,
       [state.items],
    );
-   // Voice recording ids go only when there are some: the call stays as before without voice.
-   const promptOf = (p: PendingMessage) => {
-      const ids = voiceIds(p.voice);
-      return ids.length
-         ? api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments), ids)
-         : api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments));
-   };
+   const promptOf = (p: PendingMessage) =>
+      api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments), p.voice ?? []);
    const { pending, failed, sending, deliver, retry } = usePendingSend({
       key,
       userCount,

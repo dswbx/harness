@@ -1,9 +1,10 @@
 //! The modes besides `serve`: `transcribe`, `replay` and `bundle`.
 
-use crate::models::{DEFAULT_THREADS, LoadedInfo, Models};
+use crate::models::{DEFAULT_THREADS, Models};
 use crate::protocol::Backend;
 use anyhow::{Context, Result};
 use harness_voice::bundle::{self, AudioInfo, Bundle, InputInfo, RECORDING_VERSION, RecordingMeta};
+use harness_voice::models::LoadedInfo;
 use harness_voice::replay::{self, Diff, Settings};
 use harness_voice::timeline::{LabelRef, VoiceAction};
 use harness_voice::{PipelineConfig, audio, lang};

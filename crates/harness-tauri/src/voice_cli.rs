@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use harness_core::voice::bundle::{DIR as VOICE_DIR, valid_id};
-use harness_core::voice::install::{HELPER_ENV, HELPER_EXE, helper_root, models_dir};
+use harness_core::voice::install::{HELPER, HELPER_ENV, HELPER_EXE, models_dir};
 use harness_voice::Decision;
 use harness_voice::bundle::{self as files, OutcomeState, RecordingMeta};
 
@@ -126,7 +126,7 @@ fn helper(data: &Path) -> Result<PathBuf, String> {
         let p = PathBuf::from(p);
         return if p.is_file() { Ok(p) } else { Err(format!("{HELPER_ENV}={} is not a file", p.display())) };
     }
-    let root = helper_root(data);
+    let root = HELPER.root(data);
     let newest = std::fs::read_dir(&root)
         .into_iter()
         .flatten()

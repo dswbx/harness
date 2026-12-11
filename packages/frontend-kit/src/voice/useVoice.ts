@@ -22,9 +22,6 @@ export type VoiceCapture = Pick<Capture, "start" | "audioMs" | "flush" | "stop">
 /** Opens the real mic: loaded on first use, so the worklet stays out of tests and the first bundle. */
 const openCapture = async (): Promise<VoiceCapture> => new (await import("./capture")).Capture();
 
-/** The note `ActionLog` adds when it dropped actions: no action itself. */
-const DROPPED = "actions.dropped";
-
 /** Maps a failed start to what the prompt box says. */
 export function voiceError(e: unknown): VoiceError {
    if (e && typeof e === "object" && "kind" in e && typeof e.kind === "string" && "message" in e)
@@ -53,14 +50,15 @@ type Run = {
    actions: ReturnType<typeof recordActions> | null;
    /** A live-text update of the actions is due. */
    actionsDue: ReturnType<typeof setTimeout> | undefined;
-   samples: number;
    /** Stop as soon as it started (a hold key released early). */
    stopSoon: boolean;
    /** A stop is under way: a second one does nothing. */
    stopping: boolean;
+   /** `voiceStop` was sent: a cancel after it discards the result instead. */
+   stopSent: boolean;
    /** The mic and action sources are stopped. */
    ended: boolean;
-   /** The user cancelled: no error, no result. */
+   /** Cancelled (by the user, or the prompt box went away): no error, no result, no more dispatches. */
    cancelled: boolean;
 };
 
@@ -86,7 +84,10 @@ export function useVoice({
    onDone,
    capture = openCapture,
 }: {
-   api: Pick<SessionApi, "voiceStart" | "voiceAudio" | "voiceStop" | "voiceCancel">;
+   api: Pick<
+      SessionApi,
+      "voiceStart" | "voiceAudio" | "voiceStop" | "voiceCancel" | "voiceDiscard"
+   >;
    threadId: string | null;
    surface: VoiceSurface;
    onDone: (r: VoiceResult) => void;
@@ -121,6 +122,8 @@ export function useVoice({
       if (windowRun === r) windowRun = null;
    }, []);
 
+   // After each await it checks `r.cancelled`: a cancel (Escape, unmount) while it stops ends it, and
+   // nothing of this run reaches the model or `onDone` (a newer run may own them by then).
    const stopRun = useCallback(
       async (r: Run) => {
          const id = r.id;
@@ -129,29 +132,33 @@ export function useVoice({
          dispatch({ type: "stop" });
          const cap = r.capture;
          await cap.flush();
+         if (r.cancelled) return;
          const clock = cap.clock.toVoiceClock(cap.device);
          const actions = r.actions?.stop() ?? [];
          r.actions = null;
          dispatch({ type: "actions", actions });
          await end(r);
          await r.chain;
+         if (r.cancelled) return;
+         r.stopSent = true;
+         const { api } = props.current;
+         let result: VoiceResult;
          try {
-            const res = await props.current.api.voiceStop(id, actions, clock);
-            const result: VoiceResult = {
-               recordingId: res.recording_id,
-               text: res.text.trim(),
-               durationMs: Math.round((r.samples / SAMPLE_RATE) * 1000),
-               actions: actions.filter((a) => a.kind !== DROPPED).length,
-               timelineMd: res.timeline_md,
-               items: res.items,
-            };
-            clear(r);
-            dispatch({ type: "stopped", result });
-            props.current.onDone(result);
+            const res = await api.voiceStop(id, actions, clock);
+            result = { recordingId: res.recording_id, text: res.text.trim(), items: res.items };
          } catch (e) {
+            if (r.cancelled) return;
             clear(r);
             dispatch({ type: "fail", error: { kind: "failed", message: errText(e) } });
+            return;
          }
+         if (r.cancelled) {
+            void api.voiceDiscard(id).catch(() => {});
+            return;
+         }
+         clear(r);
+         dispatch({ type: "stopped" });
+         props.current.onDone(result);
       },
       [end, clear],
    );
@@ -165,9 +172,9 @@ export function useVoice({
          chain: Promise.resolve(),
          actions: null,
          actionsDue: undefined,
-         samples: 0,
          stopSoon: false,
          stopping: false,
+         stopSent: false,
          ended: false,
          cancelled: false,
       };
@@ -177,7 +184,6 @@ export function useVoice({
       const { api, threadId, surface, capture } = props.current;
       const onChunk = (c: CaptureChunk) => {
          if (r.ended) return;
-         r.samples = c.firstSample + c.samples;
          dispatch({
             type: "chunk",
             rms: c.rms,
@@ -225,7 +231,7 @@ export function useVoice({
             },
          );
          for (const c of r.queue.splice(0)) send(r, c);
-         dispatch({ type: "started", recordingId: id });
+         dispatch({ type: "started" });
          if (r.stopSoon) void stopRun(r);
       });
    }, [end, clear, send, stopRun]);
@@ -237,15 +243,23 @@ export function useVoice({
       else void stopRun(r);
    }, [stopRun]);
 
+   /** Ends `r` without a result. Once `voiceStop` was sent, `stopRun` discards what it returns. */
+   const drop = useCallback(
+      (r: Run) => {
+         r.cancelled = true;
+         if (r.id && !r.stopSent) void props.current.api.voiceCancel(r.id).catch(() => {});
+         void end(r);
+         clear(r);
+      },
+      [end, clear],
+   );
+
    const cancel = useCallback(() => {
       const r = run.current;
       if (!r) return;
-      r.cancelled = true;
-      if (r.id) void props.current.api.voiceCancel(r.id).catch(() => {});
-      void end(r);
-      clear(r);
+      drop(r);
       dispatch({ type: "cancel" });
-   }, [end, clear]);
+   }, [drop]);
 
    const toggle = useCallback(() => {
       if (run.current) stop();
@@ -255,14 +269,9 @@ export function useVoice({
    // A recording never outlives its prompt box.
    useEffect(
       () => () => {
-         const r = run.current;
-         if (!r) return;
-         r.cancelled = true;
-         if (r.id && !r.ended) void props.current.api.voiceCancel(r.id).catch(() => {});
-         void end(r);
-         if (windowRun === r) windowRun = null;
+         if (run.current) drop(run.current);
       },
-      [end],
+      [drop],
    );
 
    return { model, active: isActive(model.phase), start, stop, cancel, toggle };

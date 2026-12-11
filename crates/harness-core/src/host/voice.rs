@@ -15,10 +15,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
 use harness_voice::PipelineConfig;
-use harness_voice::bundle::{
-    self as files, AsrModel, FileHash, InputInfo, ModelsInfo, Outcome, OutcomeState, RECORDING_VERSION, RecordingMeta, RuntimeInfo, VadModel,
-};
-use harness_voice::models::{ASR_FILES, MODEL_ID, VAD_FILE, VAD_ID};
+use harness_voice::bundle::{self as files, InputInfo, Outcome, OutcomeState, RECORDING_VERSION, RecordingMeta};
+use harness_voice::models::LoadedInfo;
 use harness_voice::timeline::LabelRef;
 use parking_lot::Mutex;
 use tokio::sync::watch;
@@ -29,7 +27,7 @@ use crate::api::{
 use crate::search::install::HelperPin;
 use crate::session::Session;
 use crate::voice::bundle::{self, Recording, Stopped, VoiceSink};
-use crate::voice::helper::{HelperConfig, Loaded, VoiceHelper};
+use crate::voice::helper::{HelperConfig, VoiceHelper};
 use crate::voice::install::{self, Pins};
 use crate::voice::retention;
 
@@ -255,12 +253,12 @@ impl VoiceControl {
         self.inner.recordings.lock().get(id).cloned()
     }
 
-    /// Audio of a running recording: s16le bytes from sample `first_sample`.
+    /// Audio of a running recording: s16le bytes from sample `first_sample`. The helper gets the
+    /// sample where `audio.wav` put it (a gap is capped there).
     pub(crate) fn audio(&self, id: &str, first_sample: u64, pcm: &[u8]) -> anyhow::Result<()> {
         let rec = self.running(id).ok_or_else(|| crate::error::not_found(format!("no running voice recording {id}")))?;
-        rec.append_audio(first_sample, pcm)?;
         let helper = self.inner.helper.lock().clone().ok_or_else(|| crate::error::unavailable("voice input is off"))?;
-        helper.audio(id, first_sample, pcm)
+        rec.append_audio(first_sample, pcm, |at| helper.audio(id, at, pcm))
     }
 
     /// Ends a running recording with `state` and removes it.
@@ -278,7 +276,8 @@ impl VoiceControl {
     }
 
     /// Stops a recording: waits for the helper's last decisions, writes the bundle and logs
-    /// `VoiceRecorded`.
+    /// `VoiceRecorded`. A second stop while one runs is a conflict and changes nothing; a
+    /// recording ended meanwhile (cancel, reload) is a conflict too, with nothing logged.
     pub(crate) async fn stop(&self, session: &Session, id: &str, actions: Vec<VoiceAction>, clock: VoiceClock) -> anyhow::Result<Stopped> {
         let Some(rec) = self.running(id).filter(|r| r.session_id == session.id()) else {
             if bundle::valid_id(id) && bundle::bundle_dir(session.dir(), id).join(files::RECORDING_FILE).is_file() {
@@ -291,7 +290,7 @@ impl VoiceControl {
             anyhow::anyhow!("the voice recording failed: {why}")
         };
         let waited = Instant::now();
-        let rx = rec.begin_stop().map_err(fail)?;
+        let rx = rec.begin_stop()?.map_err(fail)?;
         let helper = self.inner.helper.lock().clone();
         match helper.map(|h| h.stop(id)) {
             Some(Ok(())) => {}
@@ -457,20 +456,9 @@ fn log_end(rec: &Recording, state: OutcomeState, error: Option<&str>) {
 }
 
 /// What the helper loaded, into `recording.json`: models (with the pinned sha256) and runtime.
-fn fill_loaded(m: &mut RecordingMeta, l: &Loaded) {
-    m.models = models_info(l);
-    m.runtime = RuntimeInfo { ort: Some(l.ort.clone()), provider: Some(l.provider.clone()), threads: Some(l.threads) };
-}
-
-/// Model info for `recording.json`: the pinned sha256 when the helper loaded the pinned models.
-fn models_info(l: &Loaded) -> ModelsInfo {
-    ModelsInfo {
-        asr: Some(AsrModel {
-            id: l.asr.clone(),
-            files: if l.asr == MODEL_ID { ASR_FILES.iter().map(|f| FileHash { name: f.name.into(), sha256: f.sha256.into() }).collect() } else { vec![] },
-        }),
-        vad: Some(VadModel { id: l.vad.clone(), sha256: (l.vad == VAD_ID).then(|| VAD_FILE.sha256.to_owned()) }),
-    }
+fn fill_loaded(m: &mut RecordingMeta, l: &LoadedInfo) {
+    m.models = l.models();
+    m.runtime = l.runtime();
 }
 
 fn run(inner: Arc<Inner>, mut rx: watch::Receiver<Want>, ops: Arc<tokio::sync::Mutex<()>>) {
@@ -582,4 +570,14 @@ async fn enable(inner: &Arc<Inner>) -> anyhow::Result<VoiceHelper> {
     }
     tracing::info!(helper = %installed.helper.display(), models = %installed.models_dir.display(), "voice: ready");
     Ok(VoiceHelper::new(HelperConfig::new(&installed.helper, &installed.models_dir)))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_setting_is_on_only_when_enabled() {
+        assert!(super::is_on(Some(&serde_json::json!({ "enabled": true }))));
+        assert!(!super::is_on(Some(&serde_json::json!({ "enabled": false }))));
+        assert!(!super::is_on(None));
+    }
 }

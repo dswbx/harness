@@ -108,7 +108,7 @@ export function startVoice(
       at(u.end, () => ({ type: "Vad", speaking: false, t_ms: u.end }));
       at(u.end + 300, () => {
          rec.finals.add(utt);
-         return { type: "Final", utt, text: u.text, lang: "eng" };
+         return { type: "Final", utt, text: u.text };
       });
    });
    mock.voiceRecordings.set(id, rec);
@@ -199,7 +199,7 @@ export const voiceHandlers = {
       // What was spoken until now; an utterance still running is finished, as the helper does.
       const said = SCRIPT.filter((u) => u.start <= elapsed);
       said.forEach((u, utt) => {
-         if (!rec.finals.has(utt)) rec.live({ type: "Final", utt, text: u.text, lang: "eng" });
+         if (!rec.finals.has(utt)) rec.live({ type: "Final", utt, text: u.text });
       });
       const actions = cmd.actions ?? [];
       rec.said = said;
@@ -222,13 +222,7 @@ export const voiceHandlers = {
          },
          rec.threadId,
       );
-      return {
-         type: "VoiceStopped",
-         recording_id: rec.id,
-         text,
-         timeline_md: rec.timeline,
-         items,
-      };
+      return { type: "VoiceStopped", recording_id: rec.id, text, items };
    },
    VoiceCancel: (mock, cmd) => {
       end(recording(mock, cmd.session_id, cmd.recording_id));
