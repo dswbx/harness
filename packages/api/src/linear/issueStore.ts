@@ -18,6 +18,7 @@ export type IssueStore = {
    peek(key: string): IssueEntry;
    /** Queues a lookup when the entry is absent or expired; lookups within `delay` go out as one batch. */
    request(key: string): void;
+   /** Also called when a cached entry expires (one timer for the earliest): ask again then. */
    subscribe(listener: () => void): () => void;
    /** Caches issues found elsewhere (search results) as found. */
    seed(issues: LinearIssue[]): void;
@@ -56,14 +57,27 @@ export function createIssueStore(
    const listeners = new Set<() => void>();
    let scheduled = false;
    let failures = 0;
+   /** Wakes listeners when the earliest entry expires, so a failed key is retried and a found one refreshed. */
+   let wake: ReturnType<typeof setTimeout> | undefined;
    /** Bumped by `clear`: a reply to a lookup of an older generation is dropped. */
    let gen = 0;
 
-   const notify = () => listeners.forEach((l) => l());
+   const notify = () => {
+      arm();
+      listeners.forEach((l) => l());
+   };
+   function arm() {
+      clearTimeout(wake);
+      const t = now();
+      let next = Number.POSITIVE_INFINITY;
+      for (const { expires } of cache.values()) if (expires > t && expires < next) next = expires;
+      if (next !== Number.POSITIVE_INFINITY) wake = setTimeout(notify, next - t);
+   }
    const set = (id: string, entry: IssueEntry, ttl: number) =>
       cache.set(id, { entry, expires: now() + ttl });
 
-   async function lookup(ids: string[]) {
+   /** `round`: the flush this batch belongs to; its batches share one backoff step. */
+   async function lookup(ids: string[], round: { backoff: number }) {
       const mine = gen;
       try {
          const entries: LinearIssueEntry[] = await api.lookupIssues(ids);
@@ -79,7 +93,9 @@ export function createIssueStore(
       } catch {
          if (mine !== gen) return;
          // Retry soon, backing off to a minute; an issue already shown stays shown. No key: the same backoff.
-         const backoff = Math.min(MAX_BACKOFF, 5_000 * 2 ** failures++);
+         // One step per flush, however many of its batches fail.
+         round.backoff ||= Math.min(MAX_BACKOFF, 5_000 * 2 ** failures++);
+         const backoff = round.backoff;
          for (const id of ids) {
             const old = cache.get(id)?.entry;
             set(id, old?.status === "found" ? old : UNAVAILABLE, backoff);
@@ -96,7 +112,9 @@ export function createIssueStore(
       scheduled = false;
       const ids = [...queued];
       queued.clear();
-      for (let i = 0; i < ids.length; i += ISSUE_BATCH) void lookup(ids.slice(i, i + ISSUE_BATCH));
+      const round = { backoff: 0 };
+      for (let i = 0; i < ids.length; i += ISSUE_BATCH)
+         void lookup(ids.slice(i, i + ISSUE_BATCH), round);
    }
 
    return {

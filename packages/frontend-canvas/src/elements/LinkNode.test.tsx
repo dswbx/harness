@@ -148,6 +148,21 @@ describe("a Linear link", () => {
       expect(container.textContent).not.toContain("Fix the widget");
    });
 
+   it("before the Linear status is read, the page is not read; not connected after: it is", async () => {
+      let answer!: (s: LinearStatus) => void;
+      const linear = Object.assign(linearApi(false), {
+         linearStatus: () => new Promise<LinearStatus>((r) => (answer = r)),
+      });
+      const fetch = vi.spyOn(board, "fetchPreview");
+      const el = addLink(URL_OK);
+      render(tree(el, linear));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(store.getSnapshot().doc.elements[0]).not.toHaveProperty("preview");
+      answer(status(false));
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith(el.id));
+   });
+
    it("other links keep the page card", async () => {
       const el = addLink("https://example.test/garden-plans");
       const { container } = render(tree(el, linearApi(true)));
@@ -213,6 +228,47 @@ describe("Import as task", () => {
       expect(board.ui.get().selection).toEqual([card.id]);
       board.undo();
       expect(store.getSnapshot().doc.elements.map((e) => e.type)).toEqual(["link"]);
+   });
+
+   it("a second import while the first is in flight makes no second Task", async () => {
+      const el = addLink(URL_OK);
+      let done!: () => void;
+      const gate = new Promise<void>((r) => (done = r));
+      const real = api.createTask;
+      const create = vi.spyOn(api, "createTask").mockImplementation(async (t) => {
+         await gate;
+         return real(t);
+      });
+      const a = board.importIssueTask(el.id, issue);
+      const b = board.importIssueTask(el.id, issue);
+      done();
+      await Promise.all([a, b]);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(store.getSnapshot().doc.elements.filter((e) => e.type === "task")).toHaveLength(1);
+   });
+
+   it("no import button while the task list loads", async () => {
+      const el = addLink(URL_OK);
+      board.select([el.id]);
+      render(
+         <TooltipProvider>
+            <BoardContext.Provider value={board}>
+               <IssueRefProvider
+                  api={Object.assign(linearApi(true), {
+                     taskStore: api.taskStore,
+                     createTask: api.createTask,
+                  })}
+               >
+                  <BoardTasksContext.Provider value={boardTasks(null, async () => {})}>
+                     <LinkToolbar board={board} />
+                  </BoardTasksContext.Provider>
+               </IssueRefProvider>
+            </BoardContext.Provider>
+         </TooltipProvider>,
+      );
+      await screen.findByRole("button", { name: "Open link" });
+      await new Promise((r) => setTimeout(r, 150));
+      expect(screen.queryByRole("button", { name: "Import as task" })).toBeNull();
    });
 
    it("a Task that links the issue: the button reads Show task and places its card", async () => {

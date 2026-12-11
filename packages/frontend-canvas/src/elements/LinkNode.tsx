@@ -221,10 +221,12 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    // A Linear issue is shown from Linear, not from its page (`CanvasStore.readLinkPreview` skips it).
    const refs = useIssueRefs();
    const linear = !!refs?.connected && isLinearUrl(el.url);
+   // Until the Linear status is read, a Linear URL waits: it may show as an issue, not a page.
+   const waiting = !!refs && !refs.ready && isLinearUrl(el.url);
    useEffect(() => {
       if (linear) board.store.fitIssueCard(id);
-      else if (missing) void board.fetchPreview(id);
-   }, [board, id, missing, linear]);
+      else if (missing && !waiting) void board.fetchPreview(id);
+   }, [board, id, missing, linear, waiting]);
    const chip = linear ? el.display === "link" : showsAsChip(el);
    return (
       // ⌘-click is a shortcut: the toolbar and the menu open the link too.

@@ -135,6 +135,17 @@ describe("IssueChip", () => {
       expect(chip.getAttribute("aria-label")).toBe("ACM-404, not found in Linear");
    });
 
+   it("no URL (bare key, no workspace): the chip can still take focus for its popover", async () => {
+      const { api } = fakeApi({ status: status({ connected: false, workspace: null }) });
+      view(<IssueChip issueKey="ACM-7" />, api);
+      const chip = await chipOf((el) => el.getAttribute("aria-haspopup") === "dialog");
+      expect(chip.hasAttribute("href")).toBe(false);
+      expect(chip.getAttribute("tabindex")).toBe("0");
+      expect(chip.getAttribute("role")).toBe("button");
+      fireEvent.keyDown(chip, { key: "Enter" });
+      expect((await screen.findByRole("dialog")).textContent).toContain("Connect Linear");
+   });
+
    it("not connected: the key, never looked up; its popover says to connect", async () => {
       const { api } = fakeApi({ status: status({ connected: false, workspace: null }) });
       view(<IssueChip issueKey="ACM-7" url={ISSUES[0]!.url} />, api);
@@ -227,6 +238,70 @@ describe("IssueRefProvider", () => {
          unmount();
          await act(() => vi.advanceTimersByTimeAsync(300_000));
          expect(api.linearStatus).toHaveBeenCalledTimes(4);
+      } finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("status read fails: chips show as not connected, not loading, and the status is read again", async () => {
+      vi.useFakeTimers();
+      try {
+         const { api } = fakeApi();
+         api.linearStatus.mockRejectedValueOnce(new Error("offline"));
+         view(<IssueChip issueKey="ACM-7" />, api);
+         await act(() => vi.advanceTimersByTimeAsync(0));
+         const chip = document.querySelector<HTMLElement>("[data-issue-chip]")!;
+         expect(chip.textContent).toBe("ACM-7");
+         expect(chip.querySelector("span.rounded-full")).toBeNull();
+         expect(chip.getAttribute("aria-haspopup")).toBe("dialog");
+         expect(api.lookupIssues).not.toHaveBeenCalled();
+         await act(() => vi.advanceTimersByTimeAsync(10_000));
+         expect(api.linearStatus).toHaveBeenCalledTimes(2);
+         await act(() => vi.advanceTimersByTimeAsync(100));
+         expect(document.querySelector("[data-issue-chip]")!.textContent).toBe(
+            "ACM-7Fix the widget",
+         );
+      } finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("a failed lookup is retried after its backoff while the chip is shown", async () => {
+      vi.useFakeTimers();
+      try {
+         const { api } = fakeApi();
+         api.lookupIssues.mockRejectedValueOnce(new Error("offline"));
+         view(<IssueChip issueKey="ACM-7" />, api);
+         await act(() => vi.advanceTimersByTimeAsync(0));
+         await act(() => vi.advanceTimersByTimeAsync(100));
+         expect(api.lookupIssues).toHaveBeenCalledTimes(1);
+         expect(document.querySelector("[data-issue-chip]")!.textContent).toBe("ACM-7");
+         await act(() => vi.advanceTimersByTimeAsync(5_100));
+         expect(api.lookupIssues).toHaveBeenCalledTimes(2);
+         expect(document.querySelector("[data-issue-chip]")!.textContent).toBe(
+            "ACM-7Fix the widget",
+         );
+      } finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("keeps the prefixes array while a status read gives the same prefixes", async () => {
+      vi.useFakeTimers();
+      try {
+         const { api } = fakeApi();
+         api.linearStatus.mockResolvedValue(status({ error: "Linear: offline" }));
+         const seen = new Set<readonly string[]>();
+         const Grab = () => {
+            const p = useIssueRefs()?.prefixes;
+            if (p?.length) seen.add(p);
+            return null;
+         };
+         view(<Grab />, api);
+         await act(() => vi.advanceTimersByTimeAsync(0));
+         await act(() => vi.advanceTimersByTimeAsync(30_000));
+         expect(api.linearStatus).toHaveBeenCalledTimes(3);
+         expect(seen.size).toBe(1);
       } finally {
          vi.useRealTimers();
       }

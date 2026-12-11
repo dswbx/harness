@@ -281,6 +281,24 @@ describe("Linear issue links", () => {
       expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
    });
 
+   it("a card at the plain page size (a Linear page read without a login) shrinks once too", () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const [a] = links();
+      store.apply([{ op: "update", id: a!.id, patch: { ...LINK_CARD_PLAIN } }]);
+      store.fitIssueCard(a!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
+   });
+
+   it("a chip at the plain page size stays a chip", () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const [a] = links();
+      store.apply([{ op: "update", id: a!.id, patch: { display: "link", ...LINK_CARD_PLAIN } }]);
+      store.fitIssueCard(a!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_PLAIN);
+   });
+
    it("a card at an earlier issue card size shrinks once too", () => {
       connect(true);
       board.pasteFrom(ISSUE, [], center);

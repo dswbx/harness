@@ -844,7 +844,20 @@ export class Board {
     * "Import as task" on link `linkId`: makes the Task for `issue` (`issueToNewTask`), then its
     * card to the right of the link, selected: one undo step. A Task that has a card gets it shown.
     */
-   importIssueTask = async (linkId: string, issue: LinearIssue): Promise<void> => {
+   importIssueTask = (linkId: string, issue: LinearIssue): Promise<void> => {
+      // One import per issue at a time: a second click (or another toolbar) waits for the first.
+      const key = issue.identifier.toUpperCase();
+      const had = this.importing.get(key);
+      if (had) return had;
+      const p = this.importIssue(linkId, issue).finally(() => this.importing.delete(key));
+      this.importing.set(key, p);
+      return p;
+   };
+
+   /** Issue imports in flight, by issue key. */
+   private readonly importing = new Map<string, Promise<void>>();
+
+   private async importIssue(linkId: string, issue: LinearIssue): Promise<void> {
       let id: string;
       try {
          id = (await this.store.api.createTask(issueToNewTask(issue))).id;
@@ -853,7 +866,7 @@ export class Board {
       }
       await this.inTaskList(id);
       this.showTaskOf(linkId, id);
-   };
+   }
 
    /** The card of task `taskId` selected, or made to the right of element `besideId` (one undo step). */
    showTaskOf = (besideId: string, taskId: string) => {

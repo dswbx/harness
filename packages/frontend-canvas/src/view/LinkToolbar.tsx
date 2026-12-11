@@ -210,14 +210,15 @@ function Action({
 /**
  * "Import as task" for a Linear link whose issue is known: makes the Task and puts its card right
  * of the link (one undo step). "Show task" when a Task already links the issue: selects its card
- * (made right of the link when it has none). Nothing while the issue is not loaded or the api has
- * no Tasks.
+ * (made right of the link when it has none). Nothing while the issue or the task list is not
+ * loaded, or the api has no Tasks.
  */
 function ImportTask({ board, el, refs }: { board: Board; el: LinkElement; refs: IssueRefs }) {
    const entry = useIssue(refs, issueKeyOfUrl(el.url)!);
-   const { list } = useBoardTasks();
+   const { list, byId } = useBoardTasks();
    const [busy, setBusy] = useState(false);
-   if (!refs.tasks || entry.status !== "found") return null;
+   // `byId` null: the task list is loading, so a Task that links the issue may not be known yet.
+   if (!refs.tasks || entry.status !== "found" || !byId) return null;
    const issue = entry.issue;
    const linked = taskForIssue(list, issue.url);
    if (linked)

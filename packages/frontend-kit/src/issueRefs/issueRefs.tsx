@@ -50,6 +50,8 @@ export type IssueRefs = {
    search: IssueSearch;
    /** Null while loading (and when the status could not be read). */
    status: LinearStatus | null;
+   /** The status was read, or reading it failed (then: not connected, read again later). False while loading. */
+   ready: boolean;
    /** Team keys whose bare keys (`HAR-12`) chip; Linear URLs always do. */
    prefixes: readonly string[];
    /** A key is set and Linear accepted it. Not connected: chips show only the key and never look issues up. */
@@ -65,6 +67,8 @@ const IssueRefsContext = createContext<IssueRefs | null>(null);
 export const useIssueRefs = () => useContext(IssueRefsContext);
 
 const NO_PREFIXES: readonly string[] = [];
+const NOT_LOADED = { status: null, ready: false };
+const FAILED = { status: null, ready: true };
 /** Checks of the status while Linear can't be reached: 10 s, doubling to 2 min. */
 const RETRY_FIRST = 10_000;
 const RETRY_MAX = 120_000;
@@ -77,7 +81,10 @@ const RETRY_MAX = 120_000;
 export function IssueRefProvider({ api, children }: { api: IssueRefsApi; children: ReactNode }) {
    const store = useMemo(() => createIssueStore(api), [api]);
    const search = useMemo(() => createIssueSearch(api, store), [api, store]);
-   const [status, setStatus] = useState<LinearStatus | null>(null);
+   // `ready`: the status was read or the read failed (then `status` is null: not connected).
+   const [{ status, ready }, setLoaded] = useState<{ status: LinearStatus | null; ready: boolean }>(
+      NOT_LOADED,
+   );
    useEffect(() => {
       let live = true;
       let seq = 0;
@@ -86,22 +93,28 @@ export function IssueRefProvider({ api, children }: { api: IssueRefsApi; childre
       const load = (refresh?: boolean) => {
          const mine = ++seq;
          clearTimeout(retry);
-         // A thrown error (an api without Linear) also ends as "no status".
+         const again = () => {
+            retry = setTimeout(() => load(true), wait);
+            wait = Math.min(RETRY_MAX, wait * 2);
+         };
+         // A thrown error (an api without Linear) also ends as "no status": not connected, read again later.
          Promise.resolve()
             .then(() => (refresh ? api.linearStatus(true) : api.linearStatus()))
             .then(
                (s) => {
                   if (!live || mine !== seq) return;
-                  setStatus(s);
-                  if (s.connected && s.error) {
-                     retry = setTimeout(() => load(true), wait);
-                     wait = Math.min(RETRY_MAX, wait * 2);
-                  } else wait = RETRY_FIRST;
+                  setLoaded({ status: s, ready: true });
+                  if (s.connected && s.error) again();
+                  else wait = RETRY_FIRST;
                },
-               () => live && mine === seq && setStatus(null),
+               () => {
+                  if (!live || mine !== seq) return;
+                  setLoaded(FAILED);
+                  again();
+               },
             );
       };
-      setStatus(null);
+      setLoaded(NOT_LOADED);
       load();
       const off = Promise.resolve().then(() =>
          api.onLinearChanged(() => {
@@ -121,17 +134,21 @@ export function IssueRefProvider({ api, children }: { api: IssueRefsApi; childre
       };
    }, [api, store, search]);
    const tasks = api.taskStore && api.createTask ? api : null;
+   // The same array while its keys stay the same: Markdown rebuilds its plugins (and re-parses) on a new one.
+   const joined = status?.settings.prefixes?.join("\n") ?? "";
+   const prefixes = useMemo(() => (joined ? joined.split("\n") : NO_PREFIXES), [joined]);
    const value = useMemo<IssueRefs>(
       () => ({
          store,
          search,
          status,
-         prefixes: status?.settings.prefixes ?? NO_PREFIXES,
+         ready,
+         prefixes,
          connected: !!status?.connected,
          workspace: status?.workspace ?? null,
          tasks: tasks as IssueRefs["tasks"],
       }),
-      [store, search, status, tasks],
+      [store, search, status, ready, prefixes, tasks],
    );
    return <IssueRefsContext.Provider value={value}>{children}</IssueRefsContext.Provider>;
 }
@@ -140,20 +157,21 @@ const LOADING: IssueEntry = { status: "loading" };
 const UNAVAILABLE: IssueEntry = { status: "unavailable" };
 
 /**
- * An issue's entry; asks for it on mount and whenever its cache entry changes (so expired ones refresh) or the store
- * was cleared. Before the status is known: loading. Not connected: unavailable, and nothing is asked.
+ * An issue's entry; asks for it on mount and at every change of the store: a request of a fresh entry does nothing,
+ * an expired one (the store wakes its listeners then) or a cleared one is looked up again. Before the status is known:
+ * loading. Not connected: unavailable, and nothing is asked.
  */
 export function useIssue(refs: IssueRefs, key: string): IssueEntry {
    const id = key.toUpperCase();
-   const { store, connected, status } = refs;
+   const { store, connected, ready } = refs;
    const peek = useCallback(() => store.peek(id), [store, id]);
    const entry = useSyncExternalStore(store.subscribe, peek);
-   const version = useSyncExternalStore(store.subscribe, store.version);
-   // biome-ignore lint/correctness/useExhaustiveDependencies: `entry`, `version`: ask again when the cached entry changed (expired) or the store was cleared (a lookup in flight was dropped).
    useEffect(() => {
-      if (connected) store.request(id);
-   }, [store, id, entry, version, connected]);
-   if (!status) return LOADING;
+      if (!connected) return;
+      store.request(id);
+      return store.subscribe(() => store.request(id));
+   }, [store, id, connected]);
+   if (!ready) return LOADING;
    return connected ? entry : UNAVAILABLE;
 }
 
@@ -348,7 +366,7 @@ export function IssueChipView({
    let chip: React.ReactElement;
    if (plain)
       chip = (
-         <span className={cls} data-issue-chip aria-label={label}>
+         <span className={cls} data-issue-chip role="img" aria-label={label}>
             {body}
          </span>
       );
@@ -369,6 +387,8 @@ export function IssueChipView({
          <a
             ref={chipRef as React.Ref<HTMLAnchorElement>}
             href={url ?? undefined}
+            // No URL (a bare key, no workspace): not a link, so make it focusable for its popover.
+            {...(!url && popover && { tabIndex: 0, role: "button" })}
             target="_blank"
             rel="noreferrer"
             data-not-typeset
@@ -381,7 +401,8 @@ export function IssueChipView({
                "aria-haspopup": "dialog" as const,
                "aria-expanded": open,
                onKeyDown: (e: React.KeyboardEvent) => {
-                  if (e.key !== " ") return;
+                  // Enter on a link fires a click; without a URL it does not.
+                  if (e.key !== " " && (url || e.key !== "Enter")) return;
                   e.preventDefault();
                   toggle(true);
                },
@@ -537,14 +558,16 @@ function lineHeightOf(el: HTMLElement): number {
 
 /**
  * For a card in a box of fixed height (`fill`): how many whole description lines fit in the space
- * left (at most `max`), and whether the footer fits. Re-measured when the card or the box resizes.
- * Without `ResizeObserver` (tests) it keeps `max` lines and the footer.
+ * left (at most `max`), and whether the footer fits. Re-measured when the card or any of its rows
+ * resizes (a title that wraps, a label added, the box); `parts` names the rows shown, so a row that
+ * appears later is watched too. Without `ResizeObserver` (tests) it keeps `max` lines and the footer.
  */
-function useFill(enabled: boolean, max: number) {
+function useFill(enabled: boolean, max: number, parts: string) {
    const root = useRef<HTMLDivElement>(null);
    const box = useRef<HTMLDivElement>(null);
    const foot = useRef<HTMLDivElement>(null);
    const [fit, setFit] = useState({ lines: max, footer: true });
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `parts`: watch the rows again when one appears or goes.
    useLayoutEffect(() => {
       const r = root.current;
       if (!enabled || !r || typeof ResizeObserver === "undefined") return;
@@ -563,8 +586,9 @@ function useFill(enabled: boolean, max: number) {
       measure();
       const ro = new ResizeObserver(measure);
       ro.observe(r);
+      for (const row of r.children) ro.observe(row);
       return () => ro.disconnect();
-   }, [enabled, max]);
+   }, [enabled, max, parts]);
    return { root, box, foot, ...fit };
 }
 
@@ -597,7 +621,7 @@ export function IssueCardBody({
    const now = useNow();
    const v = issueStateVisual(issue.state);
    const excerpt = issue.description ? plainExcerpt(issue.description) : "";
-   const m = useFill(fill, lines);
+   const m = useFill(fill, lines, `${!!excerpt}${footer}`);
    const shown = fill ? m.lines : lines;
    const fixed = fill ? "shrink-0" : "";
    return (

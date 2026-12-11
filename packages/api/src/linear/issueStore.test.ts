@@ -104,6 +104,53 @@ it("marks keys unavailable when the lookup fails, backs off 5 s doubling to 60 s
    expect(store.peek("HAR-2")).toEqual({ status: "missing" });
 });
 
+it("wakes listeners when an entry expires: a failed key is retried after the backoff, a found one refreshed", async () => {
+   const { api, calls, setFail } = fake({ "HAR-1": issue("HAR-1") });
+   // The fake timers' clock, so the wake timer and the TTLs agree.
+   const store = createIssueStore(api);
+   // As `useIssue` does: ask again at every change.
+   const off = store.subscribe(() => store.request("HAR-1"));
+   setFail(new Error("offline"));
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(store.peek("HAR-1")).toEqual({ status: "unavailable" });
+   setFail(null);
+   await vi.advanceTimersByTimeAsync(4_900);
+   expect(calls).toHaveLength(1);
+   await vi.advanceTimersByTimeAsync(200);
+   expect(calls).toHaveLength(2);
+   expect(store.peek("HAR-1")).toMatchObject({ status: "found" });
+   await vi.advanceTimersByTimeAsync(ttls.openSecs * 1000 + 100);
+   expect(calls).toHaveLength(3);
+   // Nobody asks: an expired entry is not looked up on its own.
+   off();
+   await vi.advanceTimersByTimeAsync(ttls.openSecs * 1000 + 100);
+   expect(calls).toHaveLength(3);
+});
+
+it("one backoff step per flush, however many of its batches fail", async () => {
+   const { api, calls, setFail } = fake({});
+   setFail(new Error("offline"));
+   const store = createIssueStore(api, { now: () => now });
+   for (let n = 1; n <= ISSUE_BATCH + 3; n++) store.request(`HAR-${n}`);
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(2);
+   // Both batches wait 5 s, not 5 and 10.
+   now += 5_000;
+   for (let n = 1; n <= ISSUE_BATCH + 3; n++) store.request(`HAR-${n}`);
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(4);
+   // The second failed flush: 10 s.
+   now += 9_000;
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(4);
+   now += 1_000;
+   store.request("HAR-1");
+   await vi.advanceTimersByTimeAsync(30);
+   expect(calls).toHaveLength(5);
+});
+
 it("caps the backoff at 60 s", async () => {
    const { api, calls, setFail } = fake({});
    setFail(new Error("offline"));

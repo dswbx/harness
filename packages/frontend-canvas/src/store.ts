@@ -504,13 +504,14 @@ export class CanvasStore {
    isIssueUrl = (url: string): boolean => !!this.issues?.connected && isLinearUrl(url);
 
    /**
-    * A Linear link card still at the default page-card size shrinks once to the issue card's (not an
-    * undo step; the same write as the page card's fit in `readLinkPreview`). A resized card stays.
+    * A Linear link card still at a default page-card size (with or without an image: a Linear page
+    * read without a login has none) shrinks once to the issue card's (not an undo step; the same
+    * write as the page card's fit in `readLinkPreview`). A resized card stays.
     */
    fitIssueCard(id: string): void {
       const el = this.snap.doc.elements.find((e) => e.id === id);
       if (el?.type !== "link" || !this.isIssueUrl(el.url) || this.snap.status !== "ready") return;
-      const atDefault = [LINK_CARD, ...LINK_CARD_ISSUE_OLD].some(
+      const atDefault = [LINK_CARD, LINK_CARD_PLAIN, ...LINK_CARD_ISSUE_OLD].some(
          (d) => el.w === d.w && el.h === d.h,
       );
       if (el.display !== "card" || !atDefault) return;
