@@ -105,12 +105,14 @@ function FileRow({
    const slash = file.path.lastIndexOf("/");
    return (
       <div>
-         {/* Sticky while its diff scrolls by, so the file in view stays named. Opaque bg under the hover tint. */}
+         {/* Sticky while its diff scrolls by, so the file in view stays named. Opaque bg under the hover tint.
+             Opening changes nothing that moves the row (ADR 0046): it is always sticky (a closed row has no room to
+             stick, and the same layer keeps pixel snapping the same), and the line under it is an inset shadow, not a
+             border that would take 1px from the height. */}
          <div
             className={cn(
-               // Border always there (transparent when closed): opening must not move the row's content (ADR 0046).
-               "group flex h-8 items-center gap-1.5 border-b border-transparent bg-background pr-2 pl-2 text-sm hover:bg-[color-mix(in_oklab,var(--accent)_50%,var(--background))]",
-               open && "sticky top-0 z-10 border-border",
+               "group sticky top-0 z-10 flex h-8 items-center gap-1.5 bg-background pr-2 pl-2 text-sm hover:bg-[color-mix(in_oklab,var(--accent)_50%,var(--background))]",
+               open && "shadow-[inset_0_-1px_0_var(--border)]",
             )}
          >
             <button
@@ -124,18 +126,21 @@ function FileRow({
                      open && "rotate-90",
                   )}
                />
-               <span className={cn("shrink-0 truncate", viewed && "text-muted-foreground")}>
-                  {file.path.slice(slash + 1)}
+               {/* Baseline: the mono counts and the small folder name line up with the file name's text. */}
+               <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                  <span className={cn("shrink-0 truncate", viewed && "text-muted-foreground")}>
+                     {file.path.slice(slash + 1)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                     {slash > 0 ? file.path.slice(0, slash) : ""}
+                  </span>
+                  <CommentCount n={activeCommentsOn(comments, file.path)} />
+                  <LineCounts
+                     additions={file.additions}
+                     deletions={file.deletions}
+                     className={cn(viewed && "opacity-50")}
+                  />
                </span>
-               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  {slash > 0 ? file.path.slice(0, slash) : ""}
-               </span>
-               <CommentCount n={activeCommentsOn(comments, file.path)} />
-               <LineCounts
-                  additions={file.additions}
-                  deletions={file.deletions}
-                  className={cn(viewed && "opacity-50")}
-               />
             </button>
             <Tooltip content={viewed ? "Mark as not viewed" : "Mark as viewed"}>
                <button
