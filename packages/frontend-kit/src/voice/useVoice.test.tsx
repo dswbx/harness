@@ -40,6 +40,7 @@ function fakeApi() {
          recording_id: "rec_1",
          text: " Make this bigger. ",
          timeline_md: '[00:00.0] "Make this bigger."',
+         items: [],
       })),
       voiceCancel: vi.fn(async () => {}),
    };
@@ -97,6 +98,7 @@ describe("useVoice", () => {
          durationMs: 200,
          actions: 0,
          timelineMd: '[00:00.0] "Make this bigger."',
+         items: [],
       });
    });
 

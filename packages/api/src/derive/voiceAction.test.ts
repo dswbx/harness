@@ -33,6 +33,18 @@ describe("describeVoiceAction", () => {
       );
    });
 
+   it("names a panel switch (describes_a_panel_switch)", () => {
+      expect(
+         describeVoiceAction(
+            act({
+               kind: "panel.switch",
+               target: { id: "side-chats", label: "Side chats", type: "panel" },
+               detail: { from: "Files", to: "Side chats" },
+            }),
+         ),
+      ).toBe('switched panel "Files" → "Side chats"');
+   });
+
    it("names the chat and canvas kinds", () => {
       const msg = { id: "m1", label: "How does it work", type: "agent message" };
       expect(describeVoiceAction(act({ kind: "message.select", target: msg }))).toBe(

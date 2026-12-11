@@ -20,15 +20,16 @@ impl Harness {
         text: String,
         attachments: Vec<AttachmentInput>,
         comment_ids: Vec<String>,
-        voice_recording_ids: Vec<String>,
+        (voice_recording_ids, voice_excluded): (Vec<String>, Vec<VoiceExcluded>),
     ) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
-        // Each Voice Recording's timeline goes with the prompt (ADR 0044).
+        // Each Voice Recording's timeline goes with the prompt, without the actions the user left out (ADR 0044).
         let mut attachments = attachments;
-        attachments.extend(self.voice_attachments(&session, &voice_recording_ids)?);
-        let started = session.prompt_with_voice(thread_id, text, attachments, None, voice_recording_ids.clone()).await?;
+        let voice = self.voice_for_prompt(&session, &voice_recording_ids, &voice_excluded)?;
+        attachments.extend(voice.attachments);
+        let started = session.prompt_with_voice(thread_id, text, attachments, None, voice.turn).await?;
         // The Turn started: the comments and recordings it carries are sent.
-        self.voice.mark_sent(&session, &voice_recording_ids, &started);
+        self.voice.mark_sent(&session, &voice.sent, &started);
         session.mark_comments_sent(&comment_ids)?;
         Ok(CommandResult::Ok)
     }

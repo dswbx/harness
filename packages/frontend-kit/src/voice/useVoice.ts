@@ -143,6 +143,7 @@ export function useVoice({
                durationMs: Math.round((r.samples / SAMPLE_RATE) * 1000),
                actions: actions.filter((a) => a.kind !== DROPPED).length,
                timelineMd: res.timeline_md,
+               items: res.items,
             };
             clear(r);
             dispatch({ type: "stopped", result });

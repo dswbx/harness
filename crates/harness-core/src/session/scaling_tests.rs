@@ -25,7 +25,15 @@ async fn session_with(n: u64) -> (Arc<Session>, tempfile::TempDir) {
             },
             40 => EventKind::FrontendError { tool: "render_ui".into(), item: format!("p{}", i % 7), message: "bad".into() },
             50 => EventKind::config_options(serde_json::json!([{ "id": "mode", "category": "mode", "currentValue": "default" }])),
-            60 => EventKind::TurnStarted { turn_id: format!("t{i}"), text: "go".into(), attachments: vec![], origin: None, context: None, voice: vec![] },
+            60 => EventKind::TurnStarted {
+                turn_id: format!("t{i}"),
+                text: "go".into(),
+                attachments: vec![],
+                origin: None,
+                context: None,
+                voice: vec![],
+                voice_timelines: vec![],
+            },
             70 => EventKind::TurnEnded { turn_id: format!("t{}", i - 10), stop_reason: "end_turn".into() },
             _ => EventKind::Error { message: "noise".into() },
         };

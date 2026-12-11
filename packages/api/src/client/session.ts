@@ -30,7 +30,9 @@ import type {
    ThreadStart,
    VoiceAction,
    VoiceClock,
+   VoiceExcluded,
    VoiceLive,
+   VoiceTimelineItem,
    WorkspaceInfo,
 } from "../generated";
 import type {
@@ -84,6 +86,8 @@ export interface SessionApi {
        * prompt as `voice-timeline.md`, and the core marks it sent.
        */
       voiceRecordingIds?: string[],
+      /** Actions the user left out of those recordings' timelines (unticked in the prompt box). */
+      voiceExcluded?: VoiceExcluded[],
    ): Promise<void>;
    /** Adds a line comment as the user (pending until a prompt carrying it is sent). */
    addComment(c: {
@@ -406,7 +410,13 @@ export interface SessionApi {
       recordingId: string,
       actions?: VoiceAction[],
       clock?: VoiceClock,
-   ): Promise<{ recording_id: string; text: string; timeline_md: string }>;
+   ): Promise<{
+      recording_id: string;
+      text: string;
+      timeline_md: string;
+      /** The lines of `timeline_md`, for the prompt box's review (empty from an older core). */
+      items: VoiceTimelineItem[];
+   }>;
    /** Ends a recording without text. Its bundle stays for debugging. */
    voiceCancel(recordingId: string): Promise<void>;
    /** The user threw a stopped recording's text away. Its bundle stays. */

@@ -118,6 +118,11 @@ pub enum EventKind {
         /// `voice/<id>/` of the Session Directory. Empty in older logs.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         voice: Vec<String>,
+        /// Those recordings as the message shows them: counts and the timeline the Agent got
+        /// (after the user's exclusions), in the order of `voice`. Empty in older logs: the
+        /// message then shows the `voice-timeline.md` attachment.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        voice_timelines: Vec<VoiceTurnTimeline>,
     },
     TurnEnded {
         turn_id: TurnId,
@@ -890,6 +895,28 @@ mod tests {
         let k: EventKind = serde_json::from_str(old).unwrap();
         assert!(matches!(&k, EventKind::TurnStarted { voice, .. } if voice.is_empty()));
         assert!(serde_json::to_value(&k).unwrap().get("voice").is_none());
+        assert!(matches!(&k, EventKind::TurnStarted { voice_timelines, .. } if voice_timelines.is_empty()));
+        assert!(serde_json::to_value(&k).unwrap().get("voice_timelines").is_none());
+        // A `TurnStarted` of the build before `voice_timelines`: ids only.
+        let older = r#"{"type":"TurnStarted","turn_id":"t","text":"hi","attachments":[{"name":"voice-timeline.md","mime":"text/markdown","path":"attachments/a.md","kind":"file"}],"voice":["rec_1"]}"#;
+        let k: EventKind = serde_json::from_str(older).unwrap();
+        assert!(matches!(&k, EventKind::TurnStarted { voice, voice_timelines, .. } if voice == &["rec_1"] && voice_timelines.is_empty()));
+        // And the new shape round-trips.
+        let item = VoiceTimelineItem {
+            t_ms: 700,
+            kind: VoiceItemKind::Action,
+            text: "opened panel \"Files\"".into(),
+            action_kind: Some("panel.open".into()),
+            action: Some(0),
+        };
+        let tl = VoiceTurnTimeline { recording_id: "rec_1".into(), duration_ms: Some(4000), words: 3, actions: 1, excluded: 1, items: vec![item], more: 0 };
+        let v = serde_json::to_value(&tl).unwrap();
+        assert_eq!(
+            v["items"][0],
+            serde_json::json!({"t_ms": 700, "kind": "action", "text": "opened panel \"Files\"", "action_kind": "panel.open", "action": 0})
+        );
+        assert!(v.get("more").is_none());
+        assert_eq!(serde_json::from_value::<VoiceTurnTimeline>(v).unwrap(), tl);
         let k: EventKind = serde_json::from_str(r#"{"type":"VoiceRecorded","recording_id":"rec_1"}"#).unwrap();
         assert!(matches!(k, EventKind::VoiceRecorded { utterances: 0, duration_ms: None, .. }));
         // Through the Session Log reader: `VoiceRecorded` reads, a newer kind stands in as `Unknown`.

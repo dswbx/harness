@@ -62,6 +62,7 @@ async fn main() -> anyhow::Result<()> {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     })
     .await
     .map_err(anyhow::Error::msg)?;
@@ -95,6 +96,7 @@ async fn main() -> anyhow::Result<()> {
             attachments: vec![],
             comment_ids: vec![],
             voice_recording_ids: vec![],
+            voice_excluded: vec![],
         })
         .await
         .map_err(anyhow::Error::msg)?;

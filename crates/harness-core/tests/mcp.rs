@@ -114,6 +114,7 @@ async fn ask(h: &Harness, sid: &str, text: &str, answer: Option<&str>) -> String
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -1917,6 +1918,7 @@ async fn ask_on(h: &Harness, sid: &str, thread: &str, text: &str) -> String {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -2335,6 +2337,7 @@ async fn a_reply_is_found_when_another_turn_of_the_thread_still_streams() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     })
     .await
     .unwrap();

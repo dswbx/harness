@@ -136,12 +136,16 @@ pub struct Outcome {
     pub error: Option<String>,
     #[serde(default)]
     pub at_ms: Option<u64>,
+    /// Actions the user left out of the Agent's timeline (`sent`): lines of `actions.jsonl`, from
+    /// 0. `actions.jsonl` keeps them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_actions: Vec<usize>,
 }
 
 impl Outcome {
     /// An outcome without a Turn.
     pub fn new(state: OutcomeState, at_ms: u64) -> Self {
-        Self { state, turn_id: None, thread_id: None, seq: None, error: None, at_ms: Some(at_ms) }
+        Self { state, turn_id: None, thread_id: None, seq: None, error: None, at_ms: Some(at_ms), excluded_actions: Vec::new() }
     }
 }
 

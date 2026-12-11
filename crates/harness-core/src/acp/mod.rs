@@ -40,6 +40,13 @@ pub struct TurnStart {
     pub seq: u64,
 }
 
+/// The Voice Recordings a prompt carries (ADR 0044): `TurnStarted.voice` and `voice_timelines`.
+#[derive(Debug, Clone, Default)]
+pub struct TurnVoice {
+    pub ids: Vec<String>,
+    pub timelines: Vec<crate::api::VoiceTurnTimeline>,
+}
+
 /// Starts a Turn: ensures the Agent process and the Thread's Agent Session, then sends the prompt
 /// in the background. Returns once the Turn has started. Attachments are checked first: a rejected
 /// one fails the prompt before any Turn is logged. `voice`: the Voice Recordings it carries.
@@ -49,7 +56,7 @@ pub async fn prompt(
     text: String,
     attachments: Vec<AttachmentInput>,
     origin: Option<crate::api::PromptOrigin>,
-    voice: Vec<String>,
+    voice: TurnVoice,
 ) -> anyhow::Result<TurnStart> {
     let meta = session.meta();
     if meta.archived {
@@ -102,7 +109,8 @@ pub async fn prompt(
             attachments: attachments.iter().map(|a| a.attachment.clone()).collect(),
             context: context.clone(),
             origin,
-            voice,
+            voice: voice.ids,
+            voice_timelines: voice.timelines,
         },
     )?;
     let started = TurnStart { thread_id: thread.clone(), turn_id: turn_id.clone(), seq: logged.seq };

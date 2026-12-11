@@ -1,12 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { VoiceChipItem } from "./chips";
 import { initialVoice, type VoiceModel } from "./model";
-import { VoiceChip, voiceChipLabel } from "./VoiceChip";
+import { VoiceChip, VoiceStrip, voiceChipLabel } from "./VoiceChip";
 import { VoiceLiveText } from "./VoiceLiveText";
 
 afterEach(cleanup);
 
-const item = {
+const item: VoiceChipItem = {
    recordingId: "rec_1",
    durationMs: 10_000,
    words: 12,
@@ -14,7 +15,32 @@ const item = {
    timeline: '[00:00.4] "Make this bigger."\n[00:01.8] → opened panel "Files"',
 };
 
-describe("VoiceChip", () => {
+const strip: VoiceChipItem = {
+   recordingId: "rec_1",
+   durationMs: 10_000,
+   words: 6,
+   actions: 2,
+   items: [
+      { t_ms: 400, kind: "speech", text: "Make this" },
+      {
+         t_ms: 900,
+         kind: "action",
+         text: 'selected rect "Login" (#r1)',
+         action_kind: "el.select",
+         action: 0,
+      },
+      { t_ms: 1200, kind: "speech", text: "bigger." },
+      {
+         t_ms: 1800,
+         kind: "action",
+         text: 'switched panel "Files" → "Side chats"',
+         action_kind: "panel.switch",
+         action: 1,
+      },
+   ],
+};
+
+describe("voiceChipLabel", () => {
    it("counts words and actions", () => {
       expect(voiceChipLabel(item)).toBe("Voice 0:10 · 12 words · 3 actions");
       expect(voiceChipLabel({ ...item, words: 1, actions: 1 })).toBe(
@@ -25,17 +51,58 @@ describe("VoiceChip", () => {
       );
    });
 
-   it("a click shows the timeline the Agent gets, with copy and discard", () => {
+   it("with a timeline: its words, and the actions sent", () => {
+      expect(voiceChipLabel(strip, true)).toBe("Voice 0:10 · 3 words · 2 of 2 actions sent");
+      expect(voiceChipLabel({ ...strip, excluded: [1] })).toBe(
+         "Voice 0:10 · 3 words · 1 of 2 actions",
+      );
+      expect(voiceChipLabel(strip)).toBe("Voice 0:10 · 3 words · 2 actions");
+   });
+});
+
+describe("VoiceStrip", () => {
+   it("shows the timeline in order; unticking an action and Discard call back", () => {
+      const onToggle = vi.fn();
       const onDiscard = vi.fn();
-      render(<VoiceChip item={item} sessionId="s1" onDiscard={onDiscard} />);
-      fireEvent.click(screen.getByRole("button", { name: /Voice 0:10 · 12 words · 3 actions/ }));
-      const dialog = screen.getByRole("dialog", { name: "Voice timeline" });
-      expect(dialog.textContent).toContain('[00:00.4] "Make this bigger."');
-      expect(dialog.textContent).toContain('[00:01.8] → opened panel "Files"');
-      // One line per timeline row (breaks), not one run of text.
-      expect(dialog.querySelectorAll("br").length).toBe(1);
-      expect(screen.getByRole("button", { name: /Copy debug reference/ })).toBeTruthy();
+      render(<VoiceStrip item={strip} sessionId="s1" onToggle={onToggle} onDiscard={onDiscard} />);
+      const group = screen.getByRole("group", { name: "Voice recording" });
+      expect(group.textContent).toContain("Voice 0:10 · 3 words · 2 of 2 actions sent");
+      expect(screen.getByLabelText("Voice timeline").textContent).toBe(
+         '“Make this”selected rect "Login" (#r1)“bigger.”switched panel "Files" → "Side chats"',
+      );
+      const boxes = screen.getAllByRole("checkbox");
+      expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "true"]);
+      fireEvent.click(screen.getByRole("checkbox", { name: /Side chats/ }));
+      expect(onToggle).toHaveBeenCalledWith(1);
       fireEvent.click(screen.getByRole("button", { name: /^Discard$/ }));
+      expect(onDiscard).toHaveBeenCalledOnce();
+      expect(screen.getByRole("button", { name: "More voice actions" })).toBeTruthy();
+   });
+
+   it("an unticked action shows unticked", () => {
+      render(
+         <VoiceStrip
+            item={{ ...strip, excluded: [0] }}
+            sessionId="s1"
+            onToggle={() => {}}
+            onDiscard={() => {}}
+         />,
+      );
+      expect(screen.getByRole("checkbox", { name: /Login/ }).getAttribute("aria-checked")).toBe(
+         "false",
+      );
+      expect(screen.getByRole("group").textContent).toContain("1 of 2 actions sent");
+   });
+});
+
+describe("VoiceChip", () => {
+   it("a click opens the strip; X discards", () => {
+      const onOpen = vi.fn();
+      const onDiscard = vi.fn();
+      render(<VoiceChip item={item} onOpen={onOpen} onDiscard={onDiscard} />);
+      fireEvent.click(screen.getByRole("button", { name: /Voice 0:10 · 12 words · 3 actions/ }));
+      expect(onOpen).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button", { name: "Discard voice recording" }));
       expect(onDiscard).toHaveBeenCalledOnce();
    });
 });

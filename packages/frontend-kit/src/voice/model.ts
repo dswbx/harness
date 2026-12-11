@@ -1,4 +1,9 @@
-import { describeVoiceAction, type VoiceAction, type VoiceLive } from "@harness/api";
+import {
+   describeVoiceAction,
+   type VoiceAction,
+   type VoiceLive,
+   type VoiceTimelineItem,
+} from "@harness/api";
 
 // The state of a prompt box's voice input (ADR 0044), as a pure reducer:
 // idle → starting → recording → stopping → done, or error. From done, error or idle a new start is allowed.
@@ -22,6 +27,8 @@ export type VoiceResult = {
    actions: number;
    /** What the Agent gets with the message (`voice-timeline.md`). */
    timelineMd: string;
+   /** Its lines: what was said between actions, and each action. */
+   items: VoiceTimelineItem[];
 };
 
 export type VoiceModel = {

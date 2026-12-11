@@ -91,6 +91,7 @@ async fn turn_ends(h: &Harness, sid: &str, text: &str) -> Result<(), String> {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     })
     .await
     .map_err(|e| e.message)?;
@@ -375,6 +376,7 @@ async fn a_changed_setting_marks_processes_stale_and_restart_skips_working_ones(
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     })
     .await
     .unwrap();

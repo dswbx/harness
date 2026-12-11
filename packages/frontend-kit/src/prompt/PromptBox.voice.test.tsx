@@ -87,11 +87,11 @@ describe("PromptBox voice input", () => {
       expect(screen.queryByText(/^Voice 0:0/)).toBeNull();
    });
 
-   it("removing the chip discards the recording; the text stays", async () => {
+   it("Discard in the strip discards the recording; the text stays", async () => {
       const { api } = setup();
       const discard = vi.spyOn(api, "voiceDiscard");
       await speak();
-      fireEvent.click(screen.getByRole("button", { name: "Discard voice recording" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Discard$/ }));
       await waitFor(() => expect(discard).toHaveBeenCalledWith("rec_mock1"));
       expect(screen.queryByText(/^Voice 0:0/)).toBeNull();
       expect(editorText()).toBe("Make this bigger.");
@@ -120,9 +120,10 @@ describe("PromptBox voice input", () => {
       await screen.findByText(/^Voice 0:0\d · 3 words · 0 actions$/);
    });
 
-   it("an action while recording shows live, is counted on the chip and is in its timeline", async () => {
+   it("an action while recording shows live, then in the strip; unticked, the message goes without it", async () => {
       const { api } = setup();
       const stop = vi.spyOn(api, "voiceStop");
+      const prompt = vi.spyOn(api, "prompt").mockResolvedValue();
       fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
       await screen.findByText(/^Make/, {}, { timeout: 3000 });
       act(() =>
@@ -130,11 +131,41 @@ describe("PromptBox voice input", () => {
       );
       await screen.findByText('opened panel "Files"');
       fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-      fireEvent.click(
-         await screen.findByRole("button", { name: /^Voice 0:0\d · 3 words · 1 action: / }),
-      );
+      await screen.findByText(/^Voice 0:0\d · 3 words · 1 of 1 action sent$/);
       expect(stop.mock.calls[0]?.[1]?.map((a) => a.kind)).toEqual(["panel.open"]);
-      const dialog = await screen.findByRole("dialog", { name: "Voice timeline" });
-      expect(dialog.textContent).toMatch(/\[00:0\d\.\d\] → opened panel "Files"/);
+      // In order: the words, then the action as a ticked chip.
+      expect(screen.getByLabelText("Voice timeline").textContent).toBe(
+         '“Make this bigger.”opened panel "Files"',
+      );
+      fireEvent.click(screen.getByRole("checkbox", { name: /opened panel "Files"/ }));
+      await screen.findByText(/^Voice 0:0\d · 3 words · 0 of 1 action sent$/);
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() =>
+         expect(prompt).toHaveBeenCalledWith(
+            "Make this bigger.",
+            [],
+            null,
+            [],
+            ["rec_mock1"],
+            [{ recording_id: "rec_mock1", actions: [0] }],
+         ),
+      );
+   });
+
+   it("typing folds the strip to a chip; a click on the chip opens it again", async () => {
+      setup();
+      await speak();
+      const editor = screen.getByRole("textbox", { name: "Message" });
+      // A key that types nothing keeps it open.
+      fireEvent.keyDown(editor, { key: "ArrowLeft" });
+      expect(screen.getByRole("group", { name: "Voice recording" })).toBeTruthy();
+      fireEvent.keyDown(editor, { key: "x" });
+      await waitFor(() =>
+         expect(screen.queryByRole("group", { name: "Voice recording" })).toBeNull(),
+      );
+      fireEvent.click(
+         screen.getByRole("button", { name: /^Voice 0:0\d · 3 words · 0 actions: show timeline$/ }),
+      );
+      expect(screen.getByRole("group", { name: "Voice recording" })).toBeTruthy();
    });
 });

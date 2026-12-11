@@ -269,6 +269,9 @@ pub enum CommandResult {
         recording_id: String,
         text: String,
         timeline_md: String,
+        /// The lines of `timeline_md` (without the label fixes), for the prompt box's review.
+        #[serde(default)]
+        items: Vec<VoiceTimelineItem>,
     },
     VoiceStatus {
         status: VoiceStatus,

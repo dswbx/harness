@@ -20,8 +20,8 @@ use std::time::Duration;
 
 use harness_core::Harness;
 use harness_core::api::{
-    AgentInfo, AppSettingKey, Command, CommandResult, EventKind, FrontendManifest, VoiceAction, VoiceClock, VoiceClockSample, VoiceLabel, VoiceLive,
-    VoiceState, VoiceSurface, VoiceTarget,
+    AgentInfo, AppSettingKey, Command, CommandResult, EventKind, FrontendManifest, VoiceAction, VoiceClock, VoiceClockSample, VoiceExcluded, VoiceItemKind,
+    VoiceLabel, VoiceLive, VoiceState, VoiceSurface, VoiceTarget, VoiceTimelineItem, VoiceTurnTimeline,
 };
 use harness_core::search::install::HelperPin;
 use harness_core::voice::install::{ModelFile, ModelPin, Pins};
@@ -153,13 +153,18 @@ fn feed(h: &Harness, id: &str, audio: &[f32]) {
 }
 
 async fn stop(h: &Harness, sid: &str, id: &str) -> (String, String) {
+    let (text, md, _) = stop_items(h, sid, id).await;
+    (text, md)
+}
+
+async fn stop_items(h: &Harness, sid: &str, id: &str) -> (String, String, Vec<VoiceTimelineItem>) {
     let r = h
         .execute(Command::VoiceStop { session_id: sid.into(), recording_id: id.into(), actions: actions(), clock: clock() })
         .await
         .unwrap_or_else(|e| panic!("VoiceStop: {e:?}"));
-    let CommandResult::VoiceStopped { recording_id, text, timeline_md } = r else { panic!("{r:?}") };
+    let CommandResult::VoiceStopped { recording_id, text, timeline_md, items } = r else { panic!("{r:?}") };
     assert_eq!(recording_id, id);
-    (text, timeline_md)
+    (text, timeline_md, items)
 }
 
 fn bundle_dir(data: &Path, sid: &str, id: &str) -> PathBuf {
@@ -270,8 +275,19 @@ async fn a_recording_with_a_fake_helper() {
     let audio = vec![0.1f32; 16_000];
     feed(&h, &id, &audio);
     wait_until("a partial", Duration::from_secs(5), || live.lock().iter().any(|l| matches!(l, VoiceLive::Partial { .. }))).await;
-    let (text, timeline_md) = stop(&h, &sid, &id).await;
+    let (text, timeline_md, items) = stop_items(&h, &sid, &id).await;
     assert_eq!(text, "make this bigger");
+    // The lines of the timeline, in order, with each action's line in `actions.jsonl`.
+    let rows: Vec<(VoiceItemKind, Option<u32>, &str)> = items.iter().map(|i| (i.kind, i.action, i.text.as_str())).collect();
+    assert_eq!(
+        rows,
+        [
+            (VoiceItemKind::Speech, None, "make this"),
+            (VoiceItemKind::Action, Some(0), "selected rect \"Login\" (#r1)"),
+            (VoiceItemKind::Speech, None, "bigger"),
+            (VoiceItemKind::Action, Some(1), "selected rect \"API notes\" (#r2)"),
+        ]
+    );
     assert!(timeline_md.contains("Login") && timeline_md.contains("API notes"), "{timeline_md}");
     assert!(live.lock().iter().any(|l| matches!(l, VoiceLive::Final { text, .. } if text == "make this bigger")));
     assert!(h.voice_audio(&id, 16_000, &pcm(&[0.0; 10])).is_err(), "no audio after stop");
@@ -290,23 +306,29 @@ async fn a_recording_with_a_fake_helper() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![id.clone()],
+        voice_excluded: vec![],
     })
     .await
     .unwrap();
     let events = h.session_events(&sid).unwrap();
-    let (seq, turn_id, attachments) = events
+    let (seq, turn_id, attachments, timelines) = events
         .iter()
         .find_map(|e| match &e.kind {
-            EventKind::TurnStarted { voice, turn_id, attachments, .. } if voice == &vec![id.clone()] => Some((e.seq, turn_id.clone(), attachments.clone())),
+            EventKind::TurnStarted { voice, turn_id, attachments, voice_timelines, .. } if voice == &vec![id.clone()] => {
+                Some((e.seq, turn_id.clone(), attachments.clone(), voice_timelines.clone()))
+            }
             _ => None,
         })
         .expect("a TurnStarted with the recording");
+    // The log has what the message shows: counts and the rows the Agent got.
+    assert_eq!(timelines, vec![VoiceTurnTimeline { recording_id: id.clone(), duration_ms: Some(300), words: 3, actions: 2, excluded: 0, items, more: 0 }]);
     assert_eq!(attachments.len(), 1);
     assert_eq!(attachments[0].name, "voice-timeline.md");
     assert!(attachments[0].path.contains("/attachments/"), "{}", attachments[0].path);
     assert_eq!(std::fs::read_to_string(&attachments[0].path).unwrap(), timeline_md);
     let o = outcome(&data, &sid, &id).unwrap();
     assert_eq!((o.state, o.turn_id.as_deref(), o.seq), (OutcomeState::Sent, Some(turn_id.as_str()), Some(seq)));
+    assert!(o.excluded_actions.is_empty());
     // Discarding a sent one keeps it sent.
     h.execute(Command::VoiceDiscard { session_id: sid.clone(), recording_id: id.clone() }).await.unwrap();
     assert_eq!(outcome(&data, &sid, &id).unwrap().state, OutcomeState::Sent);
@@ -318,8 +340,47 @@ async fn a_recording_with_a_fake_helper() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec!["rec_../../x".into()],
+        voice_excluded: vec![],
     };
     assert!(h.execute(bad).await.is_err());
+
+    // Unticked actions: the attached timeline and the Turn go without them, `actions.jsonl` keeps
+    // them, and the outcome lists them. Indexes that name no action are ignored.
+    let id6 = start(&h, &sid, sink().1);
+    feed(&h, &id6, &audio[..1600]);
+    stop(&h, &sid, &id6).await;
+    h.execute(Command::Prompt {
+        session_id: sid.clone(),
+        thread_id: None,
+        text: "make this bigger".into(),
+        attachments: vec![],
+        comment_ids: vec![],
+        voice_recording_ids: vec![id6.clone()],
+        voice_excluded: vec![
+            VoiceExcluded { recording_id: id6.clone(), actions: vec![0, 0, 9] },
+            VoiceExcluded { recording_id: "rec_other".into(), actions: vec![1] },
+        ],
+    })
+    .await
+    .unwrap();
+    let events = h.session_events(&sid).unwrap();
+    let (attachments, timelines) = events
+        .iter()
+        .find_map(|e| match &e.kind {
+            EventKind::TurnStarted { voice, attachments, voice_timelines, .. } if voice == &vec![id6.clone()] => {
+                Some((attachments.clone(), voice_timelines.clone()))
+            }
+            _ => None,
+        })
+        .unwrap();
+    let sent = std::fs::read_to_string(&attachments[0].path).unwrap();
+    assert!(!sent.contains("Login") && sent.contains("API notes"), "{sent}");
+    assert_eq!((timelines[0].actions, timelines[0].excluded), (1, 1));
+    assert_eq!(timelines[0].items.iter().filter_map(|i| i.action).collect::<Vec<_>>(), vec![1], "indexes stay those of actions.jsonl");
+    let b = files::read(&bundle_dir(&data, &sid, &id6)).unwrap();
+    assert_eq!(b.actions.len(), 2, "actions.jsonl keeps the unticked action");
+    assert!(b.timeline.unwrap().contains("Login"), "timeline.md stays as recorded");
+    assert_eq!(b.meta.outcome.unwrap().excluded_actions, vec![0]);
 
     // Cancel: no text, the bundle stays.
     let id2 = start(&h, &sid, sink().1);

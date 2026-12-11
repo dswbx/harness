@@ -1,4 +1,4 @@
-import { contextInstructions, type SessionApi } from "@harness/api";
+import { contextInstructions, type SessionApi, type VoiceTurnTimeline } from "@harness/api";
 import { Button, cn, Dialog, DialogContent, DialogTitle, ScrollArea, Tooltip } from "@harness/ui";
 import { Info, Pencil } from "lucide-react";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -11,17 +11,23 @@ import type { Item } from "../../state/reducer";
 import { SubSessionReportStep } from "../../toolDisplay/SubSessionReport";
 import { MessageFooter } from "../MessageFooter";
 import { UserAttachments } from "./Attachments";
+import { VOICE_TIMELINE_FILE, VoiceCard } from "./VoiceCard";
 
-/** A sent prompt's bubble: its review comments as chips (like the prompt box), then the typed text. */
+/**
+ * A sent prompt's bubble: its review comments as chips (like the prompt box), then the typed text, then a
+ * voice card per Voice Recording it carried.
+ */
 export function UserText({
    text,
    fromSession,
    itemId,
+   voice,
 }: {
    text: string;
    fromSession?: boolean;
    /** The prompt's item: a click on the bubble can name it (voice actions, `data-item-id`). */
    itemId?: string;
+   voice?: VoiceTurnTimeline[];
 }) {
    const p = useMemo(() => parseReviewComments(text), [text]);
    return (
@@ -37,6 +43,9 @@ export function UserText({
             <CommentChips comments={p.comments} className={p.text ? "pb-1.5" : undefined} />
          )}
          {p.text && <Collapsible>{p.text}</Collapsible>}
+         {voice?.map((v) => (
+            <VoiceCard key={v.recording_id} voice={v} />
+         ))}
       </div>
    );
 }
@@ -188,11 +197,18 @@ export function UserMessage({
             ))}
          </div>
       );
+   // A message with voice cards hides their timeline files (the Agent still got them); an older one shows them.
+   const voice = item.voice ?? [];
+   const files = voice.length
+      ? item.attachments.filter((a) => a.name !== VOICE_TIMELINE_FILE)
+      : item.attachments;
    return (
       <div className="group flex flex-col items-end">
-         {item.attachments.length > 0 && <UserAttachments api={api} items={item.attachments} />}
+         {files.length > 0 && <UserAttachments api={api} items={files} />}
          {item.from && <FromSession from={item.from} />}
-         {item.text && <UserText text={item.text} fromSession={!!item.from} itemId={item.id} />}
+         {(item.text || voice.length > 0) && (
+            <UserText text={item.text} fromSession={!!item.from} itemId={item.id} voice={voice} />
+         )}
          <MessageFooter text={item.text} ts={item.ts} align="end">
             {item.context && <HarnessContext text={item.context} />}
          </MessageFooter>

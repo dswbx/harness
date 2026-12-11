@@ -64,9 +64,22 @@ describe("mock voice input", () => {
          utterances: 2,
          actions: 1,
       });
-      await api.prompt(r.text, [], null, [], [id]);
+      expect(r.items.map((i) => [i.kind, i.action ?? null, i.text])).toEqual([
+         ["speech", null, "Make this bigger."],
+         ["action", 0, 'selected rect "Login" (#r1)'],
+         ["speech", null, "Move it next to the notes box."],
+      ]);
+      // Unticked action 0: the Turn's timeline and the attachment go without it.
+      await api.prompt(r.text, [], null, [], [id], [{ recording_id: id, actions: [0] }]);
       const turn = events.find((e) => e.kind.type === "TurnStarted")?.kind;
       expect(turn).toMatchObject({ voice: [id], attachments: [{ name: "voice-timeline.md" }] });
+      expect(turn?.type === "TurnStarted" && turn.voice_timelines?.[0]).toMatchObject({
+         recording_id: id,
+         words: 10,
+         actions: 0,
+         excluded: 1,
+         items: [{ kind: "speech" }, { kind: "speech" }],
+      });
       vi.runOnlyPendingTimers();
 
       await client.setAppSetting("voice", { enabled: false });

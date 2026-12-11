@@ -26,7 +26,12 @@ export const voiceApi = (transport: Transport, sessionId: string): Voice => ({
          { type: "VoiceStop", session_id: sessionId, recording_id: recordingId, actions, clock },
          "VoiceStopped",
       );
-      return { recording_id: r.recording_id, text: r.text, timeline_md: r.timeline_md };
+      return {
+         recording_id: r.recording_id,
+         text: r.text,
+         timeline_md: r.timeline_md,
+         items: r.items ?? [],
+      };
    },
    voiceCancel: (recordingId) =>
       run(transport, { type: "VoiceCancel", session_id: sessionId, recording_id: recordingId }),

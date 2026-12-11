@@ -46,6 +46,7 @@ async fn turn(h: &Harness, sid: &str, text: &str) -> Vec<Event> {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     })
     .await
     .unwrap();

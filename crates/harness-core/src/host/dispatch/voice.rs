@@ -58,7 +58,7 @@ impl Harness {
     ) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
         let s = self.voice.stop(&session, &recording_id, actions, clock).await?;
-        Ok(CommandResult::VoiceStopped { recording_id, text: s.text, timeline_md: s.timeline_md })
+        Ok(CommandResult::VoiceStopped { recording_id, text: s.text, timeline_md: s.timeline_md, items: s.items })
     }
 
     pub(in crate::host) fn cmd_voice_end(&self, session_id: SessionId, recording_id: String, state: OutcomeState) -> anyhow::Result<CommandResult> {
@@ -76,18 +76,36 @@ impl Harness {
         Ok(CommandResult::Ok)
     }
 
-    /// The timeline attachments of the recordings a prompt carries.
-    pub(in crate::host) fn voice_attachments(&self, session: &crate::session::Session, ids: &[String]) -> anyhow::Result<Vec<AttachmentInput>> {
+    /// What a prompt carries of its recordings: the timeline attachments (without the actions the
+    /// user left out), the Turn's voice fields, and per recording the exclusions applied.
+    pub(in crate::host) fn voice_for_prompt(
+        &self,
+        session: &crate::session::Session,
+        ids: &[String],
+        excluded: &[VoiceExcluded],
+    ) -> anyhow::Result<PromptVoice> {
         use base64::Engine;
-        ids.iter()
-            .map(|id| {
-                let md = self.voice.timeline(session, id)?;
-                Ok(AttachmentInput::Data {
-                    name: crate::host::voice::TIMELINE_ATTACHMENT.to_owned(),
-                    mime: "text/markdown".to_owned(),
-                    data: base64::engine::general_purpose::STANDARD.encode(md),
-                })
-            })
-            .collect()
+        let mut out = PromptVoice { turn: crate::acp::TurnVoice { ids: ids.to_vec(), timelines: Vec::new() }, ..Default::default() };
+        for id in ids {
+            let drop: Vec<u32> = excluded.iter().filter(|x| &x.recording_id == id).flat_map(|x| x.actions.iter().copied()).collect();
+            let (md, timeline, applied) = self.voice.for_prompt(session, id, &drop)?;
+            out.attachments.push(AttachmentInput::Data {
+                name: crate::host::voice::TIMELINE_ATTACHMENT.to_owned(),
+                mime: "text/markdown".to_owned(),
+                data: base64::engine::general_purpose::STANDARD.encode(md),
+            });
+            out.turn.timelines.push(timeline);
+            out.sent.push((id.clone(), applied));
+        }
+        Ok(out)
     }
+}
+
+/// What a prompt carries of its Voice Recordings (`Harness::voice_for_prompt`).
+#[derive(Default)]
+pub(in crate::host) struct PromptVoice {
+    pub attachments: Vec<AttachmentInput>,
+    pub turn: crate::acp::TurnVoice,
+    /// Per recording, the actions left out (for its outcome).
+    pub sent: Vec<(String, Vec<usize>)>,
 }

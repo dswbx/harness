@@ -73,13 +73,29 @@ pub struct LabelFix {
 #[derive(Debug, Clone, PartialEq)]
 pub enum TimelineItem<'a> {
     Word(&'a TimelineWord),
-    Action(&'a VoiceAction),
+    /// An action with its index in the actions given to [`merge`].
+    Action(usize, &'a VoiceAction),
+}
+
+/// One line of the timeline, for a UI: the words spoken between two actions, or one action.
+/// The same lines as the Markdown, without the label fixes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub t_ms: u64,
+    /// The words without fillers, or the action as [`describe_action`] says it.
+    pub text: String,
+    /// The action's index in the actions given to [`build`] (`actions.jsonl`); `None` for words.
+    pub action: Option<usize>,
+    /// The action's kind (`el.select`); `None` for words.
+    pub action_kind: Option<String>,
 }
 
 /// The result of [`build`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Timeline {
     pub markdown: String,
+    /// The lines of `markdown`, in order.
+    pub lines: Vec<Line>,
     /// Merge, label fix and filler decisions, in that order.
     pub decisions: Vec<Decision>,
 }
@@ -102,9 +118,22 @@ pub fn build(decisions: &[Decision], actions: &[VoiceAction], labels: &[LabelRef
     let (items, mut out) = merge(&words, actions);
     let fixes = suggest_label_fixes(&words, labels, LABEL_FIX_THRESHOLD);
     out.extend(fixes.iter().map(|f| Decision::LabelFix { t: f.start_ms, from: f.from.clone(), to: f.to.clone(), id: f.id.clone(), dist: round3(f.score) }));
-    let (markdown, fillers) = to_markdown(&items, &fixes);
+    let (markdown, lines, fillers) = render(&items, &fixes);
     out.extend(fillers);
-    Timeline { markdown, decisions: out }
+    Timeline { markdown, lines, decisions: out }
+}
+
+/// [`build`] without the actions at the indexes in `excluded` (the user left them out). Line
+/// indexes stay those of `actions`. Merge decisions count only the actions kept: they are not for
+/// `decisions.jsonl`.
+pub fn build_excluding(decisions: &[Decision], actions: &[VoiceAction], labels: &[LabelRef], excluded: &[usize]) -> Timeline {
+    let kept: Vec<usize> = (0..actions.len()).filter(|i| !excluded.contains(i)).collect();
+    let acts: Vec<VoiceAction> = kept.iter().map(|&i| actions[i].clone()).collect();
+    let mut t = build(decisions, &acts, labels);
+    for l in &mut t.lines {
+        l.action = l.action.map(|i| kept[i]);
+    }
+    t
 }
 
 fn round3(x: f64) -> f64 {
@@ -132,7 +161,7 @@ pub fn merge<'a>(words: &'a [TimelineWord], actions: &'a [VoiceAction]) -> (Vec<
             None => (None, "before the first word"),
         };
         decisions.push(Decision::Merge { t: a.t_ms.max(0.0).round() as u64, action: index, kind: a.kind.clone(), after, rule: rule.into() });
-        out.push(TimelineItem::Action(a));
+        out.push(TimelineItem::Action(index, a));
     }
     out.extend(ws[wi..].iter().map(|w| TimelineItem::Word(w)));
     (out, decisions)
@@ -184,6 +213,7 @@ pub fn describe_action(a: &VoiceAction) -> String {
     let n = |k: &str| a.detail.get(k).map_or(f64::NAN, num_of);
     match a.kind.as_str() {
         "panel.open" => format!("opened panel {}", q(&t.label)),
+        "panel.switch" => format!("switched panel {} → {}", q(&d("from")), q(&d("to"))),
         "row.select" => format!("selected row {}{}", q(&t.label), r#ref),
         "text.select" => format!("selected text {} in {}", q(&d("text")), q(&t.label)),
         "message.select" if !d("text").is_empty() => format!("selected text {} in message {}", q(&d("text")), q(&t.label)),
@@ -246,27 +276,40 @@ pub fn join_words<'a>(words: &[&'a TimelineWord]) -> (String, Vec<&'a TimelineWo
 /// Groups words between actions into one quoted line; each action is its own line. Returns the
 /// Markdown and one filler decision per word left out.
 pub fn to_markdown(items: &[TimelineItem], fixes: &[LabelFix]) -> (String, Vec<Decision>) {
-    let mut lines: Vec<String> = Vec::new();
+    let (md, _, decisions) = render(items, fixes);
+    (md, decisions)
+}
+
+/// [`to_markdown`], also returning its lines.
+fn render(items: &[TimelineItem], fixes: &[LabelFix]) -> (String, Vec<Line>, Vec<Decision>) {
+    let mut out: Vec<Line> = Vec::new();
     let mut decisions = Vec::new();
     let mut group: Vec<&TimelineWord> = Vec::new();
-    let mut flush = |group: &mut Vec<&TimelineWord>, lines: &mut Vec<String>| {
+    let mut flush = |group: &mut Vec<&TimelineWord>, out: &mut Vec<Line>| {
         let (text, fillers) = join_words(group);
         decisions.extend(fillers.iter().map(|w| Decision::Filler { t: w.start_ms, utt: w.utt, word: w.w.clone() }));
         if let (false, Some(first)) = (text.is_empty(), group.first()) {
-            lines.push(format!("[{}] \"{text}\"", fmt_time(first.start_ms as f64)));
+            out.push(Line { t_ms: first.start_ms, text, action: None, action_kind: None });
         }
         group.clear();
     };
     for it in items {
         match it {
             TimelineItem::Word(w) => group.push(w),
-            TimelineItem::Action(a) => {
-                flush(&mut group, &mut lines);
-                lines.push(format!("[{}] → {}", fmt_time(a.t_ms), describe_action(a)));
+            TimelineItem::Action(i, a) => {
+                flush(&mut group, &mut out);
+                out.push(Line { t_ms: a.t_ms.max(0.0) as u64, text: describe_action(a), action: Some(*i), action_kind: Some(a.kind.clone()) });
             }
         }
     }
-    flush(&mut group, &mut lines);
+    flush(&mut group, &mut out);
+    let mut lines: Vec<String> = out
+        .iter()
+        .map(|l| match l.action {
+            None => format!("[{}] \"{}\"", fmt_time(l.t_ms as f64), l.text),
+            Some(_) => format!("[{}] → {}", fmt_time(l.t_ms as f64), l.text),
+        })
+        .collect();
     if !fixes.is_empty() {
         lines.push(String::new());
         lines.push("Label fixes:".into());
@@ -275,7 +318,7 @@ pub fn to_markdown(items: &[TimelineItem], fixes: &[LabelFix]) -> (String, Vec<D
             lines.push(format!("- \"{}\" → \"{}\"{id}", f.from, f.to));
         }
     }
-    (lines.join("\n"), decisions)
+    (lines.join("\n"), out, decisions)
 }
 
 /// Label fixes with a normalized edit distance above this are dropped.
@@ -417,7 +460,7 @@ mod tests {
             .iter()
             .map(|i| match i {
                 TimelineItem::Word(w) => w.w.clone(),
-                TimelineItem::Action(_) => "ACT".into(),
+                TimelineItem::Action(..) => "ACT".into(),
             })
             .collect()
     }
@@ -495,6 +538,47 @@ mod tests {
         assert_eq!(describe_action(&a), "canvas.pin note \"API notes\" (#n7)");
         a.text = Some("pinned the note \"API notes\"".into());
         assert_eq!(describe_action(&a), "pinned the note \"API notes\"");
+    }
+
+    /// Pinned with `voiceAction.test.ts`: the live text says what the Agent gets.
+    #[test]
+    fn describes_a_panel_switch() {
+        let a = VoiceAction {
+            t_ms: 0.0,
+            kind: "panel.switch".into(),
+            target: Target { id: "side-chats".into(), label: "Side chats".into(), kind: "panel".into() },
+            detail: serde_json::json!({ "from": "Files", "to": "Side chats" }),
+            ..Default::default()
+        };
+        assert_eq!(describe_action(&a), "switched panel \"Files\" → \"Side chats\"");
+    }
+
+    #[test]
+    fn lines_follow_the_markdown_and_excluded_actions_are_left_out() {
+        let fw = |w: &str, s: u64| FinalWord { w: w.into(), s, e: s + 200, clamped: false };
+        let decisions = vec![Decision::Final {
+            utt: 1,
+            t: 3000,
+            start: 0,
+            end: 3000,
+            decode_ms: 5,
+            text: "make this bigger".into(),
+            words: vec![fw("make", 0), fw("this", 500), fw("bigger", 2000)],
+        }];
+        let mut second = act(2500.0, "r2");
+        second.target.label = "Notes".into();
+        let actions = [act(700.0, "r1"), second];
+        let t = build(&decisions, &actions, &[]);
+        let rows: Vec<(u64, Option<usize>, &str)> = t.lines.iter().map(|l| (l.t_ms, l.action, l.text.as_str())).collect();
+        assert_eq!(
+            rows,
+            [(0, None, "make this"), (700, Some(0), "selected rect \"Login\" (#r1)"), (2000, None, "bigger"), (2500, Some(1), "selected rect \"Notes\" (#r2)")]
+        );
+        assert_eq!(t.lines[1].action_kind.as_deref(), Some("el.select"));
+        let x = build_excluding(&decisions, &actions, &[], &[0]);
+        assert_eq!(x.markdown, "[00:00.0] \"make this bigger\"\n[00:02.5] → selected rect \"Notes\" (#r2)");
+        assert_eq!(x.lines.iter().map(|l| l.action).collect::<Vec<_>>(), [None, Some(1)], "indexes stay those of actions.jsonl");
+        assert_eq!(build_excluding(&decisions, &actions, &[], &[]).markdown, t.markdown);
     }
 
     #[test]

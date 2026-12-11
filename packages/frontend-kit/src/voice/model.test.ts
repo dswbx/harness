@@ -28,6 +28,7 @@ describe("voiceReducer", () => {
          durationMs: 1200,
          actions: 0,
          timelineMd: '[00:00.0] "Hi."',
+         items: [],
       };
       expect(voiceReducer(s3, { type: "stopped", result })).toMatchObject({
          phase: "done",

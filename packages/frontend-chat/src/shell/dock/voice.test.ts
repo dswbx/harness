@@ -1,6 +1,7 @@
+import { describeVoiceAction } from "@harness/api";
 import { describe, expect, it } from "vitest";
 import { defaultLayout, expand, type Layout, move, show } from "./model";
-import { activePanel, layoutActions } from "./voice";
+import { activePanel, layoutActions, switchAction } from "./voice";
 
 const base: Layout = {
    ...defaultLayout(),
@@ -20,7 +21,7 @@ const actions = (a: Layout, b: Layout) =>
    );
 
 describe("layoutActions", () => {
-   it("names the panels opened and closed (a zone switching panels is both)", () => {
+   it("names the panels opened and closed", () => {
       const a = show(base, "files");
       expect(actions(base, a)).toEqual(["panel.open Files"]);
       const b = show(show(a, "changes"), "tasks");
@@ -29,6 +30,32 @@ describe("layoutActions", () => {
          'closed panel "Files"',
          'closed panel "Tasks"',
       ]);
+   });
+
+   it("a panel closed and one opened in the same change are one switch", () => {
+      const a = show(base, "files");
+      const b = show(base, "tasks");
+      const out = layoutActions(a, b, (id) => LABELS[id] ?? id);
+      expect(out).toEqual([
+         {
+            kind: "panel.switch",
+            target: { id: "tasks", label: "Tasks", type: "panel" },
+            detail: { from: "Files", to: "Tasks" },
+         },
+      ]);
+      expect(describeVoiceAction({ t_ms: 0, ...out[0]! })).toBe('switched panel "Files" → "Tasks"');
+   });
+
+   it("a switch made of two actions keeps the earlier time", () => {
+      const s = switchAction(
+         { kind: "panel.close", target: { id: "files", label: "Files" }, at: 50 },
+         { kind: "panel.open", target: { id: "side", label: "Side chats" }, at: 120 },
+      );
+      expect(s).toMatchObject({
+         kind: "panel.switch",
+         at: 50,
+         detail: { from: "Files", to: "Side chats" },
+      });
    });
 
    it("names a moved, expanded and restored panel; sizes are no action", () => {

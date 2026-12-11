@@ -241,6 +241,7 @@ mod tests {
                     context: None,
                     origin: None,
                     voice: vec![],
+                    voice_timelines: vec![],
                 },
             ),
             ev("t", EventKind::AgentMessageChunk { text: "Sure, ".into(), parent_tool_call_id: None }),
@@ -267,7 +268,15 @@ mod tests {
             ev("t", EventKind::AgentMessageChunk { text: "done.".into(), parent_tool_call_id: None }),
             ev(
                 "other",
-                EventKind::TurnStarted { turn_id: "2".into(), text: "elsewhere".into(), attachments: vec![], context: None, origin: None, voice: vec![] },
+                EventKind::TurnStarted {
+                    turn_id: "2".into(),
+                    text: "elsewhere".into(),
+                    attachments: vec![],
+                    context: None,
+                    origin: None,
+                    voice: vec![],
+                    voice_timelines: vec![],
+                },
             ),
         ];
         let s = summarize(&events, &"t".to_owned());

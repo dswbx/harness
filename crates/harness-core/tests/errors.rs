@@ -57,6 +57,7 @@ fn prompt(session_id: &str, thread_id: Option<&str>) -> Command {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     }
 }
 

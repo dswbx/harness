@@ -467,7 +467,7 @@ impl Session {
         attachments: Vec<crate::api::AttachmentInput>,
         origin: Option<crate::api::PromptOrigin>,
     ) -> anyhow::Result<crate::acp::TurnStart> {
-        self.prompt_with_voice(thread_id, text, attachments, origin, Vec::new()).await
+        self.prompt_with_voice(thread_id, text, attachments, origin, crate::acp::TurnVoice::default()).await
     }
 
     /// `prompt` with the Voice Recordings it carries (ADR 0044), listed in `TurnStarted.voice`.
@@ -477,7 +477,7 @@ impl Session {
         text: String,
         attachments: Vec<crate::api::AttachmentInput>,
         origin: Option<crate::api::PromptOrigin>,
-        voice: Vec<String>,
+        voice: crate::acp::TurnVoice,
     ) -> anyhow::Result<crate::acp::TurnStart> {
         self.log.writable()?;
         let thread = self.thread(thread_id)?;
@@ -564,7 +564,7 @@ impl Session {
         let thread = self.thread(thread_id)?;
         crate::acp::continue_with_summary(self.clone(), thread.clone()).await?;
         if let Some(text) = text {
-            crate::acp::prompt(self.clone(), thread, text, attachments, None, Vec::new()).await?;
+            crate::acp::prompt(self.clone(), thread, text, attachments, None, crate::acp::TurnVoice::default()).await?;
         }
         Ok(())
     }
@@ -794,7 +794,19 @@ mod anchor_tests {
     fn subagent_chunks_cannot_be_anchored() {
         let chunk = |parent: Option<&str>| EventKind::AgentMessageChunk { text: "x".into(), parent_tool_call_id: parent.map(Into::into) };
         let events = vec![
-            ev(0, "m", EventKind::TurnStarted { turn_id: "t".into(), text: "hi".into(), context: None, attachments: vec![], origin: None, voice: vec![] }),
+            ev(
+                0,
+                "m",
+                EventKind::TurnStarted {
+                    turn_id: "t".into(),
+                    text: "hi".into(),
+                    context: None,
+                    attachments: vec![],
+                    origin: None,
+                    voice: vec![],
+                    voice_timelines: vec![],
+                },
+            ),
             ev(1, "m", chunk(Some("task-1"))),
             ev(2, "m", chunk(None)),
             ev(3, "m", EventKind::TurnEnded { turn_id: "t".into(), stop_reason: "end_turn".into() }),

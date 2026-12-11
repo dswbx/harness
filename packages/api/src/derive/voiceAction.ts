@@ -40,6 +40,8 @@ export function describeVoiceAction(a: VoiceAction): string {
    switch (a.kind) {
       case "panel.open":
          return `opened panel ${label}`;
+      case "panel.switch":
+         return `switched panel "${d("from")}" → "${d("to")}"`;
       case "row.select":
          return `selected row ${label}${ref}`;
       case "text.select":

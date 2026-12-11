@@ -17,6 +17,7 @@ import type {
    SessionSummary,
    StartupNotice,
    VoiceLive,
+   VoiceTurnTimeline,
    WorkspaceInfo,
 } from "../generated";
 import type {
@@ -197,7 +198,7 @@ export class MockTransport implements Transport {
    /** When voice input was turned on (the pretend download starts). Null: on from the start. @internal */
    voiceSince: number | null = null;
    /** Recordings the next `TurnStarted` lists (a prompt that carries them). @internal */
-   nextTurnVoice: string[] = [];
+   nextTurnVoice: { ids: string[]; timelines: VoiceTurnTimeline[] } | null = null;
 
    constructor(
       /** @internal */
@@ -431,9 +432,13 @@ export class MockTransport implements Transport {
       if (thread_id === undefined) thread_id = this.mainThread(sessionId);
       if (kind.type === "ConfigOptionsChanged" && thread_id === this.mainThread(sessionId))
          kind = withSideMode(kind);
-      if (kind.type === "TurnStarted" && this.nextTurnVoice.length > 0) {
-         kind = { ...kind, voice: this.nextTurnVoice };
-         this.nextTurnVoice = [];
+      if (kind.type === "TurnStarted" && this.nextTurnVoice) {
+         kind = {
+            ...kind,
+            voice: this.nextTurnVoice.ids,
+            voice_timelines: this.nextTurnVoice.timelines,
+         };
+         this.nextTurnVoice = null;
       }
       const e: Event = {
          v: 1,

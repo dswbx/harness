@@ -1,92 +1,184 @@
+import type { VoiceTimelineItem } from "@harness/api";
 import {
    Button,
-   Popover,
-   PopoverContent,
-   PopoverTrigger,
+   Checkbox,
+   cn,
+   DropdownMenu,
+   DropdownMenuContent,
+   DropdownMenuItem,
+   DropdownMenuTrigger,
    ScrollArea,
    useCopied,
 } from "@harness/ui";
-import { Check, Copy, Mic, Trash2, X } from "lucide-react";
+import { Copy, Mic, MoreHorizontal, Trash2, X } from "lucide-react";
 import { plural } from "../lib/plural";
-import { Markdown } from "../markdown/Markdown";
-import type { VoiceChipItem } from "./chips";
+import { voiceActionIcon } from "./actionIcon";
+import { actionCounts, type VoiceChipItem } from "./chips";
 import { formatVoiceDuration } from "./model";
 
 /** What "Copy debug reference" copies: enough for an agent to find the Voice Bundle. */
 export const debugReference = (sessionId: string, recordingId: string) =>
    `session ${sessionId} · recording ${recordingId}`;
 
-/** `Voice 0:10 · 12 words · 3 actions` (no action count from an item that has none). */
-export function voiceChipLabel(item: VoiceChipItem): string {
-   const parts = [`Voice ${formatVoiceDuration(item.durationMs)}`, plural(item.words, "word")];
-   if (item.actions !== undefined) parts.push(plural(item.actions, "action"));
+/** Words of a recording: those of its timeline when it has one (fillers left out). */
+const wordsOf = (item: VoiceChipItem) =>
+   item.items?.length
+      ? item.items
+           .filter((i) => i.kind === "speech")
+           .reduce((n, i) => n + i.text.split(/\s+/).filter(Boolean).length, 0)
+      : item.words;
+
+/**
+ * `Voice 0:10 · 12 words · 3 actions`, `... · 2 of 3 actions` when some are unticked, and with
+ * `sent` `... · 3 of 3 actions sent` (the review strip). No action count from an item that has none.
+ */
+export function voiceChipLabel(item: VoiceChipItem, sent = false): string {
+   const parts = [`Voice ${formatVoiceDuration(item.durationMs)}`, plural(wordsOf(item), "word")];
+   const n = actionCounts(item);
+   if (item.actions !== undefined || item.items?.length) {
+      if (n.total > 0 && (sent || n.sent < n.total))
+         parts.push(`${n.sent} of ${plural(n.total, "action")}${sent ? " sent" : ""}`);
+      else parts.push(plural(n.total, "action"));
+   }
    return parts.join(" · ");
 }
 
+/** An action of the timeline: a blue chip with a checkbox; unticked, the Agent does not get it. */
+function ActionChip({
+   item,
+   checked,
+   onToggle,
+}: {
+   item: VoiceTimelineItem;
+   checked: boolean;
+   onToggle: () => void;
+}) {
+   const Icon = voiceActionIcon(item.action_kind);
+   return (
+      <label
+         className={cn(
+            "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 select-none",
+            "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+            !checked && "opacity-60 [&>span]:line-through",
+         )}
+      >
+         <Checkbox
+            checked={checked}
+            onCheckedChange={onToggle}
+            aria-label={`Send to the Agent: ${item.text}`}
+            className="size-3.5 data-[state=checked]:border-sky-600 data-[state=checked]:bg-sky-600 data-[state=checked]:text-white [&_svg]:size-2.5"
+         />
+         <Icon className="size-3 shrink-0" />
+         <span className="truncate">{item.text}</span>
+      </label>
+   );
+}
+
 /**
- * A stopped Voice Recording in the prompt box (pattern of `ContextChip`): its length, word and action
- * counts. Its timeline goes with the next message: a click shows it as the Agent will get it, with
- * "Copy debug reference" and "Discard". X discards it too. The text it put in the box stays.
+ * A stopped Voice Recording in the prompt box, open (E): a header (length, words, actions sent), a menu
+ * with "Copy debug reference", "Discard", then the timeline in order: what was said as dimmed quotes,
+ * each action as a chip with a checkbox. The text it put in the editor stays plain and editable.
  */
-export function VoiceChip({
+export function VoiceStrip({
    item,
    sessionId,
+   onToggle,
    onDiscard,
 }: {
    item: VoiceChipItem;
    sessionId: string;
+   /** Ticks or unticks the action at this index (`VoiceTimelineItem.action`). */
+   onToggle: (action: number) => void;
    onDiscard: () => void;
 }) {
-   const [copied, copy] = useCopied();
-   const label = voiceChipLabel(item);
+   const [, copy] = useCopied();
+   const out = new Set(item.excluded ?? []);
+   const rows = item.items ?? [];
    return (
-      <span className="flex min-w-0 max-w-full items-center gap-1 rounded-md border bg-muted py-1 pl-1.5 pr-1 text-xs">
-         <Popover>
-            <PopoverTrigger asChild>
-               <button
-                  type="button"
-                  className="flex min-w-0 items-center gap-1.5 rounded-sm hover:text-foreground"
-                  aria-label={`${label}: show timeline`}
-               >
-                  <Mic className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate tabular-nums">{label}</span>
-               </button>
-            </PopoverTrigger>
-            <PopoverContent
-               side="top"
-               role="dialog"
-               aria-label="Voice timeline"
-               className="w-[420px] max-w-[calc(100vw-16px)] p-0"
-            >
-               <p className="select-none border-b px-3 py-2 text-xs text-muted-foreground">
-                  What the Agent gets with your message
-               </p>
-               <ScrollArea
-                  className="max-h-[min(22rem,calc(var(--radix-popover-content-available-height)-5.5rem))]"
-                  viewportClassName="max-h-[inherit]"
-               >
-                  <div className="select-text px-3 py-2 text-sm">
-                     {item.timeline?.trim() ? (
-                        <Markdown breaks>{item.timeline}</Markdown>
-                     ) : (
-                        <p className="text-muted-foreground">No timeline.</p>
-                     )}
-                  </div>
-               </ScrollArea>
-               <div className="flex items-center gap-1 border-t px-2 py-1.5">
+      <div
+         role="group"
+         aria-label="Voice recording"
+         className="mb-2 rounded-lg border bg-muted/40 px-2.5 py-1.5 text-xs"
+      >
+         <div className="flex select-none items-center gap-1.5">
+            <Mic className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 truncate tabular-nums">{voiceChipLabel(item, true)}</span>
+            <div className="flex-1" />
+            <DropdownMenu>
+               <DropdownMenuTrigger asChild>
                   <Button
                      variant="ghost"
-                     size="sm"
-                     onClick={() => void copy(debugReference(sessionId, item.recordingId))}
+                     size="icon"
+                     className="size-6"
+                     aria-label="More voice actions"
                   >
-                     {copied ? <Check /> : <Copy />} Copy debug reference
+                     <MoreHorizontal />
                   </Button>
-                  <Button variant="ghost" size="sm" className="ml-auto" onClick={onDiscard}>
-                     <Trash2 /> Discard
-                  </Button>
+               </DropdownMenuTrigger>
+               <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                     onSelect={() => void copy(debugReference(sessionId, item.recordingId))}
+                  >
+                     <Copy /> Copy debug reference
+                  </DropdownMenuItem>
+               </DropdownMenuContent>
+            </DropdownMenu>
+            <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs" onClick={onDiscard}>
+               <Trash2 /> Discard
+            </Button>
+         </div>
+         {rows.length > 0 && (
+            <ScrollArea className="mt-1 max-h-32" viewportClassName="max-h-[inherit]">
+               <div
+                  aria-label="Voice timeline"
+                  className="flex flex-wrap items-center gap-x-1.5 gap-y-1 leading-5"
+               >
+                  {rows.map((r) =>
+                     r.kind === "action" && r.action != null ? (
+                        <ActionChip
+                           key={`a${r.action}`}
+                           item={r}
+                           checked={!out.has(r.action)}
+                           onToggle={() => onToggle(r.action!)}
+                        />
+                     ) : (
+                        <span
+                           key={`s${r.t_ms}-${r.text}`}
+                           className="select-text text-muted-foreground"
+                        >
+                           “{r.text}”
+                        </span>
+                     ),
+                  )}
                </div>
-            </PopoverContent>
-         </Popover>
+            </ScrollArea>
+         )}
+      </div>
+   );
+}
+
+/** The folded strip: one line, a click opens the strip again; X discards. */
+export function VoiceChip({
+   item,
+   onOpen,
+   onDiscard,
+}: {
+   item: VoiceChipItem;
+   onOpen: () => void;
+   onDiscard: () => void;
+}) {
+   const label = voiceChipLabel(item);
+   return (
+      <span className="flex min-w-0 max-w-full select-none items-center gap-1 rounded-md border bg-muted py-1 pl-1.5 pr-1 text-xs">
+         <button
+            type="button"
+            className="flex min-w-0 items-center gap-1.5 rounded-sm hover:text-foreground"
+            aria-label={`${label}: show timeline`}
+            onClick={onOpen}
+         >
+            <Mic className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate tabular-nums">{label}</span>
+         </button>
          <button
             type="button"
             className="shrink-0 rounded-full p-0.5 text-muted-foreground hover:text-foreground"
@@ -99,23 +191,43 @@ export function VoiceChip({
    );
 }
 
-/** The voice chips of a prompt box. */
+/** The voice recordings of a prompt box: open strips, or folded chips while the user types. */
 export function VoiceChips({
    items,
    sessionId,
+   open,
+   onOpen,
+   onToggle,
    onDiscard,
 }: {
    items: VoiceChipItem[];
    sessionId: string;
+   open: boolean;
+   onOpen: () => void;
+   onToggle: (recordingId: string, action: number) => void;
    onDiscard: (recordingId: string) => void;
 }) {
+   if (open)
+      return (
+         <div aria-label="Voice recordings">
+            {items.map((v) => (
+               <VoiceStrip
+                  key={v.recordingId}
+                  item={v}
+                  sessionId={sessionId}
+                  onToggle={(a) => onToggle(v.recordingId, a)}
+                  onDiscard={() => onDiscard(v.recordingId)}
+               />
+            ))}
+         </div>
+      );
    return (
       <div className="flex flex-wrap items-center gap-1.5 px-1 pb-2" aria-label="Voice recordings">
          {items.map((v) => (
             <VoiceChip
                key={v.recordingId}
                item={v}
-               sessionId={sessionId}
+               onOpen={onOpen}
                onDiscard={() => onDiscard(v.recordingId)}
             />
          ))}

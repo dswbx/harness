@@ -20,7 +20,7 @@ use harness_voice::{Decision, lang};
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
-use crate::api::{VoiceAction, VoiceLive};
+use crate::api::{VOICE_ITEM_CHARS, VOICE_TURN_ITEMS, VoiceAction, VoiceItemKind, VoiceLive, VoiceTimelineItem, VoiceTurnTimeline};
 
 /// Receives the live text of a recording; returns `false` when nobody listens anymore.
 pub type VoiceSink = Box<dyn Fn(&VoiceLive) -> bool + Send + Sync>;
@@ -88,6 +88,53 @@ pub fn to_voice_action(a: VoiceAction) -> timeline::VoiceAction {
     }
 }
 
+/// The timeline's lines as the API gives them.
+pub fn to_items(lines: &[timeline::Line]) -> Vec<VoiceTimelineItem> {
+    lines
+        .iter()
+        .map(|l| VoiceTimelineItem {
+            t_ms: l.t_ms,
+            kind: if l.action.is_some() { VoiceItemKind::Action } else { VoiceItemKind::Speech },
+            text: l.text.clone(),
+            action_kind: l.action_kind.clone(),
+            action: l.action.and_then(|i| u32::try_from(i).ok()),
+        })
+        .collect()
+}
+
+/// A sent recording for `TurnStarted.voice_timelines`: counts and the lines, capped
+/// (`VOICE_TURN_ITEMS` rows, `VOICE_ITEM_CHARS` characters each).
+pub fn turn_timeline(id: &str, duration_ms: Option<u64>, lines: &[timeline::Line], excluded: usize) -> VoiceTurnTimeline {
+    let mut items = to_items(lines);
+    let words = items.iter().filter(|i| i.kind == VoiceItemKind::Speech).map(|i| i.text.split_whitespace().count()).sum::<usize>();
+    let actions = items.iter().filter(|i| i.kind == VoiceItemKind::Action).count();
+    let more = items.len().saturating_sub(VOICE_TURN_ITEMS);
+    items.truncate(VOICE_TURN_ITEMS);
+    for i in &mut items {
+        if i.text.chars().count() > VOICE_ITEM_CHARS {
+            i.text = i.text.chars().take(VOICE_ITEM_CHARS - 1).chain(['…']).collect();
+        }
+    }
+    let n = |x: usize| u32::try_from(x).unwrap_or(u32::MAX);
+    VoiceTurnTimeline { recording_id: id.to_owned(), duration_ms, words: n(words), actions: n(actions), excluded: n(excluded), items, more: n(more) }
+}
+
+/// What a prompt sends of a stopped recording: the Markdown the Agent gets, without the actions
+/// at `excluded` (lines of `actions.jsonl`; others are ignored), and the row for the log. Returns
+/// the exclusions it applied too. Without exclusions the Markdown is `timeline.md` as written.
+pub fn for_prompt(dir: &Path, id: &str, excluded: &[u32]) -> anyhow::Result<(String, VoiceTurnTimeline, Vec<usize>)> {
+    let stored = files::read_timeline(dir)?.ok_or_else(|| crate::error::conflict(format!("voice recording {id} has no timeline (it was not stopped)")))?;
+    let meta = files::read_meta(dir).map_err(|e| io(e, "recording.json"))?;
+    let decisions = files::read_decisions(dir).map_err(|e| io(e, "decisions.jsonl"))?;
+    let actions = files::read_actions(dir).map_err(|e| io(e, "actions.jsonl"))?;
+    let mut drop: Vec<usize> = excluded.iter().filter_map(|&i| usize::try_from(i).ok()).filter(|&i| i < actions.len()).collect();
+    drop.sort_unstable();
+    drop.dedup();
+    let t = timeline::build_excluding(&decisions, &actions, &meta.labels, &drop);
+    let md = if drop.is_empty() { stored } else { t.markdown };
+    Ok((md, turn_timeline(id, meta.duration_ms, &t.lines, drop.len()), drop))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Recording,
@@ -115,6 +162,8 @@ struct Inner {
 pub struct Stopped {
     pub text: String,
     pub timeline_md: String,
+    /// The lines of `timeline_md`.
+    pub items: Vec<VoiceTimelineItem>,
     pub duration_ms: u64,
     pub utterances: u32,
     pub words: u32,
@@ -315,6 +364,7 @@ impl Recording {
         Ok(Stopped {
             text: text_of(&s.decisions),
             timeline_md: t.markdown,
+            items: to_items(&t.lines),
             duration_ms,
             utterances: s.decisions.iter().filter(|d| matches!(d, Decision::Final { .. })).count() as u32,
             words: words.len() as u32,
@@ -436,6 +486,24 @@ mod tests {
         assert_eq!(b.meta.audio.bytes, Some(44 + 2 * 330));
         assert_eq!(b.meta.clock["method"], "output-timestamp");
         assert!(b.meta.outcome.is_none(), "open until sent or discarded");
+    }
+
+    #[test]
+    fn a_turn_timeline_is_capped_and_counts_what_the_agent_got() {
+        let line = |i: usize| timeline::Line {
+            t_ms: i as u64,
+            text: if i.is_multiple_of(2) { "one two".into() } else { "x".repeat(VOICE_ITEM_CHARS + 5) },
+            action: (i % 2 == 1).then_some(i),
+            action_kind: (i % 2 == 1).then(|| "el.select".into()),
+        };
+        let lines: Vec<timeline::Line> = (0..VOICE_TURN_ITEMS + 3).map(line).collect();
+        let t = turn_timeline("rec_1", Some(5), &lines, 2);
+        assert_eq!(t.items.len(), VOICE_TURN_ITEMS);
+        assert_eq!(t.more, 3);
+        assert_eq!((t.words, t.actions, t.excluded), (2 * (VOICE_TURN_ITEMS as u32 + 4) / 2, (VOICE_TURN_ITEMS as u32 + 2) / 2, 2));
+        assert_eq!(t.items[1].text.chars().count(), VOICE_ITEM_CHARS);
+        assert!(t.items[1].text.ends_with('…'));
+        assert_eq!((t.items[1].kind, t.items[1].action), (VoiceItemKind::Action, Some(1)));
     }
 
     #[test]

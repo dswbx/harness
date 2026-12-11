@@ -87,6 +87,7 @@ async fn turn(h: &Harness, sid: &str, text: &str) {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
+        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -156,7 +157,8 @@ async fn worktree_session_lifecycle() {
             text: "hi".into(),
             attachments: vec![],
             comment_ids: vec![],
-            voice_recording_ids: vec![]
+            voice_recording_ids: vec![],
+            voice_excluded: vec![]
         })
         .await
         .is_err()
