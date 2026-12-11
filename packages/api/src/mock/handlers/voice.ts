@@ -3,7 +3,6 @@ import { CommandError } from "../../errors";
 import type {
    AttachmentInput,
    VoiceAction,
-   VoiceExcluded,
    VoiceLive,
    VoiceSettings,
    VoiceState,
@@ -129,22 +128,18 @@ function end(rec: MockRecording) {
    rec.timers = [];
 }
 
-/** Words (one row per utterance) and actions by time, as the core's timeline lines; `skip`: action indexes left out. */
-function timelineItems(rec: MockRecording, skip: number[] = []): VoiceTimelineItem[] {
+/** Words (one row per utterance) and actions by time, as the core's timeline lines. */
+function timelineItems(rec: MockRecording): VoiceTimelineItem[] {
    return [
       ...rec.said.map((u): VoiceTimelineItem => ({ t_ms: u.start, kind: "speech", text: u.text })),
-      ...rec.actions.flatMap((a, i): VoiceTimelineItem[] =>
-         skip.includes(i)
-            ? []
-            : [
-                 {
-                    t_ms: Math.max(0, Math.floor(a.t_ms)),
-                    kind: "action",
-                    text: describeVoiceAction(a, { ids: false }),
-                    action_kind: a.kind,
-                    action: i,
-                 },
-              ],
+      ...rec.actions.map(
+         (a, i): VoiceTimelineItem => ({
+            t_ms: Math.max(0, Math.floor(a.t_ms)),
+            kind: "action",
+            text: describeVoiceAction(a, { ids: false }),
+            action_kind: a.kind,
+            action: i,
+         }),
       ),
    ].sort((a, b) => a.t_ms - b.t_ms);
 }
@@ -161,14 +156,13 @@ const timelineMd = (rec: MockRecording, items: VoiceTimelineItem[]) =>
       .join("\n");
 
 /**
- * The stopped recordings a prompt carries, as the core: the timeline goes as an attachment without the
- * actions the user left out, and the Turn gets each one's rows (`TurnStarted.voice_timelines`).
+ * The stopped recordings a prompt carries, as the core: the timeline goes as an attachment, and the
+ * Turn gets each one's rows (`TurnStarted.voice_timelines`).
  */
 export function voiceForPrompt(
    mock: MockTransport,
    sessionId: string,
    ids: string[],
-   excluded: VoiceExcluded[] = [],
 ): { attachments: AttachmentInput[]; timelines: VoiceTurnTimeline[] } {
    const attachments: AttachmentInput[] = [];
    const timelines: VoiceTurnTimeline[] = [];
@@ -176,10 +170,7 @@ export function voiceForPrompt(
       const rec = recording(mock, sessionId, id);
       if (rec.running || rec.timeline === null)
          throw new CommandError("conflict", `voice recording ${id} is not stopped`);
-      const skip = [
-         ...new Set(excluded.filter((x) => x.recording_id === id).flatMap((x) => x.actions ?? [])),
-      ].filter((i) => i < rec.actions.length);
-      const items = timelineItems(rec, skip);
+      const items = timelineItems(rec);
       attachments.push({
          type: "data",
          name: "voice-timeline.md",
@@ -193,7 +184,6 @@ export function voiceForPrompt(
             .filter((i) => i.kind === "speech")
             .reduce((n, i) => n + i.text.split(/\s+/).filter(Boolean).length, 0),
          actions: items.filter((i) => i.kind === "action").length,
-         ...(skip.length > 0 && { excluded: skip.length }),
          items,
       });
    }

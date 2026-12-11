@@ -655,7 +655,7 @@ export const promptHandlers = {
    Prompt: async (mock, cmd) => {
       // Like the core: each recording's timeline goes with the prompt, and the Turn lists them.
       const voice = cmd.voice_recording_ids ?? [];
-      const spoken = voiceForPrompt(mock, cmd.session_id, voice, cmd.voice_excluded ?? []);
+      const spoken = voiceForPrompt(mock, cmd.session_id, voice);
       const attachments = [...(cmd.attachments ?? []), ...spoken.attachments];
       mock.nextTurnVoice = voice.length ? { ids: voice, timelines: spoken.timelines } : null;
       let r: CommandResult;

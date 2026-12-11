@@ -30,7 +30,6 @@ import type {
    ThreadStart,
    VoiceAction,
    VoiceClock,
-   VoiceExcluded,
    VoiceLive,
    VoiceTimelineItem,
    WorkspaceInfo,
@@ -86,8 +85,6 @@ export interface SessionApi {
        * prompt as `voice-timeline.md`, and the core marks it sent.
        */
       voiceRecordingIds?: string[],
-      /** Actions the user left out of those recordings' timelines (unticked in the prompt box). */
-      voiceExcluded?: VoiceExcluded[],
    ): Promise<void>;
    /** Adds a line comment as the user (pending until a prompt carrying it is sent). */
    addComment(c: {

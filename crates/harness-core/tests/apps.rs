@@ -69,7 +69,6 @@ async fn mcp(h: &Harness, sid: &str, tool: &str, args: serde_json::Value) -> Str
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();

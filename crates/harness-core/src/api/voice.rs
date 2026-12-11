@@ -144,22 +144,13 @@ pub struct VoiceTimelineItem {
     /// The action's kind (`el.select`, `panel.switch`). Actions only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_kind: Option<String>,
-    /// The action's line in `actions.jsonl`, from 0: what `Prompt.voice_excluded` names. Actions only.
+    /// The action's line in `actions.jsonl`, from 0. Actions only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<u32>,
 }
 
-/// Actions of one recording the user left out of the Agent's timeline (unticked in the prompt box).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
-pub struct VoiceExcluded {
-    pub recording_id: String,
-    /// Lines of the recording's `actions.jsonl`, from 0 (`VoiceTimelineItem.action`).
-    #[serde(default)]
-    pub actions: Vec<u32>,
-}
-
 /// A Voice Recording a prompt carried, as the message shows it (`TurnStarted.voice_timelines`):
-/// counts and the timeline the Agent got, after the user's exclusions.
+/// counts and the timeline the Agent got.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 pub struct VoiceTurnTimeline {
     pub recording_id: String,
@@ -172,9 +163,6 @@ pub struct VoiceTurnTimeline {
     /// Actions the Agent got.
     #[serde(default)]
     pub actions: u32,
-    /// Actions the user left out.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub excluded: u32,
     /// At most `VOICE_TURN_ITEMS` rows, each text at most `VOICE_ITEM_CHARS` characters.
     #[serde(default)]
     pub items: Vec<VoiceTimelineItem>,

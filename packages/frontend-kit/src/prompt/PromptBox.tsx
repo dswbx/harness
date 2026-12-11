@@ -24,7 +24,6 @@ import {
 import type { ReviewComment } from "../state/reviewCommentText";
 import { type QuoteComment, withReviewComments } from "../state/reviewCommentText";
 import type { PromptThreadState } from "../state/types";
-import { voiceExcluded } from "../voice/chips";
 import { ConfigBar, type MenuSide } from "./ConfigBar";
 import { AttachmentChips } from "./chips/AttachmentChips";
 import { ContextChip } from "./chips/ContextChip";
@@ -161,14 +160,12 @@ export function PromptBox({
       () => state.items.filter((i) => i.type === "user").length,
       [state.items],
    );
-   // Voice recording ids (and unticked actions) go only when there are some: the call stays as before without voice.
+   // Voice recording ids go only when there are some: the call stays as before without voice.
    const promptOf = (p: PendingMessage) => {
       const ids = voiceIds(p.voice);
-      const excluded = voiceExcluded(p.voice);
-      if (!ids.length) return api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments));
-      return excluded.length
-         ? api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments), ids, excluded)
-         : api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments), ids);
+      return ids.length
+         ? api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments), ids)
+         : api.prompt(p.prompt, p.inputs, threadId, lineCommentIds(p.comments));
    };
    const { pending, failed, sending, deliver, retry } = usePendingSend({
       key,

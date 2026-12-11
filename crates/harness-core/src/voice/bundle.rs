@@ -104,7 +104,7 @@ pub fn to_items(lines: &[timeline::Line]) -> Vec<VoiceTimelineItem> {
 
 /// A sent recording for `TurnStarted.voice_timelines`: counts and the lines, capped
 /// (`VOICE_TURN_ITEMS` rows, `VOICE_ITEM_CHARS` characters each).
-pub fn turn_timeline(id: &str, duration_ms: Option<u64>, lines: &[timeline::Line], excluded: usize) -> VoiceTurnTimeline {
+pub fn turn_timeline(id: &str, duration_ms: Option<u64>, lines: &[timeline::Line]) -> VoiceTurnTimeline {
     let mut items = to_items(lines);
     let words = items.iter().filter(|i| i.kind == VoiceItemKind::Speech).map(|i| i.text.split_whitespace().count()).sum::<usize>();
     let actions = items.iter().filter(|i| i.kind == VoiceItemKind::Action).count();
@@ -116,23 +116,18 @@ pub fn turn_timeline(id: &str, duration_ms: Option<u64>, lines: &[timeline::Line
         }
     }
     let n = |x: usize| u32::try_from(x).unwrap_or(u32::MAX);
-    VoiceTurnTimeline { recording_id: id.to_owned(), duration_ms, words: n(words), actions: n(actions), excluded: n(excluded), items, more: n(more) }
+    VoiceTurnTimeline { recording_id: id.to_owned(), duration_ms, words: n(words), actions: n(actions), items, more: n(more) }
 }
 
-/// What a prompt sends of a stopped recording: the Markdown the Agent gets, without the actions
-/// at `excluded` (lines of `actions.jsonl`; others are ignored), and the row for the log. Returns
-/// the exclusions it applied too. Without exclusions the Markdown is `timeline.md` as written.
-pub fn for_prompt(dir: &Path, id: &str, excluded: &[u32]) -> anyhow::Result<(String, VoiceTurnTimeline, Vec<usize>)> {
+/// What a prompt sends of a stopped recording: the Markdown the Agent gets (`timeline.md` as
+/// written) and the row for the log.
+pub fn for_prompt(dir: &Path, id: &str) -> anyhow::Result<(String, VoiceTurnTimeline)> {
     let stored = files::read_timeline(dir)?.ok_or_else(|| crate::error::conflict(format!("voice recording {id} has no timeline (it was not stopped)")))?;
     let meta = files::read_meta(dir).map_err(|e| io(e, "recording.json"))?;
     let decisions = files::read_decisions(dir).map_err(|e| io(e, "decisions.jsonl"))?;
     let actions = files::read_actions(dir).map_err(|e| io(e, "actions.jsonl"))?;
-    let mut drop: Vec<usize> = excluded.iter().filter_map(|&i| usize::try_from(i).ok()).filter(|&i| i < actions.len()).collect();
-    drop.sort_unstable();
-    drop.dedup();
-    let t = timeline::build_excluding(&decisions, &actions, &meta.labels, &drop);
-    let md = if drop.is_empty() { stored } else { t.markdown };
-    Ok((md, turn_timeline(id, meta.duration_ms, &t.lines, drop.len()), drop))
+    let t = timeline::build(&decisions, &actions, &meta.labels);
+    Ok((stored, turn_timeline(id, meta.duration_ms, &t.lines)))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -498,10 +493,10 @@ mod tests {
             action_kind: (i % 2 == 1).then(|| "el.select".into()),
         };
         let lines: Vec<timeline::Line> = (0..VOICE_TURN_ITEMS + 3).map(line).collect();
-        let t = turn_timeline("rec_1", Some(5), &lines, 2);
+        let t = turn_timeline("rec_1", Some(5), &lines);
         assert_eq!(t.items.len(), VOICE_TURN_ITEMS);
         assert_eq!(t.more, 3);
-        assert_eq!((t.words, t.actions, t.excluded), (2 * (VOICE_TURN_ITEMS as u32 + 4) / 2, (VOICE_TURN_ITEMS as u32 + 2) / 2, 2));
+        assert_eq!((t.words, t.actions), (2 * (VOICE_TURN_ITEMS as u32 + 4) / 2, (VOICE_TURN_ITEMS as u32 + 2) / 2));
         assert_eq!(t.items[1].text.chars().count(), VOICE_ITEM_CHARS);
         assert!(t.items[1].text.ends_with('…'));
         assert_eq!((t.items[1].kind, t.items[1].action), (VoiceItemKind::Action, Some(1)));

@@ -371,24 +371,23 @@ impl VoiceControl {
         dir.filter(|d| d.join(files::RECORDING_FILE).is_file()).ok_or_else(|| crate::error::not_found(format!("no voice recording {id} in this Session")))
     }
 
-    /// What a prompt sends of a stopped recording: the timeline Markdown without the actions at
-    /// `excluded`, the row for `TurnStarted.voice_timelines`, and the exclusions applied.
-    pub(crate) fn for_prompt(&self, session: &Session, id: &str, excluded: &[u32]) -> anyhow::Result<(String, VoiceTurnTimeline, Vec<usize>)> {
+    /// What a prompt sends of a stopped recording: the timeline Markdown and the row for
+    /// `TurnStarted.voice_timelines`.
+    pub(crate) fn for_prompt(&self, session: &Session, id: &str) -> anyhow::Result<(String, VoiceTurnTimeline)> {
         if self.running(id).is_some() {
             return Err(crate::error::conflict(format!("voice recording {id} still runs; stop it first")));
         }
         let dir = self.bundle(session, id)?;
-        bundle::for_prompt(&dir, id, excluded)
+        bundle::for_prompt(&dir, id)
     }
 
-    /// Marks recordings as sent with a Turn, each with the actions the user left out.
-    pub(crate) fn mark_sent(&self, session: &Session, sent: &[(String, Vec<usize>)], turn: &crate::acp::TurnStart) {
-        for (id, excluded) in sent {
+    /// Marks recordings as sent with a Turn.
+    pub(crate) fn mark_sent(&self, session: &Session, sent: &[String], turn: &crate::acp::TurnStart) {
+        for id in sent {
             let outcome = Outcome {
                 turn_id: Some(turn.turn_id.clone()),
                 thread_id: Some(turn.thread_id.clone()),
                 seq: Some(turn.seq),
-                excluded_actions: excluded.clone(),
                 ..Outcome::new(OutcomeState::Sent, bundle::now_ms())
             };
             match self.bundle(session, id).and_then(|dir| bundle::set_outcome(&dir, outcome)) {

@@ -95,7 +95,7 @@ How voice links to the log:
 
 - `VoiceRecorded { recording_id, surface, duration_ms, utterances, words, actions, model_id }`: one per stopped recording. Counts only, never the words.
 - `TurnStarted.voice`: the ids of the recordings that a prompt carried. `TurnStarted.text` is the text the user sent (they may have edited it).
-- `TurnStarted.voice_timelines`: per recording, the rows the Agent got (`items`, after the user's exclusions), with `words`, `actions` and `excluded` (actions the user unticked). Older logs do not have it.
+- `TurnStarted.voice_timelines`: per recording, the rows the Agent got (`items`), with `words` and `actions`. Older logs do not have it.
 - In the other direction: `recording.json` `outcome` has `turn_id`, `thread_id` and `seq` of that `TurnStarted`.
 
 ## The Voice Bundle
@@ -108,7 +108,7 @@ How voice links to the log:
 | `audio.wav`       | 16 kHz mono 16-bit: exactly the samples the helper decoded. Deleted after `keep_audio_days` (default 30). |
 | `decisions.jsonl` | Every decision of the pipeline, in order, with its reason                                                 |
 | `actions.jsonl`   | The UI actions the Frontend sent, one per line                                                            |
-| `timeline.md`     | Words and actions by time: what the Agent got as `voice-timeline.md`, unless the user unticked actions    |
+| `timeline.md`     | Words and actions by time: what the Agent got as `voice-timeline.md`                                      |
 
 `recording.json` fields:
 
@@ -120,7 +120,7 @@ How voice links to the log:
 - `input`: `format`, `sample_rate`, `channels`, `device` (the mic name, if the browser gave one).
 - `clock`: how the window mapped its clock to audio time: `method`, `start_frame`, `perf_at_start` and `samples` (pairs of audio context time and `performance.now()`).
 - `duration_ms`.
-- `outcome`: `state` is `sent` (with `turn_id`, `thread_id`, `seq`), `cancelled`, `discarded` or `failed` (with `error`). No outcome means the text was never sent or thrown away (or the app crashed). `excluded_actions` (with `sent`): lines of `actions.jsonl` (from 0) the user unticked in the prompt box. The Agent's `voice-timeline.md` did not have them; `timeline.md` and `actions.jsonl` still do. The attachment the Agent got is in `attachments/` (path in `TurnStarted.attachments`).
+- `outcome`: `state` is `sent` (with `turn_id`, `thread_id`, `seq`), `cancelled`, `discarded` or `failed` (with `error`). No outcome means the text was never sent or thrown away (or the app crashed). The attachment the Agent got is in `attachments/` (path in `TurnStarted.attachments`).
 - `audio`: `bytes`, and `pruned_at_ms` when retention deleted `audio.wav`.
 
 `decisions.jsonl`: one decision per line, field `k` is the kind. `t` is always the audio ms when it was decided (ms since the first sample).

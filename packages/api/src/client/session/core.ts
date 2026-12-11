@@ -31,14 +31,7 @@ export const coreApi = (transport: Transport, sessionId: string): Core => ({
    subscribe: (onEvent, fromSeq = 0, signal) =>
       subscribeResilient(transport, sessionId, fromSeq, onEvent, { signal }),
    readLogPage: (fromSeq, toSeq = null) => transport.readLogPage(sessionId, fromSeq, toSeq),
-   prompt: (
-      text,
-      attachments = [],
-      threadId = null,
-      commentIds = [],
-      voiceRecordingIds = [],
-      voiceExcluded = [],
-   ) =>
+   prompt: (text, attachments = [], threadId = null, commentIds = [], voiceRecordingIds = []) =>
       run(transport, {
          type: "Prompt",
          session_id: sessionId,
@@ -47,7 +40,6 @@ export const coreApi = (transport: Transport, sessionId: string): Core => ({
          attachments,
          ...(commentIds.length > 0 && { comment_ids: commentIds }),
          ...(voiceRecordingIds.length > 0 && { voice_recording_ids: voiceRecordingIds }),
-         ...(voiceExcluded.length > 0 && { voice_excluded: voiceExcluded }),
       }),
    continueWithSummary: (text, threadId = null, attachments = []) =>
       run(transport, {

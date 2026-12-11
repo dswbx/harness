@@ -56,11 +56,7 @@ describe("voiceChipLabel", () => {
       );
    });
 
-   it("with a timeline: its words, and the actions sent", () => {
-      expect(voiceChipLabel(strip, true)).toBe("Voice 0:10 · 3 words · 2 of 2 actions sent");
-      expect(voiceChipLabel({ ...strip, excluded: [1] })).toBe(
-         "Voice 0:10 · 3 words · 1 of 2 actions",
-      );
+   it("with a timeline: its words and actions", () => {
       expect(voiceChipLabel(strip)).toBe("Voice 0:10 · 3 words · 2 actions");
    });
 });
@@ -81,37 +77,18 @@ describe("shortActionText", () => {
 });
 
 describe("VoiceStrip", () => {
-   it("shows the timeline in order; unticking an action and Discard call back", () => {
-      const onToggle = vi.fn();
+   it("shows the timeline in order, actions without checkboxes; Discard calls back", () => {
       const onDiscard = vi.fn();
-      render(<VoiceStrip item={strip} sessionId="s1" onToggle={onToggle} onDiscard={onDiscard} />);
+      render(<VoiceStrip item={strip} sessionId="s1" onDiscard={onDiscard} />);
       const group = screen.getByRole("group", { name: "Voice recording" });
-      expect(group.textContent).toContain("Voice 0:10 · 3 words · 2 of 2 actions sent");
+      expect(group.textContent).toContain("Voice 0:10 · 3 words · 2 actions");
       expect(screen.getByLabelText("Voice timeline").textContent).toBe(
          '“Make this”selected rect“bigger.”switched panel "Files" → "Side chats"',
       );
-      const boxes = screen.getAllByRole("checkbox");
-      expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "true"]);
-      fireEvent.click(screen.getByRole("checkbox", { name: /Side chats/ }));
-      expect(onToggle).toHaveBeenCalledWith(1);
+      expect(screen.queryAllByRole("checkbox")).toEqual([]);
       fireEvent.click(screen.getByRole("button", { name: /^Discard$/ }));
       expect(onDiscard).toHaveBeenCalledOnce();
       expect(screen.getByRole("button", { name: "More voice actions" })).toBeTruthy();
-   });
-
-   it("an unticked action shows unticked", () => {
-      render(
-         <VoiceStrip
-            item={{ ...strip, excluded: [0] }}
-            sessionId="s1"
-            onToggle={() => {}}
-            onDiscard={() => {}}
-         />,
-      );
-      expect(screen.getByRole("checkbox", { name: /Login/ }).getAttribute("aria-checked")).toBe(
-         "false",
-      );
-      expect(screen.getByRole("group").textContent).toContain("1 of 2 actions sent");
    });
 });
 

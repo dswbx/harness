@@ -126,19 +126,6 @@ pub fn build(decisions: &[Decision], actions: &[VoiceAction], labels: &[LabelRef
     Timeline { markdown, lines, decisions: out }
 }
 
-/// [`build`] without the actions at the indexes in `excluded` (the user left them out). Line
-/// indexes stay those of `actions`. Merge decisions count only the actions kept: they are not for
-/// `decisions.jsonl`.
-pub fn build_excluding(decisions: &[Decision], actions: &[VoiceAction], labels: &[LabelRef], excluded: &[usize]) -> Timeline {
-    let kept: Vec<usize> = (0..actions.len()).filter(|i| !excluded.contains(i)).collect();
-    let acts: Vec<VoiceAction> = kept.iter().map(|&i| actions[i].clone()).collect();
-    let mut t = build(decisions, &acts, labels);
-    for l in &mut t.lines {
-        l.action = l.action.map(|i| kept[i]);
-    }
-    t
-}
-
 fn round3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
@@ -611,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn lines_follow_the_markdown_and_excluded_actions_are_left_out() {
+    fn lines_follow_the_markdown() {
         let fw = |w: &str, s: u64| FinalWord { w: w.into(), s, e: s + 200, clamped: false };
         let decisions = vec![Decision::Final {
             utt: 1,
@@ -632,10 +619,6 @@ mod tests {
             [(0, None, "make this"), (700, Some(0), "selected rect \"Login\" (#r1)"), (2000, None, "bigger"), (2500, Some(1), "selected rect \"Notes\" (#r2)")]
         );
         assert_eq!(t.lines[1].action_kind.as_deref(), Some("el.select"));
-        let x = build_excluding(&decisions, &actions, &[], &[0]);
-        assert_eq!(x.markdown, "[00:00.0] \"make this bigger\"\n[00:02.5] → selected rect \"Notes\" (#r2)");
-        assert_eq!(x.lines.iter().map(|l| l.action).collect::<Vec<_>>(), [None, Some(1)], "indexes stay those of actions.jsonl");
-        assert_eq!(build_excluding(&decisions, &actions, &[], &[]).markdown, t.markdown);
     }
 
     #[test]

@@ -675,10 +675,6 @@ pub enum Command {
         /// them in `TurnStarted.voice`, and each recording's outcome becomes `sent`.
         #[serde(default)]
         voice_recording_ids: Vec<String>,
-        /// Actions the user left out of those recordings' timelines. The attached timeline goes
-        /// without them; `actions.jsonl` keeps them and `recording.json` lists them in the outcome.
-        #[serde(default)]
-        voice_excluded: Vec<VoiceExcluded>,
     },
     /// Adds a pending Review Comment (ADR 0027) as the user. Returns it.
     AddComment {

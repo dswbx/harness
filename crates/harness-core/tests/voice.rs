@@ -20,8 +20,8 @@ use std::time::Duration;
 
 use harness_core::Harness;
 use harness_core::api::{
-    AgentInfo, AppSettingKey, Command, CommandResult, EventKind, FrontendManifest, VoiceAction, VoiceClock, VoiceClockSample, VoiceExcluded, VoiceItemKind,
-    VoiceLabel, VoiceLive, VoiceState, VoiceSurface, VoiceTarget, VoiceTimelineItem, VoiceTurnTimeline,
+    AgentInfo, AppSettingKey, Command, CommandResult, EventKind, FrontendManifest, VoiceAction, VoiceClock, VoiceClockSample, VoiceItemKind, VoiceLabel,
+    VoiceLive, VoiceState, VoiceSurface, VoiceTarget, VoiceTimelineItem, VoiceTurnTimeline,
 };
 use harness_core::search::install::HelperPin;
 use harness_core::voice::install::{ModelFile, ModelPin, Pins};
@@ -306,7 +306,6 @@ async fn a_recording_with_a_fake_helper() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![id.clone()],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -321,14 +320,13 @@ async fn a_recording_with_a_fake_helper() {
         })
         .expect("a TurnStarted with the recording");
     // The log has what the message shows: counts and the rows the Agent got.
-    assert_eq!(timelines, vec![VoiceTurnTimeline { recording_id: id.clone(), duration_ms: Some(300), words: 3, actions: 2, excluded: 0, items, more: 0 }]);
+    assert_eq!(timelines, vec![VoiceTurnTimeline { recording_id: id.clone(), duration_ms: Some(300), words: 3, actions: 2, items, more: 0 }]);
     assert_eq!(attachments.len(), 1);
     assert_eq!(attachments[0].name, "voice-timeline.md");
     assert!(attachments[0].path.contains("/attachments/"), "{}", attachments[0].path);
     assert_eq!(std::fs::read_to_string(&attachments[0].path).unwrap(), timeline_md);
     let o = outcome(&data, &sid, &id).unwrap();
     assert_eq!((o.state, o.turn_id.as_deref(), o.seq), (OutcomeState::Sent, Some(turn_id.as_str()), Some(seq)));
-    assert!(o.excluded_actions.is_empty());
     // Discarding a sent one keeps it sent.
     h.execute(Command::VoiceDiscard { session_id: sid.clone(), recording_id: id.clone() }).await.unwrap();
     assert_eq!(outcome(&data, &sid, &id).unwrap().state, OutcomeState::Sent);
@@ -340,47 +338,8 @@ async fn a_recording_with_a_fake_helper() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec!["rec_../../x".into()],
-        voice_excluded: vec![],
     };
     assert!(h.execute(bad).await.is_err());
-
-    // Unticked actions: the attached timeline and the Turn go without them, `actions.jsonl` keeps
-    // them, and the outcome lists them. Indexes that name no action are ignored.
-    let id6 = start(&h, &sid, sink().1);
-    feed(&h, &id6, &audio[..1600]);
-    stop(&h, &sid, &id6).await;
-    h.execute(Command::Prompt {
-        session_id: sid.clone(),
-        thread_id: None,
-        text: "make this bigger".into(),
-        attachments: vec![],
-        comment_ids: vec![],
-        voice_recording_ids: vec![id6.clone()],
-        voice_excluded: vec![
-            VoiceExcluded { recording_id: id6.clone(), actions: vec![0, 0, 9] },
-            VoiceExcluded { recording_id: "rec_other".into(), actions: vec![1] },
-        ],
-    })
-    .await
-    .unwrap();
-    let events = h.session_events(&sid).unwrap();
-    let (attachments, timelines) = events
-        .iter()
-        .find_map(|e| match &e.kind {
-            EventKind::TurnStarted { voice, attachments, voice_timelines, .. } if voice == &vec![id6.clone()] => {
-                Some((attachments.clone(), voice_timelines.clone()))
-            }
-            _ => None,
-        })
-        .unwrap();
-    let sent = std::fs::read_to_string(&attachments[0].path).unwrap();
-    assert!(!sent.contains("Login") && sent.contains("API notes"), "{sent}");
-    assert_eq!((timelines[0].actions, timelines[0].excluded), (1, 1));
-    assert_eq!(timelines[0].items.iter().filter_map(|i| i.action).collect::<Vec<_>>(), vec![1], "indexes stay those of actions.jsonl");
-    let b = files::read(&bundle_dir(&data, &sid, &id6)).unwrap();
-    assert_eq!(b.actions.len(), 2, "actions.jsonl keeps the unticked action");
-    assert!(b.timeline.unwrap().contains("Login"), "timeline.md stays as recorded");
-    assert_eq!(b.meta.outcome.unwrap().excluded_actions, vec![0]);
 
     // Cancel: no text, the bundle stays.
     let id2 = start(&h, &sid, sink().1);

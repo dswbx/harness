@@ -543,8 +543,8 @@ impl Harness {
             Command::CreateQuickSession { agent_id, frontend_id, title, mcp_servers, account_id } => {
                 self.cmd_create_quick_session(agent_id, frontend_id, title, mcp_servers, account_id).await
             }
-            Command::Prompt { session_id, thread_id, text, attachments, comment_ids, voice_recording_ids, voice_excluded } => {
-                self.cmd_prompt(session_id, thread_id, text, attachments, comment_ids, (voice_recording_ids, voice_excluded)).await
+            Command::Prompt { session_id, thread_id, text, attachments, comment_ids, voice_recording_ids } => {
+                self.cmd_prompt(session_id, thread_id, text, attachments, comment_ids, voice_recording_ids).await
             }
             Command::AddComment { session_id, path, line, side, code, text } => self.cmd_add_comment(session_id, path, line, side, code, text),
             Command::EditComment { session_id, id, text } => self.cmd_edit_comment(session_id, id, text),

@@ -118,9 +118,9 @@ pub enum EventKind {
         /// `voice/<id>/` of the Session Directory. Empty in older logs.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         voice: Vec<String>,
-        /// Those recordings as the message shows them: counts and the timeline the Agent got
-        /// (after the user's exclusions), in the order of `voice`. Empty in older logs: the
-        /// message then shows the `voice-timeline.md` attachment.
+        /// Those recordings as the message shows them: counts and the timeline the Agent got, in
+        /// the order of `voice`. Empty in older logs: the message then shows the
+        /// `voice-timeline.md` attachment.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         voice_timelines: Vec<VoiceTurnTimeline>,
     },
@@ -909,7 +909,7 @@ mod tests {
             action_kind: Some("panel.open".into()),
             action: Some(0),
         };
-        let tl = VoiceTurnTimeline { recording_id: "rec_1".into(), duration_ms: Some(4000), words: 3, actions: 1, excluded: 1, items: vec![item], more: 0 };
+        let tl = VoiceTurnTimeline { recording_id: "rec_1".into(), duration_ms: Some(4000), words: 3, actions: 1, items: vec![item], more: 0 };
         let v = serde_json::to_value(&tl).unwrap();
         assert_eq!(
             v["items"][0],

@@ -21,7 +21,7 @@ export function voiceCardLabel(v: VoiceTurnTimeline): string {
 /**
  * A Voice Recording a sent message carried (B): a footer bar in the bubble with its counts and "Show
  * timeline". Open, one row per sentence or action: time, icon, text. Rendered from the Session Log
- * (`TurnStarted.voice_timelines`): what the Agent got, after the user's exclusions.
+ * (`TurnStarted.voice_timelines`): what the Agent got.
  */
 export function VoiceCard({ voice }: { voice: VoiceTurnTimeline }) {
    const [open, setOpen] = useState(false);
@@ -77,11 +77,6 @@ export function VoiceCard({ voice }: { voice: VoiceTurnTimeline }) {
                      </div>
                   );
                })}
-               {(voice.excluded ?? 0) > 0 && (
-                  <span className="col-span-3 select-none text-muted-foreground">
-                     {plural(voice.excluded ?? 0, "action")} left out by you
-                  </span>
-               )}
                {(voice.more ?? 0) > 0 && (
                   <span className="col-span-3 select-none text-muted-foreground">
                      {plural(voice.more ?? 0, "more row")} in {VOICE_TIMELINE_FILE}

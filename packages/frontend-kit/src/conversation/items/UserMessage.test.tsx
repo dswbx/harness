@@ -42,7 +42,6 @@ describe("UserMessage voice card", () => {
                duration_ms: 10_000,
                words: 3,
                actions: 1,
-               excluded: 1,
                items: [
                   { t_ms: 400, kind: "speech", text: "Make this bigger." },
                   {
@@ -65,7 +64,6 @@ describe("UserMessage voice card", () => {
          "00:00.4“Make this bigger.”",
          '00:06.4switched panel "Files" → "Side chats"',
       ]);
-      expect(screen.getByText("1 action left out by you")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Hide timeline" }));
       expect(screen.queryByRole("list", { name: "Voice timeline" })).toBeNull();
    });

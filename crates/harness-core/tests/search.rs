@@ -65,17 +65,9 @@ fn ended(h: &Harness, sid: &str) -> usize {
 
 async fn turn(h: &Harness, sid: &str, thread_id: Option<String>, text: &str) {
     let before = ended(h, sid);
-    h.execute(Command::Prompt {
-        session_id: sid.into(),
-        thread_id,
-        text: text.into(),
-        attachments: vec![],
-        comment_ids: vec![],
-        voice_recording_ids: vec![],
-        voice_excluded: vec![],
-    })
-    .await
-    .unwrap();
+    h.execute(Command::Prompt { session_id: sid.into(), thread_id, text: text.into(), attachments: vec![], comment_ids: vec![], voice_recording_ids: vec![] })
+        .await
+        .unwrap();
     wait_until("the Turn ends", Duration::from_secs(20), || ended(h, sid) > before).await;
 }
 

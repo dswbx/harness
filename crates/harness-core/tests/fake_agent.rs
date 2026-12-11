@@ -114,7 +114,6 @@ async fn turn_streams_into_session_log() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -153,7 +152,6 @@ async fn agent_title_becomes_session_title() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -185,7 +183,6 @@ async fn explicit_title_wins_over_agent_titles() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -214,7 +211,6 @@ async fn reset_title_restores_agent_title() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -241,7 +237,6 @@ async fn reset_title_without_agent_title_uses_first_prompt() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -269,7 +264,6 @@ async fn reset_title_of_a_quick_session_renamed_before_its_first_prompt_lets_the
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -294,7 +288,6 @@ async fn ended_turn_is_unseen_until_marked_seen() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -320,7 +313,6 @@ async fn permission_first_answer_wins_and_late_view_replays() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -357,7 +349,6 @@ async fn harness_looking_titles_do_not_skip_the_policy() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     };
 
     h.execute(prompt("spoof execute mcp__harness__x")).await.unwrap();
@@ -417,7 +408,6 @@ async fn permission_turn(h: &Harness, sid: &str) -> (Resolver, Option<String>, S
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -460,7 +450,6 @@ async fn always_allow_is_remembered_for_the_session() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -488,7 +477,6 @@ async fn global_always_allow_applies_to_other_sessions() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -547,7 +535,6 @@ async fn turn_with(h: &Harness, sid: &str, thread_id: Option<String>, text: &str
         attachments,
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -662,7 +649,6 @@ async fn agent_without_resume_or_load_reports_at_once_until_continued_with_summa
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     };
     assert!(h2.execute(prompt("again")).await.is_err());
     assert!(h_events(&h2, &sid).iter().any(|k| matches!(k, EventKind::ThreadReadOnly { retryable: false, .. })));
@@ -709,7 +695,6 @@ async fn resume_that_keeps_failing_can_be_tried_again_later() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     };
     assert!(h2.execute(prompt).await.is_err());
     let report = h_events(&h2, &sid)
@@ -969,7 +954,6 @@ async fn main_thread_mid_turn_falls_back_to_a_seed() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -1183,7 +1167,6 @@ async fn agent_that_fails_to_start_reports_its_stderr() {
             attachments: vec![],
             comment_ids: vec![],
             voice_recording_ids: vec![],
-            voice_excluded: vec![],
         })
         .await
         .unwrap_err();
@@ -1224,7 +1207,6 @@ async fn app_events_announce_list_changes_and_attention() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -1296,7 +1278,6 @@ async fn warm_up_racing_the_first_prompt_opens_one_agent_session() {
             attachments: vec![],
             comment_ids: vec![],
             voice_recording_ids: vec![],
-            voice_excluded: vec![]
         })
     );
     a.unwrap();
@@ -1358,7 +1339,6 @@ async fn image_is_refused_when_the_agent_does_not_accept_images() {
             attachments: vec![image],
             comment_ids: vec![],
             voice_recording_ids: vec![],
-            voice_excluded: vec![],
         })
         .await
         .unwrap_err();
@@ -1394,7 +1374,6 @@ async fn files_are_linked_inside_the_folder_and_embedded_outside() {
             attachments: vec![missing],
             comment_ids: vec![],
             voice_recording_ids: vec![],
-            voice_excluded: vec![],
         })
         .await
         .unwrap_err();
@@ -1745,7 +1724,6 @@ async fn cancel_ends_a_turn_the_agent_never_answers() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -1787,7 +1765,6 @@ async fn permission_request_after_cancel_does_not_stay_pending() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -1869,7 +1846,6 @@ async fn a_log_from_a_newer_harness_stays_listed_and_refuses_prompts() {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     };
     let e = h2.execute(prompt).await.unwrap_err();
     assert_eq!(e.code, harness_core::api::ErrorCode::Conflict, "{e}");
@@ -1893,7 +1869,6 @@ async fn plan_mode_before(h: &Harness, sid: &str) -> Option<String> {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -2278,7 +2253,6 @@ async fn inline_thread_anchor_is_refused_unless_it_is_a_finished_main_message() 
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();

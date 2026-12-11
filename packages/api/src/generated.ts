@@ -849,12 +849,7 @@ comment_ids?: string[];
  *  `timeline.md` goes with the prompt as the attachment `voice-timeline.md`, the Turn lists
  *  them in `TurnStarted.voice`, and each recording's outcome becomes `sent`.
  */
-voice_recording_ids?: string[]; 
-/**
- *  Actions the user left out of those recordings' timelines. The attached timeline goes
- *  without them; `actions.jsonl` keeps them and `recording.json` lists them in the outcome.
- */
-voice_excluded?: VoiceExcluded[] } | 
+voice_recording_ids?: string[] } | 
 /**  Adds a pending Review Comment (ADR 0027) as the user. Returns it. */
 { type: "AddComment"; session_id: string; path: string; line: number; side: CommentSide | null; code: string; text: string } | 
 /**  Changes a pending comment's text. */
@@ -1263,9 +1258,9 @@ origin?: PromptOrigin | null;
  */
 voice?: string[]; 
 /**
- *  Those recordings as the message shows them: counts and the timeline the Agent got
- *  (after the user's exclusions), in the order of `voice`. Empty in older logs: the
- *  message then shows the `voice-timeline.md` attachment.
+ *  Those recordings as the message shows them: counts and the timeline the Agent got, in
+ *  the order of `voice`. Empty in older logs: the message then shows the
+ *  `voice-timeline.md` attachment.
  */
 voice_timelines?: VoiceTurnTimeline[] } | { type: "TurnEnded"; turn_id: string; 
 /**  ACP stop reason (`end_turn`, `cancelled`, ...) or `error`. */
@@ -2408,13 +2403,6 @@ export type VoiceClockSample = {
 	performance_time?: number,
 };
 
-/**  Actions of one recording the user left out of the Agent's timeline (unticked in the prompt box). */
-export type VoiceExcluded = {
-	recording_id: string,
-	/**  Lines of the recording's `actions.jsonl`, from 0 (`VoiceTimelineItem.action`). */
-	actions?: number[],
-};
-
 /**  A row of a recording's timeline: what was said between two UI actions, or one UI action. */
 export type VoiceItemKind = "speech" | "action";
 
@@ -2497,13 +2485,13 @@ export type VoiceTimelineItem = {
 	text: string,
 	/**  The action's kind (`el.select`, `panel.switch`). Actions only. */
 	action_kind?: string | null,
-	/**  The action's line in `actions.jsonl`, from 0: what `Prompt.voice_excluded` names. Actions only. */
+	/**  The action's line in `actions.jsonl`, from 0. Actions only. */
 	action?: number | null,
 };
 
 /**
  *  A Voice Recording a prompt carried, as the message shows it (`TurnStarted.voice_timelines`):
- *  counts and the timeline the Agent got, after the user's exclusions.
+ *  counts and the timeline the Agent got.
  */
 export type VoiceTurnTimeline = {
 	recording_id: string,
@@ -2512,8 +2500,6 @@ export type VoiceTurnTimeline = {
 	words?: number,
 	/**  Actions the Agent got. */
 	actions?: number,
-	/**  Actions the user left out. */
-	excluded?: number,
 	/**  At most `VOICE_TURN_ITEMS` rows, each text at most `VOICE_ITEM_CHARS` characters. */
 	items?: VoiceTimelineItem[],
 	/**  Rows left out after the cap. */

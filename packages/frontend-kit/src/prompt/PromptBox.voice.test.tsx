@@ -120,7 +120,7 @@ describe("PromptBox voice input", () => {
       await screen.findByText(/^Voice 0:0\d · 3 words · 0 actions$/);
    });
 
-   it("an action while recording shows live, then in the strip; unticked, the message goes without it", async () => {
+   it("an action while recording shows live, then in the strip; the message goes with it", async () => {
       const { api } = setup();
       const stop = vi.spyOn(api, "voiceStop");
       const prompt = vi.spyOn(api, "prompt").mockResolvedValue();
@@ -131,24 +131,15 @@ describe("PromptBox voice input", () => {
       );
       await screen.findByText('opened panel "Files"');
       fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-      await screen.findByText(/^Voice 0:0\d · 3 words · 1 of 1 action sent$/);
+      await screen.findByText(/^Voice 0:0\d · 3 words · 1 action$/);
       expect(stop.mock.calls[0]?.[1]?.map((a) => a.kind)).toEqual(["panel.open"]);
-      // In order: the words, then the action as a ticked chip.
+      // In order: the words, then the action as a chip.
       expect(screen.getByLabelText("Voice timeline").textContent).toBe(
          '“Make this bigger.”opened panel "Files"',
       );
-      fireEvent.click(screen.getByRole("checkbox", { name: /opened panel "Files"/ }));
-      await screen.findByText(/^Voice 0:0\d · 3 words · 0 of 1 action sent$/);
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await waitFor(() =>
-         expect(prompt).toHaveBeenCalledWith(
-            "Make this bigger.",
-            [],
-            null,
-            [],
-            ["rec_mock1"],
-            [{ recording_id: "rec_mock1", actions: [0] }],
-         ),
+         expect(prompt).toHaveBeenCalledWith("Make this bigger.", [], null, [], ["rec_mock1"]),
       );
    });
 

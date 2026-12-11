@@ -69,7 +69,6 @@ async fn prompt(h: &Harness, sid: &str, text: &str) {
         attachments: vec![],
         comment_ids: vec![],
         voice_recording_ids: vec![],
-        voice_excluded: vec![],
     })
     .await
     .unwrap();
@@ -275,7 +274,6 @@ async fn a_start_in_flight_leaves_no_process() {
             attachments: vec![],
             comment_ids: vec![],
             voice_recording_ids: vec![],
-            voice_excluded: vec![],
         })
         .await
     });
@@ -380,7 +378,6 @@ async fn no_session_or_turn_starts_once_shutdown_began() {
             attachments: vec![],
             comment_ids: vec![],
             voice_recording_ids: vec![],
-            voice_excluded: vec![],
         })
         .await
         .unwrap_err();

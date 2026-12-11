@@ -144,20 +144,6 @@ export function usePromptVoice({
       );
       api.voiceDiscard(id).catch((e) => setError(errText(e)));
    };
-   const toggle = (id: string, action: number) =>
-      setVoiceChips(
-         key,
-         getVoiceChips(key).map((c) => {
-            if (c.recordingId !== id) return c;
-            const out = c.excluded ?? [];
-            return {
-               ...c,
-               excluded: out.includes(action)
-                  ? out.filter((a) => a !== action)
-                  : [...out, action].sort((a, b) => a - b),
-            };
-         }),
-      );
 
    return {
       mic:
@@ -178,7 +164,6 @@ export function usePromptVoice({
                sessionId={api.sessionId}
                open={open}
                onOpen={() => setOpen(true)}
-               onToggle={toggle}
                onDiscard={discard}
             />
          ) : null,
