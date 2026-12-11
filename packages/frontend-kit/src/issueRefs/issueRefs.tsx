@@ -479,15 +479,10 @@ export function plainExcerpt(md: string): string {
 
 const META = "inline-flex h-5 max-w-full items-center gap-1 rounded-md border px-1.5 text-[11px]";
 
-/** The issue's facts as small chips: state, priority, assignee, project, labels. */
+/** The issue's facts as small chips: priority, assignee, project, labels. The state is the header icon. */
 export function IssueMeta({ issue, className }: { issue: LinearIssue; className?: string }) {
-   const v = issueStateVisual(issue.state);
    return (
       <div className={cn("flex min-w-0 flex-wrap items-center gap-1", className)}>
-         <span className={META}>
-            <IssueStateIcon kind={v.kind} className={cn("size-3", v.fg)} />
-            {issue.state.name}
-         </span>
          {issue.priority > 0 && (
             <span className={META}>
                <PriorityBars priority={issue.priority} className="size-3 text-muted-foreground" />
@@ -574,7 +569,7 @@ function useFill(enabled: boolean, max: number) {
 }
 
 /**
- * The card of one issue, everything but actions: state icon, `KEY · Workspace / Team`, age; title; meta chips; the
+ * The card of one issue, everything but actions: state icon (its name on hover), `KEY · Workspace / Team · age`; title; meta chips (no state); the
  * description's first lines (`lines`, default 3); `footer`: the short URL. For the chip's popover and a board's link card.
  * With `fill` the card fills a box of fixed height: header, title, chips and footer keep their size, the description
  * shows only the whole lines that fit (none when none fit), then the footer drops, then the rest is clipped.
@@ -614,12 +609,14 @@ export function IssueCardBody({
             className,
          )}
       >
-         <div className={cn("flex min-w-0 items-center gap-1.5", fixed, headerClassName)}>
-            <IssueStateIcon
-               kind={v.kind}
-               className={cn("size-3.5", v.fg)}
-               label={issue.state.name}
-            />
+         <div className={cn("flex min-w-0 items-center gap-1.5 leading-4", fixed, headerClassName)}>
+            <span className="flex shrink-0" title={issue.state.name}>
+               <IssueStateIcon
+                  kind={v.kind}
+                  className={cn("size-3.5", v.fg)}
+                  label={issue.state.name}
+               />
+            </span>
             <span className="shrink-0 font-mono font-medium text-foreground/90 select-text">
                {issue.identifier}
             </span>
@@ -628,7 +625,8 @@ export function IssueCardBody({
                {workspace ? `${workspace} / ` : ""}
                {issue.team.name}
             </span>
-            <span className="ml-auto shrink-0 pl-1">
+            <Dot />
+            <span className="shrink-0">
                {formatRelativeTime(Date.parse(issue.updated_at), now)}
             </span>
          </div>

@@ -257,7 +257,10 @@ describe("IssuePopover", () => {
       const dialog = await screen.findByRole("dialog", { name: "ACM-7: Fix the widget" });
       const d = within(dialog);
       expect(dialog.textContent).toContain("Acme / Acme");
-      for (const fact of ["In Progress", "High", "Kim Lee", "Widgets", "Bug"])
+      // The state shows once, as the header icon.
+      expect(d.getAllByRole("img", { name: "In Progress" })).toHaveLength(1);
+      expect(d.queryByText("In Progress")).toBeNull();
+      for (const fact of ["High", "Kim Lee", "Widgets", "Bug"])
          expect(d.getAllByText(fact).length).toBeGreaterThan(0);
       // The description without its Markdown marks.
       expect(dialog.textContent).toContain("Fix the widget.\nstep one");
