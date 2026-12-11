@@ -148,7 +148,7 @@ export function ShortcutRecorder({
                </span>
             )}
          </button>
-         {/* One slot for hint, status and error, and Reset always rendered: no layout shift (ADR 0045). */}
+         {/* One slot for hint, status and error, and Reset always rendered: no layout shift (ADR 0046). */}
          <div className="flex min-h-5 items-start gap-3 text-xs">
             <span
                id={hintId}

@@ -78,7 +78,7 @@ describe("ShortcutRecorder", () => {
       expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
    });
 
-   it("no layout shift: one hint slot, Reset stays rendered (invisible) while recording (ADR 0045)", () => {
+   it("no layout shift: one hint slot, Reset stays rendered (invisible) while recording (ADR 0046)", () => {
       const { field } = setup();
       const reset = () => screen.getByText("Reset to ⌥ Space");
       const slot = reset().parentElement;
