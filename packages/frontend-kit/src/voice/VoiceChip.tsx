@@ -8,6 +8,7 @@ import {
    DropdownMenuItem,
    DropdownMenuTrigger,
    ScrollArea,
+   Tooltip,
    useCopied,
 } from "@harness/ui";
 import { Copy, Mic, MoreHorizontal, Trash2, X } from "lucide-react";
@@ -43,6 +44,17 @@ export function voiceChipLabel(item: VoiceChipItem, sent = false): string {
    return parts.join(" · ");
 }
 
+/**
+ * The chip text of an action: what was done and to what kind of thing (`selected rect`), without
+ * the label and details, which the hover shows. Panel actions keep their names: short, and the
+ * point of the action.
+ */
+export function shortActionText(text: string, kind?: string | null): string {
+   if (kind?.startsWith("panel.")) return text;
+   const cut = text.indexOf('"');
+   return cut > 0 ? text.slice(0, cut).trim() : text;
+}
+
 /** An action of the timeline: a blue chip with a checkbox; unticked, the Agent does not get it. */
 function ActionChip({
    item,
@@ -63,14 +75,24 @@ function ActionChip({
             !checked && "[&>span]:line-through [&>span]:opacity-60 [&>svg]:opacity-60",
          )}
       >
-         <Checkbox
-            checked={checked}
-            onCheckedChange={onToggle}
-            aria-label={`Send to the Agent: ${item.text}`}
-            className="size-3.5 data-[state=unchecked]:border-sky-700/70 data-[state=unchecked]:bg-transparent dark:data-[state=unchecked]:border-sky-300/80 data-[state=checked]:border-sky-600 data-[state=checked]:bg-sky-600 data-[state=checked]:text-white [&_svg]:size-2.5"
-         />
+         <Tooltip
+            content={
+               checked
+                  ? "The Agent gets this action. Untick to leave it out."
+                  : "Left out: the Agent does not get this action."
+            }
+         >
+            <Checkbox
+               checked={checked}
+               onCheckedChange={onToggle}
+               aria-label={`Send to the Agent: ${item.text}`}
+               className="size-3.5 data-[state=unchecked]:border-sky-700/70 data-[state=unchecked]:bg-transparent dark:data-[state=unchecked]:border-sky-300/80 data-[state=checked]:border-sky-600 data-[state=checked]:bg-sky-600 data-[state=checked]:text-white [&_svg]:size-2.5"
+            />
+         </Tooltip>
          <Icon className="size-3 shrink-0" />
-         <span className="truncate">{item.text}</span>
+         <Tooltip content={item.text}>
+            <span className="truncate">{shortActionText(item.text, item.action_kind)}</span>
+         </Tooltip>
       </label>
    );
 }

@@ -1,11 +1,16 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { TooltipProvider } from "@harness/ui";
+import { cleanup, fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceChipItem } from "./chips";
 import { initialVoice, type VoiceModel } from "./model";
-import { VoiceChip, VoiceStrip, voiceChipLabel } from "./VoiceChip";
+import { shortActionText, VoiceChip, VoiceStrip, voiceChipLabel } from "./VoiceChip";
 import { VoiceLiveText } from "./VoiceLiveText";
 
 afterEach(cleanup);
+
+/** The strip has tooltips: render inside the provider the app has. */
+const render = (ui: ReactElement) => rtlRender(<TooltipProvider>{ui}</TooltipProvider>);
 
 const item: VoiceChipItem = {
    recordingId: "rec_1",
@@ -60,6 +65,21 @@ describe("voiceChipLabel", () => {
    });
 });
 
+describe("shortActionText", () => {
+   it("keeps what was done and to what kind of thing; panels keep their names", () => {
+      expect(shortActionText('selected rect "banana"', "el.select")).toBe("selected rect");
+      expect(shortActionText('moved rect "banana" (+40, -12)', "el.move")).toBe("moved rect");
+      expect(shortActionText('hover note "API notes"', "el.hover")).toBe("hover note");
+      expect(
+         shortActionText('selected text "retry" in message "How does…"', "message.select"),
+      ).toBe("selected text");
+      expect(shortActionText('switched panel "Files" → "Side chats"', "panel.switch")).toBe(
+         'switched panel "Files" → "Side chats"',
+      );
+      expect(shortActionText("pinned the note", "canvas.pin")).toBe("pinned the note");
+   });
+});
+
 describe("VoiceStrip", () => {
    it("shows the timeline in order; unticking an action and Discard call back", () => {
       const onToggle = vi.fn();
@@ -68,7 +88,7 @@ describe("VoiceStrip", () => {
       const group = screen.getByRole("group", { name: "Voice recording" });
       expect(group.textContent).toContain("Voice 0:10 · 3 words · 2 of 2 actions sent");
       expect(screen.getByLabelText("Voice timeline").textContent).toBe(
-         '“Make this”selected rect "Login" (#r1)“bigger.”switched panel "Files" → "Side chats"',
+         '“Make this”selected rect“bigger.”switched panel "Files" → "Side chats"',
       );
       const boxes = screen.getAllByRole("checkbox");
       expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "true"]);
