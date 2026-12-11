@@ -1,3 +1,4 @@
+import { describeVoiceAction, formatVoiceTime } from "../../derive/voiceAction";
 import { CommandError } from "../../errors";
 import type {
    AttachmentInput,
@@ -118,56 +119,13 @@ function end(rec: MockRecording) {
    rec.timers = [];
 }
 
-const clock = (ms: number) => {
-   const s = ms / 1000;
-   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
-};
-
-const signed = (n: number) => (n > 0 ? `+${n}` : n === 0 ? "+0" : `${n}`);
-
-/** An action as the core's `describe_action` writes it (the main kinds; others generic). */
-function describe(a: VoiceAction): string {
-   if (a.text?.trim()) return a.text;
-   const t = a.target ?? {};
-   const d = (a.detail ?? {}) as Record<string, unknown>;
-   const ref = t.id ? ` (#${t.id})` : "";
-   const label = `"${t.label ?? ""}"`;
-   const n = (k: string) => Number(d[k]);
-   switch (a.kind) {
-      case "panel.open":
-         return `opened panel ${label}`;
-      case "row.select":
-         return `selected row ${label}${ref}`;
-      case "text.select":
-         return `selected text "${d.text ?? ""}" in ${label}`;
-      case "message.select":
-         return d.text
-            ? `selected text "${d.text}" in message ${label}`
-            : `selected message ${label}`;
-      case "el.select":
-      case "el.deselect":
-      case "el.hover":
-         return `${{ "el.select": "selected", "el.deselect": "deselected", "el.hover": "hover" }[a.kind]} ${t.type ?? ""} ${label}${ref}`;
-      case "el.move":
-         return `moved #${t.id} (${signed(n("toX") - n("fromX"))}, ${signed(n("toY") - n("fromY"))})`;
-      case "el.edit":
-         return `edited #${t.id} label "${d.before ?? ""}" -> "${d.after ?? ""}"`;
-      case "el.color":
-         return `colored #${t.id} ${d.from ?? ""} -> ${d.to ?? ""}`;
-      case "el.delete":
-         return `deleted ${t.type ?? ""} ${label} (#${t.id})`;
-      default:
-         return `${a.kind}${t.type ? ` ${t.type}` : ""}${t.label ? ` ${label}` : ""}${ref}`;
-   }
-}
-
 /** Words and actions by time, as the core's `timeline.md`. */
 function timeline(said: { text: string; start: number }[], actions: VoiceAction[]): string {
    const rows = [
       ...said.map((u) => ({ t: u.start, line: `"${u.text}"` })),
-      ...actions.map((a) => ({ t: a.t_ms, line: `→ ${describe(a)}` })),
+      ...actions.map((a) => ({ t: a.t_ms, line: `→ ${describeVoiceAction(a)}` })),
    ].sort((a, b) => a.t - b.t);
-   return rows.map((r) => `[${clock(r.t)}] ${r.line}`).join("\n");
+   return rows.map((r) => `[${formatVoiceTime(r.t)}] ${r.line}`).join("\n");
 }
 
 /** The stopped recordings a prompt carries, as the core: the timeline goes as an attachment. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultLayout, expand, type Layout, move, show } from "./model";
-import { layoutActions } from "./voice";
+import { activePanel, layoutActions } from "./voice";
 
 const base: Layout = {
    ...defaultLayout(),
@@ -40,5 +40,19 @@ describe("layoutActions", () => {
       expect(actions(a, big)).toEqual(['expanded panel "Files"']);
       expect(actions(big, a)).toEqual(['restored panel "Files" to its size']);
       expect(actions(a, { ...a, sizes: { ...a.sizes, left: 400 } })).toEqual([]);
+   });
+});
+
+describe("activePanel", () => {
+   it("is the expanded panel, else the focused one, else the last opened or clicked one if open", () => {
+      const a = show(show(base, "files"), "tasks");
+      expect(activePanel(a, null, null)).toBeNull();
+      expect(activePanel(a, null, "files")).toBe("files");
+      expect(activePanel(a, null, "changes")).toBeNull();
+      const inTasks = {
+         closest: () => ({ getAttribute: () => "tasks" }),
+      } as unknown as Element;
+      expect(activePanel(a, inTasks, "files")).toBe("tasks");
+      expect(activePanel(expand(a, "files"), inTasks, null)).toBe("files");
    });
 });

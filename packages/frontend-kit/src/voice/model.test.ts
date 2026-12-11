@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
    formatVoiceDuration,
    initialVoice,
-   liveText,
+   liveItems,
    SILENCE_HINT_MS,
    type VoiceEvent,
    type VoiceModel,
@@ -22,7 +22,13 @@ describe("voiceReducer", () => {
       expect(recording).toMatchObject({ phase: "recording", recordingId: "rec_1" });
       const s3 = voiceReducer(recording, { type: "stop" });
       expect(s3.phase).toBe("stopping");
-      const result = { recordingId: "rec_1", text: "Hi.", durationMs: 1200 };
+      const result = {
+         recordingId: "rec_1",
+         text: "Hi.",
+         durationMs: 1200,
+         actions: 0,
+         timelineMd: '[00:00.0] "Hi."',
+      };
       expect(voiceReducer(s3, { type: "stopped", result })).toMatchObject({
          phase: "done",
          result,
@@ -57,7 +63,10 @@ describe("voiceReducer", () => {
          ],
          recording,
       );
-      expect(liveText(s)).toEqual({ final: "Make this bigger.", partial: "Move it" });
+      expect(liveItems(s)).toEqual([
+         { type: "words", utt: 0, text: "Make this bigger.", final: true },
+         { type: "words", utt: 1, text: "Move it", final: false },
+      ]);
       expect(voiceReducer(s, { type: "live", live: { type: "Error", message: "x" } }).warning).toBe(
          "x",
       );
@@ -68,6 +77,85 @@ describe("voiceReducer", () => {
       expect(
          voiceReducer(done, { type: "live", live: { type: "Partial", utt: 0, text: "late" } }),
       ).toBe(done);
+   });
+});
+
+describe("live items: words and actions by audio time", () => {
+   const vad = (t_ms: number): VoiceEvent => ({
+      type: "live",
+      live: { type: "Vad", speaking: true, t_ms },
+   });
+   const partial = (utt: number, text: string): VoiceEvent => ({
+      type: "live",
+      live: { type: "Partial", utt, text },
+   });
+   const final = (utt: number, text: string): VoiceEvent => ({
+      type: "live",
+      live: { type: "Final", utt, text, lang: null },
+   });
+   const action = (t_ms: number, label: string) => ({
+      t_ms,
+      kind: "panel.open",
+      target: { id: label.toLowerCase(), label, type: "panel" },
+   });
+   const order = (m: VoiceModel) =>
+      liveItems(m).map((i) =>
+         i.type === "words" ? `${i.final ? "" : "~"}${i.text}` : `[${i.text}]`,
+      );
+
+   it("puts each action after the utterances that started before it; partials go last", () => {
+      const s = run(
+         [
+            vad(400),
+            partial(0, "Make this"),
+            final(0, "Make this bigger."),
+            vad(2200),
+            partial(1, "Move it"),
+            {
+               type: "actions",
+               actions: [action(100, "Tasks"), action(1800, "Files"), action(2500, "Changes")],
+            },
+         ],
+         recording,
+      );
+      expect(s.uttStart).toEqual({ 0: 400, 1: 2200 });
+      expect(order(s)).toEqual([
+         '[opened panel "Tasks"]',
+         "Make this bigger.",
+         '[opened panel "Files"]',
+         "~Move it",
+         '[opened panel "Changes"]',
+      ]);
+   });
+
+   it("an utterance without its own speech start starts where it was first heard, never before the last", () => {
+      const s = run(
+         [
+            vad(300),
+            partial(0, "One"),
+            { type: "chunk", rms: 0.05, ms: 5000 },
+            partial(1, "two"),
+            { type: "actions", actions: [action(4000, "Files")] },
+         ],
+         recording,
+      );
+      expect(s.uttStart).toEqual({ 0: 300, 1: 5000 });
+      expect(order(s)).toEqual(["~One", '[opened panel "Files"]', "~two"]);
+   });
+
+   it("actions and the context reach the model only while recording", () => {
+      const s = run(
+         [
+            { type: "actions", actions: [action(10, "Files")] },
+            { type: "chunk", rms: 0.05, ms: 100, context: "Files panel" },
+         ],
+         recording,
+      );
+      expect(s.context).toBe("Files panel");
+      expect(s.actions).toHaveLength(1);
+      expect(voiceReducer(initialVoice, { type: "actions", actions: [action(1, "X")] })).toBe(
+         initialVoice,
+      );
    });
 });
 

@@ -1,6 +1,7 @@
 import { CommandError, type VoiceLive } from "@harness/api";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type ActionInput, registerActionSource } from "./actions";
 import { type CaptureChunk, CaptureError } from "./capture";
 import { useVoice, type VoiceCapture } from "./useVoice";
 
@@ -35,10 +36,10 @@ function fakeApi() {
          return "rec_1";
       }),
       voiceAudio: vi.fn(async (_id: string, _first: number, _pcm: Uint8Array) => {}),
-      voiceStop: vi.fn(async () => ({
+      voiceStop: vi.fn(async (_id: string, _actions?: unknown, _clock?: unknown) => ({
          recording_id: "rec_1",
          text: " Make this bigger. ",
-         timeline_md: "",
+         timeline_md: '[00:00.0] "Make this bigger."',
       })),
       voiceCancel: vi.fn(async () => {}),
    };
@@ -94,7 +95,68 @@ describe("useVoice", () => {
          recordingId: "rec_1",
          text: "Make this bigger.",
          durationMs: 200,
+         actions: 0,
+         timelineMd: '[00:00.0] "Make this bigger."',
       });
+   });
+
+   it("actions from the surface's sources show live and go to VoiceStop; the context shows too", async () => {
+      let emit: (a: ActionInput) => void = () => {};
+      const off = registerActionSource(
+         "chat",
+         (e) => {
+            emit = e;
+            return () => {
+               emit = () => {};
+            };
+         },
+         () => "Files panel",
+      );
+      const offOther = registerActionSource("canvas", () => () => {});
+      try {
+         const { mic, api, onDone, hook } = setup();
+         act(() => hook.result.current.start());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+         act(() => {
+            mic.chunk();
+            emit({ kind: "panel.open", target: { id: "files", label: "Files" }, at: 50 });
+         });
+         expect(hook.result.current.model.context).toBe("Files panel");
+         await waitFor(() =>
+            expect(hook.result.current.model.actions.map((a) => a.kind)).toEqual(["panel.open"]),
+         );
+         await act(async () => hook.result.current.stop());
+         await waitFor(() => expect(hook.result.current.model.phase).toBe("done"));
+         const sent = api.voiceStop.mock.calls[0]?.[1];
+         expect(sent).toEqual([
+            {
+               kind: "panel.open",
+               target: { id: "files", label: "Files" },
+               t_ms: 50,
+               perf_ms: 50,
+            },
+         ]);
+         expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ actions: 1 }));
+         // The source stopped listening with the recording.
+         emit({ kind: "panel.open", target: { id: "tasks", label: "Tasks" } });
+         expect(hook.result.current.model.actions).toHaveLength(1);
+      } finally {
+         off();
+         offOther();
+      }
+   });
+
+   it("a second stop while one runs does nothing (one VoiceStop)", async () => {
+      const { api, hook } = setup();
+      act(() => hook.result.current.start());
+      await waitFor(() => expect(hook.result.current.model.phase).toBe("recording"));
+      await act(async () => {
+         hook.result.current.stop();
+         hook.result.current.stop();
+         hook.result.current.toggle();
+      });
+      await waitFor(() => expect(hook.result.current.model.phase).toBe("done"));
+      expect(api.voiceStop).toHaveBeenCalledOnce();
    });
 
    it("chunks before the recording id are queued, then sent", async () => {

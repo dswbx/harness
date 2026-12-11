@@ -282,9 +282,25 @@ export function watchBoard(
    };
 }
 
+/** What is active on the board now (the live text shows it): the element being edited, else the selection. */
+export function boardContext(ui: UiState, doc: CanvasDoc): string | null {
+   if (!ui.editing && !ui.selection.length) return null;
+   const byId = new Map(doc.elements.map((e) => [e.id, e]));
+   const editing = ui.editing && byId.get(ui.editing.id);
+   if (editing) return `Editing ${named(editing)}`;
+   const selected = ui.selection.flatMap((id) => byId.get(id) ?? []);
+   if (selected.length === 1) return `Selected ${named(selected[0]!)}`;
+   if (selected.length > 1) return `Selected ${selected.length} elements`;
+   return null;
+}
+
 /** The board's voice actions and hotwords while it is on screen. `root`: the board's element (hovers). */
 export function useBoardVoice(board: Board, root: RefObject<HTMLElement | null>) {
-   useActionSource("canvas", (emit) => watchBoard(board, root.current, emit));
+   useActionSource(
+      "canvas",
+      (emit) => watchBoard(board, root.current, emit),
+      () => boardContext(board.ui.get(), board.doc()),
+   );
    useHotwords("canvas", () => ({
       labels: board.doc().elements.flatMap((el) => {
          const label = shortText(elementText(el));

@@ -20,6 +20,12 @@ export type ActionInput = Omit<VoiceAction, "t_ms" | "end_ms" | "perf_ms"> & {
 /** Called when a recording starts with `emit`; returns the function that stops listening. */
 export type ActionSource = (emit: (a: ActionInput) => void) => () => void;
 
+/**
+ * What a source knows is active now (`panel "Files"`, `selected rect "Login"`); null: nothing. Optional:
+ * the live text shows it while recording. Read about 10 times a second, so keep it cheap.
+ */
+export type ActionContext = () => string | null;
+
 /** The words and labels on screen now. */
 export type HotwordSource = () => { hotwords?: string[]; labels?: VoiceLabel[] };
 
@@ -194,6 +200,7 @@ export class ActionLog {
 }
 
 const actionSources = new Map<VoiceSurface, Set<ActionSource>>();
+const contextSources = new Map<VoiceSurface, Set<ActionContext>>();
 const hotwordSources = new Map<VoiceSurface, Set<HotwordSource>>();
 
 /** The recording that takes actions now (one per window), with the sources it listens to. */
@@ -201,6 +208,8 @@ let running: {
    surface: VoiceSurface;
    log: ActionLog;
    offs: Map<ActionSource, () => void>;
+   /** Called after each action that came in. */
+   changed: () => void;
 } | null = null;
 
 function add<T>(map: Map<VoiceSurface, Set<T>>, surface: VoiceSurface, v: T): () => void {
@@ -210,26 +219,48 @@ function add<T>(map: Map<VoiceSurface, Set<T>>, surface: VoiceSurface, v: T): ()
    return () => void set.delete(v);
 }
 
+function push(r: NonNullable<typeof running>, a: ActionInput) {
+   r.log.push(a);
+   r.changed();
+}
+
 function attach(r: NonNullable<typeof running>, source: ActionSource) {
    r.offs.set(
       source,
-      source((a) => r.log.push(a)),
+      source((a) => push(r, a)),
    );
 }
 
 /**
  * Adds a source of UI actions for recordings on `surface`: it starts listening when a recording starts
- * (at once when one runs) and stops with it. Returns the function that removes it.
+ * (at once when one runs) and stops with it. `current` (optional) says what is active now. Returns the
+ * function that removes it.
  */
-export function registerActionSource(surface: VoiceSurface, source: ActionSource): () => void {
+export function registerActionSource(
+   surface: VoiceSurface,
+   source: ActionSource,
+   current?: ActionContext,
+): () => void {
    const remove = add(actionSources, surface, source);
+   const removeCurrent = current ? add(contextSources, surface, current) : () => {};
    if (running?.surface === surface) attach(running, source);
    return () => {
       remove();
+      removeCurrent();
       const off = running?.offs.get(source);
       running?.offs.delete(source);
       off?.();
    };
+}
+
+/** What the sources of `surface` say is active now, joined; null when none knows. */
+export function currentContext(surface: VoiceSurface): string | null {
+   const parts: string[] = [];
+   for (const c of contextSources.get(surface) ?? []) {
+      const t = c();
+      if (t) parts.push(shortText(t, MAX_TEXT));
+   }
+   return parts.length ? parts.join(" · ") : null;
 }
 
 /** Adds a source of words on screen for recordings on `surface`. Returns the function that removes it. */
@@ -244,7 +275,7 @@ export const recordingActions = (surface: VoiceSurface) => running?.surface === 
  * sees in its own handlers (a row click, a layout change).
  */
 export function recordAction(surface: VoiceSurface, a: ActionInput) {
-   if (running?.surface === surface) running.log.push(a);
+   if (running?.surface === surface) push(running, a);
 }
 
 const isHotword = (s: string) =>
@@ -282,18 +313,26 @@ export function collectHotwords(surface: VoiceSurface): {
 
 /**
  * Listens to all action sources of `surface` until `stop`, which returns the actions in audio ms (through
- * `toAudioMs`, the recording's clock), in order of time. A second call while one runs replaces it.
+ * `toAudioMs`, the recording's clock), in order of time. `onChange` is called after each action that came
+ * in (`list` has them so far). A second call while one runs replaces it.
  */
 export function recordActions(
    surface: VoiceSurface,
    toAudioMs: (perf: number) => number,
-): { stop(): VoiceAction[] } {
+   onChange: () => void = () => {},
+): { stop(): VoiceAction[]; list(): VoiceAction[] } {
    running?.offs.forEach((off) => off());
-   const r = { surface, log: new ActionLog(toAudioMs), offs: new Map<ActionSource, () => void>() };
+   const r = {
+      surface,
+      log: new ActionLog(toAudioMs),
+      offs: new Map<ActionSource, () => void>(),
+      changed: onChange,
+   };
    running = r;
    for (const src of actionSources.get(surface) ?? []) attach(r, src);
    let result: VoiceAction[] | null = null;
    return {
+      list: () => result ?? r.log.list(),
       stop() {
          if (result) return result;
          // A source may still report a pending action as it stops.
@@ -313,11 +352,27 @@ export function useHotwords(surface: VoiceSurface, get: HotwordSource) {
    useEffect(() => registerHotwords(surface, () => ref.current()), [surface]);
 }
 
-/** Registers `source` as an action source of `surface` while the component is mounted (the latest `source`). */
-export function useActionSource(surface: VoiceSurface, source: ActionSource) {
-   const ref = useRef(source);
-   ref.current = source;
-   useEffect(() => registerActionSource(surface, (emit) => ref.current(emit)), [surface]);
+/**
+ * Registers `source` as an action source of `surface` while the component is mounted (the latest `source`
+ * and `current`).
+ */
+export function useActionSource(
+   surface: VoiceSurface,
+   source: ActionSource,
+   current?: ActionContext,
+) {
+   const ref = useRef({ source, current });
+   ref.current = { source, current };
+   const hasCurrent = !!current;
+   useEffect(
+      () =>
+         registerActionSource(
+            surface,
+            (emit) => ref.current.source(emit),
+            hasCurrent ? () => ref.current.current?.() ?? null : undefined,
+         ),
+      [surface, hasCurrent],
+   );
 }
 
 /**

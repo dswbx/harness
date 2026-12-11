@@ -1,7 +1,7 @@
 import type { SessionApi, VoiceSurface } from "@harness/api";
 import { errText } from "@harness/api";
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import { collectHotwords, recordActions } from "./actions";
+import { collectHotwords, currentContext, recordActions } from "./actions";
 import type { Capture, CaptureChunk } from "./capture";
 import {
    initialVoice,
@@ -22,6 +22,9 @@ export type VoiceCapture = Pick<Capture, "start" | "audioMs" | "flush" | "stop">
 /** Opens the real mic: loaded on first use, so the worklet stays out of tests and the first bundle. */
 const openCapture = async (): Promise<VoiceCapture> => new (await import("./capture")).Capture();
 
+/** The note `ActionLog` adds when it dropped actions: no action itself. */
+const DROPPED = "actions.dropped";
+
 /** Maps a failed start to what the prompt box says. */
 export function voiceError(e: unknown): VoiceError {
    if (e && typeof e === "object" && "kind" in e && typeof e.kind === "string" && "message" in e)
@@ -34,6 +37,9 @@ export function voiceError(e: unknown): VoiceError {
    return { kind: "failed", message: errText(e) };
 }
 
+/** New actions reach the live text at most this often (a drag reports many). */
+export const ACTIONS_UI_MS = 100;
+
 /** The window's one running recording (any prompt box): a second start waits for it to end. */
 let windowRun: object | null = null;
 
@@ -44,10 +50,14 @@ type Run = {
    queue: CaptureChunk[];
    /** `voiceAudio` calls in order. */
    chain: Promise<void>;
-   actions: { stop(): ReturnType<ReturnType<typeof recordActions>["stop"]> } | null;
+   actions: ReturnType<typeof recordActions> | null;
+   /** A live-text update of the actions is due. */
+   actionsDue: ReturnType<typeof setTimeout> | undefined;
    samples: number;
    /** Stop as soon as it started (a hold key released early). */
    stopSoon: boolean;
+   /** A stop is under way: a second one does nothing. */
+   stopping: boolean;
    /** The mic and action sources are stopped. */
    ended: boolean;
    /** The user cancelled: no error, no result. */
@@ -101,6 +111,7 @@ export function useVoice({
    /** Stops the mic and the action sources. `run` stays set until the caller is done. */
    const end = useCallback(async (r: Run) => {
       r.ended = true;
+      clearTimeout(r.actionsDue);
       r.actions?.stop();
       r.actions = null;
       await r.capture?.stop();
@@ -113,13 +124,15 @@ export function useVoice({
    const stopRun = useCallback(
       async (r: Run) => {
          const id = r.id;
-         if (!id || !r.capture || r.ended) return;
+         if (!id || !r.capture || r.ended || r.stopping) return;
+         r.stopping = true;
          dispatch({ type: "stop" });
          const cap = r.capture;
          await cap.flush();
          const clock = cap.clock.toVoiceClock(cap.device);
          const actions = r.actions?.stop() ?? [];
          r.actions = null;
+         dispatch({ type: "actions", actions });
          await end(r);
          await r.chain;
          try {
@@ -128,6 +141,8 @@ export function useVoice({
                recordingId: res.recording_id,
                text: res.text.trim(),
                durationMs: Math.round((r.samples / SAMPLE_RATE) * 1000),
+               actions: actions.filter((a) => a.kind !== DROPPED).length,
+               timelineMd: res.timeline_md,
             };
             clear(r);
             dispatch({ type: "stopped", result });
@@ -148,8 +163,10 @@ export function useVoice({
          queue: [],
          chain: Promise.resolve(),
          actions: null,
+         actionsDue: undefined,
          samples: 0,
          stopSoon: false,
+         stopping: false,
          ended: false,
          cancelled: false,
       };
@@ -160,7 +177,12 @@ export function useVoice({
       const onChunk = (c: CaptureChunk) => {
          if (r.ended) return;
          r.samples = c.firstSample + c.samples;
-         dispatch({ type: "chunk", rms: c.rms, ms: (c.samples / SAMPLE_RATE) * 1000 });
+         dispatch({
+            type: "chunk",
+            rms: c.rms,
+            ms: (c.samples / SAMPLE_RATE) * 1000,
+            context: currentContext(surface),
+         });
          if (r.id) send(r, c);
          else r.queue.push(c);
       };
@@ -190,7 +212,17 @@ export function useVoice({
          }
          r.id = id;
          const cap = m.value;
-         r.actions = recordActions(surface, (perf) => cap.audioMs(perf));
+         const showActions = () => {
+            r.actionsDue = undefined;
+            if (r.actions && !r.ended) dispatch({ type: "actions", actions: r.actions.list() });
+         };
+         r.actions = recordActions(
+            surface,
+            (perf) => cap.audioMs(perf),
+            () => {
+               r.actionsDue ??= setTimeout(showActions, ACTIONS_UI_MS);
+            },
+         );
          for (const c of r.queue.splice(0)) send(r, c);
          dispatch({ type: "started", recordingId: id });
          if (r.stopSoon) void stopRun(r);

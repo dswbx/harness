@@ -64,7 +64,13 @@ export function usePromptVoice({
          editor.current?.insertText(r.text);
          setVoiceChips(key, [
             ...getVoiceChips(key),
-            { recordingId: r.recordingId, durationMs: r.durationMs, words: wordCount(r.text) },
+            {
+               recordingId: r.recordingId,
+               durationMs: r.durationMs,
+               words: wordCount(r.text),
+               actions: r.actions,
+               timeline: r.timelineMd,
+            },
          ]);
       },
    });

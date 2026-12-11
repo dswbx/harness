@@ -4,6 +4,7 @@ import { TooltipProvider } from "@harness/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { initialState } from "../state/draft";
+import { recordAction } from "../voice/actions";
 import { resetVoiceAvailability, setVoiceHost } from "../voice/availability";
 import { getVoiceChips, setVoiceChips } from "../voice/chips";
 import type { VoiceCapture } from "../voice/useVoice";
@@ -51,7 +52,7 @@ async function speak() {
    fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
    await screen.findByText(/^Make/, {}, { timeout: 3000 });
    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-   await screen.findByText(/^Voice 0:0\d · 3 words$/);
+   await screen.findByText(/^Voice 0:0\d · 3 words · 0 actions$/);
 }
 
 describe("PromptBox voice input", () => {
@@ -116,6 +117,24 @@ describe("PromptBox voice input", () => {
       await screen.findByText(/^Make/, {}, { timeout: 3000 });
       fireEvent.keyUp(window, { code: "F5" });
       await waitFor(() => expect(stop).toHaveBeenCalledOnce());
-      await screen.findByText(/^Voice 0:0\d · 3 words$/);
+      await screen.findByText(/^Voice 0:0\d · 3 words · 0 actions$/);
+   });
+
+   it("an action while recording shows live, is counted on the chip and is in its timeline", async () => {
+      const { api } = setup();
+      const stop = vi.spyOn(api, "voiceStop");
+      fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
+      await screen.findByText(/^Make/, {}, { timeout: 3000 });
+      act(() =>
+         recordAction("chat", { kind: "panel.open", target: { id: "files", label: "Files" } }),
+      );
+      await screen.findByText('opened panel "Files"');
+      fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+      fireEvent.click(
+         await screen.findByRole("button", { name: /^Voice 0:0\d · 3 words · 1 action: / }),
+      );
+      expect(stop.mock.calls[0]?.[1]?.map((a) => a.kind)).toEqual(["panel.open"]);
+      const dialog = await screen.findByRole("dialog", { name: "Voice timeline" });
+      expect(dialog.textContent).toMatch(/\[00:0\d\.\d\] → opened panel "Files"/);
    });
 });

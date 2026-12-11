@@ -1,7 +1,15 @@
 import { useSyncExternalStore } from "react";
 
 /** A stopped Voice Recording waiting in a prompt box: sent with the next message unless removed. */
-export type VoiceChipItem = { recordingId: string; durationMs: number; words: number };
+export type VoiceChipItem = {
+   recordingId: string;
+   durationMs: number;
+   words: number;
+   /** UI actions recorded with it. */
+   actions?: number;
+   /** What the Agent gets with the message (`voice-timeline.md`). */
+   timeline?: string;
+};
 
 // Per composer (`composerKey`), outside React: a chip outlives switching to another Session and back.
 // Not stored: after a reload the recording's outcome stays open in its Voice Bundle.

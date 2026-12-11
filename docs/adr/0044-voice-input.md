@@ -13,6 +13,8 @@ Example: on a board, the user holds the voice key and says "make this bigger" wh
 [00:00.6] → selected rect "Login" (#r1)
 ```
 
+While recording, the live text also shows what is active (the panel, the selection: an optional `current()` of an action source) and each UI action as a small marker between the words, in order of audio time. A marker says what the timeline will say: `describeVoiceAction` in `@harness/api` is a copy of the core's `describe_action`, word for word (a test pins the shared cases). The chip counts words and actions; a click on it shows the `timeline.md` the Agent will get.
+
 ## Scope (v1)
 
 - Apple Silicon only. The helper uses ONNX Runtime on aarch64. On an Intel Mac, `GetVoiceStatus` says `Unsupported` and Settings says voice is not available.

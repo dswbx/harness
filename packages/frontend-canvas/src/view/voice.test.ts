@@ -7,7 +7,7 @@ import { DEFAULT_STYLE } from "../doc/look";
 import { makeShape } from "../doc/make";
 import type { CanvasElement } from "../doc/schema";
 import { CanvasStore } from "../store";
-import { watchBoard } from "./voice";
+import { boardContext, watchBoard } from "./voice";
 
 let store: CanvasStore;
 let board: Board;
@@ -109,5 +109,16 @@ describe("canvas voice actions", () => {
       board.select(["r3"]);
       vi.advanceTimersByTime(300);
       expect(emitted).toHaveLength(count);
+   });
+
+   it("names what is active: the element being edited, else the selection", () => {
+      board.apply([{ op: "create", element: shape("r1", "Login") }]);
+      board.apply([{ op: "create", element: shape("r2", "Notes", 300) }]);
+      const ctx = () => boardContext(board.ui.get(), board.doc());
+      expect(ctx()).toBeNull();
+      board.select(["r1"]);
+      expect(ctx()).toBe('Selected rect "Login" (#r1)');
+      board.select(["r1", "r2"]);
+      expect(ctx()).toBe("Selected 2 elements");
    });
 });
