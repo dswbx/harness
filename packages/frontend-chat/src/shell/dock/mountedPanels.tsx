@@ -44,6 +44,7 @@ export function mountedPanels(
          id: e.id,
          label: e.label,
          expandable: e.expandable,
+         popOut: e.popOut,
          children: (
             <Suspense fallback={null}>
                <Body {...e.props} />

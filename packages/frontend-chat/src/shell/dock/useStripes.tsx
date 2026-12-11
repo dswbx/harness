@@ -112,7 +112,7 @@ export function useStripes(o: {
             entryOf.get(id)?.expandable && isOpen(shown, id)
                ? { expanded, onToggle: () => update((l) => expand(l, expanded ? null : id)) }
                : undefined,
-         onPopOut: onPopOut && (() => onPopOut(id)),
+         onPopOut: onPopOut && entryOf.get(id)?.popOut !== false ? () => onPopOut(id) : undefined,
          window: isPopped
             ? { onShow: () => onFocusWindow?.(id), onDockBack: () => onDockBack?.(id) }
             : undefined,

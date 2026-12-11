@@ -36,7 +36,11 @@ function setup(popped: ReadonlySet<string>, openIds: string[] = []) {
    const onPopOut = vi.fn();
    const { result } = renderHook(() =>
       useStripes({
-         entries: [{ ...entry("plan", "Plan"), expandable: true }, entry("tasks", "Tasks")],
+         entries: [
+            { ...entry("plan", "Plan"), expandable: true },
+            entry("tasks", "Tasks"),
+            { ...entry("changes", "Changes"), popOut: false },
+         ],
          statuses: new Map(),
          lay,
          shown: lay,
@@ -89,6 +93,8 @@ describe("useStripes: the icon's context menu", () => {
       expect(update.mock.calls[1]![0](lay).zones.leftTop).toEqual(["plan"]);
       m.onPopOut!();
       expect(onPopOut).toHaveBeenCalledWith("plan");
+      // popOut: false: no New window.
+      expect(result.current.menuOf("changes").onPopOut).toBeUndefined();
       // Not open, or not expandable: no Expand.
       expect(result.current.menuOf("tasks").expand).toBeUndefined();
       expect(setup(new Set()).result.current.menuOf("plan").expand).toBeUndefined();

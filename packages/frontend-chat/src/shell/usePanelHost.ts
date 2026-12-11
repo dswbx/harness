@@ -30,6 +30,8 @@ export type HostedPanel = {
    iconName?: string;
    placement: PlacementHint;
    expandable?: boolean;
+   /** Offers a window of its own. Default true. */
+   popOut?: boolean;
    overlay: boolean;
    mount: "whenOpen" | "afterFirstOpen" | "whileReady";
    self: PanelSelf<unknown>;
@@ -201,6 +203,7 @@ export function usePanelHost(o: {
          icon: p.icon,
          placement: p.placement,
          expandable: p.expandable,
+         popOut: p.popOut,
          overlay: !!p.overlay,
          mount: p.mount ?? "whenOpen",
          self,
