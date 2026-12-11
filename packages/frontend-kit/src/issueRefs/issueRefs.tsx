@@ -168,6 +168,7 @@ const CLOSE_DELAY = 300;
 /**
  * A Linear issue ref as a chip: state icon, key, title. Without a provider: `fallback`, else a link chip for a URL, else
  * the text. `plain`: a span with no popover and no click (inside a row that is itself a button, a hover card);
+ * `bare` (implies `plain`): text only, no background and no hover look (a canvas link that draws its own frame);
  * `compact`: no title. In messages a link (popover on hover/focus), in the prompt (`prompt`) a span.
  */
 export function IssueChip({
@@ -176,6 +177,7 @@ export function IssueChip({
    raw,
    compact,
    plain,
+   bare,
    fallback,
    className,
 }: {
@@ -185,6 +187,7 @@ export function IssueChip({
    raw?: string;
    compact?: boolean;
    plain?: boolean;
+   bare?: boolean;
    fallback?: ReactNode;
    className?: string;
 }) {
@@ -199,7 +202,8 @@ export function IssueChip({
          issueKey={issueKey}
          url={url}
          compact={compact}
-         plain={plain}
+         plain={plain || bare}
+         bare={bare}
          className={className}
       />
    );
@@ -218,6 +222,7 @@ export function IssueChipView({
    url: exact,
    compact,
    plain,
+   bare,
    className,
    prompt,
 }: {
@@ -226,6 +231,7 @@ export function IssueChipView({
    url?: string | null;
    compact?: boolean;
    plain?: boolean;
+   bare?: boolean;
    className?: string;
    prompt?: {
       active: boolean;
@@ -300,16 +306,23 @@ export function IssueChipView({
       // Enter on a link fires a click with detail 0.
       if (popover) toggle(!prompt && e.detail === 0);
    };
-   const cls = cn(
-      "inline-block max-w-[min(100%,26rem)] truncate align-bottom",
-      chipLook(!!prompt),
-      missing
-         ? "border border-dashed border-muted-foreground/50 bg-transparent px-[2px]"
-         : (v?.hoverBg ?? "hover:bg-zinc-500/20 focus-visible:bg-zinc-500/20"),
-      !plain && (active || open) && (v?.activeBg ?? "bg-zinc-500/20"),
-      plain && "cursor-default",
-      className,
-   );
+   const cls = bare
+      ? cn(
+           "inline-block truncate align-bottom",
+           missing && "text-muted-foreground",
+           "cursor-default",
+           className,
+        )
+      : cn(
+           "inline-block max-w-[min(100%,26rem)] truncate align-bottom",
+           chipLook(!!prompt),
+           missing
+              ? "border border-dashed border-muted-foreground/50 bg-transparent px-[2px]"
+              : (v?.hoverBg ?? "hover:bg-zinc-500/20 focus-visible:bg-zinc-500/20"),
+           !plain && (active || open) && (v?.activeBg ?? "bg-zinc-500/20"),
+           plain && "cursor-default",
+           className,
+        );
    const body = (
       <>
          {issue ? (

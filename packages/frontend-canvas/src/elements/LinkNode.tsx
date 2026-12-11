@@ -153,7 +153,7 @@ const CARD_FRAME =
 
 /**
  * A link to a Linear issue while Linear is connected (ADR 0044): the live issue, not the page's
- * preview (the page needs a login). A chip (`display` "link"): `IssueChip`, plain (this node opens
+ * preview (the page needs a login). A chip (`display` "link"): `IssueChip`, bare (this node opens
  * the link itself). A card: `IssueCardBody`, a skeleton while it loads. An issue that is missing or
  * not allowed shows its key, with a hint.
  */
@@ -189,7 +189,7 @@ function LinearLink({ refs, el }: { refs: IssueRefs; el: LinkElement }) {
       entry.status === "missing" || entry.status === "no_access" ? "No access" : undefined;
    const body = (
       <>
-         <IssueChip plain issueKey={key} url={el.url} className="min-w-0 truncate" />
+         <IssueChip bare issueKey={key} url={el.url} className="min-w-0 truncate" />
          {hint && <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>}
       </>
    );
