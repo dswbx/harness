@@ -24,6 +24,7 @@ import {
 import type { ReviewComment } from "../state/reviewCommentText";
 import { type QuoteComment, withReviewComments } from "../state/reviewCommentText";
 import type { PromptThreadState } from "../state/types";
+import { VoiceLiveContext } from "../voice/VoiceLiveText";
 import { ConfigBar, type MenuSide } from "./ConfigBar";
 import { AttachmentChips } from "./chips/AttachmentChips";
 import { ContextChip } from "./chips/ContextChip";
@@ -226,7 +227,9 @@ export function PromptBox({
       const sentQuotes = getQuotes(key);
       const sent = [...lineChips, ...sentQuotes];
       const files = attachments;
-      if (!ed || (!t && sent.length === 0 && files.length === 0) || readOnly) return;
+      // A running recording puts its text in the editor first: sending waits for it.
+      if (!ed || (!t && sent.length === 0 && files.length === 0) || readOnly || speech.active)
+         return;
       const snap = ed.snapshot();
       ed.clear();
       setQuotes(key, []);
@@ -268,7 +271,7 @@ export function PromptBox({
    };
    const editPending = (item: PendingMessage) => {
       const ed = ref.current;
-      if (!ed) return;
+      if (!ed || speech.active) return;
       if (ed.getMarkdown().trim()) {
          setError("Clear the prompt box to edit this message.");
          return;
@@ -349,6 +352,7 @@ export function PromptBox({
                tray
                   ? cn(
                        "border-t",
+                       speech.recording && "border-t-destructive/45",
                        dragging
                           ? "bg-accent/40"
                           : "bg-[color-mix(in_oklab,var(--foreground)_4%,var(--background))]",
@@ -358,7 +362,9 @@ export function PromptBox({
                        elevated ? "shadow-overlay" : "shadow-sm",
                        dragging
                           ? "border-ring bg-accent/40 dark:border-ring"
-                          : "focus-within:border-ring/50 dark:focus-within:border-border",
+                          : speech.recording
+                            ? "border-destructive/45 dark:border-destructive/45"
+                            : "focus-within:border-ring/50 dark:focus-within:border-border",
                     ),
             )}
             {...boxHandlers}
@@ -371,7 +377,6 @@ export function PromptBox({
                   onRemove={(id) => setAttachments((cur) => cur.filter((a) => a.id !== id))}
                />
             )}
-            {speech.chips}
             {comments.length > 0 && (
                <CommentChips
                   className="pb-1.5"
@@ -382,31 +387,33 @@ export function PromptBox({
                   }}
                />
             )}
-            {speech.live}
-            <PromptEditor
-               ref={ref}
-               placeholder={
-                  running
-                     ? "Agent is working... (a message goes to it now)"
-                     : sending && (state.restoring || state.process?.state === "starting")
-                       ? "Agent is starting... (a message goes to it once ready)"
-                       : threadId
-                         ? "Ask in this side thread"
-                         : "Message the Agent. Type / for commands."
-               }
-               command={used}
-               menuOpen={count > 0}
-               onMenuKey={onMenuKey}
-               onToken={onToken}
-               onChange={(t, md) => {
-                  onTextChange(t);
-                  setText(t);
-                  setLines(lineCount(md));
-                  saveDraft(t);
-               }}
-               onSubmit={send}
-               onOverflowChange={setOverflow}
-            />
+            {/* While recording, the live text shows in the editor, where the text goes at the stop. */}
+            <VoiceLiveContext value={speech.model}>
+               <PromptEditor
+                  ref={ref}
+                  placeholder={
+                     running
+                        ? "Agent is working... (a message goes to it now)"
+                        : sending && (state.restoring || state.process?.state === "starting")
+                          ? "Agent is starting... (a message goes to it once ready)"
+                          : threadId
+                            ? "Ask in this side thread"
+                            : "Message the Agent. Type / for commands."
+                  }
+                  command={used}
+                  menuOpen={count > 0}
+                  onMenuKey={onMenuKey}
+                  onToken={onToken}
+                  onChange={(t, md) => {
+                     onTextChange(t);
+                     setText(t);
+                     setLines(lineCount(md));
+                     saveDraft(t);
+                  }}
+                  onSubmit={send}
+                  onOverflowChange={setOverflow}
+               />
+            </VoiceLiveContext>
             <div className="flex flex-wrap items-center gap-1 pt-1">
                <Tooltip content="Attach files or images">
                   <button
@@ -420,22 +427,28 @@ export function PromptBox({
                   </button>
                </Tooltip>
                {speech.mic}
-               {/* Side Threads follow Main's config except the mode, which they own: only the mode picker there. */}
-               <ConfigBar
-                  compact={narrow}
-                  modeOnly={!!threadId}
-                  agentSwitch={agentSwitch}
-                  side={menuSide}
-                  options={state.configOptions}
-                  onChange={(id, value) => {
-                     setError(null);
-                     if (onConfigChange) return onConfigChange(id, value);
-                     api.setConfigOption(id, value, threadId).catch((err) =>
-                        setError(errText(err)),
-                     );
-                  }}
-               />
-               <div className="flex-1" />
+               {speech.chips}
+               {/* While recording, its status in place of the pickers: no new line comes in. */}
+               {speech.status ?? (
+                  <>
+                     {/* Side Threads follow Main's config except the mode, which they own: only the mode picker there. */}
+                     <ConfigBar
+                        compact={narrow}
+                        modeOnly={!!threadId}
+                        agentSwitch={agentSwitch}
+                        side={menuSide}
+                        options={state.configOptions}
+                        onChange={(id, value) => {
+                           setError(null);
+                           if (onConfigChange) return onConfigChange(id, value);
+                           api.setConfigOption(id, value, threadId).catch((err) =>
+                              setError(errText(err)),
+                           );
+                        }}
+                     />
+                     <div className="flex-1" />
+                  </>
+               )}
                {overflow && (
                   <span className="text-xs tabular-nums text-muted-foreground">{lines} lines</span>
                )}
@@ -445,7 +458,9 @@ export function PromptBox({
                <SendStopButton
                   running={running}
                   disabled={
-                     (!text.trim() && comments.length === 0 && attachments.length === 0) || readOnly
+                     (!text.trim() && comments.length === 0 && attachments.length === 0) ||
+                     readOnly ||
+                     speech.active
                   }
                   onSend={send}
                   onStop={() => {

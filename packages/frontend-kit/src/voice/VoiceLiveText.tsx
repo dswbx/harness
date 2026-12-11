@@ -1,6 +1,5 @@
-import { ScrollArea } from "@harness/ui";
+import { cn } from "@harness/ui";
 import {
-   Crosshair,
    Highlighter,
    type LucideIcon,
    MousePointer2,
@@ -15,8 +14,12 @@ import {
    Spline,
    Trash2,
 } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import { type LiveItem, liveItems, type VoiceModel } from "./model";
+import { shortActionText } from "./VoiceChip";
+
+/** The running recording of a prompt box, for its live text in the editor; null when none runs. */
+export const VoiceLiveContext = createContext<VoiceModel | null>(null);
 
 /** The icon of an action marker, by kind. */
 function actionIcon(item: LiveItem & { type: "action" }): LucideIcon {
@@ -52,83 +55,62 @@ function actionIcon(item: LiveItem & { type: "action" }): LucideIcon {
 }
 
 /**
- * Live text while recording, in order of time: final words solid, words still changing dimmed, and the UI
- * actions as small markers between them (worded as the Agent gets them). Above: the status and what the
- * sources say is active (a panel, a selection). At most 4 lines; it scrolls to the newest. Hints below.
+ * The live text of a recording, inside the editor where the text will go at the stop (same font and
+ * line height as the editor text). In order of time: final words solid, words still changing dimmed,
+ * and the UI actions as small chips between them (short text; the hover shows what the Agent gets).
+ * `space`: a space before it (it would touch a word). `underline`: the editor had text before, so the
+ * spoken part has a dashed underline. With no words yet and no text before, it shows the placeholder.
  */
-export function VoiceLiveText({ model }: { model: VoiceModel }) {
-   const items = liveItems(model);
-   const viewport = useRef<HTMLDivElement>(null);
+export function VoiceLiveText({ space, underline }: { space: boolean; underline: boolean }) {
+   const model = useContext(VoiceLiveContext);
+   const end = useRef<HTMLSpanElement>(null);
+   const items = model ? liveItems(model) : [];
    const lastKey = `${items.length}:${items.at(-1)?.text ?? ""}`;
    // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the last item changes.
    useLayoutEffect(() => {
-      const v = viewport.current;
-      if (v) v.scrollTop = v.scrollHeight;
+      end.current?.scrollIntoView?.({ block: "nearest" });
    }, [lastKey]);
-   const status =
-      model.phase === "starting"
-         ? "Starting the mic…"
-         : model.phase === "stopping"
-           ? "Finishing…"
-           : "Listening… Esc cancels.";
+   if (!model) return null;
+   if (items.length === 0)
+      return underline ? null : (
+         <span className="select-none text-muted-foreground/50">
+            {model.phase === "starting" ? "Starting the mic…" : "Listening… talk now."}
+         </span>
+      );
    return (
-      <div className="grid gap-0.5 px-1 pb-1.5" aria-label="Live text">
-         <div className="flex min-w-0 select-none items-center gap-2 text-xs text-muted-foreground">
-            <span className="shrink-0">{status}</span>
-            {model.context && (
-               <span
-                  className="ml-auto flex min-w-0 items-center gap-1"
-                  aria-label={`Active: ${model.context}`}
-               >
-                  <Crosshair className="size-3 shrink-0" />
-                  <span className="truncate">{model.context}</span>
-               </span>
-            )}
-         </div>
-         <ScrollArea
-            className="max-h-24"
-            viewportClassName="max-h-[inherit]"
-            viewportRef={viewport}
-         >
-            <p className="min-h-6 text-sm leading-6" aria-live="polite">
-               {items.map((it) =>
-                  it.type === "words" ? (
-                     <span
-                        key={`w${it.utt}`}
-                        className={it.final ? undefined : "text-muted-foreground/60"}
-                     >
-                        {it.text}{" "}
-                     </span>
-                  ) : (
-                     <ActionMarker
-                        key={`a${it.action.t_ms}:${it.action.kind}:${it.action.target?.id ?? ""}`}
-                        item={it}
-                     />
-                  ),
+      <span
+         aria-label="Live text"
+         aria-live="polite"
+         className={cn(underline && "border-b border-dashed border-muted-foreground/50")}
+      >
+         {space && " "}
+         {items.map((it, i) => (
+            <span key={it.type === "words" ? `w${it.utt}` : `a${i}:${it.action.t_ms}`}>
+               {i > 0 && " "}
+               {it.type === "words" ? (
+                  <span className={it.final ? undefined : "text-muted-foreground/60"}>
+                     {it.text}
+                  </span>
+               ) : (
+                  <ActionMarker item={it} />
                )}
-            </p>
-         </ScrollArea>
-         {model.silent && model.phase === "recording" && (
-            <p className="text-xs text-amber-600 dark:text-amber-400">
-               No sound from the mic. Check the input device in System Settings &gt; Sound.
-            </p>
-         )}
-         {model.warning && <p className="text-xs text-muted-foreground">{model.warning}</p>}
-      </div>
+            </span>
+         ))}
+         <span ref={end} />
+      </span>
    );
 }
 
+/** An action between the words: a small chip, its short text; the hover shows all of it. */
 function ActionMarker({ item }: { item: LiveItem & { type: "action" } }) {
    const Icon = actionIcon(item);
    return (
-      <>
-         <span
-            className="inline-flex max-w-full items-center gap-1 rounded border bg-muted px-1.5 align-middle text-xs leading-5 text-muted-foreground"
-            title={item.text}
-         >
-            <Icon className="size-3 shrink-0" />
-            <span className="truncate">{item.text}</span>
-         </span>{" "}
-      </>
+      <span
+         className="inline-flex h-4.5 max-w-60 select-none items-center gap-1 rounded-md bg-sky-500/10 px-1.5 align-[-3px] text-xs leading-none text-sky-700 dark:text-sky-300"
+         title={item.text}
+      >
+         <Icon className="size-3 shrink-0" />
+         <span className="truncate">{shortActionText(item.text, item.action.kind)}</span>
+      </span>
    );
 }

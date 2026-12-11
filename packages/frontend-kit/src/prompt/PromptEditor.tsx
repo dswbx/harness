@@ -35,10 +35,15 @@ export type PromptEditorHandle = {
    /** Replace content with plain text (`owner/repo#N` becomes a chip), caret at end, focus. */
    setText(text: string): void;
    /**
-    * Insert plain text at the caret (a space before it when it would touch a word), else at the end; caret
-    * after it, focus.
+    * A Voice Recording starts (ADR 0044): the editor is read-only, and its live text shows at the caret
+    * (else at the end). Not in the undo history.
     */
-   insertText(text: string): void;
+   startVoice(): void;
+   /**
+    * The recording ended; the editor is editable again, with focus. `text` goes where the live text was
+    * (a space before it when it would touch a word), caret after it. Null: the content as before the start.
+    */
+   endVoice(text: string | null): void;
    /** Exact current content (for `restore`). */
    snapshot(): PromptSnapshot;
    /** Put a snapshot back, only if the editor is empty. Does not move focus. */

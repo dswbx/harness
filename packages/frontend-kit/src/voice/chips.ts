@@ -10,7 +10,7 @@ export type VoiceChipItem = {
    actions?: number;
    /** What the Agent gets with the message (`voice-timeline.md`). */
    timeline?: string;
-   /** The timeline's lines, for the review strip (empty from an older core). */
+   /** The timeline's lines, for the timeline popover of its chip (empty from an older core). */
    items?: VoiceTimelineItem[];
 };
 

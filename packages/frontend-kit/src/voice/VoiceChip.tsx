@@ -1,5 +1,5 @@
 import type { VoiceTimelineItem } from "@harness/api";
-import { Button, ScrollArea, Tooltip } from "@harness/ui";
+import { Button, Popover, PopoverContent, PopoverTrigger, ScrollArea, Tooltip } from "@harness/ui";
 import { Mic, Trash2, X } from "lucide-react";
 import { plural } from "../lib/plural";
 import { voiceActionIcon } from "./actionIcon";
@@ -50,20 +50,23 @@ function ActionChip({ item }: { item: VoiceTimelineItem }) {
    );
 }
 
+/** `0:08 · 2 actions` (no actions: `0:08 · 9 words`): the footer chip, short. */
+export function voiceChipShort(item: VoiceChipItem): string {
+   const actions = actionsOf(item);
+   return [
+      formatVoiceDuration(item.durationMs),
+      actions > 0 ? plural(actions, "action") : plural(wordsOf(item), "word"),
+   ].join(" · ");
+}
+
 /**
- * A stopped Voice Recording in the prompt box, open (E): a header (length, words, actions), "Discard",
- * then the timeline in order: what was said as dimmed quotes,
- * each action as a chip. The Agent gets every action. The text it put in the editor stays plain and
- * editable.
+ * A stopped Voice Recording: a header (length, words, actions), "Discard", then the timeline in order:
+ * what was said as dimmed quotes, each action as a chip. The Agent gets every action.
  */
-export function VoiceStrip({ item, onDiscard }: { item: VoiceChipItem; onDiscard: () => void }) {
+export function VoiceTimeline({ item, onDiscard }: { item: VoiceChipItem; onDiscard: () => void }) {
    const rows = item.items ?? [];
    return (
-      <div
-         role="group"
-         aria-label="Voice recording"
-         className="mb-2 rounded-lg border bg-muted/40 px-2.5 py-1.5 text-xs"
-      >
+      <div role="group" aria-label="Voice recording" className="grid gap-1 text-xs">
          <div className="flex select-none items-center gap-1.5">
             <Mic className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 truncate tabular-nums">{voiceChipLabel(item)}</span>
@@ -73,7 +76,10 @@ export function VoiceStrip({ item, onDiscard }: { item: VoiceChipItem; onDiscard
             </Button>
          </div>
          {rows.length > 0 && (
-            <ScrollArea className="mt-1 max-h-32" viewportClassName="max-h-[inherit]">
+            <ScrollArea
+               className="max-h-[min(12rem,calc(var(--radix-popover-content-available-height,16rem)-3rem))]"
+               viewportClassName="max-h-[inherit]"
+            >
                <div
                   aria-label="Voice timeline"
                   className="flex flex-wrap items-center gap-x-1.5 gap-y-1 leading-5"
@@ -97,28 +103,29 @@ export function VoiceStrip({ item, onDiscard }: { item: VoiceChipItem; onDiscard
    );
 }
 
-/** The folded strip: one line, a click opens the strip again; X discards. */
-export function VoiceChip({
-   item,
-   onOpen,
-   onDiscard,
-}: {
-   item: VoiceChipItem;
-   onOpen: () => void;
-   onDiscard: () => void;
-}) {
-   const label = voiceChipLabel(item);
+/**
+ * A stopped Voice Recording in the prompt box footer, next to the mic: its length and actions. A click
+ * shows its timeline in a popover; X discards it. The text it put in the editor stays plain and editable.
+ */
+export function VoiceChip({ item, onDiscard }: { item: VoiceChipItem; onDiscard: () => void }) {
+   const label = voiceChipShort(item);
    return (
-      <span className="flex min-w-0 max-w-full select-none items-center gap-1 rounded-md border bg-muted py-1 pl-1.5 pr-1 text-xs">
-         <button
-            type="button"
-            className="flex min-w-0 items-center gap-1.5 rounded-sm hover:text-foreground"
-            aria-label={`${label}: show timeline`}
-            onClick={onOpen}
-         >
-            <Mic className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate tabular-nums">{label}</span>
-         </button>
+      <span className="flex h-6 min-w-0 shrink select-none items-center gap-0.5 rounded-md border bg-muted pl-1.5 pr-0.5 text-xs">
+         <Popover>
+            <PopoverTrigger asChild>
+               <button
+                  type="button"
+                  className="flex min-w-0 items-center gap-1 rounded-sm text-muted-foreground hover:text-foreground"
+                  aria-label={`${voiceChipLabel(item)}: show timeline`}
+               >
+                  <Mic className="size-3.5 shrink-0" />
+                  <span className="truncate tabular-nums">{label}</span>
+               </button>
+            </PopoverTrigger>
+            <PopoverContent side="top" className="w-80 max-w-[calc(100vw-1rem)] p-2">
+               <VoiceTimeline item={item} onDiscard={onDiscard} />
+            </PopoverContent>
+         </Popover>
          <button
             type="button"
             className="shrink-0 rounded-full p-0.5 text-muted-foreground hover:text-foreground"
@@ -128,43 +135,5 @@ export function VoiceChip({
             <X className="size-3" />
          </button>
       </span>
-   );
-}
-
-/** The voice recordings of a prompt box: open strips, or folded chips while the user types. */
-export function VoiceChips({
-   items,
-   open,
-   onOpen,
-   onDiscard,
-}: {
-   items: VoiceChipItem[];
-   open: boolean;
-   onOpen: () => void;
-   onDiscard: (recordingId: string) => void;
-}) {
-   if (open)
-      return (
-         <div aria-label="Voice recordings">
-            {items.map((v) => (
-               <VoiceStrip
-                  key={v.recordingId}
-                  item={v}
-                  onDiscard={() => onDiscard(v.recordingId)}
-               />
-            ))}
-         </div>
-      );
-   return (
-      <div className="flex flex-wrap items-center gap-1.5 px-1 pb-2" aria-label="Voice recordings">
-         {items.map((v) => (
-            <VoiceChip
-               key={v.recordingId}
-               item={v}
-               onOpen={onOpen}
-               onDiscard={() => onDiscard(v.recordingId)}
-            />
-         ))}
-      </div>
    );
 }

@@ -4,12 +4,18 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceChipItem } from "./chips";
 import { initialVoice, type VoiceModel } from "./model";
-import { shortActionText, VoiceChip, VoiceStrip, voiceChipLabel } from "./VoiceChip";
-import { VoiceLiveText } from "./VoiceLiveText";
+import {
+   shortActionText,
+   VoiceChip,
+   VoiceTimeline,
+   voiceChipLabel,
+   voiceChipShort,
+} from "./VoiceChip";
+import { VoiceLiveContext, VoiceLiveText } from "./VoiceLiveText";
 
 afterEach(cleanup);
 
-/** The strip has tooltips: render inside the provider the app has. */
+/** The chips have tooltips: render inside the provider the app has. */
 const render = (ui: ReactElement) => rtlRender(<TooltipProvider>{ui}</TooltipProvider>);
 
 const item: VoiceChipItem = {
@@ -76,56 +82,98 @@ describe("shortActionText", () => {
    });
 });
 
-describe("VoiceStrip", () => {
+describe("voiceChipShort", () => {
+   it("length and actions; words when there are no actions", () => {
+      expect(voiceChipShort(strip)).toBe("0:10 · 2 actions");
+      expect(voiceChipShort({ recordingId: "r", durationMs: 4000, words: 2 })).toBe(
+         "0:04 · 2 words",
+      );
+      expect(voiceChipShort({ ...item, actions: 1 })).toBe("0:10 · 1 action");
+   });
+});
+
+describe("VoiceTimeline", () => {
    it("shows the timeline in order, actions without checkboxes or a menu; Discard calls back", () => {
       const onDiscard = vi.fn();
-      render(<VoiceStrip item={strip} onDiscard={onDiscard} />);
+      render(<VoiceTimeline item={strip} onDiscard={onDiscard} />);
       const group = screen.getByRole("group", { name: "Voice recording" });
       expect(group.textContent).toContain("Voice 0:10 · 3 words · 2 actions");
       expect(screen.getByLabelText("Voice timeline").textContent).toBe(
          '“Make this”selected rect“bigger.”switched panel "Files" → "Side chats"',
       );
       expect(screen.queryAllByRole("checkbox")).toEqual([]);
-      expect(screen.queryByRole("button", { name: "More voice actions" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /^Discard$/ }));
       expect(onDiscard).toHaveBeenCalledOnce();
    });
 });
 
 describe("VoiceChip", () => {
-   it("a click opens the strip; X discards", () => {
-      const onOpen = vi.fn();
+   it("short text; a click shows the timeline; X discards", async () => {
       const onDiscard = vi.fn();
-      render(<VoiceChip item={item} onOpen={onOpen} onDiscard={onDiscard} />);
-      fireEvent.click(screen.getByRole("button", { name: /Voice 0:10 · 12 words · 3 actions/ }));
-      expect(onOpen).toHaveBeenCalledOnce();
+      render(<VoiceChip item={strip} onDiscard={onDiscard} />);
+      const chip = screen.getByRole("button", {
+         name: "Voice 0:10 · 3 words · 2 actions: show timeline",
+      });
+      expect(chip.textContent).toBe("0:10 · 2 actions");
+      expect(screen.queryByRole("group", { name: "Voice recording" })).toBeNull();
+      fireEvent.click(chip);
+      expect(await screen.findByRole("group", { name: "Voice recording" })).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Discard voice recording" }));
       expect(onDiscard).toHaveBeenCalledOnce();
    });
 });
 
 describe("VoiceLiveText", () => {
-   it("shows words and action markers in order of time, and the active context", () => {
-      const model: VoiceModel = {
-         ...initialVoice,
-         phase: "recording",
-         finals: { 0: "Make this bigger." },
-         partials: { 1: "Move it" },
-         uttStart: { 0: 400, 1: 2200 },
-         actions: [
-            {
-               t_ms: 1800,
-               kind: "message.select",
-               target: { id: "m1", label: "How does it work", type: "agent message" },
-            },
-         ],
-         context: "Files panel",
-      };
-      render(<VoiceLiveText model={model} />);
-      const live = screen.getByLabelText("Live text");
-      expect(live.querySelector("p")?.textContent).toBe(
-         'Make this bigger. selected message "How does it work" Move it ',
+   const model: VoiceModel = {
+      ...initialVoice,
+      phase: "recording",
+      finals: { 0: "Make this bigger." },
+      partials: { 1: "Move it" },
+      uttStart: { 0: 400, 1: 2200 },
+      actions: [
+         {
+            t_ms: 1800,
+            kind: "message.select",
+            target: { id: "m1", label: "How does it work", type: "agent message" },
+         },
+      ],
+   };
+   const live = (m: VoiceModel | null, props = { space: false, underline: false }) =>
+      render(
+         <VoiceLiveContext value={m}>
+            <p>
+               <VoiceLiveText {...props} />
+            </p>
+         </VoiceLiveContext>,
       );
-      expect(screen.getByLabelText("Active: Files panel")).toBeTruthy();
+
+   it("words and short action chips in order of time; words still changing dimmed; full action text on hover", () => {
+      live(model);
+      const text = screen.getByLabelText("Live text");
+      expect(text.textContent).toBe("Make this bigger. selected message Move it");
+      expect(screen.getByText("Move it").className).toContain("text-muted-foreground");
+      expect(screen.getByText("Make this bigger.").className ?? "").not.toContain("muted");
+      expect(screen.getByTitle('selected message "How does it work"')).toBeTruthy();
+   });
+
+   it("a space before it when it would touch a word; the dashed underline after text", () => {
+      live(model, { space: true, underline: true });
+      const text = screen.getByLabelText("Live text");
+      expect(text.textContent?.startsWith(" Make")).toBe(true);
+      expect(text.className).toContain("border-dashed");
+   });
+
+   it("no words yet: the placeholder, only in an empty editor; nothing without a recording", () => {
+      live({ ...initialVoice, phase: "starting" });
+      expect(screen.getByText("Starting the mic…")).toBeTruthy();
+      cleanup();
+      live({ ...initialVoice, phase: "recording" });
+      expect(screen.getByText("Listening… talk now.")).toBeTruthy();
+      cleanup();
+      live({ ...initialVoice, phase: "recording" }, { space: false, underline: true });
+      expect(screen.queryByText("Listening… talk now.")).toBeNull();
+      cleanup();
+      const { container } = live(null);
+      expect(container.querySelector("p")?.textContent).toBe("");
    });
 });

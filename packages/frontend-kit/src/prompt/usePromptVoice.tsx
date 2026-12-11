@@ -1,14 +1,14 @@
 import type { SessionApi, VoiceSurface } from "@harness/api";
 import { errText } from "@harness/api";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVoiceAvailability } from "../voice/availability";
 import { getVoiceChips, setVoiceChips, useVoiceChips, type VoiceChipItem } from "../voice/chips";
 import { parseHoldKey, registerHoldTarget } from "../voice/holdKey";
 import { MicButton } from "../voice/MicButton";
 import { wordCount } from "../voice/model";
 import { useVoice, type VoiceCapture } from "../voice/useVoice";
-import { VoiceChips } from "../voice/VoiceChip";
-import { VoiceLiveText } from "../voice/VoiceLiveText";
+import { VoiceChip } from "../voice/VoiceChip";
+import { VoiceStatus } from "../voice/VoiceStatus";
 import type { PromptEditorHandle } from "./PromptEditor";
 
 /** Voice input in a prompt box (ADR 0044). Only in an existing Session. */
@@ -21,10 +21,19 @@ export type PromptVoice = {
 };
 
 /**
- * The prompt box's voice parts: the mic, the live text while recording, and the stopped recordings (kept
- * per composer `key`): open as review strips after a stop, folded to chips once the user types in the
- * editor (a click on a chip opens them again). On stop the text goes into the editor at the caret. Shown
- * only while voice input is ready (or downloading: a disabled mic).
+ * The error line when macOS blocks the mic. Text only: the opener's scope allows web links only, so the
+ * app cannot open the settings page (`x-apple.systempreferences:`) for the user.
+ */
+const NO_MIC_ACCESS =
+   "Harness has no mic access. Allow it in System Settings › Privacy & Security › Microphone.";
+/** How long the footer says "Recording cancelled". */
+const CANCELLED_MS = 2000;
+
+/**
+ * The prompt box's voice parts (ADR 0044): the mic, the status in the footer while recording, and the
+ * stopped recordings as chips in the footer (kept per composer `key`). While recording the editor is
+ * read-only and shows the live text where the text will go (at the caret); on stop the text stays there.
+ * Shown only while voice input is ready (or downloading: a disabled mic).
  */
 export function usePromptVoice({
    api,
@@ -51,7 +60,14 @@ export function usePromptVoice({
    const shown = !!voice && !readOnly && (state?.type === "Ready" || state?.type === "Downloading");
    const ready = shown && state?.type === "Ready";
    const chips = useVoiceChips(key);
-   const [open, setOpen] = useState(true);
+   const [cancelled, setCancelled] = useState(false);
+   /** The editor shows a recording's live text. */
+   const live = useRef(false);
+   const endLive = (text: string | null) => {
+      if (!live.current) return;
+      live.current = false;
+      editor.current?.endVoice(text);
+   };
    const v = useVoice({
       api,
       threadId,
@@ -59,11 +75,12 @@ export function usePromptVoice({
       capture: voice?.capture,
       onDone: (r) => {
          if (!r.text) {
+            endLive(null);
             setError("No speech was heard.");
             void api.voiceDiscard(r.recordingId).catch(() => {});
             return;
          }
-         editor.current?.insertText(r.text);
+         endLive(r.text);
          setVoiceChips(key, [
             ...getVoiceChips(key),
             {
@@ -75,19 +92,38 @@ export function usePromptVoice({
                items: r.items,
             },
          ]);
-         setOpen(true);
       },
    });
    const ctl = useRef(v);
    ctl.current = v;
 
    const { error, phase } = v.model;
+   const active = v.active;
    useEffect(() => {
-      if (error) setError(error.message);
+      if (error) setError(error.kind === "permission" ? NO_MIC_ACCESS : error.message);
    }, [error, setError]);
    useEffect(() => {
       if (phase === "starting") setError(null);
    }, [phase, setError]);
+
+   // The editor follows the recording: read-only with the live text while it runs; back as it was when it
+   // was cancelled or failed (a stop with text ends it in `onDone`). Before paint: no frame with a caret.
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `endLive` reads refs only.
+   useLayoutEffect(() => {
+      if (active && !live.current) {
+         live.current = true;
+         setCancelled(false);
+         editor.current?.startVoice();
+      } else if (!active && live.current) {
+         endLive(null);
+         if (phase === "idle") setCancelled(true);
+      }
+   }, [active, phase, editor]);
+   useEffect(() => {
+      if (!cancelled) return;
+      const t = setTimeout(() => setCancelled(false), CANCELLED_MS);
+      return () => clearTimeout(t);
+   }, [cancelled]);
 
    const holdKey = parseHoldKey(avail?.settings.hold_key);
    const holdRef = useRef(holdKey);
@@ -104,27 +140,7 @@ export function usePromptVoice({
       });
    }, [ready, main, boxRef]);
 
-   // Typing in the editor folds the strips to chips: the editor gets the room. The text the stop puts in is
-   // no user input (no key, no `beforeinput`).
-   const hasChips = chips.length > 0;
-   useEffect(() => {
-      const box = boxRef.current;
-      if (!hasChips || !open || !box) return;
-      const fold = (e: Event) => {
-         const t = e.target instanceof Element ? e.target : null;
-         if (!t?.closest("[contenteditable=true]")) return;
-         if (e instanceof KeyboardEvent && (e.key.length !== 1 || e.metaKey || e.ctrlKey)) return;
-         setOpen(false);
-      };
-      const kinds = ["keydown", "beforeinput", "paste"] as const;
-      for (const k of kinds) box.addEventListener(k, fold, true);
-      return () => {
-         for (const k of kinds) box.removeEventListener(k, fold, true);
-      };
-   }, [hasChips, open, boxRef]);
-
    // Escape cancels a recording (before any menu or popover sees it).
-   const active = v.active;
    useEffect(() => {
       if (!active) return;
       const onKey = (e: KeyboardEvent) => {
@@ -156,16 +172,16 @@ export function usePromptVoice({
                onClick={v.toggle}
             />
          ) : null,
-      live: active ? <VoiceLiveText model={v.model} /> : null,
-      chips:
-         chips.length > 0 ? (
-            <VoiceChips
-               items={chips}
-               open={open}
-               onOpen={() => setOpen(true)}
-               onDiscard={discard}
-            />
-         ) : null,
+      /** The running recording, for the live text in the editor (`VoiceLiveContext`). */
+      model: active ? v.model : null,
+      /** Recording (not starting or stopping): the box border turns red. */
+      recording: phase === "recording",
+      /** In place of the model and mode pickers while a recording runs, and shortly after a cancel. */
+      status: active || cancelled ? <VoiceStatus model={v.model} cancelled={cancelled} /> : null,
+      /** The stopped recordings, next to the mic. */
+      chips: chips.map((c) => (
+         <VoiceChip key={c.recordingId} item={c} onDiscard={() => discard(c.recordingId)} />
+      )),
       /** Recording, or about to: sending waits. */
       active,
       /** The chips a message takes with it: removed from the box. */

@@ -321,7 +321,21 @@ export function $codeTab(shift: boolean) {
 
 /** Exact editor content, to put back after a failed send (no Markdown re-parse, so literal `2*3*4` stays literal). */
 export type PromptSnapshot = SerializedEditorState;
-export const snapshot = (editor: LexicalEditor): PromptSnapshot => editor.getEditorState().toJSON();
+
+/** The type of the node a running Voice Recording shows its live text in (`VoiceLiveNode`). */
+export const VOICE_LIVE = "voice-live";
+
+type SerializedNode = { type: string; children?: SerializedNode[] };
+/** `n` without the live text of a recording: it is never stored, only its text after the stop. */
+function withoutVoiceLive<T extends SerializedNode>(n: T): T {
+   if (!n.children) return n;
+   const children = n.children.filter((c) => c.type !== VOICE_LIVE).map(withoutVoiceLive);
+   return { ...n, children };
+}
+export const snapshot = (editor: LexicalEditor): PromptSnapshot => {
+   const s = editor.getEditorState().toJSON();
+   return { ...s, root: withoutVoiceLive(s.root) };
+};
 /** Put `s` back only if the editor is empty. Returns whether it did. */
 export function restoreSnapshot(editor: LexicalEditor, s: PromptSnapshot): boolean {
    if (editor.getEditorState().read(() => $getRoot().getTextContent().trim())) return false;

@@ -1,5 +1,6 @@
 import type { InitialConfigType } from "@lexical/react/LexicalComposer";
 import { PROMPT_NODES } from "../promptMarkdown";
+import { VoiceLiveNode } from "./VoiceLiveNode";
 
 const theme: InitialConfigType["theme"] = {
    paragraph: "m-0",
@@ -37,7 +38,7 @@ const theme: InitialConfigType["theme"] = {
 export const config: InitialConfigType = {
    namespace: "prompt",
    theme,
-   nodes: PROMPT_NODES,
+   nodes: [...PROMPT_NODES, VoiceLiveNode],
    onError: (e) => {
       throw e;
    },
