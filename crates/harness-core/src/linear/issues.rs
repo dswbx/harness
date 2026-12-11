@@ -25,11 +25,13 @@ const SEARCH_LIMIT: usize = 25;
 const FIELDS: &str = "identifier title url priority priorityLabel updatedAt description state { name type color } assignee { name } \
                       project { name } team { key name } labels { nodes { name color } }";
 
-type Found = Arc<HashMap<String, LinearIssueEntry>>;
+/// One looked-up key: an `Err` is a failure for that key alone (not cached).
+pub(super) type KeyResult = Result<LinearIssueEntry, HarnessError>;
+type Found = Arc<HashMap<String, KeyResult>>;
 /// A lookup in flight; later lookups of the same issues wait for it.
 type Batch = Shared<BoxFuture<'static, Result<Found, HarnessError>>>;
-/// Fetches issues by key (valid, uppercase) with the API key; one entry per key, in order.
-pub(super) type Fetch = Arc<dyn Fn(String, Vec<String>) -> BoxFuture<'static, anyhow::Result<Vec<LinearIssueEntry>>> + Send + Sync>;
+/// Fetches issues by key (valid, uppercase) with the API key; one result per key, in order.
+pub(super) type Fetch = Arc<dyn Fn(String, Vec<String>) -> BoxFuture<'static, anyhow::Result<Vec<KeyResult>>> + Send + Sync>;
 
 #[derive(Default)]
 struct Cache {
@@ -70,7 +72,8 @@ impl Issues {
         c.generation += 1;
     }
 
-    /// Issues in the order of `keys`, from the cache or one GraphQL call for the rest. An invalid key is `Missing`.
+    /// Issues in the order of `keys`, from the cache or one GraphQL call for the rest. An invalid key
+    /// is `Missing`. Fails when one key failed (the others are cached).
     pub(super) async fn lookup(&self, api_key: &str, keys: &[String]) -> anyhow::Result<Vec<LinearIssueEntry>> {
         let keys: Vec<Option<String>> = keys.iter().map(|k| issue_key(k)).collect();
         let mut out = vec![LinearIssueEntry::Missing; keys.len()];
@@ -95,8 +98,10 @@ impl Issues {
         for b in batches {
             let found = b.await.map_err(|e| crate::error::coded(e.code, e.message))?;
             for (i, k) in keys.iter().enumerate() {
-                if let Some(e) = k.as_ref().and_then(|k| found.get(k)) {
-                    out[i] = e.clone();
+                match k.as_ref().and_then(|k| found.get(k)) {
+                    Some(Ok(e)) => out[i] = e.clone(),
+                    Some(Err(e)) => return Err(crate::error::coded(e.code, e.message.clone())),
+                    None => {}
                 }
             }
         }
@@ -110,20 +115,20 @@ impl Issues {
         let generation = c.generation;
         let task_keys = keys.clone();
         let task = tokio::spawn(async move {
+            // Declared before the lock, so on a panic it runs after the lock is released.
+            let mut guard = Inflight { cache: cache.clone(), generation, keys: Some(task_keys.clone()) };
             let result = fetch.await;
             let mut c = cache.lock();
-            if c.generation == generation {
-                for k in &task_keys {
-                    c.inflight.remove(k);
-                }
-            }
+            guard.release(&mut c);
             // A failure is not cached: the next lookup asks again (the backoff is in the Frontend).
             let entries = result.map_err(HarnessError::from)?;
-            let found: HashMap<String, LinearIssueEntry> = task_keys.into_iter().zip(entries).collect();
+            let found: HashMap<String, KeyResult> = task_keys.into_iter().zip(entries).collect();
             if c.generation == generation {
                 let now = Instant::now();
                 for (k, e) in &found {
-                    c.entries.insert(k.clone(), (now, e.clone()));
+                    if let Ok(e) = e {
+                        c.entries.insert(k.clone(), (now, e.clone()));
+                    }
                 }
             }
             Ok(Arc::new(found))
@@ -170,6 +175,34 @@ impl Issues {
     }
 }
 
+/// Removes a fetch's keys from `inflight` once, also when the fetch panics.
+struct Inflight {
+    cache: Arc<Mutex<Cache>>,
+    generation: u64,
+    keys: Option<Vec<String>>,
+}
+
+impl Inflight {
+    fn release(&mut self, c: &mut Cache) {
+        if let Some(keys) = self.keys.take()
+            && c.generation == self.generation
+        {
+            for k in &keys {
+                c.inflight.remove(k);
+            }
+        }
+    }
+}
+
+impl Drop for Inflight {
+    fn drop(&mut self) {
+        if self.keys.is_some() {
+            let cache = self.cache.clone();
+            self.release(&mut cache.lock());
+        }
+    }
+}
+
 /// How long a looked-up issue stays cached: an open one changes often, a done one hardly.
 fn ttl(e: &LinearIssueEntry) -> Duration {
     match e {
@@ -189,8 +222,8 @@ pub(crate) fn issue_key(k: &str) -> Option<String> {
     (team_ok && number_ok).then(|| format!("{}-{number}", team.to_ascii_uppercase()))
 }
 
-async fn fetch_lookup(api_key: String, keys: Vec<String>) -> anyhow::Result<Vec<LinearIssueEntry>> {
-    let mut found: HashMap<String, LinearIssueEntry> = HashMap::new();
+async fn fetch_lookup(api_key: String, keys: Vec<String>) -> anyhow::Result<Vec<KeyResult>> {
+    let mut found: HashMap<String, KeyResult> = HashMap::new();
     // When one issue is missing Linear may drop `data` as a whole: those named in errors are known,
     // the rest is asked again. Each round knows at least one more issue, or fails.
     loop {
@@ -199,7 +232,7 @@ async fn fetch_lookup(api_key: String, keys: Vec<String>) -> anyhow::Result<Vec<
         let body = graphql_raw(&api_key, &query, json!({})).await?;
         found.extend(parse_lookup(&aliases, &body)?);
     }
-    Ok(keys.iter().map(|k| issue_key(k).and_then(|k| found.remove(&k)).unwrap_or(LinearIssueEntry::Missing)).collect())
+    Ok(keys.iter().map(|k| issue_key(k).and_then(|k| found.remove(&k)).unwrap_or(Ok(LinearIssueEntry::Missing))).collect())
 }
 
 /// One query for all `keys`: `iN: issue(id: "KEY")` per valid key, uppercase, once each. Returns it
@@ -222,27 +255,47 @@ pub(super) fn lookup_query(keys: &[String]) -> Option<(String, Vec<String>)> {
     Some((q, aliases))
 }
 
-/// The issues of a lookup response by key. A `null` alias or a "not found" error is `Missing`, a
-/// forbidden one `NoAccess`. Keys of a response without `data` that no error names are left out
-/// (ask again). Fails when it knows no key.
-pub(super) fn parse_lookup(aliases: &[String], body: &str) -> anyhow::Result<HashMap<String, LinearIssueEntry>> {
+/// The issues of a lookup response by key. An issue in `data` wins over errors (an error on one of
+/// its fields, e.g. its assignee, says nothing about the issue). Else an error on the issue itself
+/// (path `[iN]`) classifies it: "not found" is `Missing`, forbidden `NoAccess`. Any other error
+/// naming it (also one on a field) is a failure for that key. A `null` alias no error names is
+/// `Missing`. Keys of a response without `data` that no error names are left out (ask again).
+/// Fails when it knows no key.
+pub(super) fn parse_lookup(aliases: &[String], body: &str) -> anyhow::Result<HashMap<String, KeyResult>> {
     let v: Value = serde_json::from_str(body)?;
-    let mut out = HashMap::new();
-    for e in v["errors"].as_array().map_or(&[][..], Vec::as_slice) {
-        let Some(i) = e["path"][0].as_str().and_then(|p| p.strip_prefix('i')).and_then(|n| n.parse::<usize>().ok()) else { continue };
-        let (Some(k), Some(entry)) = (aliases.get(i), error_entry(e)) else { continue };
-        out.insert(k.clone(), entry);
-    }
     let data = &v["data"];
-    if data.is_object() {
-        for (i, k) in aliases.iter().enumerate() {
-            if out.contains_key(k) {
-                continue;
-            }
-            let entry = issue_of(&data[format!("i{i}").as_str()]).map_or(LinearIssueEntry::Missing, |issue| LinearIssueEntry::Found { issue: Box::new(issue) });
-            out.insert(k.clone(), entry);
+    let has_data = data.is_object();
+    let alias = |i: usize| format!("i{i}");
+    // Per alias index: what the errors say about it.
+    let mut named: HashMap<usize, KeyResult> = HashMap::new();
+    for e in v["errors"].as_array().map_or(&[][..], Vec::as_slice) {
+        let path = e["path"].as_array().map_or(&[][..], Vec::as_slice);
+        let Some(i) = path.first().and_then(Value::as_str).and_then(|p| p.strip_prefix('i')).and_then(|n| n.parse::<usize>().ok()) else { continue };
+        if i >= aliases.len() || (has_data && !data[alias(i).as_str()].is_null()) {
+            continue;
         }
-    } else if out.is_empty() {
+        let entry = if path.len() == 1 { error_entry(e) } else { None };
+        let result = entry.ok_or_else(|| {
+            let msg = e["message"].as_str().unwrap_or("error");
+            HarnessError::from(anyhow::anyhow!("Linear: {}: {msg}", aliases[i]))
+        });
+        // A classifying error wins over one that does not.
+        if result.is_ok() || !named.contains_key(&i) {
+            named.insert(i, result);
+        }
+    }
+    let mut out = HashMap::new();
+    for (i, k) in aliases.iter().enumerate() {
+        let issue = if has_data { issue_of(&data[alias(i).as_str()]) } else { None };
+        let result = match (issue, named.remove(&i)) {
+            (Some(issue), _) => Ok(LinearIssueEntry::Found { issue: Box::new(issue) }),
+            (None, Some(r)) => r,
+            (None, None) if has_data => Ok(LinearIssueEntry::Missing),
+            (None, None) => continue,
+        };
+        out.insert(k.clone(), result);
+    }
+    if out.is_empty() && !has_data {
         return Err(graphql_data(v).expect_err("no data"));
     }
     Ok(out)
@@ -378,18 +431,49 @@ pub(super) mod tests {
             ]
         });
         let got = parse_lookup(&aliases, &body.to_string()).unwrap();
-        let LinearIssueEntry::Found { issue } = &got["HAR-1"] else { panic!("{got:?}") };
+        let Ok(LinearIssueEntry::Found { issue }) = &got["HAR-1"] else { panic!("{got:?}") };
         assert_eq!((issue.state.kind, issue.priority, issue.assignee.as_deref()), (LinearStateType::Started, 2, Some("Ada")));
         assert_eq!((issue.description.as_deref(), issue.labels.len(), issue.project.as_ref()), (Some("Make **chips**."), 1, None));
-        assert_eq!([&got["HAR-2"], &got["OPS-3"], &got["OPS-4"]], [&LinearIssueEntry::Missing, &LinearIssueEntry::NoAccess, &LinearIssueEntry::Missing]);
+        assert_eq!(
+            [&got["HAR-2"], &got["OPS-3"], &got["OPS-4"]],
+            [&Ok(LinearIssueEntry::Missing), &Ok(LinearIssueEntry::NoAccess), &Ok(LinearIssueEntry::Missing)]
+        );
 
         // Without `data`: what errors name is known, the rest is asked again.
         let body = json!({ "data": null, "errors": [{ "message": "Entity not found: Issue", "path": ["i1"] }] });
         let got = parse_lookup(&aliases, &body.to_string()).unwrap();
-        assert_eq!(got.into_iter().collect::<Vec<_>>(), [("HAR-2".to_owned(), LinearIssueEntry::Missing)]);
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), [("HAR-2".to_owned(), Ok(LinearIssueEntry::Missing))]);
 
         let err = json!({ "errors": [{ "message": "Rate limit exceeded" }] });
         assert!(parse_lookup(&aliases, &err.to_string()).unwrap_err().to_string().contains("Rate limit"));
+    }
+
+    #[test]
+    fn a_field_error_does_not_hide_the_issue_and_other_errors_fail_the_key() {
+        let aliases = keys(&["HAR-1", "HAR-2", "HAR-3", "HAR-4"]);
+        let body = json!({
+            "data": { "i0": { "identifier": "HAR-1", "url": "u", "assignee": null }, "i1": null, "i2": null, "i3": null },
+            "errors": [
+                // On a field of a found issue: the issue wins.
+                { "message": "Entity not found: User", "path": ["i0", "assignee"] },
+                // On a field of a null issue: says nothing about the issue.
+                { "message": "Entity not found: User", "path": ["i1", "assignee"] },
+                // On the issue, but not "not found" or forbidden.
+                { "message": "Internal server error", "path": ["i2"] }
+            ]
+        });
+        let got = parse_lookup(&aliases, &body.to_string()).unwrap();
+        assert!(matches!(&got["HAR-1"], Ok(LinearIssueEntry::Found { .. })), "{got:?}");
+        assert!(got["HAR-2"].as_ref().unwrap_err().message.contains("Entity not found: User"));
+        assert!(got["HAR-3"].as_ref().unwrap_err().message.contains("Internal server error"));
+        assert_eq!(got["HAR-4"], Ok(LinearIssueEntry::Missing));
+
+        // A classifying error wins over another one on the same issue.
+        let body = json!({
+            "data": { "i0": null },
+            "errors": [{ "message": "Oops", "path": ["i0"] }, { "message": "Entity not found: Issue", "path": ["i0"] }]
+        });
+        assert_eq!(parse_lookup(&keys(&["HAR-1"]), &body.to_string()).unwrap()["HAR-1"], Ok(LinearIssueEntry::Missing));
     }
 
     #[test]
@@ -436,7 +520,7 @@ pub(super) mod tests {
             seen.lock().push(keys.clone());
             async move {
                 tokio::time::sleep(Duration::from_millis(20)).await;
-                Ok(keys.iter().map(|k| if k == "OPS-3" { LinearIssueEntry::Missing } else { found(k) }).collect())
+                Ok(keys.iter().map(|k| Ok(if k == "OPS-3" { LinearIssueEntry::Missing } else { found(k) })).collect())
             }
             .boxed()
         }));
@@ -467,6 +551,41 @@ pub(super) mod tests {
         let e = issues.lookup("k", &keys(&["HAR-1"])).await.unwrap_err();
         assert_eq!(crate::error::code_of(&e), Some(crate::api::ErrorCode::AuthRequired));
         assert!(issues.lookup("k", &keys(&["HAR-1"])).await.is_err());
+        assert_eq!(n.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_failed_key_is_not_cached_the_others_are() {
+        let calls = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+        let seen = calls.clone();
+        let issues = Issues::with_fetch(Arc::new(move |_, keys: Vec<String>| {
+            seen.lock().push(keys.clone());
+            let out = keys.iter().map(|k| if k == "HAR-2" { Err(HarnessError::from(anyhow::anyhow!("Linear: HAR-2: oops"))) } else { Ok(found(k)) }).collect();
+            async move { Ok(out) }.boxed()
+        }));
+        let e = issues.lookup("k", &keys(&["HAR-1", "HAR-2"])).await.unwrap_err();
+        assert!(e.to_string().contains("oops"));
+        // HAR-1 was cached; HAR-2 is asked again.
+        assert_eq!(issues.lookup("k", &keys(&["HAR-1"])).await.unwrap(), [found("HAR-1")]);
+        assert!(issues.lookup("k", &keys(&["HAR-2"])).await.is_err());
+        assert_eq!(*calls.lock(), [keys(&["HAR-1", "HAR-2"]), keys(&["HAR-2"])]);
+    }
+
+    #[tokio::test]
+    async fn a_panicked_lookup_does_not_stay_in_flight() {
+        let n = Arc::new(AtomicUsize::new(0));
+        let count = n.clone();
+        let issues = Issues::with_fetch(Arc::new(move |_, keys: Vec<String>| {
+            let first = count.fetch_add(1, Ordering::SeqCst) == 0;
+            async move {
+                assert!(!first, "fetch panics");
+                Ok(keys.iter().map(|k| Ok(found(k))).collect())
+            }
+            .boxed()
+        }));
+        assert!(issues.lookup("k", &keys(&["HAR-1"])).await.is_err());
+        assert!(issues.cache.lock().inflight.is_empty());
+        assert_eq!(issues.lookup("k", &keys(&["HAR-1"])).await.unwrap(), [found("HAR-1")]);
         assert_eq!(n.load(Ordering::SeqCst), 2);
     }
 }

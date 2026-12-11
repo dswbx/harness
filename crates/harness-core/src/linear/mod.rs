@@ -35,11 +35,21 @@ pub struct Linear {
     secrets: Arc<dyn Secrets>,
     /// `LINEAR_API_KEY` when the app started.
     env_key: Option<String>,
-    /// The Keychain key once read (`None`: not read yet). Dropped when the key is set or cleared.
-    stored: Mutex<Option<Option<String>>>,
+    /// The Keychain key once read.
+    stored: Mutex<Stored>,
     issues: issues::Issues,
-    /// `me` of the current key; a failure is not kept.
-    me: Mutex<Option<(Instant, Me)>>,
+    /// `me` and the key it belongs to; a failure is not kept.
+    me: Mutex<MeSlot>,
+}
+
+/// The Keychain key as read.
+#[derive(Default)]
+struct Stored {
+    /// `None`: not read yet. `Some(Err)`: the read failed; kept until the key is set or cleared or
+    /// the status is refreshed, so a failing Keychain does not prompt again and again.
+    key: Option<Result<Option<String>, String>>,
+    /// Goes up when the key is set or cleared: a read started before does not overwrite it.
+    generation: u64,
 }
 
 impl Linear {
@@ -62,18 +72,25 @@ impl Linear {
         if let Some(k) = &self.env_key {
             return Ok(Some((k.clone(), LinearKeySource::Env)));
         }
-        let cached = self.stored.lock().clone();
+        let (cached, generation) = {
+            let s = self.stored.lock();
+            (s.key.clone(), s.generation)
+        };
         let stored = match cached {
             Some(k) => k,
             None => {
                 let secrets = self.secrets.clone();
-                let k = tokio::task::spawn_blocking(move || secrets.get(ACCOUNT)).await.map_err(|e| anyhow::anyhow!("keychain task: {e}"))??;
-                let k = k.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty());
-                *self.stored.lock() = Some(k.clone());
-                k
+                let read = tokio::task::spawn_blocking(move || secrets.get(ACCOUNT)).await.map_err(|e| anyhow::anyhow!("keychain task: {e}")).and_then(|r| r);
+                let read = read.map(|k| k.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty())).map_err(|e| format!("{e:#}"));
+                let mut s = self.stored.lock();
+                // The key was set or cleared meanwhile: that one wins.
+                if s.generation == generation && s.key.is_none() {
+                    s.key = Some(read.clone());
+                }
+                s.key.clone().unwrap_or(read)
             }
         };
-        Ok(stored.map(|k| (k, LinearKeySource::Keychain)))
+        Ok(stored.map_err(|e| anyhow::anyhow!(e))?.map(|k| (k, LinearKeySource::Keychain)))
     }
 
     /// The API key; `AuthRequired` without one.
@@ -89,6 +106,13 @@ impl Linear {
     /// The connection: asks Linear who the key belongs to (cached for 10 min unless `refresh`).
     pub async fn status(&self, refresh: bool) -> LinearStatus {
         let mut st = LinearStatus { connected: false, source: None, workspace: None, user: None, teams: vec![], settings: self.settings(), error: None };
+        if refresh {
+            // A failed Keychain read is tried again.
+            let mut s = self.stored.lock();
+            if matches!(s.key, Some(Err(_))) {
+                s.key = None;
+            }
+        }
         let (key, source) = match self.key().await {
             Ok(Some(k)) => k,
             Ok(None) => return st,
@@ -106,13 +130,11 @@ impl Linear {
     }
 
     async fn me(&self, key: &str) -> anyhow::Result<Me> {
-        if let Some((at, me)) = self.me.lock().clone()
-            && at.elapsed() < ME_TTL
-        {
+        if let Some(me) = cached_me(&self.me.lock(), key) {
             return Ok(me);
         }
         let me = fetch_me(key).await?;
-        *self.me.lock() = Some((Instant::now(), me.clone()));
+        keep_me(&mut self.me.lock(), key, me.clone());
         Ok(me)
     }
 
@@ -126,10 +148,12 @@ impl Linear {
         let secrets = self.secrets.clone();
         let stored = key.clone();
         tokio::task::spawn_blocking(move || secrets.set(ACCOUNT, &stored)).await.map_err(|e| anyhow::anyhow!("keychain task: {e}"))??;
-        *self.stored.lock() = Some(Some(key));
         self.issues.clear();
         // With `LINEAR_API_KEY` set, that key stays in use: its `me` is asked again.
-        *self.me.lock() = if self.env_key.is_none() { Some((Instant::now(), me)) } else { None };
+        *self.me.lock() = if self.env_key.is_none() { Some((Instant::now(), key.clone(), me)) } else { None };
+        let mut s = self.stored.lock();
+        s.key = Some(Ok(Some(key)));
+        s.generation += 1;
         Ok(())
     }
 
@@ -137,7 +161,10 @@ impl Linear {
     pub async fn clear_key(&self) -> anyhow::Result<()> {
         let secrets = self.secrets.clone();
         tokio::task::spawn_blocking(move || secrets.delete(ACCOUNT)).await.map_err(|e| anyhow::anyhow!("keychain task: {e}"))??;
-        *self.stored.lock() = Some(None);
+        let mut s = self.stored.lock();
+        s.key = Some(Ok(None));
+        s.generation += 1;
+        drop(s);
         self.issues.clear();
         *self.me.lock() = None;
         Ok(())
@@ -153,6 +180,20 @@ impl Linear {
     pub async fn search(&self, query: Option<&str>) -> anyhow::Result<Vec<LinearIssue>> {
         let key = self.require_key().await?;
         self.issues.search(&key, query).await
+    }
+}
+
+type MeSlot = Option<(Instant, String, Me)>;
+
+/// The cached `me` of `key`, if fresh.
+fn cached_me(slot: &MeSlot, key: &str) -> Option<Me> {
+    slot.as_ref().filter(|(at, k, _)| k == key && at.elapsed() < ME_TTL).map(|(_, _, me)| me.clone())
+}
+
+/// Caches `me` of `key`, unless the slot holds another key's (set meanwhile).
+fn keep_me(slot: &mut MeSlot, key: &str, me: Me) {
+    if slot.as_ref().is_none_or(|(_, k, _)| k == key) {
+        *slot = Some((Instant::now(), key.to_owned(), me));
     }
 }
 
@@ -213,7 +254,10 @@ pub(crate) mod tests {
         let issues = issues::Issues::with_fetch(Arc::new(move |api_key: String, keys: Vec<String>| {
             log.lock().push(api_key);
             async move {
-                Ok(keys.iter().map(|k| LinearIssueEntry::Found { issue: Box::new(issues::tests::issue(k, crate::api::LinearStateType::Started)) }).collect())
+                Ok(keys
+                    .iter()
+                    .map(|k| Ok(LinearIssueEntry::Found { issue: Box::new(issues::tests::issue(k, crate::api::LinearStateType::Started)) }))
+                    .collect())
             }
             .boxed()
         }));
@@ -309,5 +353,77 @@ pub(crate) mod tests {
         assert!(l.has_key().await);
         assert!(l.has_key().await);
         assert_eq!(secrets.0.load(Ordering::SeqCst), 1);
+    }
+
+    /// A Keychain whose reads fail (or wait) and count.
+    struct Slow {
+        reads: AtomicUsize,
+        fail: bool,
+        gate: Option<std::sync::Mutex<std::sync::mpsc::Receiver<()>>>,
+    }
+    impl Secrets for Slow {
+        fn get(&self, _: &str) -> anyhow::Result<Option<String>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            if let Some(g) = &self.gate {
+                g.lock().unwrap().recv().ok();
+            }
+            if self.fail { anyhow::bail!("keychain locked") } else { Ok(Some("lin_api_old".into())) }
+        }
+        fn set(&self, _: &str, _: &str) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn delete(&self, _: &str) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_keychain_read_is_kept_until_a_refresh() {
+        let secrets = Arc::new(Slow { reads: AtomicUsize::new(0), fail: true, gate: None });
+        let dir = tempfile::tempdir().unwrap();
+        let l = Linear::with_parts(dir.path().to_owned(), secrets.clone(), None, issues::Issues::default());
+        assert!(!l.has_key().await);
+        assert!(l.lookup(&["HAR-1".into()]).await.unwrap_err().to_string().contains("keychain locked"));
+        assert!(l.status(false).await.error.is_some_and(|e| e.contains("keychain locked")));
+        assert_eq!(secrets.reads.load(Ordering::SeqCst), 1);
+        l.status(true).await;
+        assert_eq!(secrets.reads.load(Ordering::SeqCst), 2);
+        l.clear_key().await.unwrap();
+        assert_eq!(l.key().await.unwrap(), None);
+        assert_eq!(secrets.reads.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_late_keychain_read_does_not_undo_a_clear() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let secrets = Arc::new(Slow { reads: AtomicUsize::new(0), fail: false, gate: Some(std::sync::Mutex::new(rx)) });
+        let dir = tempfile::tempdir().unwrap();
+        let l = Arc::new(Linear::with_parts(dir.path().to_owned(), secrets.clone(), None, issues::Issues::default()));
+        let reading = tokio::spawn({
+            let l = l.clone();
+            async move { l.key().await.unwrap() }
+        });
+        while secrets.reads.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+        l.clear_key().await.unwrap();
+        tx.send(()).unwrap();
+        // The read that started before the clear sees the clear, and does not store the old key.
+        assert_eq!(reading.await.unwrap(), None);
+        assert_eq!(l.key().await.unwrap(), None);
+    }
+
+    #[test]
+    fn me_of_another_key_is_not_used_or_overwritten() {
+        let me = |user: &str| Me { user: user.into(), workspace: LinearWorkspace { name: "Acme".into(), url_key: "acme".into() }, teams: vec![] };
+        let mut slot: MeSlot = None;
+        keep_me(&mut slot, "lin_api_b", me("B"));
+        assert_eq!(cached_me(&slot, "lin_api_b").map(|m| m.user).as_deref(), Some("B"));
+        // `me` of key A is not served from B's cache, and a late answer for A does not replace B's.
+        assert!(cached_me(&slot, "lin_api_a").is_none());
+        keep_me(&mut slot, "lin_api_a", me("A"));
+        assert_eq!(cached_me(&slot, "lin_api_b").map(|m| m.user).as_deref(), Some("B"));
+        keep_me(&mut slot, "lin_api_b", me("B2"));
+        assert_eq!(cached_me(&slot, "lin_api_b").map(|m| m.user).as_deref(), Some("B2"));
     }
 }
