@@ -263,6 +263,7 @@ describe("registry", () => {
          "session harness.chat.panel.{session}",
          "session harness.files.{session}",
          "session harness.changes.seen.{session}",
+         "session harness.changes.viewed.{session}",
          "session harness.review-comments.{session}",
          "session harness.review-comments.{session}#{thread}",
          "session harness.draft.{session}",

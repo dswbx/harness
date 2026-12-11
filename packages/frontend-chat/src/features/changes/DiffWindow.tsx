@@ -15,6 +15,7 @@ import {
    DiffViewer,
    type FileContents,
    type FilePatch,
+   LineCounts,
    splitPatch,
 } from "@harness/frontend-kit/changes";
 import { activeCommentsOn } from "@harness/frontend-kit/review";
@@ -378,12 +379,7 @@ export function DiffWindow({
             >
                {file?.path}
             </span>
-            {file && (
-               <span className="flex gap-1.5 font-mono tabular-nums">
-                  <span className="text-emerald-500">+{file.additions}</span>
-                  <span className="text-red-500">−{file.deletions}</span>
-               </span>
-            )}
+            {file && <LineCounts additions={file.additions} deletions={file.deletions} />}
             <Tooltip content="Refresh" side="bottom">
                <Button
                   size="icon"
@@ -443,8 +439,7 @@ export function DiffWindow({
                <div className="flex items-center gap-1.5 py-1 pr-1.5 pl-3 text-xs text-muted-foreground">
                   <span className="font-medium text-foreground/80">Changed files</span>
                   <span>{files.length}</span>
-                  <span className="font-mono text-emerald-500">+{sum("additions")}</span>
-                  <span className="font-mono text-red-500">−{sum("deletions")}</span>
+                  <LineCounts additions={sum("additions")} deletions={sum("deletions")} />
                   <div
                      className="ml-auto flex rounded-md border"
                      role="group"
@@ -508,14 +503,7 @@ export function DiffWindow({
                               {view === "list" && slash > 0 ? f.path.slice(0, slash) : ""}
                            </span>
                            <CommentCount n={pathComments(f.path)} />
-                           <span className="flex shrink-0 gap-1 font-mono text-xs tabular-nums">
-                              {f.additions > 0 && (
-                                 <span className="text-emerald-500">+{f.additions}</span>
-                              )}
-                              {f.deletions > 0 && (
-                                 <span className="text-red-500">−{f.deletions}</span>
-                              )}
-                           </span>
+                           <LineCounts additions={f.additions} deletions={f.deletions} />
                         </>
                      );
                   }}
