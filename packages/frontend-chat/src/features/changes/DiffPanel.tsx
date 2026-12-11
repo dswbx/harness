@@ -108,8 +108,9 @@ function FileRow({
          {/* Sticky while its diff scrolls by, so the file in view stays named. Opaque bg under the hover tint. */}
          <div
             className={cn(
-               "group flex h-8 items-center gap-1.5 bg-background pr-2 pl-2 text-sm hover:bg-[color-mix(in_oklab,var(--accent)_50%,var(--background))]",
-               open && "sticky top-0 z-10 border-b",
+               // Border always there (transparent when closed): opening must not move the row's content (ADR 0046).
+               "group flex h-8 items-center gap-1.5 border-b border-transparent bg-background pr-2 pl-2 text-sm hover:bg-[color-mix(in_oklab,var(--accent)_50%,var(--background))]",
+               open && "sticky top-0 z-10 border-border",
             )}
          >
             <button
