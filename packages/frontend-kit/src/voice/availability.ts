@@ -20,8 +20,11 @@ function set(next: VoiceAvailability | null) {
    current = next;
    for (const l of listeners) l();
    clearTimeout(poll);
-   if (next?.state.type === "Downloading" && listeners.size > 0)
-      poll = setTimeout(() => void refreshVoice(), VOICE_POLL_MS);
+   // Downloading, or on in Settings but not ready yet (starting): read again until it changes.
+   const waiting =
+      next?.state.type === "Downloading" ||
+      (next?.state.type === "Off" && next.settings.enabled === true);
+   if (waiting && listeners.size > 0) poll = setTimeout(() => void refreshVoice(), VOICE_POLL_MS);
 }
 
 /** Sets the host (the app does, once per window) and reads the state. */

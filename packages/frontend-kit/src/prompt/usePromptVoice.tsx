@@ -55,8 +55,8 @@ export function voiceParts(r: VoiceResult): VoicePart[] {
  * The prompt box's voice parts (ADR 0044): the mic and the status in the footer while recording. While
  * recording the editor is read-only and shows the live text where the text will go (at the caret); on
  * stop the words and the action chips stay there. The stopped recordings wait here (per composer `key`)
- * until a message takes them; emptying the editor discards them. Shown only while voice input is ready
- * (or downloading: a disabled mic).
+ * until a message takes them; emptying the editor discards them. The mic shows while voice input is on in
+ * Settings, disabled with the reason until it is ready.
  */
 export function usePromptVoice({
    api,
@@ -80,7 +80,11 @@ export function usePromptVoice({
 }) {
    const avail = useVoiceAvailability();
    const state = avail?.state;
-   const shown = !!voice && !readOnly && (state?.type === "Ready" || state?.type === "Downloading");
+   // Voice on in Settings: a mic, disabled with the reason until it is ready (starting, failed, not
+   // supported). Voice off: no mic.
+   const on =
+      avail?.settings.enabled === true || state?.type === "Ready" || state?.type === "Downloading";
+   const shown = !!voice && !readOnly && !!state && on;
    const ready = shown && state?.type === "Ready";
    const [cancelled, setCancelled] = useState(false);
    /** The editor shows a recording's live text. */

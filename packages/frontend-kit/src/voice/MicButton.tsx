@@ -7,10 +7,27 @@ import type { VoicePhase } from "./model";
 
 const mb = (bytes: number) => Math.round(bytes / 1_000_000);
 
+/** Why the mic cannot record now (it shows disabled), or null when it is ready. */
+export function unavailable(state: VoiceState): string | null {
+   switch (state.type) {
+      case "Ready":
+         return null;
+      case "Downloading":
+         return `Voice input is downloading (${mb(state.done)} / ${mb(state.total)} MB)`;
+      case "Off":
+         // Shown only while the setting is on: the core is still getting the helper and models ready.
+         return "Voice input is starting…";
+      case "Unsupported":
+         return "Voice input needs a Mac with Apple Silicon.";
+      case "Failed":
+         return `Voice input failed: ${state.error}. Settings › Voice can retry.`;
+   }
+}
+
 /**
  * The mic next to the paperclip (ADR 0044). Ready: click starts, click again stops (or hold `holdKey`).
- * Downloading: disabled, the tooltip says how far. While recording the icon is a stop square in a ring
- * that follows the input level.
+ * Not ready (starting, downloading, failed, not supported): disabled, the tooltip says why. While
+ * recording the icon is a stop square in a ring that follows the input level.
  */
 export function MicButton({
    state,
@@ -30,11 +47,10 @@ export function MicButton({
 }) {
    const base =
       "relative grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50";
-   if (state.type === "Downloading")
+   const why = unavailable(state);
+   if (why)
       return (
-         <Tooltip
-            content={`Voice input is downloading (${mb(state.done)} / ${mb(state.total)} MB)`}
-         >
+         <Tooltip content={why}>
             {/* A disabled button gets no pointer events: the span holds the tooltip. */}
             <span className="inline-grid">
                <button type="button" className={base} aria-label="Voice input" disabled>

@@ -1,4 +1,4 @@
-import { HarnessClient } from "@harness/api";
+import { HarnessClient, type VoiceState } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { TooltipProvider } from "@harness/ui";
 import { createHeadlessEditor } from "@lexical/headless";
@@ -15,9 +15,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState } from "../state/draft";
 import { recordAction, registerActionSource } from "../voice/actions";
-import { resetVoiceAvailability, setVoiceHost } from "../voice/availability";
+import { resetVoiceAvailability, setVoiceHost, type VoiceHost } from "../voice/availability";
 import { type CaptureChunk, CaptureError } from "../voice/capture";
 import { getVoiceChips, setVoiceChips } from "../voice/chips";
+import { unavailable } from "../voice/MicButton";
 import type { VoiceCapture } from "../voice/useVoice";
 import { getDraft, setDraft } from "./drafts";
 import { PromptBox } from "./PromptBox";
@@ -147,6 +148,32 @@ describe("PromptBox voice input", () => {
       expect(
          (await screen.findByRole("button", { name: "Voice input" })).hasAttribute("disabled"),
       ).toBe(true);
+   });
+
+   it("voice on but not ready: a disabled mic that says why (starting, failed); voice off and not ready: none", async () => {
+      const host = (state: VoiceState, enabled: boolean) => ({
+         getVoiceStatus: async () => ({ state, installed: true, download_bytes: 0 }),
+         getAppSetting: async () => ({ enabled }),
+      });
+      setup();
+      const mic = () => screen.findByRole("button", { name: "Voice input" });
+      for (const [state, why] of [
+         [{ type: "Off" }, "Voice input is starting…"],
+         [
+            { type: "Failed", error: "no helper" },
+            "Voice input failed: no helper. Settings › Voice can retry.",
+         ],
+      ] as const) {
+         setVoiceHost(null);
+         setVoiceHost(host(state, true) as unknown as VoiceHost);
+         expect((await mic()).hasAttribute("disabled")).toBe(true);
+         expect(unavailable(state)).toBe(why);
+      }
+      setVoiceHost(null);
+      setVoiceHost(host({ type: "Unsupported" }, false) as unknown as VoiceHost);
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: "Voice input" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Talk" })).toBeNull();
    });
 
    it("while recording the editor is read-only and shows the live words; at stop the text stays there", async () => {
