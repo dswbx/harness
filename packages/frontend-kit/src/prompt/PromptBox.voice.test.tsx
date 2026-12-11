@@ -3,7 +3,15 @@ import { MockTransport } from "@harness/api/mock";
 import { TooltipProvider } from "@harness/ui";
 import { createHeadlessEditor } from "@lexical/headless";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { $createParagraphNode, $createTextNode, $getRoot } from "lexical";
+import {
+   $createParagraphNode,
+   $createTextNode,
+   $getRoot,
+   $getSelection,
+   $selectAll,
+   type LexicalEditor,
+   type RangeSelection,
+} from "lexical";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState } from "../state/draft";
 import { recordAction, registerActionSource } from "../voice/actions";
@@ -72,14 +80,15 @@ function setup({
 }: {
    voice?: Record<string, unknown> | null;
    capture?: () => Promise<VoiceCapture>;
-   draft?: string;
+   /** Text, or an exact editor snapshot. */
+   draft?: string | PromptSnapshot;
 } = {}) {
    const mock = new MockTransport([], []);
    if (voice) mock.appSettings.voice = voice;
    const client = new HarnessClient(mock);
    const api = client.sessionApi("mock-1");
    setVoiceHost(client);
-   if (draft) setDraft("mock-1", draftOf(draft));
+   if (draft) setDraft("mock-1", typeof draft === "string" ? draftOf(draft) : draft);
    render(
       <TooltipProvider>
          <PromptBox
@@ -97,15 +106,30 @@ const editor = () => screen.getByRole("textbox", { name: "Message" });
 const editorText = () => editor().textContent;
 const editable = () => editor().getAttribute("contenteditable") === "true";
 const status = () => screen.getByRole("status", { name: "Voice input" });
-const CHIP = /^Voice 0:0\d · 3 words · 0 actions: show timeline$/;
+/** The action chips in the editor, by their full text (the hover). */
+const chips = () => [...editor().querySelectorAll("[title]")].map((c) => c.getAttribute("title"));
 
-/** Records until the mock has said its first words, then stops. */
+/** Records until the mock has said its first words, then stops; waits for the text in the editor. */
 async function speak() {
    fireEvent.click(await screen.findByRole("button", { name: "Talk" }));
    await within(editor()).findByText(/^Make/, {}, { timeout: 3000 });
    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-   await screen.findByRole("button", { name: CHIP });
+   await waitFor(() => expect(getVoiceChips("mock-1")).toHaveLength(1));
+   expect(editable()).toBe(true);
 }
+
+/** Changes the editor as the user would (happy-dom has no real typing). */
+const edit = (f: () => void) =>
+   act(() => {
+      const ed = (editor() as unknown as { __lexicalEditor: LexicalEditor }).__lexicalEditor;
+      ed.update(f, { discrete: true });
+   });
+/** Backspace at the end (removes a chip there; happy-dom cannot delete a character of text). */
+const backspace = () =>
+   edit(() => {
+      $getRoot().selectEnd();
+      ($getSelection() as RangeSelection).deleteCharacter(true);
+   });
 
 describe("PromptBox voice input", () => {
    it("no mic while voice input is off", async () => {
@@ -136,18 +160,18 @@ describe("PromptBox voice input", () => {
       // No live area above the editor and no send while it records.
       expect(screen.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(true);
       fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-      await screen.findByRole("button", { name: CHIP });
-      expect(editable()).toBe(true);
+      await waitFor(() => expect(editable()).toBe(true));
       expect(editorText()).toBe("Make this bigger.");
       expect(within(editor()).queryByLabelText("Live text")).toBeNull();
-      // No strip above the editor: the timeline is in the chip's popover.
+      // No strip above the editor and no chip in the footer: the recording is in the text.
       expect(screen.queryByRole("group", { name: "Voice recording" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /show timeline/ })).toBeNull();
       expect(getVoiceChips("mock-1")[0]?.recordingId).toBe("rec_mock1");
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await waitFor(() =>
          expect(prompt).toHaveBeenCalledWith("Make this bigger.", [], null, [], ["rec_mock1"]),
       );
-      expect(screen.queryByRole("button", { name: CHIP })).toBeNull();
+      expect(getVoiceChips("mock-1")).toEqual([]);
    });
 
    it("text typed before stays; the words go after it, underlined until the stop", async () => {
@@ -163,8 +187,7 @@ describe("PromptBox voice input", () => {
       expect(JSON.stringify(getDraft("mock-1"))).toContain("Fix the login page:");
       expect(JSON.stringify(getDraft("mock-1"))).not.toContain("voice-live");
       fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-      await screen.findByRole("button", { name: CHIP });
-      expect(editorText()).toBe("Fix the login page: Make this bigger.");
+      await waitFor(() => expect(editorText()).toBe("Fix the login page: Make this bigger."));
       // One undo step takes the spoken text out again.
       fireEvent.keyDown(editor(), { key: "z", code: "KeyZ", ctrlKey: true });
       await waitFor(() => expect(editorText()).toBe("Fix the login page:"));
@@ -222,30 +245,19 @@ describe("PromptBox voice input", () => {
       }
    });
 
-   it("the chip next to the mic shows the timeline in a popover; Discard there discards, the text stays", async () => {
+   it("emptying the editor discards the recording; editing the text keeps it", async () => {
       const { api } = setup();
       const discard = vi.spyOn(api, "voiceDiscard");
       await speak();
-      const chip = screen.getByRole("button", { name: CHIP });
-      expect(chip.textContent).toMatch(/^0:0\d · 3 words$/);
-      fireEvent.click(chip);
-      const group = await screen.findByRole("group", { name: "Voice recording" });
-      expect(group.textContent).toMatch(/Voice 0:0\d · 3 words · 0 actions/);
-      expect(within(group).getByLabelText("Voice timeline").textContent).toBe(
-         "“Make this bigger.”",
-      );
-      fireEvent.click(within(group).getByRole("button", { name: /Discard$/ }));
+      await edit(() => $getRoot().getAllTextNodes()[0]?.setTextContent("Make this").select());
+      expect(editorText()).toBe("Make this");
+      expect(getVoiceChips("mock-1")).toHaveLength(1);
+      await edit(() => {
+         $selectAll();
+         ($getSelection() as RangeSelection).removeText();
+      });
       await waitFor(() => expect(discard).toHaveBeenCalledWith("rec_mock1"));
-      expect(screen.queryByRole("button", { name: CHIP })).toBeNull();
-      expect(editorText()).toBe("Make this bigger.");
-   });
-
-   it("X on the chip discards the recording", async () => {
-      const { api } = setup();
-      const discard = vi.spyOn(api, "voiceDiscard");
-      await speak();
-      fireEvent.click(screen.getByRole("button", { name: "Discard voice recording" }));
-      await waitFor(() => expect(discard).toHaveBeenCalledWith("rec_mock1"));
+      expect(editorText()).toBe("");
       expect(getVoiceChips("mock-1")).toEqual([]);
    });
 
@@ -294,10 +306,10 @@ describe("PromptBox voice input", () => {
       await within(editor()).findByText(/^Make/, {}, { timeout: 3000 });
       fireEvent.keyUp(window, { code: "F5" });
       await waitFor(() => expect(stop).toHaveBeenCalledOnce());
-      await screen.findByRole("button", { name: CHIP });
+      await waitFor(() => expect(editorText()).toBe("Make this bigger."));
    });
 
-   it("an action while recording shows as a chip between the words, then in the timeline; the message goes with it", async () => {
+   it("an action while recording shows as a chip between the words, and stays in the text after the stop; the message text has no chip text", async () => {
       const { api } = setup();
       const stop = vi.spyOn(api, "voiceStop");
       const prompt = vi.spyOn(api, "prompt").mockResolvedValue();
@@ -312,21 +324,128 @@ describe("PromptBox voice input", () => {
             ?.getAttribute("title"),
       ).toBe('opened panel "Files"');
       fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-      const chip = await screen.findByRole("button", {
-         name: /^Voice 0:0\d · 3 words · 1 action: show timeline$/,
-      });
-      expect(chip.textContent).toMatch(/^0:0\d · 1 action$/);
-      // The action leaves the text: only the words go in.
-      expect(editorText()).toBe("Make this bigger.");
+      await waitFor(() => expect(editable()).toBe(true));
       expect(stop.mock.calls[0]?.[1]?.map((a) => a.kind)).toEqual(["panel.open"]);
-      fireEvent.click(chip);
-      // In order: the words, then the action as a chip.
-      expect((await screen.findByLabelText("Voice timeline")).textContent).toBe(
-         '“Make this bigger.”opened panel "Files"',
-      );
+      // Where the timeline puts it: after the words.
+      expect(editorText()).toBe('Make this bigger. opened panel "Files"');
+      expect(chips()).toEqual(['opened panel "Files"']);
+      expect(screen.queryByRole("button", { name: /show timeline/ })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await waitFor(() =>
          expect(prompt).toHaveBeenCalledWith("Make this bigger.", [], null, [], ["rec_mock1"]),
       );
+   });
+
+   it("at the stop the words and chips go in at the timeline's places; one undo takes all out; a draft keeps the chips", async () => {
+      const { api } = setup({ draft: "Fix:" });
+      await waitFor(() => expect(editorText()).toBe("Fix:"));
+      const act = (t_ms: number, action: number, text: string) => ({
+         t_ms,
+         kind: "action" as const,
+         text,
+         action_kind: "el.select",
+         action,
+      });
+      vi.spyOn(api, "voiceStop").mockImplementation(async (id) => ({
+         recording_id: id,
+         text: "No hey, could you please um here at this one just add Lorem Ipsum and make this one with a blue background please",
+         timeline_md: "(the timeline)",
+         items: [
+            { t_ms: 500, kind: "speech", text: "No hey, could you" },
+            act(3455, 0, 'selected text "Title"'),
+            { t_ms: 3600, kind: "speech", text: "please here at this one" },
+            act(6064, 1, 'selected rect "Card"'),
+            { t_ms: 6200, kind: "speech", text: "just add Lorem Ipsum and" },
+            act(9464, 2, 'selected rect "Box"'),
+            { t_ms: 9600, kind: "speech", text: "make this one with a blue background please" },
+            act(12534, 3, 'selected rect "Box"'),
+         ],
+      }));
+      const prompt = vi.spyOn(api, "prompt").mockResolvedValue();
+      await speak();
+      const SAID =
+         "No hey, could you selected textplease here at this one selected rectjust add Lorem Ipsum and selected rectmake this one with a blue background please selected rect";
+      expect(editorText()).toBe(`Fix: ${SAID}`);
+      expect(chips()).toEqual([
+         'selected text "Title"',
+         'selected rect "Card"',
+         'selected rect "Box"',
+         'selected rect "Box"',
+      ]);
+      // The draft keeps the chips (no ids), and loads with them.
+      const draft = getDraft("mock-1");
+      expect(JSON.stringify(draft)).toContain('"type":"voice-action"');
+      expect(JSON.stringify(draft)).not.toContain("#");
+      // The message text: words only, single spaces.
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() =>
+         expect(prompt).toHaveBeenCalledWith(
+            "Fix: No hey, could you please here at this one just add Lorem Ipsum and make this one with a blue background please",
+            [],
+            null,
+            [],
+            ["rec_mock1"],
+         ),
+      );
+      cleanup();
+      setup({ draft: draft! });
+      await waitFor(() => expect(editorText()).toBe(`Fix: ${SAID}`));
+      expect(chips()).toHaveLength(4);
+   });
+
+   it("Backspace removes a chip like any token; the recording stays, with all its actions", async () => {
+      const { api } = setup();
+      vi.spyOn(api, "voiceStop").mockImplementation(async (id) => ({
+         recording_id: id,
+         text: "Make this bigger.",
+         timeline_md: "(the timeline)",
+         items: [
+            { t_ms: 400, kind: "speech", text: "Make this bigger." },
+            {
+               t_ms: 900,
+               kind: "action",
+               text: 'selected rect "Card"',
+               action_kind: "el.select",
+               action: 0,
+            },
+         ],
+      }));
+      const prompt = vi.spyOn(api, "prompt").mockResolvedValue();
+      await speak();
+      expect(chips()).toEqual(['selected rect "Card"']);
+      await backspace();
+      expect(chips()).toEqual([]);
+      expect(editorText()).toBe("Make this bigger. ");
+      expect(getVoiceChips("mock-1")).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() =>
+         expect(prompt).toHaveBeenCalledWith("Make this bigger.", [], null, [], ["rec_mock1"]),
+      );
+   });
+
+   it("one undo after the stop takes the words and the chips out", async () => {
+      const { api } = setup({ draft: "Fix:" });
+      await waitFor(() => expect(editorText()).toBe("Fix:"));
+      vi.spyOn(api, "voiceStop").mockImplementation(async (id) => ({
+         recording_id: id,
+         text: "Make this bigger.",
+         timeline_md: "(the timeline)",
+         items: [
+            { t_ms: 400, kind: "speech", text: "Make this" },
+            {
+               t_ms: 900,
+               kind: "action",
+               text: 'selected rect "Card"',
+               action_kind: "el.select",
+               action: 0,
+            },
+            { t_ms: 1000, kind: "speech", text: "bigger." },
+         ],
+      }));
+      await speak();
+      expect(editorText()).toBe("Fix: Make this selected rectbigger.");
+      fireEvent.keyDown(editor(), { key: "z", code: "KeyZ", ctrlKey: true });
+      await waitFor(() => expect(editorText()).toBe("Fix:"));
+      expect(chips()).toEqual([]);
    });
 });

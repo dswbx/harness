@@ -231,17 +231,18 @@ export function PromptBox({
       if (!ed || (!t && sent.length === 0 && files.length === 0) || readOnly || speech.active)
          return;
       const snap = ed.snapshot();
+      // Our `/btw <question>` wins over an Agent command of the same name (Claude Code has one).
+      const btw = threadId || !onSideThread ? null : btwQuestion(t);
+      // Voice recordings go with the message, taken before the box empties (that would discard them). A
+      // `/btw` question does not take them: the emptied box discards them, as their words left it.
+      const spoken = btw ? [] : speech.take();
       ed.clear();
       setQuotes(key, []);
       setAttachments([]);
       setError(null);
-      // Our `/btw <question>` wins over an Agent command of the same name (Claude Code has one).
-      const btw = threadId || !onSideThread ? null : btwQuestion(t);
       // The window context goes as an attachment: the message stays as typed.
       const inputs = [...files.map((a) => a.input), ...(context ? [context.attachment] : [])];
       const prompt = btw ? withReviewComments(btw, sent) : withReviewComments(t, sent);
-      // Voice recordings go with the message; a `/btw` question leaves them in the box.
-      const spoken = btw ? [] : speech.take();
       const item: PendingMessage = {
          id: crypto.randomUUID(),
          prompt,
@@ -410,6 +411,7 @@ export function PromptBox({
                      setText(t);
                      setLines(lineCount(md));
                      saveDraft(t);
+                     speech.edited();
                   }}
                   onSubmit={send}
                   onOverflowChange={setOverflow}
@@ -428,7 +430,6 @@ export function PromptBox({
                   </button>
                </Tooltip>
                {speech.mic}
-               {speech.chips}
                {/* While recording, its status in place of the pickers: no new line comes in. */}
                {speech.status ?? (
                   <>

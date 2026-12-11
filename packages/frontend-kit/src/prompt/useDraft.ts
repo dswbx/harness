@@ -13,7 +13,9 @@ export function useDraft(key: string, editor: RefObject<PromptEditorHandle | nul
       loaded.current = key;
    }, [key, editor]);
    return (t: string) => {
-      if (loaded.current === key)
-         setDraft(key, t.trim() ? (editor.current?.snapshot() ?? null) : null);
+      if (loaded.current !== key) return;
+      // Voice action chips have no text: a box with only chips is not empty.
+      const keep = !!t.trim() || editor.current?.isEmpty() === false;
+      setDraft(key, keep ? (editor.current?.snapshot() ?? null) : null);
    };
 }

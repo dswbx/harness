@@ -13,6 +13,7 @@ import {
    type EditorState,
    HISTORIC_TAG,
    type LexicalEditor,
+   type LexicalNode,
    type NodeKey,
    type PointType,
    type RangeSelection,
@@ -20,6 +21,7 @@ import {
 import { $importPrRefs, $replaceToken } from "../../prRefs/promptPrRefs";
 import type { PromptEditorHandle } from "../PromptEditor";
 import { $exportMarkdown, $importMarkdown, restoreSnapshot, snapshot } from "../promptMarkdown";
+import { $createVoiceActionNode, $isVoiceActionNode, type VoicePart } from "./VoiceActionNode";
 import { $createVoiceLiveNode, $isVoiceLiveNode } from "./VoiceLiveNode";
 
 function $reset() {
@@ -58,6 +60,42 @@ const $needsSpace = (sel: RangeSelection) => {
    return !!before && !/\s/.test(before);
 };
 
+/**
+ * The nodes of a stopped recording: its words as text, its actions as chips. Words join with one space;
+ * before a chip there is a space, after it none (the chip has a margin; the message text stays clean).
+ * `space`: a space first (it would touch a word).
+ */
+function $voiceNodes(parts: VoicePart[], space: boolean): LexicalNode[] {
+   const out: LexicalNode[] = [];
+   let text = space ? " " : "";
+   let last: "none" | "text" | "chip" = "none";
+   for (const p of parts) {
+      if (typeof p === "string") {
+         const t = p.trim();
+         if (!t) continue;
+         text += (last === "text" ? " " : "") + t;
+         last = "text";
+         continue;
+      }
+      if (last === "text") text += " ";
+      if (text) out.push($createTextNode(text));
+      text = "";
+      out.push($createVoiceActionNode(p));
+      last = "chip";
+   }
+   if (text) out.push($createTextNode(text));
+   return out;
+}
+
+/** Whether the editor has no text and no voice action chip. */
+const $isEmpty = () => !$getRoot().getTextContent().trim() && !$hasVoiceChip();
+
+function $hasVoiceChip(): boolean {
+   const walk = (n: LexicalNode): boolean =>
+      $isVoiceActionNode(n) || ($isElementNode(n) && n.getChildren().some(walk));
+   return walk($getRoot());
+}
+
 /** `transformers`: the Markdown the editor reads and writes (a document's also has headings). */
 export function handle(editor: LexicalEditor, transformers: Transformer[]): PromptEditorHandle {
    /** A running Voice Recording: where its live text shows, and the content before it started. */
@@ -92,30 +130,37 @@ export function handle(editor: LexicalEditor, transformers: Transformer[]): Prom
          voice = { key, before };
          editor.setEditable(false);
       },
-      endVoice: (text) => {
+      endVoice: (parts) => {
          const v = voice;
          voice = null;
          editor.setEditable(true);
          if (!v) return;
          const live = () => editor.getEditorState().read(() => !!v.key && !!$getNodeByKey(v.key));
-         if (text === null) {
+         if (parts === null) {
             // The box as it was before; unless its content was replaced meanwhile (a draft loaded).
             if (live()) editor.setEditorState(v.before, { tag: HISTORIC_TAG });
          } else {
+            // One update: one undo step takes the whole recording out (words and chips).
             editor.update(() => {
                const node = v.key ? $getNodeByKey(v.key) : null;
                if ($isVoiceLiveNode(node)) {
-                  const t = $createTextNode(node.getSpace() ? ` ${text}` : text);
-                  node.replace(t);
-                  t.select();
+                  const nodes = $voiceNodes(parts, node.getSpace());
+                  const lastNode = nodes.at(-1);
+                  if (!lastNode) return void node.remove();
+                  let at: LexicalNode = node;
+                  for (const n of nodes) at = at.insertAfter(n);
+                  node.remove();
+                  if ($isTextNode(lastNode)) lastNode.select();
+                  else lastNode.selectNext(0, 0);
                   return;
                }
                const sel = $caretOrEnd();
-               sel?.insertText($needsSpace(sel) ? ` ${text}` : text);
+               if (sel) sel.insertNodes($voiceNodes(parts, $needsSpace(sel)));
             });
          }
          editor.focus();
       },
+      isEmpty: () => editor.getEditorState().read($isEmpty),
       snapshot: () => snapshot(editor),
       restore: (s) => void restoreSnapshot(editor, s),
       load: (s) => {

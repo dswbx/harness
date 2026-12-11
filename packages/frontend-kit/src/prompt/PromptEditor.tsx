@@ -18,6 +18,7 @@ import { CommandToken } from "./editor/CommandToken";
 import { config } from "./editor/config";
 import { handle } from "./editor/handle";
 import { type MenuKey, registerPromptKeys } from "./editor/keymap";
+import type { VoicePart } from "./editor/VoiceActionNode";
 import { registerCodeHighlight } from "./promptCodeHighlight";
 import {
    $exportMarkdown,
@@ -40,10 +41,13 @@ export type PromptEditorHandle = {
     */
    startVoice(): void;
    /**
-    * The recording ended; the editor is editable again, with focus. `text` goes where the live text was
-    * (a space before it when it would touch a word), caret after it. Null: the content as before the start.
+    * The recording ended; the editor is editable again, with focus. `parts` go where the live text was
+    * (a space before them when they would touch a word), caret after them: words as text, actions as
+    * chips (`VoiceActionNode`). One undo step takes them out. Null: the content as before the start.
     */
-   endVoice(text: string | null): void;
+   endVoice(parts: VoicePart[] | null): void;
+   /** No text and no voice action chip. */
+   isEmpty(): boolean;
    /** Exact current content (for `restore`). */
    snapshot(): PromptSnapshot;
    /** Put a snapshot back, only if the editor is empty. Does not move focus. */

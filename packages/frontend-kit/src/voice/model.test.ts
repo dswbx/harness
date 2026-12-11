@@ -144,6 +144,78 @@ describe("live items: words and actions by audio time", () => {
       expect(order(s)).toEqual(["~One", '[opened panel "Files"]', "~two"]);
    });
 
+   /** One utterance, no pause: the words come in as partials, and the actions come in between. */
+   const SAID =
+      "No hey, could you please um here at this one just add Lorem Ipsum and make this one with a blue background please";
+   const upTo = (n: number) => SAID.split(" ").slice(0, n).join(" ");
+   const acts = [3455, 6064, 9464, 12534].map((t, i) => action(t, `P${i}`));
+
+   it("an action while an utterance has live text goes after the words shown then", () => {
+      const s = run(
+         [
+            vad(500),
+            partial(0, upTo(4)),
+            { type: "actions", actions: acts.slice(0, 1) },
+            partial(0, upTo(9)),
+            { type: "actions", actions: acts.slice(0, 2) },
+            partial(0, upTo(15)),
+            { type: "actions", actions: acts.slice(0, 3) },
+            partial(0, upTo(22)),
+            { type: "actions", actions: acts },
+            partial(0, SAID),
+         ],
+         recording,
+      );
+      expect(Object.values(s.anchors)).toEqual([
+         { utt: 0, words: 4 },
+         { utt: 0, words: 9 },
+         { utt: 0, words: 15 },
+         { utt: 0, words: 22 },
+      ]);
+      expect(order(s)).toEqual([
+         "~No hey, could you",
+         '[opened panel "P0"]',
+         "~please um here at this",
+         '[opened panel "P1"]',
+         "~one just add Lorem Ipsum and",
+         '[opened panel "P2"]',
+         "~make this one with a blue background",
+         '[opened panel "P3"]',
+         "~please",
+      ]);
+      // The final keeps the places; an anchor past its words goes to its end.
+      const f = voiceReducer(s, final(0, "No hey, could you please um here at this one."));
+      expect(order(f)).toEqual([
+         "No hey, could you",
+         '[opened panel "P0"]',
+         "please um here at this",
+         '[opened panel "P1"]',
+         "one.",
+         '[opened panel "P2"]',
+         '[opened panel "P3"]',
+      ]);
+   });
+
+   it("an action before the utterance started, or after its speech ended, goes between utterances", () => {
+      const s = run(
+         [
+            vad(500),
+            partial(0, "Make this"),
+            { type: "actions", actions: [action(200, "Early")] },
+            { type: "live", live: { type: "Vad", speaking: false, t_ms: 1400 } },
+            { type: "actions", actions: [action(200, "Early"), action(1500, "Late")] },
+            final(0, "Make this bigger."),
+         ],
+         recording,
+      );
+      expect(Object.values(s.anchors)).toEqual([null, null]);
+      expect(order(s)).toEqual([
+         '[opened panel "Early"]',
+         "Make this bigger.",
+         '[opened panel "Late"]',
+      ]);
+   });
+
    it("actions and the context reach the model only while recording", () => {
       const s = run(
          [
@@ -169,6 +241,30 @@ describe("silence detection", () => {
       expect(silent).toMatchObject({ silent: true, phase: "recording", audioMs: 1500 });
       const loud = voiceReducer(silent, chunk(0.05));
       expect(loud).toMatchObject({ silent: false, quietMs: 0, level: 0.05 });
+   });
+
+   it("no hint while speech is heard, even at a very low level", () => {
+      const quiet = (n: number) => Array.from({ length: n }, () => chunk(0));
+      const vad = (speaking: boolean, t_ms: number): VoiceEvent => ({
+         type: "live",
+         live: { type: "Vad", speaking, t_ms },
+      });
+      // Speaking: quiet chunks do not count.
+      const speaking = run([vad(true, 0), ...quiet(30)], recording);
+      expect(speaking).toMatchObject({ silent: false, quietMs: 0 });
+      // Speech ended: the quiet time counts again from there.
+      const ended = run([vad(false, 3000), ...quiet(10)], speaking);
+      expect(ended).toMatchObject({ silent: false, quietMs: 1000 });
+      // Live text resets it (words were heard).
+      const words = voiceReducer(ended, {
+         type: "live",
+         live: { type: "Partial", utt: 0, text: "Make" },
+      });
+      expect(words).toMatchObject({ silent: false, quietMs: 0 });
+      // Without speech for the hint time: the hint.
+      expect(run(quiet(15), words).silent).toBe(true);
+      // A speech start takes it away at once.
+      expect(voiceReducer(run(quiet(15), words), vad(true, 6000)).silent).toBe(false);
    });
 
    it("one loud chunk resets the quiet time", () => {

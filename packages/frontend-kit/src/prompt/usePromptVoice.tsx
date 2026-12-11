@@ -3,13 +3,13 @@ import { errText, openExternalUrl } from "@harness/api";
 import { Button } from "@harness/ui";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVoiceAvailability } from "../voice/availability";
-import { getVoiceChips, setVoiceChips, useVoiceChips, type VoiceChipItem } from "../voice/chips";
+import { getVoiceChips, setVoiceChips, type VoiceChipItem } from "../voice/chips";
 import { parseHoldKey, registerHoldTarget } from "../voice/holdKey";
 import { MicButton } from "../voice/MicButton";
-import { wordCount } from "../voice/model";
+import { type VoiceResult, wordCount } from "../voice/model";
 import { useVoice, type VoiceCapture } from "../voice/useVoice";
-import { VoiceChip } from "../voice/VoiceChip";
 import { VoiceStatus } from "../voice/VoiceStatus";
+import type { VoicePart } from "./editor/VoiceActionNode";
 import type { PromptEditorHandle } from "./PromptEditor";
 
 /** Voice input in a prompt box (ADR 0044). Only in an existing Session. */
@@ -34,10 +34,29 @@ export const MIC_SETTINGS_URL =
 const CANCELLED_MS = 2000;
 
 /**
- * The prompt box's voice parts (ADR 0044): the mic, the status in the footer while recording, and the
- * stopped recordings as chips in the footer (kept per composer `key`). While recording the editor is
- * read-only and shows the live text where the text will go (at the caret); on stop the text stays there.
- * Shown only while voice input is ready (or downloading: a disabled mic).
+ * What a stopped recording puts in the editor: the lines of its timeline in order (words without
+ * fillers, as the Agent gets them; each action as a chip). Without lines (an older core): its text.
+ */
+export function voiceParts(r: VoiceResult): VoicePart[] {
+   if (r.items.length === 0) return [r.text];
+   return r.items.map((i) =>
+      i.kind === "action"
+         ? {
+              recordingId: r.recordingId,
+              action: i.action ?? null,
+              kind: i.action_kind ?? null,
+              text: i.text,
+           }
+         : i.text,
+   );
+}
+
+/**
+ * The prompt box's voice parts (ADR 0044): the mic and the status in the footer while recording. While
+ * recording the editor is read-only and shows the live text where the text will go (at the caret); on
+ * stop the words and the action chips stay there. The stopped recordings wait here (per composer `key`)
+ * until a message takes them; emptying the editor discards them. Shown only while voice input is ready
+ * (or downloading: a disabled mic).
  */
 export function usePromptVoice({
    api,
@@ -63,14 +82,13 @@ export function usePromptVoice({
    const state = avail?.state;
    const shown = !!voice && !readOnly && (state?.type === "Ready" || state?.type === "Downloading");
    const ready = shown && state?.type === "Ready";
-   const chips = useVoiceChips(key);
    const [cancelled, setCancelled] = useState(false);
    /** The editor shows a recording's live text. */
    const live = useRef(false);
-   const endLive = (text: string | null) => {
+   const endLive = (parts: VoicePart[] | null) => {
       if (!live.current) return;
       live.current = false;
-      editor.current?.endVoice(text);
+      editor.current?.endVoice(parts);
    };
    const v = useVoice({
       api,
@@ -84,7 +102,7 @@ export function usePromptVoice({
             void api.voiceDiscard(r.recordingId).catch(() => {});
             return;
          }
-         endLive(r.text);
+         endLive(voiceParts(r));
          setVoiceChips(key, [
             ...getVoiceChips(key),
             {
@@ -157,13 +175,8 @@ export function usePromptVoice({
       return () => window.removeEventListener("keydown", onKey, true);
    }, [active]);
 
-   const discard = (id: string) => {
-      setVoiceChips(
-         key,
-         getVoiceChips(key).filter((c) => c.recordingId !== id),
-      );
-      api.voiceDiscard(id).catch((e) => setError(errText(e)));
-   };
+   /** Whether the editor was empty at its last change, for this `key`. */
+   const wasEmpty = useRef<{ key: string; empty: boolean } | null>(null);
 
    return {
       mic:
@@ -182,10 +195,6 @@ export function usePromptVoice({
       recording: phase === "recording",
       /** In place of the model and mode pickers while a recording runs, and shortly after a cancel. */
       status: active || cancelled ? <VoiceStatus model={v.model} cancelled={cancelled} /> : null,
-      /** The stopped recordings, next to the mic. */
-      chips: chips.map((c) => (
-         <VoiceChip key={c.recordingId} item={c} onDiscard={() => discard(c.recordingId)} />
-      )),
       /** What goes next to the error line: "Open System Settings" when macOS blocks the mic. */
       errorAction: (error: string | null) =>
          error === NO_MIC_ACCESS ? (
@@ -200,19 +209,34 @@ export function usePromptVoice({
          ) : null,
       /** Recording, or about to: sending waits. */
       active,
-      /** The chips a message takes with it: removed from the box. */
+      /**
+       * The editor changed. When the user emptied it (no text, no action chip), the stopped recordings
+       * waiting in the box are discarded: their words are gone. Only a change from not empty, within
+       * one `key` and outside a recording (a draft loading after a switch is no such change).
+       */
+      edited() {
+         const empty = editor.current?.isEmpty() ?? true;
+         const prev = wasEmpty.current;
+         wasEmpty.current = { key, empty };
+         if (!empty || !prev || prev.key !== key || prev.empty || live.current) return;
+         const items = getVoiceChips(key);
+         if (items.length === 0) return;
+         setVoiceChips(key, []);
+         for (const c of items) api.voiceDiscard(c.recordingId).catch((e) => setError(errText(e)));
+      },
+      /** The recordings a message takes with it: removed from the box. */
       take(): VoiceChipItem[] {
          const items = getVoiceChips(key);
          setVoiceChips(key, []);
          return items;
       },
-      /** Puts chips back (a send failed, or "Edit" on a pending message). */
+      /** Puts recordings back (a send failed, or "Edit" on a pending message). */
       restore(items: VoiceChipItem[] | undefined) {
          if (items?.length) setVoiceChips(key, [...items, ...getVoiceChips(key)]);
       },
    };
 }
 
-/** The recording ids of a message's voice chips. */
+/** The recording ids of a message's voice recordings. */
 export const voiceIds = (items: VoiceChipItem[] | undefined) =>
    (items ?? []).map((c) => c.recordingId);
