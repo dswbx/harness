@@ -247,7 +247,7 @@ function ChatBody({
       popped,
       popout,
    });
-   // Voice actions (ADR 0044): panel changes, clicks and selections in messages; panel names as hotwords.
+   // Voice actions (ADR 0047): panel changes, clicks and selections in messages; panel names as hotwords.
    useVoiceSources(lay, panelHost.entries);
    // Opens another window sent for a panel this View owns (panel inbox).
    useInbox({
@@ -419,7 +419,7 @@ function ChatBody({
          tray={overlay && !overlayDraft}
          menuSide={overlayDraft ? "bottom" : "top"}
          context={overlay ? context : undefined}
-         // Not in the Quick overlay (ADR 0044): it may not have a Session Directory yet.
+         // Not in the Quick overlay (ADR 0047): it may not have a Session Directory yet.
          voice={overlay ? undefined : CHAT_MAIN_VOICE}
       />
    );

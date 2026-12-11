@@ -100,7 +100,7 @@ How voice links to the log:
 
 ## The Voice Bundle
 
-`<data dir>/sessions/<id>/voice/<rec id>/` (ADR 0044, code in `crates/harness-voice/src/bundle.rs`). Ids are `rec_<uuid v7>`, so sorting by name sorts by start time.
+`<data dir>/sessions/<id>/voice/<rec id>/` (ADR 0047, code in `crates/harness-voice/src/bundle.rs`). Ids are `rec_<uuid v7>`, so sorting by name sorts by start time.
 
 | File              | What                                                                                                      |
 | ----------------- | --------------------------------------------------------------------------------------------------------- |

@@ -24,7 +24,7 @@ pub struct Subscriptions {
     app_by_webview: Mutex<HashMap<String, Vec<u64>>>,
     /// Webview label -> (session id, terminal id, terminal attach id).
     terminals_by_webview: Mutex<HashMap<String, Vec<TerminalAttach>>>,
-    /// Webview label -> ids of the Voice Recordings it started (ADR 0044).
+    /// Webview label -> ids of the Voice Recordings it started (ADR 0047).
     voice_by_webview: Mutex<HashMap<String, Vec<String>>>,
     /// Webview label -> how many times it was dropped (reload, closed). A subscription started
     /// before a drop must not register after it.

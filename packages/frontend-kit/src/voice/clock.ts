@@ -1,7 +1,7 @@
 import type { VoiceClock, VoiceClockSample } from "@harness/api";
 import { SAMPLE_RATE } from "./pcm";
 
-// Maps `performance.now()` to audio time (ADR 0044). The audio clock can run behind wall time (a stall when
+// Maps `performance.now()` to audio time (ADR 0047). The audio clock can run behind wall time (a stall when
 // a Bluetooth route switches), so a UI action's time goes through the latest `getOutputTimestamp()` reading,
 // taken again with each chunk. Pure: no DOM.
 

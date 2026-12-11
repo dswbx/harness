@@ -1,4 +1,4 @@
-//! The `harness-voice` helper (ADR 0044): a child process that turns speech into text. It speaks
+//! The `harness-voice` helper (ADR 0047): a child process that turns speech into text. It speaks
 //! JSON lines on stdio (protocol in `crates/harness-voice-helper/src/protocol.rs`): requests
 //! `load`, `start`, `audio`, `stop`, `cancel`; output lines `ready`, `decision`, `stopped`,
 //! `error`. Many recordings can share one process; each line names its recording.

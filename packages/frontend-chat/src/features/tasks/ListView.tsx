@@ -174,7 +174,7 @@ export function ListView({
    const items = useMemo(() => listItems(list, closedOpen), [list, closedOpen]);
    const getKey = useCallback((i: number) => items[i]?.key ?? i, [items]);
    const listRef = useRef<VirtualListHandle>(null);
-   // Open tasks' titles are words the user may say while recording (ADR 0044).
+   // Open tasks' titles are words the user may say while recording (ADR 0047).
    useHotwords("chat", () => ({
       labels: tasks.filter((t) => isOpen(t.status)).map((t) => ({ id: t.id, label: t.title })),
    }));

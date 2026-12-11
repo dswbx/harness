@@ -53,7 +53,7 @@ export function voiceSettings(raw: unknown): Required<VoiceSettings> {
 const busyState = (s: VoiceState | null) => s?.type === "Downloading";
 
 /**
- * Settings > Voice (ADR 0044): voice input in a Session's prompt box. One switch, saved as the `voice` app
+ * Settings > Voice (ADR 0047): voice input in a Session's prompt box. One switch, saved as the `voice` app
  * setting; on, the host downloads a helper and the speech models once (the state line shows how far). Below:
  * how long audio is kept, the silence that ends a sentence, and the hold-to-talk key.
  */

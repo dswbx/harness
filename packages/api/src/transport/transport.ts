@@ -21,7 +21,7 @@ export type Unsubscribe = () => void;
  */
 export type TerminalOutput = Uint8Array | { replay: Uint8Array } | { exit: number | null };
 
-/** What a Voice Recording starts with (ADR 0044). */
+/** What a Voice Recording starts with (ADR 0047). */
 export type VoiceStartOptions = {
    /** The Thread the user speaks to. Default: the Main Thread. */
    threadId?: string | null;
@@ -64,7 +64,7 @@ export interface Transport {
       onOutput: (o: TerminalOutput) => void,
    ): Promise<Unsubscribe>;
    /**
-    * Starts a Voice Recording in the Session (ADR 0044) and returns its id. Live text comes on
+    * Starts a Voice Recording in the Session (ADR 0047) and returns its id. Live text comes on
     * `onLive` until `VoiceStop`, `VoiceCancel` or `VoiceDiscard` ends it, or the window reloads (the
     * host then cancels it). Fails (`unavailable`) while voice input is off or not ready. Missing:
     * this transport has no voice input.

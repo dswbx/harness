@@ -1,4 +1,4 @@
-//! Microphone access for voice input (ADR 0044). WebKit asks the app before a page gets the mic
+//! Microphone access for voice input (ADR 0047). WebKit asks the app before a page gets the mic
 //! or camera. Without a handler wry grants every request, so this one decides:
 //! - Microphone: only for the app's own windows, and only while voice input is on (the Voice
 //!   setting, read at each request, so turning it off takes effect at once).

@@ -25,7 +25,7 @@ export function unavailable(state: VoiceState): string | null {
 }
 
 /**
- * The mic next to the paperclip (ADR 0044). Ready: click starts, click again stops (or hold `holdKey`).
+ * The mic next to the paperclip (ADR 0047). Ready: click starts, click again stops (or hold `holdKey`).
  * Not ready (starting, downloading, failed, not supported): disabled, the tooltip says why. While
  * recording the icon is a stop square in a ring that follows the input level.
  */

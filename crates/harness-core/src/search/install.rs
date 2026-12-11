@@ -241,7 +241,7 @@ pub async fn install(data_dir: &Path, pins: &Pins, progress: impl Fn(u64, u64) +
 }
 
 /// The model family of a model id: the part before `@` (`bge-small-en-v1.5`). `models/` is
-/// shared with voice input (ADR 0044): prune and remove touch only folders of their own family.
+/// shared with voice input (ADR 0047): prune and remove touch only folders of their own family.
 pub(crate) fn family(model_id: &str) -> &str {
     model_id.split_once('@').map_or(model_id, |(f, _)| f)
 }

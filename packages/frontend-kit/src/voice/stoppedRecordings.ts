@@ -1,5 +1,5 @@
 // The stopped Voice Recordings waiting in a prompt box, by id: their words and action chips are in the
-// editor, and the next message takes them (ADR 0044). Per composer (`composerKey`), outside React: a
+// editor, and the next message takes them (ADR 0047). Per composer (`composerKey`), outside React: a
 // recording outlives switching to another Session and back. Not stored: after a reload the recording's
 // outcome stays open in its Voice Bundle.
 const EMPTY: string[] = [];

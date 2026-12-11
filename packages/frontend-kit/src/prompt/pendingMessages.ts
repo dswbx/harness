@@ -16,7 +16,7 @@ export type PendingMessage = {
    inputs: AttachmentInput[];
    files: PendingAttachment[];
    comments: ReviewComment[];
-   /** Ids of the Voice Recordings it carries (ADR 0044): their timelines go with it. */
+   /** Ids of the Voice Recordings it carries (ADR 0047): their timelines go with it. */
    voice?: string[];
    snap: SerializedEditorState;
    status: "sending" | "sent" | "failed";

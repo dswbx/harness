@@ -1,4 +1,4 @@
-//! Commands: voice input (ADR 0044). Starting a recording and its audio are not Commands: the
+//! Commands: voice input (ADR 0047). Starting a recording and its audio are not Commands: the
 //! host adapter calls `Harness::voice_start` (with a live channel) and `Harness::voice_audio` (raw
 //! bytes, no JSON).
 

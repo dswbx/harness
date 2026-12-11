@@ -83,7 +83,7 @@ mod tests {
         );
     }
 
-    /// ADR 0044: voice is off by default and keeps audio 30 days; `null` keeps it forever; a file
+    /// ADR 0047: voice is off by default and keeps audio 30 days; `null` keeps it forever; a file
     /// with fewer fields (older or hand-edited) loads with the defaults.
     #[test]
     fn voice_defaults_and_partial_files() {

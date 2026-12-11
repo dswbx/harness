@@ -74,7 +74,7 @@ export type VoiceController = {
 };
 
 /**
- * Voice input of one prompt box (ADR 0044): starts the mic and a Voice Recording, sends the audio in order,
+ * Voice input of one prompt box (ADR 0047): starts the mic and a Voice Recording, sends the audio in order,
  * shows live text, and on stop calls `onDone` with the transcript. Cancels on unmount.
  */
 export function useVoice({

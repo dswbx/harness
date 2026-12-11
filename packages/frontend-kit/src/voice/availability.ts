@@ -1,7 +1,7 @@
 import type { HarnessClient, VoiceSettings, VoiceState } from "@harness/api";
 import { useEffect, useSyncExternalStore } from "react";
 
-// Whether voice input can be used now, and its settings, for every prompt box of the window (ADR 0044).
+// Whether voice input can be used now, and its settings, for every prompt box of the window (ADR 0047).
 // The host (the app) gives the client once (`setVoiceHost`); without one, voice stays hidden.
 
 export type VoiceHost = Pick<HarnessClient, "getVoiceStatus" | "getAppSetting">;

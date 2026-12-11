@@ -1,4 +1,4 @@
-// Hold-to-talk (ADR 0044): while the key from `VoiceSettings.hold_key` is held, a prompt box records. One
+// Hold-to-talk (ADR 0047): while the key from `VoiceSettings.hold_key` is held, a prompt box records. One
 // window listener for all prompt boxes; the focused box gets the key, else the main one (when focus is not in
 // another field or a dialog). Not the app's shortcut system: it needs key up, too.
 

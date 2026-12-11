@@ -1,4 +1,4 @@
-//! Audio retention (ADR 0044): `audio.wav` of a Voice Bundle is deleted `keep_audio_days` after
+//! Audio retention (ADR 0047): `audio.wav` of a Voice Bundle is deleted `keep_audio_days` after
 //! its recording started. This is a deliberate exception to "never delete stored data": audio is
 //! large and personal. Only the audio goes; the JSON files and `timeline.md` stay, and
 //! `recording.json` notes when (`audio.pruned_at_ms`). The host runs it at start and every 24 h.

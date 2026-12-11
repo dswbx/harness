@@ -114,7 +114,7 @@ export function PromptBox({
     */
    tray?: boolean;
    /**
-    * Voice input (ADR 0044): a mic next to the paperclip, shown while voice input is ready. Only in an
+    * Voice input (ADR 0047): a mic next to the paperclip, shown while voice input is ready. Only in an
     * existing Session (not the new-session composer or the Quick overlay).
     */
    voice?: PromptVoice;

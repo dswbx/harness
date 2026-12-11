@@ -695,7 +695,7 @@ pub enum Command {
         /// Pending Review Comments this prompt carries: they become open once it is accepted.
         #[serde(default)]
         comment_ids: Vec<String>,
-        /// Stopped Voice Recordings of this Session this prompt carries (ADR 0044). Each one's
+        /// Stopped Voice Recordings of this Session this prompt carries (ADR 0047). Each one's
         /// `timeline.md` goes with the prompt as the attachment `voice-timeline.md`, the Turn lists
         /// them in `TurnStarted.voice`, and each recording's outcome becomes `sent`.
         #[serde(default)]
@@ -981,7 +981,7 @@ pub enum Command {
     /// Deletes the downloaded embed helper and model of semantic search (v2). Fails while
     /// semantic search is on (`SearchSettings.semantic`). Turning it on again downloads them again.
     RemoveSemanticDownloads,
-    /// Stops a Voice Recording (ADR 0044; started with the host's `voice_start`): the helper
+    /// Stops a Voice Recording (ADR 0047; started with the host's `voice_start`): the helper
     /// decodes the rest, the core merges words and `actions` into the timeline, writes the Voice
     /// Bundle and logs `VoiceRecorded`. Returns `VoiceStopped`. The outcome stays open until a
     /// `Prompt` sends it or `VoiceDiscard`.

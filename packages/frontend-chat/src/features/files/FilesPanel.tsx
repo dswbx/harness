@@ -195,7 +195,7 @@ export function FilesPanel({
       const first = target?.path ?? saved.path;
       return first ? openTab(t, first) : t;
    });
-   // Voice actions (ADR 0044): the file the user opens, and the open files' names as hotwords.
+   // Voice actions (ADR 0047): the file the user opens, and the open files' names as hotwords.
    const shownFile = useRef(selected);
    useEffect(() => {
       if (shownFile.current === selected) return;

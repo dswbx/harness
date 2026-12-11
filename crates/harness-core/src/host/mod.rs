@@ -93,7 +93,7 @@ pub struct Harness {
     apps: crate::apps::Apps,
     /// Semantic search: the helper install and process, following the Search setting.
     semantic: Arc<semantic::SemanticControl>,
-    /// Voice input (ADR 0044): the helper install and process, following the Voice setting, and
+    /// Voice input (ADR 0047): the helper install and process, following the Voice setting, and
     /// the recordings that run.
     voice: Arc<voice::VoiceControl>,
     /// When the PR states of the Session list were last refreshed.

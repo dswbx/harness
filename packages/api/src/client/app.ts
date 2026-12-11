@@ -611,7 +611,7 @@ export class HarnessClient {
    removeSemanticDownloads(): Promise<void> {
       return removeSemanticDownloads(this.transport);
    }
-   /** Whether voice input can be used now (ADR 0044). */
+   /** Whether voice input can be used now (ADR 0047). */
    getVoiceStatus(): Promise<VoiceStatus> {
       return getVoiceStatus(this.transport);
    }

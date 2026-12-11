@@ -1,4 +1,4 @@
-//! The downloads voice input needs (ADR 0044), pinned by sha256 like semantic search's
+//! The downloads voice input needs (ADR 0047), pinned by sha256 like semantic search's
 //! (`search/install.rs`): the `harness-voice` helper into
 //! `<data dir>/runtimes/voice/<version>-<arch>/`, the speech model into
 //! `<data dir>/models/<MODEL_ID>/` and the Silero VAD into `<data dir>/models/<VAD_ID>/`. Each goes

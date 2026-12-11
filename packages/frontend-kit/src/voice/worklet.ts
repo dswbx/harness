@@ -1,4 +1,4 @@
-// Runs in the AudioWorkletGlobalScope (ADR 0044): turns the mic's 128-frame blocks into 100 ms chunks of
+// Runs in the AudioWorkletGlobalScope (ADR 0047): turns the mic's 128-frame blocks into 100 ms chunks of
 // 16-bit samples and posts each with the frame of its first sample. A "flush" message posts what is left.
 import { Chunker, type PcmChunk } from "./pcm";
 

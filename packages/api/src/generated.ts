@@ -325,7 +325,7 @@ export type AppSettingKey = "appearance" | "themes" |
 "quick_agent" | 
 /**  `SearchSettings`: semantic search on or off (ADR 0037 v2). */
 "search" | 
-/**  `VoiceSettings`: voice input (ADR 0044). */
+/**  `VoiceSettings`: voice input (ADR 0047). */
 "voice" | 
 /**  `LinearSettings`: issue prefixes, issue context and the Agent tools (`linear.json`). */
 "linear";
@@ -870,7 +870,7 @@ attachments?: AttachmentInput[];
 /**  Pending Review Comments this prompt carries: they become open once it is accepted. */
 comment_ids?: string[]; 
 /**
- *  Stopped Voice Recordings of this Session this prompt carries (ADR 0044). Each one's
+ *  Stopped Voice Recordings of this Session this prompt carries (ADR 0047). Each one's
  *  `timeline.md` goes with the prompt as the attachment `voice-timeline.md`, the Turn lists
  *  them in `TurnStarted.voice`, and each recording's outcome becomes `sent`.
  */
@@ -1020,7 +1020,7 @@ semantic?: boolean } |
  */
 { type: "RemoveSemanticDownloads" } | 
 /**
- *  Stops a Voice Recording (ADR 0044; started with the host's `voice_start`): the helper
+ *  Stops a Voice Recording (ADR 0047; started with the host's `voice_start`): the helper
  *  decodes the rest, the core merges words and `actions` into the timeline, writes the Voice
  *  Bundle and logs `VoiceRecorded`. Returns `VoiceStopped`. The outcome stays open until a
  *  `Prompt` sends it or `VoiceDiscard`.
@@ -1281,7 +1281,7 @@ context?: string | null;
 /**  Set when another Session's Agent sent the prompt, not the user. */
 origin?: PromptOrigin | null; 
 /**
- *  Voice Recordings sent with this prompt (ADR 0044): their ids, Voice Bundles in
+ *  Voice Recordings sent with this prompt (ADR 0047): their ids, Voice Bundles in
  *  `voice/<id>/` of the Session Directory. Empty in older logs.
  */
 voice?: string[]; 
@@ -1445,7 +1445,7 @@ files?: { [key in string]: string } } |
 /**  An ACP update the Harness does not normalize yet; kept so nothing is lost. */
 { type: "AgentUpdate"; update: unknown } | { type: "Error"; message: string } | 
 /**
- *  A Voice Recording was stopped (ADR 0044). Its files are in `voice/<recording_id>/` of the
+ *  A Voice Recording was stopped (ADR 0047). Its files are in `voice/<recording_id>/` of the
  *  Session Directory (the Voice Bundle). Counts only, never the words: the text reaches the log
  *  only if the user sends it. Older builds read this as `Unknown`.
  */

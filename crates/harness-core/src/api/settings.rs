@@ -15,7 +15,7 @@ pub enum AppSettingKey {
     QuickAgent,
     /// `SearchSettings`: semantic search on or off (ADR 0037 v2).
     Search,
-    /// `VoiceSettings`: voice input (ADR 0044).
+    /// `VoiceSettings`: voice input (ADR 0047).
     Voice,
     /// `LinearSettings`: issue prefixes, issue context and the Agent tools (`linear.json`).
     Linear,

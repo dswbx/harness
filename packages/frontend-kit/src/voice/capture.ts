@@ -34,7 +34,7 @@ export function captureError(e: unknown): CaptureError {
 }
 
 /**
- * The mic of one Voice Recording (ADR 0044): a 16 kHz AudioContext and a worklet that posts 100 ms chunks
+ * The mic of one Voice Recording (ADR 0047): a 16 kHz AudioContext and a worklet that posts 100 ms chunks
  * of 16-bit samples. Create one per recording.
  */
 export class Capture {

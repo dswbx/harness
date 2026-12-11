@@ -75,7 +75,7 @@ export function ViewHost({
    const startFromTask = onStartFromTask ?? (onOpenSession ? fromTask.start : undefined);
    // Frontend requests of this Session go to a window that shows it first (`FrontendRequests`).
    useEffect(() => markShown(sessionId), [sessionId]);
-   // The prompt boxes read whether voice input is ready (ADR 0044) through this window's client.
+   // The prompt boxes read whether voice input is ready (ADR 0047) through this window's client.
    useEffect(() => setVoiceHost(client), [client]);
    const fe = registry[frontendId];
    if (!fe)

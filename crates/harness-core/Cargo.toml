@@ -37,7 +37,7 @@ portable-pty = "0.9"
 notify = "8"
 # The Search Index (ADR 0037): SQLite with FTS5, built into the binary.
 rusqlite = { version = "0.43", features = ["bundled"] }
-# Voice input logic without models (ADR 0044); the models run in the `harness-voice` helper.
+# Voice input logic without models (ADR 0047); the models run in the `harness-voice` helper.
 harness-voice = { path = "../harness-voice" }
 
 [target.'cfg(unix)'.dependencies]

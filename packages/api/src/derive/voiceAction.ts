@@ -1,6 +1,6 @@
 import type { VoiceAction } from "../generated";
 
-// How a voice timeline describes a UI action (ADR 0044). A copy of `describe_action` and `fmt_time` in
+// How a voice timeline describes a UI action (ADR 0047). A copy of `describe_action` and `fmt_time` in
 // `crates/harness-voice/src/timeline.rs`, word for word: the live text shows what the Agent will get, and
 // the browser mock writes its timeline with it. Change both together (`voiceAction.test.ts` pins cases
 // that the Rust tests also pin).

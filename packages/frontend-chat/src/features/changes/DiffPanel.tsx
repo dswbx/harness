@@ -194,7 +194,7 @@ export function DiffPanel({
    }, [api, workspace, scope.from, scope.to, refreshKey, tick]);
 
    const files = useMemo(() => (diff ? splitPatch(diff.patch) : []), [diff]);
-   // Voice actions (ADR 0044): the files the user opens and the range picked; changed files' names as hotwords.
+   // Voice actions (ADR 0047): the files the user opens and the range picked; changed files' names as hotwords.
    useHotwords("chat", () => ({
       labels: files.map((f) => ({ id: f.path, label: fileTarget(f.path).label })),
    }));

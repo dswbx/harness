@@ -10,7 +10,7 @@ type Voice = Pick<
 
 const noVoice = () => new CommandError("unavailable", "Voice input does not work in this window.");
 
-/** Voice Recordings of the Session (ADR 0044). */
+/** Voice Recordings of the Session (ADR 0047). */
 export const voiceApi = (transport: Transport, sessionId: string): Voice => ({
    voiceStart: (opts, onLive) =>
       transport.voiceStart

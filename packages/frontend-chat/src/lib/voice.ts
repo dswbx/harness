@@ -8,7 +8,7 @@ import {
    shortText,
 } from "@harness/frontend-kit/voice";
 
-/** Voice input in the chat's prompt boxes (ADR 0044). Constant objects: the prompt box keeps its hold-key listener. */
+/** Voice input in the chat's prompt boxes (ADR 0047). Constant objects: the prompt box keeps its hold-key listener. */
 export const CHAT_VOICE: PromptVoice = { surface: "chat" };
 /** The Main Thread's prompt box: it gets the hold key while no other box has focus. */
 export const CHAT_MAIN_VOICE: PromptVoice = { surface: "chat", main: true };

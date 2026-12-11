@@ -1,4 +1,4 @@
-//! Voice input types (ADR 0044): what a Frontend sends with a recording, the live text it gets
+//! Voice input types (ADR 0047): what a Frontend sends with a recording, the live text it gets
 //! back, and the state of the voice download.
 //!
 //! The live text (`VoiceLive`) goes over its own channel and never into the Session Log. The log

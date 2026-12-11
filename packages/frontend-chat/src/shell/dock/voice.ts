@@ -116,7 +116,7 @@ export function activePanel(
 }
 
 /**
- * The chat window's voice sources (ADR 0044): panel changes in the layout, clicks and text selections in
+ * The chat window's voice sources (ADR 0047): panel changes in the layout, clicks and text selections in
  * messages, the active panel (the live text shows it), and the panels' names as hotwords.
  */
 export function useVoiceSources(lay: Layout, panels: readonly { id: string; label: string }[]) {

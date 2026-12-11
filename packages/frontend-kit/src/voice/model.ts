@@ -5,7 +5,7 @@ import {
    type VoiceTimelineItem,
 } from "@harness/api";
 
-// The state of a prompt box's voice input (ADR 0044), as a pure reducer:
+// The state of a prompt box's voice input (ADR 0047), as a pure reducer:
 // idle → starting → recording → stopping → done, or error. From done, error or idle a new start is allowed.
 
 /** Below this RMS (0..1) a chunk counts as quiet. */

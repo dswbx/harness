@@ -26,7 +26,7 @@ export type VoicePart = string | VoiceActionData;
 type SerializedVoiceActionNode = Spread<VoiceActionData, SerializedLexicalNode>;
 
 /**
- * A UI action of a Voice Recording between the words it was done with (ADR 0044): a chip. It has no
+ * A UI action of a Voice Recording between the words it was done with (ADR 0047): a chip. It has no
  * text: the message text stays as typed and spoken, and the Agent gets every action in the timeline
  * of the recording (`voice-timeline.md`). Removing the chip removes nothing from that timeline. It is
  * stored with a draft.

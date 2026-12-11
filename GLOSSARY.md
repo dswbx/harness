@@ -77,11 +77,11 @@ _Avoid_: AI search, smart match
 _Avoid_: embedding service, model server
 
 **Voice Recording**:
-One stretch of speech the user records in a Session with voice input on: from start to stop, cancel or discard. The local `harness-voice` helper turns it into text, and the core merges the words with the UI actions of the same time. Its text goes into the prompt box for review; the user sends it. Id `rec_<uuid v7>` (ADR 0044).
+One stretch of speech the user records in a Session with voice input on: from start to stop, cancel or discard. The local `harness-voice` helper turns it into text, and the core merges the words with the UI actions of the same time. Its text goes into the prompt box for review; the user sends it. Id `rec_<uuid v7>` (ADR 0047).
 _Avoid_: dictation, voice note, voice message
 
 **Voice Bundle**:
-The files of one Voice Recording in `voice/<recording id>/` of the Session Directory: `recording.json` (settings, models, clock, outcome), `audio.wav`, `decisions.jsonl`, `actions.jsonl` and `timeline.md`. `harness voice replay` runs it again to debug a wrong transcript (docs/debugging.md). Its audio is deleted after `keep_audio_days`; the rest stays (ADR 0044).
+The files of one Voice Recording in `voice/<recording id>/` of the Session Directory: `recording.json` (settings, models, clock, outcome), `audio.wav`, `decisions.jsonl`, `actions.jsonl` and `timeline.md`. `harness voice replay` runs it again to debug a wrong transcript (docs/debugging.md). Its audio is deleted after `keep_audio_days`; the rest stays (ADR 0047).
 _Avoid_: voice log, recording folder
 
 **Archived Session**:

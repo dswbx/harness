@@ -13,7 +13,7 @@ import type { VoiceStartOptions } from "../../transport/transport";
 import type { MockTransport } from "../mock";
 import type { Handlers } from "./types";
 
-// Voice input (ADR 0044) in the browser mock: no audio is decoded. A recording plays a fixed script
+// Voice input (ADR 0047) in the browser mock: no audio is decoded. A recording plays a fixed script
 // of made-up speech on its live channel; `VoiceStop` returns the words spoken so far and a timeline
 // with the UI actions the window sent.
 

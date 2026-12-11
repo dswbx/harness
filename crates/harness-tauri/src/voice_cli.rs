@@ -1,4 +1,4 @@
-//! `harness voice ...`: look at Voice Bundles (ADR 0044) from a terminal, to debug a wrong
+//! `harness voice ...`: look at Voice Bundles (ADR 0047) from a terminal, to debug a wrong
 //! transcript. Runs in `main.rs` before Tauri starts, like `mcp-shim`. It finds the data dir like
 //! the app does (`HARNESS_HOME`, else `~/.harness`, or `~/.harness-dev` in a dev build).
 //!

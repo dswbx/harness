@@ -1,4 +1,4 @@
-//! Voice input (ADR 0044): the downloads (`install`), the `harness-voice` child process
+//! Voice input (ADR 0047): the downloads (`install`), the `harness-voice` child process
 //! (`helper`), one recording and its Voice Bundle (`bundle`), and audio retention (`retention`).
 //! The host follows the Voice setting and routes Commands here (`host/voice.rs`).
 //!

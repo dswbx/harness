@@ -40,7 +40,7 @@ pub struct TurnStart {
     pub seq: u64,
 }
 
-/// The Voice Recordings a prompt carries (ADR 0044): `TurnStarted.voice` and `voice_timelines`.
+/// The Voice Recordings a prompt carries (ADR 0047): `TurnStarted.voice` and `voice_timelines`.
 #[derive(Debug, Clone, Default)]
 pub struct TurnVoice {
     pub ids: Vec<String>,

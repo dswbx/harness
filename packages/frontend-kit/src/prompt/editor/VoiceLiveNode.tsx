@@ -16,7 +16,7 @@ type SerializedVoiceLiveNode = Spread<
 >;
 
 /**
- * Where a running Voice Recording puts its text (ADR 0044): the live words show here, at the caret, and
+ * Where a running Voice Recording puts its text (ADR 0047): the live words show here, at the caret, and
  * the stop puts the words and action chips here. It has no text of its own (nothing is sent), and it is never stored.
  */
 export class VoiceLiveNode extends DecoratorNode<ReactNode> {

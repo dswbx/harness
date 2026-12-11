@@ -1,7 +1,7 @@
 import type { VoiceAction, VoiceLabel, VoiceSurface, VoiceTarget } from "@harness/api";
 import { useEffect, useRef } from "react";
 
-// What a Frontend tells a Voice Recording (ADR 0044): UI actions while the user speaks, and the words on
+// What a Frontend tells a Voice Recording (ADR 0047): UI actions while the user speaks, and the words on
 // screen (labels) the speech model should prefer. Sources register per surface. Action sources listen
 // only while a recording on their surface runs: no listeners and no cost otherwise. Actions carry ids and
 // short labels only, never file contents or whole messages.

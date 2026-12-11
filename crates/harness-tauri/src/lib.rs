@@ -264,7 +264,7 @@ async fn terminal_attach(
     .await?
 }
 
-/// Starts a Voice Recording (ADR 0044) in the Session and returns its id. Its live text
+/// Starts a Voice Recording (ADR 0047) in the Session and returns its id. Its live text
 /// (`VoiceLive`) goes to `channel` until it ends. Tied to the webview: a reload or a closed window
 /// cancels a recording that still runs.
 #[tauri::command]

@@ -1,4 +1,4 @@
-//! Voice input on the host side (ADR 0044): follows the Voice setting (`AppSettingKey::Voice`)
+//! Voice input on the host side (ADR 0047): follows the Voice setting (`AppSettingKey::Voice`)
 //! like semantic search follows Search (`host/semantic.rs`). On: install the helper and models
 //! (`voice::install`) and keep a `VoiceHelper` (its process starts with the first recording).
 //! Off: close the helper. It also holds the recordings that run, prunes old audio

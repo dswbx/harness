@@ -12,7 +12,7 @@ import { VoiceStatus } from "../voice/VoiceStatus";
 import type { VoicePart } from "./editor/VoiceActionNode";
 import type { PromptEditorHandle } from "./PromptEditor";
 
-/** Voice input in a prompt box (ADR 0044). Only in an existing Session. */
+/** Voice input in a prompt box (ADR 0047). Only in an existing Session. */
 export type PromptVoice = {
    surface: VoiceSurface;
    /** The window's main prompt box: it gets the hold key while no other box has focus. */
@@ -45,7 +45,7 @@ export function voiceParts(r: VoiceResult): VoicePart[] {
 }
 
 /**
- * The prompt box's voice parts (ADR 0044): the mic and the status in the footer while recording. While
+ * The prompt box's voice parts (ADR 0047): the mic and the status in the footer while recording. While
  * recording the editor is read-only and shows the live text where the text will go (at the caret); on
  * stop the words and the action chips stay there. The stopped recordings wait here (per composer `key`)
  * until a message takes them; emptying the editor discards them. The mic shows while voice input is on in

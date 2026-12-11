@@ -126,7 +126,7 @@ const BoardInner = memo(function BoardInner({
    const subcanvas = useUi(board.ui, (s) => s.openFrame !== null);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
-   // Voice actions and hotwords while a canvas recording runs (ADR 0044).
+   // Voice actions and hotwords while a canvas recording runs (ADR 0047).
    useBoardVoice(board, wrap);
    const toFlow = useMemo(createFlowMapper, []);
    // Dependency Lines between task cards, from the live task list (ADR 0041).

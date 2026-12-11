@@ -85,7 +85,7 @@ export interface SessionApi {
       /** Pending Review Comments this prompt carries: the core marks them sent (ADR 0027). */
       commentIds?: string[],
       /**
-       * Stopped Voice Recordings this prompt carries (ADR 0044): each one's timeline goes with the
+       * Stopped Voice Recordings this prompt carries (ADR 0047): each one's timeline goes with the
        * prompt as `voice-timeline.md`, and the core marks it sent.
        */
       voiceRecordingIds?: string[],
@@ -404,7 +404,7 @@ export interface SessionApi {
    /** Calls back when this Session's note was written (any window). */
    noteChanged(onChange: () => void): Promise<Unsubscribe>;
    /**
-    * Starts a Voice Recording (ADR 0044); returns its id. Live text comes on `onLive` until it ends.
+    * Starts a Voice Recording (ADR 0047); returns its id. Live text comes on `onLive` until it ends.
     * Fails (`unavailable`) when voice input is off, not ready, or this window has none.
     */
    voiceStart(opts: VoiceStartOptions, onLive: (l: VoiceLive) => void): Promise<string>;

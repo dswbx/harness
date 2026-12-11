@@ -470,7 +470,7 @@ impl Session {
         self.prompt_with_voice(thread_id, text, attachments, origin, crate::acp::TurnVoice::default()).await
     }
 
-    /// `prompt` with the Voice Recordings it carries (ADR 0044), listed in `TurnStarted.voice`.
+    /// `prompt` with the Voice Recordings it carries (ADR 0047), listed in `TurnStarted.voice`.
     pub async fn prompt_with_voice(
         self: &Arc<Self>,
         thread_id: Option<ThreadId>,

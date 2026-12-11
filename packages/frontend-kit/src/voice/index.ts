@@ -1,4 +1,4 @@
-// The kit's voice input API: `@harness/frontend-kit/voice` (ADR 0044). Kit files import each other by relative path, never by package name.
+// The kit's voice input API: `@harness/frontend-kit/voice` (ADR 0047). Kit files import each other by relative path, never by package name.
 // The prompt box takes voice through its `voice` prop (`@harness/frontend-kit/prompt`).
 export {
    type ActionInput,

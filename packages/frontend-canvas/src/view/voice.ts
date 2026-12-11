@@ -14,7 +14,7 @@ import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import { elementText } from "../doc/selection";
 import type { UserChange } from "../store";
 
-// The board's voice actions (ADR 0044): what the user changes, selects, edits and rests the pointer on
+// The board's voice actions (ADR 0047): what the user changes, selects, edits and rests the pointer on
 // while a canvas recording runs, and the elements' labels as hotwords. Only the user's changes count:
 // an Agent's changes are the answer, not the question.
 

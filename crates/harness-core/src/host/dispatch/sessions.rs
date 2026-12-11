@@ -23,7 +23,7 @@ impl Harness {
         voice_recording_ids: Vec<String>,
     ) -> anyhow::Result<CommandResult> {
         let session = self.session(&session_id)?;
-        // Each Voice Recording's timeline goes with the prompt (ADR 0044).
+        // Each Voice Recording's timeline goes with the prompt (ADR 0047).
         let mut attachments = attachments;
         let voice = self.voice_for_prompt(&session, &voice_recording_ids)?;
         attachments.extend(voice.attachments);

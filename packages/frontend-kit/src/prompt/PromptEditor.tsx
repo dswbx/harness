@@ -43,7 +43,7 @@ export type PromptEditorHandle = {
    /** Replace content with plain text (`owner/repo#N` and Linear URLs become chips), caret at end, focus. */
    setText(text: string): void;
    /**
-    * A Voice Recording starts (ADR 0044): the editor is read-only, and its live text shows at the caret
+    * A Voice Recording starts (ADR 0047): the editor is read-only, and its live text shows at the caret
     * (else at the end). Not in the undo history.
     */
    startVoice(): void;

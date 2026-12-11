@@ -114,7 +114,7 @@ pub enum EventKind {
         /// Set when another Session's Agent sent the prompt, not the user.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<PromptOrigin>,
-        /// Voice Recordings sent with this prompt (ADR 0044): their ids, Voice Bundles in
+        /// Voice Recordings sent with this prompt (ADR 0047): their ids, Voice Bundles in
         /// `voice/<id>/` of the Session Directory. Empty in older logs.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         voice: Vec<String>,
@@ -428,7 +428,7 @@ pub enum EventKind {
     Error {
         message: String,
     },
-    /// A Voice Recording was stopped (ADR 0044). Its files are in `voice/<recording_id>/` of the
+    /// A Voice Recording was stopped (ADR 0047). Its files are in `voice/<recording_id>/` of the
     /// Session Directory (the Voice Bundle). Counts only, never the words: the text reaches the log
     /// only if the user sends it. Older builds read this as `Unknown`.
     VoiceRecorded {
@@ -887,7 +887,7 @@ mod tests {
         assert!(matches!(back, EventKind::ThreadStarted { anchor: Some(a), .. } if a == anchor));
     }
 
-    /// ADR 0044: `TurnStarted.voice` is optional and left out when empty; `VoiceRecorded` needs only
+    /// ADR 0047: `TurnStarted.voice` is optional and left out when empty; `VoiceRecorded` needs only
     /// its id; a kind of a newer build still reads as `Unknown`.
     #[test]
     fn voice_fields_are_optional_and_new_kinds_read_as_unknown() {

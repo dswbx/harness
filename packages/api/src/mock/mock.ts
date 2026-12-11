@@ -195,7 +195,7 @@ export class MockTransport implements Transport {
    private terminalTabs = new Map<string, { next: number; ids: number[] }>();
    /** Apps' runtime state by `session:id` (ADR 0035); their definitions are in the log. @internal */
    apps = new Map<string, MockApp>();
-   /** Voice Recordings by id (ADR 0044). @internal */
+   /** Voice Recordings by id (ADR 0047). @internal */
    voiceRecordings = new Map<string, MockRecording>();
    /** @internal */
    voiceN = 0;

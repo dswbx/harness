@@ -1,4 +1,4 @@
-// 16 kHz mono PCM for Voice Recordings (ADR 0044). Pure: the capture worklet imports it too, so no DOM here.
+// 16 kHz mono PCM for Voice Recordings (ADR 0047). Pure: the capture worklet imports it too, so no DOM here.
 
 /** The rate the AudioContext runs at, and the core expects. */
 export const SAMPLE_RATE = 16000;
