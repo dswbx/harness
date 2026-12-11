@@ -79,6 +79,20 @@ pub enum CommandResult {
     PrSearch {
         prs: Vec<PrInfo>,
     },
+    LinearStatus {
+        status: LinearStatus,
+    },
+    /// `LookupIssues`, in the order of `keys`.
+    LinearIssues {
+        issues: Vec<LinearIssueEntry>,
+    },
+    LinearSearch {
+        issues: Vec<LinearIssue>,
+    },
+    /// `login`: None when `gh` is not signed in.
+    GithubStatus {
+        login: Option<String>,
+    },
     BranchPr {
         repo: Option<RepoId>,
         pr: Option<PrInfo>,

@@ -15,6 +15,7 @@ import {
 } from "@harness/api";
 import { ArchivedNotice, ScrollUnder } from "@harness/frontend-kit/conversation";
 import { FileRefProvider, FileViewProvider } from "@harness/frontend-kit/files";
+import { IssueRefProvider } from "@harness/frontend-kit/issueRefs";
 import { OpenTerminal } from "@harness/frontend-kit/lib";
 import { ShareBlock } from "@harness/frontend-kit/markdown";
 import {
@@ -24,6 +25,7 @@ import {
    usePendingMessages,
 } from "@harness/frontend-kit/prompt";
 import { PrRefProvider } from "@harness/frontend-kit/prRefs";
+import { SelectionComment } from "@harness/frontend-kit/review";
 import { useSessionLog } from "@harness/frontend-kit/state";
 import { OpenTask } from "@harness/frontend-kit/tasks";
 import { COMPACT_STEPS_CLASS, CompactSteps, OpenStep } from "@harness/frontend-kit/toolDisplay";
@@ -47,7 +49,6 @@ import { SlotStrip } from "../features/renderUi/SlotStrip";
 import { slotPanels } from "../features/renderUi/slotPanels";
 import { sharedRef } from "../features/renderUi/tools";
 import { useUiEnv } from "../features/renderUi/useUiEnv";
-import { SelectionComment } from "../features/review/SelectionComment";
 import type { SideChatsModel } from "../features/sideChats/panel";
 import { tasksPanel } from "../features/tasks/panel";
 import { terminalPanel } from "../features/terminal/panel";
@@ -120,15 +121,17 @@ export type ChatProps = {
 };
 
 /**
- * The PR and file ref lookups sit above the chat, so the panels' models (which run in `ChatBody`) can use them.
+ * The PR, Linear issue and file ref lookups sit above the chat, so the panels' models (which run in `ChatBody`) can use them.
  * `ChatBody` adds the viewer that shows a file in the Files panel.
  */
 export function ChatView(props: ChatProps) {
    return (
       <PrRefProvider api={props.api}>
-         <FileRefProvider api={props.api}>
-            <ChatBody {...props} />
-         </FileRefProvider>
+         <IssueRefProvider api={props.api}>
+            <FileRefProvider api={props.api}>
+               <ChatBody {...props} />
+            </FileRefProvider>
+         </IssueRefProvider>
       </PrRefProvider>
    );
 }

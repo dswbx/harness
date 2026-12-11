@@ -1,0 +1,69 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "f_outer",
+         "type": "frame",
+         "x": 0,
+         "y": 0,
+         "w": 800,
+         "h": 600,
+         "style": {},
+         "createdAt": 1764000000000,
+         "createdBy": "user",
+         "name": "App"
+      },
+      {
+         "id": "f_inner",
+         "type": "frame",
+         "x": 40,
+         "y": 40,
+         "w": 400,
+         "h": 300,
+         "style": {},
+         "createdAt": 1764000001000,
+         "createdBy": "user",
+         "name": "Auth",
+         "frameId": "f_outer"
+      },
+      {
+         "id": "n_seed",
+         "type": "rect",
+         "x": 80,
+         "y": 80,
+         "w": 100,
+         "h": 60,
+         "style": {},
+         "createdAt": 1764000002000,
+         "createdBy": "user",
+         "label": "Login",
+         "frameId": "f_inner"
+      },
+      {
+         "id": "f_loop_a",
+         "type": "frame",
+         "x": 1000,
+         "y": 0,
+         "w": 300,
+         "h": 200,
+         "style": {},
+         "createdAt": 1764000003000,
+         "createdBy": "user",
+         "name": "Loop A",
+         "frameId": "f_loop_b"
+      },
+      {
+         "id": "f_loop_b",
+         "type": "frame",
+         "x": 1400,
+         "y": 0,
+         "w": 300,
+         "h": 200,
+         "style": {},
+         "createdAt": 1764000004000,
+         "createdBy": "user",
+         "name": "Loop B",
+         "frameId": "f_loop_a"
+      }
+   ]
+}

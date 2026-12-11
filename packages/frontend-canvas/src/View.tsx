@@ -1,9 +1,10 @@
 import type { SessionApi } from "@harness/api";
+import { IssueRefProvider, useIssueRefs } from "@harness/frontend-kit/issueRefs";
 import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@harness/ui";
-import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
 import { BoardTasksContext, useBoardTaskList } from "./board/tasks";
 import { type TaskHost, TaskSide } from "./side/TaskSide";
-import { useCanvas } from "./store";
+import { type CanvasStore, useCanvas } from "./store";
 import { BoardView } from "./view/BoardView";
 import { Chats } from "./view/Chats";
 
@@ -21,6 +22,18 @@ function Island({ children, style }: { children: ReactNode; style?: CSSPropertie
          {children}
       </div>
    );
+}
+
+/** Gives the store the Linear issue cache: `canvas_get` and the link previews read it. */
+function IssueLookup({ store }: { store: CanvasStore }) {
+   const refs = useIssueRefs();
+   const issues = refs?.store;
+   const connected = !!refs?.connected;
+   useEffect(() => {
+      store.setIssueLookup(issues ? { connected, peek: issues.peek } : null);
+      return () => store.setIssueLookup(null);
+   }, [store, issues, connected]);
+   return null;
 }
 
 /**
@@ -47,12 +60,16 @@ export function View({
    if (status === "ready")
       return (
          <Island style={{ "--cv-chat-right": `${chatRight}px` } as CSSProperties}>
-            <BoardTasksContext.Provider value={tasks}>
-               <BoardView sessionId={api.sessionId} store={store}>
-                  <Chats api={api} onRightInset={setChatRight} />
-                  <TaskSide api={api} host={host} />
-               </BoardView>
-            </BoardTasksContext.Provider>
+            {/* Linear issue cards on links, and chips in the chats' prompts and messages. */}
+            <IssueRefProvider api={api}>
+               <IssueLookup store={store} />
+               <BoardTasksContext.Provider value={tasks}>
+                  <BoardView sessionId={api.sessionId} store={store}>
+                     <Chats api={api} onRightInset={setChatRight} />
+                     <TaskSide api={api} host={host} />
+                  </BoardView>
+               </BoardTasksContext.Provider>
+            </IssueRefProvider>
             {saveFailed && (
                <div
                   role="status"

@@ -1,5 +1,5 @@
 import { type AttachmentInput, baseName } from "@harness/api";
-import { frameMembers, isFrame, subcanvasDoc } from "./frames";
+import { isFrame, subcanvasDoc } from "./frames";
 import { linkName } from "./link";
 import {
    type ArrowEnd,
@@ -180,7 +180,7 @@ export function selectionMarkdown(
  * elements it holds, and the part of it on screen (`visible`, board px; written local).
  */
 export function subcanvasMarkdown(doc: CanvasDoc, sub: FrameElement, visible: Area): string {
-   const n = frameMembers(doc, sub.id).length;
+   const n = subcanvasDoc(doc, sub.id).elements.length;
    const lines = [
       "# Open subcanvas",
       "",

@@ -14,6 +14,12 @@ import {
    refWindow,
    useFileRefs,
 } from "@harness/frontend-kit/files";
+import {
+   IssueCardBody,
+   IssueStateIcon,
+   issueStateVisual,
+   useIssueRefs,
+} from "@harness/frontend-kit/issueRefs";
 import { localPref, useNow } from "@harness/frontend-kit/lib";
 import { prStateVisual, usePrRefs } from "@harness/frontend-kit/prRefs";
 import type { Item } from "@harness/frontend-kit/state";
@@ -68,9 +74,9 @@ export type ResolvedReferences = {
 const NO_CANDIDATES: ReturnType<typeof collectReferences> = [];
 
 /**
- * Finds the Session's references and, once `active` (the panel was opened), asks the PR store and the file reader about
- * each candidate and returns what exists. No lookups before that, and no walk over `items`: until then the stripe's
- * icon has no count. Run it inside the PR and file ref providers.
+ * Finds the Session's references and, once `active` (the panel was opened), asks the PR and issue stores and the file
+ * reader about each candidate and returns what exists. No lookups before that, and no walk over `items`: until then the
+ * stripe's icon has no count. Run it inside the PR, issue and file ref providers.
  */
 export function useReferences(
    items: Item[],
@@ -79,11 +85,15 @@ export function useReferences(
    subscribe = true,
 ): ResolvedReferences {
    const prRefs = usePrRefs();
+   const issueRefs = useIssueRefs();
    const reader = useFileRefs();
    const [tick, bump] = useReducer((n: number) => n + 1, 0);
    const candidates = useMemo(
-      () => (active ? collectReferences(items, prRefs?.ctx ?? null) : NO_CANDIDATES),
-      [active, items, prRefs?.ctx],
+      () =>
+         active
+            ? collectReferences(items, prRefs?.ctx ?? null, issueRefs?.prefixes)
+            : NO_CANDIDATES,
+      [active, items, prRefs?.ctx, issueRefs?.prefixes],
    );
    const changed = useMemo(() => {
       const s = new Set<string>();
@@ -93,17 +103,24 @@ export function useReferences(
    }, [active, items]);
    const store = prRefs?.store;
    useEffect(() => (subscribe ? store?.subscribe(bump) : undefined), [store, subscribe]);
+   // Issues are asked only while Linear is connected; otherwise one named by a URL shows as a link.
+   const issueStore = issueRefs?.connected ? issueRefs.store : null;
+   useEffect(() => (subscribe ? issueStore?.subscribe(bump) : undefined), [issueStore, subscribe]);
+   /** Changes when the issue store was cleared (`LinearChanged`): its entries are loading again and are asked again.
+    * Read on each render (a store change renders through `tick`), so a hook that did not subscribe catches up too. */
+   const issueGen = issueStore?.version() ?? 0;
    /** Bumped when the file reader dropped its reads (a file allowed or locked again): they are done again. */
    const [readerGen, bumpReader] = useReducer((n: number) => n + 1, 0);
    useEffect(() => reader?.subscribe(bumpReader), [reader]);
    // Each lookup once per target; both caches keep the answers.
    const wanted = useMemo(() => candidates.map((c) => c.key).join("\n"), [candidates]);
-   // biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` stands for `candidates`, which change with every Event; `readerGen` only triggers the reads again.
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` stands for `candidates`, which change with every Event; `readerGen` and `issueGen` only trigger the lookups again.
    useEffect(() => {
       if (!active) return;
       let off = false;
       for (const c of candidates) {
          if (c.kind === "pr") store?.request(c.ref);
+         if (c.kind === "issue") issueStore?.request(c.key);
          if (c.kind === "file" && reader) {
             const w = refWindow(c.ref);
             if (reader.peek(c.ref.path, w.from, w.to) === undefined)
@@ -111,7 +128,7 @@ export function useReferences(
          }
       }
       return () => void (off = true);
-   }, [wanted, store, reader, active, readerGen]);
+   }, [wanted, store, issueStore, reader, active, readerGen, issueGen]);
    // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` and `readerGen` are when the caches changed.
    const resolved = useMemo(() => {
       const file = (f: FileRef) => {
@@ -122,6 +139,7 @@ export function useReferences(
       };
       const r = resolveReferences(candidates, {
          pr: (k) => store?.peek(k) ?? null,
+         issue: (k) => issueStore?.peek(k) ?? null,
          file,
          changed,
       });
@@ -130,7 +148,9 @@ export function useReferences(
          candidates.some((c) =>
             c.kind === "pr"
                ? store?.peek(c.ref).status === "loading"
-               : c.kind === "file" && !!reader && file(c.ref) === undefined,
+               : c.kind === "issue"
+                 ? issueStore?.peek(c.key).status === "loading"
+                 : c.kind === "file" && !!reader && file(c.ref) === undefined,
          );
       const known = active && !checking;
       return {
@@ -138,24 +158,35 @@ export function useReferences(
          checking,
          count: known ? r.refs.length : undefined,
       };
-   }, [candidates, store, reader, changed, tick, readerGen, active]);
+   }, [candidates, store, issueStore, reader, changed, tick, readerGen, active]);
    return resolved;
 }
 
 const KINDS: { kind: ReferenceKind; label: string; filter: string; group: string }[] = [
    { kind: "pr", label: "PRs", filter: "Filter PRs", group: "Group by repository" },
+   { kind: "issue", label: "Issues", filter: "Filter issues", group: "Group as Linear issues" },
    { kind: "code", label: "Code", filter: "Filter files", group: "Group by workspace and folder" },
    { kind: "link", label: "Links", filter: "Filter links", group: "Group by site" },
 ];
 /** Group or List, per tab: on is List. */
 const listPrefs = {
    pr: localPref("harness.chat.references.list.pr", false),
+   issue: localPref("harness.chat.references.list.issue", false),
    code: localPref("harness.chat.references.list.code", false),
    link: localPref("harness.chat.references.list.link", false),
 };
 
 const refLabel = (r: Reference) =>
-   r.kind === "pr" ? `#${r.pr.number}` : r.kind === "code" ? r.name : r.title;
+   r.kind === "pr"
+      ? `#${r.pr.number}`
+      : r.kind === "issue"
+        ? r.key
+        : r.kind === "code"
+          ? r.name
+          : r.title;
+/** The title after the label: a PR's or issue's. */
+const refTitle = (r: Reference) =>
+   r.kind === "pr" ? r.pr.title : r.kind === "issue" ? r.issue.title : "";
 const countLabel = (r: Reference) => (r.mentions.length > 1 ? `${r.mentions.length}×` : null);
 const rangesLabel = (r: Reference) =>
    r.kind === "code" ? r.ranges.map((x) => lineLabel(x)).join(", ") : "";
@@ -164,6 +195,10 @@ function RefIcon({ r, className }: { r: Reference; className?: string }) {
    if (r.kind === "pr") {
       const v = prStateVisual(r.pr.state, r.pr.checks);
       return <v.Icon className={cn(v.fg, className)} aria-hidden />;
+   }
+   if (r.kind === "issue") {
+      const v = issueStateVisual(r.issue.state);
+      return <IssueStateIcon kind={v.kind} className={cn(v.fg, className)} />;
    }
    if (r.kind === "code") return <FileCode className={className} aria-hidden />;
    return <Link2 className={className} aria-hidden />;
@@ -262,7 +297,7 @@ function GroupRow({
             {refLabel(r)}
          </span>
          <span className="min-w-0 flex-1 truncate text-[12.5px] text-foreground/80">
-            {r.kind === "pr" ? r.pr.title : r.kind === "link" ? pathOf(r.url) : ""}
+            {r.kind === "link" ? pathOf(r.url) : refTitle(r)}
          </span>
          {r.kind === "code" && r.changed && <Changed />}
          <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground">
@@ -286,11 +321,13 @@ const pathOf = (url: string) => {
 const contextLine = (r: Reference) =>
    r.kind === "pr"
       ? `${prStateVisual(r.pr.state, r.pr.checks).label} · ${r.pr.repo.owner}/${r.pr.repo.name}`
-      : r.kind === "code"
-        ? r.dir === "."
-           ? "Session folder"
-           : r.dir
-        : shortUrl(r.url);
+      : r.kind === "issue"
+        ? `${r.issue.state.name} · ${r.issue.team.name}`
+        : r.kind === "code"
+          ? r.dir === "."
+             ? "Session folder"
+             : r.dir
+          : shortUrl(r.url);
 
 function ListRow({ r, selected, onOpen }: { r: Reference; selected: boolean; onOpen: () => void }) {
    const now = useNow();
@@ -310,7 +347,7 @@ function ListRow({ r, selected, onOpen }: { r: Reference; selected: boolean; onO
                   {refLabel(r)}
                </span>
                <span className="min-w-0 flex-1 truncate text-[12.5px] text-foreground/80">
-                  {r.kind === "pr" ? r.pr.title : ""}
+                  {refTitle(r)}
                </span>
                {r.kind === "code" && r.changed && <Changed />}
                <CountBadge r={r} />
@@ -536,8 +573,8 @@ export function ReferencesPanel({
                         : refs.length === 0
                           ? resolved.checking
                              ? "Checking references..."
-                             : "Links, PRs and code refs from this Session show here."
-                          : `No ${meta.label === "Code" ? "code refs" : meta.label} in this Session.`}
+                             : "Links, PRs, issues and code refs from this Session show here."
+                          : `No ${meta.label === "Code" ? "code refs" : meta.label === "Issues" ? "issues" : meta.label} in this Session.`}
                   </p>
                )}
                {asList ? (
@@ -658,6 +695,7 @@ function Inspect({
 }) {
    const reader = useFileRefs();
    const prRefs = usePrRefs();
+   const issueWorkspace = useIssueRefs()?.workspace?.name;
    const [error, setError] = useState<string | null>(null);
    // Focus once per inspected item, not on every render (that closes menus and steals input focus).
    const page = useRef<HTMLDivElement>(null);
@@ -706,6 +744,18 @@ function Inspect({
                         onSelect={() => copy(prKey({ repo: r.pr.repo, number: r.pr.number }))}
                      >
                         <Copy /> Copy ref
+                     </DropdownMenuItem>
+                  </>
+               ) : r.kind === "issue" ? (
+                  <>
+                     <DropdownMenuItem onSelect={() => openExternalUrl(r.url)}>
+                        <ExternalLink /> Open in Linear
+                     </DropdownMenuItem>
+                     <DropdownMenuItem onSelect={() => copy(r.key)}>
+                        <Copy /> Copy key
+                     </DropdownMenuItem>
+                     <DropdownMenuItem onSelect={() => copy(r.url)}>
+                        <Copy /> Copy link
                      </DropdownMenuItem>
                   </>
                ) : r.kind === "code" ? (
@@ -771,6 +821,9 @@ function Inspect({
          <ScrollArea className="min-h-0 flex-1">
             <div className="flex flex-col gap-2 p-3.5">
                {r.kind === "pr" && <PrDetail r={r} />}
+               {r.kind === "issue" && (
+                  <IssueCardBody issue={r.issue} workspace={issueWorkspace} lines={8} footer />
+               )}
                {r.kind === "code" && <CodeDetail key={r.key} r={r} reader={reader} />}
                {r.kind === "link" && (
                   <>

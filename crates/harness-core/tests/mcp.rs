@@ -29,6 +29,7 @@ fn harness(data: &Path, flags: &[&str]) -> Arc<Harness> {
     };
     let options = Options {
         secrets: Box::new(harness_core::library::MemorySecrets::default()),
+        linear_secrets: Box::new(harness_core::library::MemorySecrets::default()),
         mcp_shim: Some((env!("CARGO_BIN_EXE_harness-mcp-shim").to_owned(), vec![])),
         ..Default::default()
     };
@@ -169,7 +170,7 @@ async fn primitives_over_http() {
     let tools = ask(&h, &sid, "mcp-list", None).await;
     assert_eq!(
         tools,
-        "tools: git_status,git_diff,list_branches,git_commit,git_push,pr_create,state_get,state_patch,harness_info,set_title,ui_get,artifact_search,artifact_share,artifact_attach,artifact_detach,task_add,task_update,task_list,task_get,comment_list,comment_add,comment_resolve,app_create,app_start,app_restart,app_stop,app_remove,app_list,app_logs,threads_list,transcript_outline,transcript_read,transcript_search,session_start,session_send,session_wait,session_list,json_render"
+        "tools: git_status,git_diff,list_branches,git_commit,git_push,pr_create,state_get,state_patch,harness_info,set_title,ui_get,artifact_search,artifact_share,artifact_attach,artifact_detach,task_add,task_update,task_list,task_get,comment_list,comment_add,comment_resolve,app_create,app_start,app_restart,app_stop,app_remove,app_list,app_logs,linear_get,linear_search,threads_list,transcript_outline,transcript_read,transcript_search,session_start,session_send,session_wait,session_list,json_render"
     );
 
     std::fs::write(repo.join("b.txt"), "b\n").unwrap();
@@ -217,6 +218,39 @@ async fn every_listed_tool_is_dispatched_and_answers_without_panicking() {
     assert!(reply("session_list").starts_with("mcp: "), "{}", reply("session_list"));
     assert!(reply("git_commit").starts_with("mcp error: "), "{}", reply("git_commit"));
     assert!(reply("json_render").starts_with("mcp error: "), "{}", reply("json_render"));
+}
+
+/// Without a Linear key the Linear tools answer (no error) that Linear is not connected; settings
+/// writes and status reads need no network.
+#[tokio::test(flavor = "multi_thread")]
+async fn linear_tools_answer_not_connected_without_a_key() {
+    if std::env::var_os("LINEAR_API_KEY").is_some() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let repo = repo(dir.path());
+    let h = harness(&dir.path().join("data"), &[]);
+    let sid = create(&h, &repo, vec![]).await;
+    for call in [r#"mcp linear_get {"keys":["HAR-1"]}"#, r#"mcp linear_search {"query":"chips"}"#] {
+        let reply = ask(&h, &sid, call, None).await;
+        assert!(reply.starts_with("mcp: ") && reply.contains("not connected or turned off"), "{reply}");
+    }
+
+    let changed = Arc::new(Mutex::new(0));
+    let seen = changed.clone();
+    h.subscribe_app(Box::new(move |e: &AppEvent| {
+        if matches!(e, AppEvent::LinearChanged) {
+            *seen.lock().unwrap() += 1;
+        }
+        true
+    }));
+    let set = Command::SetAppSetting { key: harness_core::api::AppSettingKey::Linear, value: Some(serde_json::json!({ "prefixes": ["HAR"] })) };
+    h.execute(set).await.unwrap();
+    assert_eq!(*changed.lock().unwrap(), 1);
+    let CommandResult::LinearStatus { status } = h.execute(Command::LinearStatus { refresh: true }).await.unwrap() else { panic!() };
+    assert_eq!((status.connected, status.source, status.settings.prefixes, status.settings.agent_tools), (false, None, vec!["HAR".to_owned()], true));
+    let err = h.execute(Command::LookupIssues { keys: vec!["HAR-1".into()] }).await.unwrap_err();
+    assert_eq!(err.code, harness_core::api::ErrorCode::AuthRequired);
 }
 
 #[tokio::test(flavor = "multi_thread")]

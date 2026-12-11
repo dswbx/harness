@@ -591,6 +591,31 @@ pub enum Command {
         #[serde(default)]
         refresh: bool,
     },
+    /// The Linear connection and settings. `refresh` asks Linear again instead of the cached answer (10 min).
+    LinearStatus {
+        #[serde(default)]
+        refresh: bool,
+    },
+    /// Checks a Linear personal API key with Linear, then stores it in the Keychain. A rejected key
+    /// fails with `AuthRequired` and is not stored. Returns `LinearStatus`; sends `LinearChanged`.
+    LinearSetKey {
+        key: String,
+    },
+    /// Removes the Linear key from the Keychain (`LINEAR_API_KEY` stays). Returns `LinearStatus`;
+    /// sends `LinearChanged`.
+    LinearClearKey,
+    /// Linear issues by key (`HAR-12`), in the same order. Cached. Fails with `AuthRequired` without a key.
+    LookupIssues {
+        keys: Vec<String>,
+    },
+    /// Up to 25 Linear issues: without `query` the user's open assigned issues, with a key that one
+    /// issue, else a text search. Fails with `AuthRequired` without a key.
+    SearchIssues {
+        #[serde(default)]
+        query: Option<String>,
+    },
+    /// The GitHub user (`gh`), for Settings.
+    GithubStatus,
     /// The Session's Terminal tabs (a first one exists implicitly; ADR 0017).
     ListTerminals {
         session_id: SessionId,

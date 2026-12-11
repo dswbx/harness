@@ -1,6 +1,14 @@
-import { blockedBy, inSession, isOpen, type TaskSummary } from "@harness/api";
+import {
+   blockedBy,
+   type IssueEntry,
+   inSession,
+   isLinearUrl,
+   isOpen,
+   issueKeyOfUrl,
+   type TaskSummary,
+} from "@harness/api";
 import { depEdges } from "../board/deps";
-import { foldedMembers, framable, frameIdOf, frameOf, isFrame } from "../doc/frames";
+import { foldedMembers, frameIdOf, frameOf, isContent, isFrame } from "../doc/frames";
 import { pinBox } from "../doc/pin";
 import {
    type ArrowElement,
@@ -40,25 +48,25 @@ export type NoteLookup = {
 const NO_NOTES: NoteLookup = { abs: () => null, text: () => undefined };
 
 /**
- * What `canvas_get` says of frames: a frame's member count and, when collapsed (a subcanvas), its
- * card's size; an element's `frameId` only when it names a frame it can be in (else it is read as
- * absent).
+ * What `canvas_get` says of frames: a frame's member count (its direct members that are no frame)
+ * and, when collapsed (a subcanvas), its card's size; an element's `frameId` (a frame's too: frames
+ * nest) only when it names a frame it is in (else it is read as absent: no frame, a cycle, or the
+ * subcanvas read with `in`).
  */
 function frameFields(
    doc: CanvasDoc,
    e: CanvasElement,
    members: ReadonlyMap<string, number>,
 ): { drop: boolean; extra: Record<string, unknown> } {
-   if (isFrame(e))
-      return {
-         drop: frameIdOf(e) !== undefined,
-         extra: {
-            members: members.get(e.id) ?? 0,
-            ...(e.collapsed ? { subcanvas: true, card: collapsedSize(e) } : {}),
-         },
-      };
-   const id = frameIdOf(e);
-   return { drop: id !== undefined && !(framable(e) && frameOf(doc, e)), extra: {} };
+   const drop = frameIdOf(e) !== undefined && !frameOf(doc, e);
+   if (!isFrame(e)) return { drop, extra: {} };
+   return {
+      drop,
+      extra: {
+         members: members.get(e.id) ?? 0,
+         ...(e.collapsed ? { subcanvas: true, card: collapsedSize(e) } : {}),
+      },
+   };
 }
 
 /** A file's text for `content`, cut at `CONTENT_MAX_CHARS` (`contentCut` then). */
@@ -96,6 +104,21 @@ function taskFields(
 }
 
 /**
+ * A Linear link's `linear: { key, title, state }`, from the issue cache (`issues`, no network):
+ * `key` alone while the issue is not known (not loaded, no access, Linear not connected).
+ */
+function linearFields(
+   e: CanvasElement,
+   issues: ((key: string) => IssueEntry | undefined) | undefined,
+): Record<string, unknown> {
+   if (e.type !== "link" || !isLinearUrl(e.url)) return {};
+   const key = issueKeyOfUrl(e.url)!;
+   const entry = issues?.(key);
+   if (entry?.status !== "found") return { linear: { key } };
+   return { linear: { key, title: entry.issue.title, state: entry.issue.state.name } };
+}
+
+/**
  * Answers `canvas_get`: the matching elements as JSON, in z-order (bottom first), cut at `maxChars`.
  * `absPath` turns an image's or file's `path` (relative to `frontend/`) into the file's absolute path,
  * given as `absPath` so the Agent can read it. A note or html element gets the absolute path of its
@@ -105,7 +128,8 @@ function taskFields(
  * gets its Task's title, status and open blockers, and the answer gets `deps`: the Dependency Lines
  * between the returned cards (card ids). The members of subcanvases are left out, as on the board (an
  * id of one is `missing`, its subcanvas in `inSubcanvas`); `input.in` reads one subcanvas instead, in
- * its local coordinates (`subcanvasDoc`). Throws when `in` names no subcanvas.
+ * its local coordinates (`subcanvasDoc`). Throws when `in` names no subcanvas. A link to a Linear
+ * issue gets `linear` (`linearFields`), read from `issues`.
  */
 export function canvasGet(
    board: CanvasDoc,
@@ -115,11 +139,13 @@ export function canvasGet(
    notes: NoteLookup = NO_NOTES,
    tasks: readonly TaskSummary[] | null = null,
    sessionId: string | null = null,
+   issues?: (key: string) => IssueEntry | undefined,
 ): string {
    const sub = input.in === undefined ? null : subcanvasOf(board, input.in);
    const doc = sub?.doc ?? board;
    const byId = tasks ? new Map(tasks.map((t) => [t.id, t])) : null;
-   // As on the board: members of subcanvases are not there (none are in a subcanvas's document).
+   // As on the board: members of subcanvases are not there (none are in a subcanvas's document: a
+   // subcanvas holds frames, not subcanvases).
    const folded = foldedMembers(doc);
    const all = folded.size ? doc.elements.filter((e) => !folded.has(e.id)) : doc.elements;
    const bounds = (e: CanvasElement) => boundsOf(doc, e, undefined, BOARD_FOLD);
@@ -160,7 +186,7 @@ export function canvasGet(
 
    const members = new Map<string, number>();
    for (const e of doc.elements) {
-      const f = framable(e) ? frameOf(doc, e) : null;
+      const f = isContent(e) ? frameOf(doc, e) : null;
       if (f) members.set(f.id, (members.get(f.id) ?? 0) + 1);
    }
 
@@ -202,6 +228,7 @@ export function canvasGet(
             : {}),
          ...(errors?.length ? { errors } : {}),
          ...taskFields(e, tasks, byId, sessionId),
+         ...linearFields(e, issues),
       };
       const len = JSON.stringify(item).length + 1;
       if (chars + len > maxChars) break;

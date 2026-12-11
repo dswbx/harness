@@ -237,6 +237,52 @@ describe("canvas_get", () => {
       );
    });
 
+   it("gives a frame in a frame its frameId; in a subcanvas, inner frames and their members", () => {
+      const frame = (id: string, x: number, more: object = {}): CanvasElement =>
+         ({
+            ...base,
+            id,
+            type: "frame",
+            x,
+            y: 0,
+            w: 600,
+            h: 300,
+            name: id,
+            ...more,
+         }) as CanvasElement;
+      const d: CanvasDoc = {
+         version: 1,
+         elements: [
+            frame("o", 0),
+            frame("i", 50, { frameId: "o", w: 300, h: 200 }),
+            { ...rect("a", 100, 20), frameId: "i" },
+            frame("s", 1000, { collapsed: true }),
+            frame("sf", 1050, { frameId: "s", w: 300, h: 200 }),
+            { ...rect("m", 1100, 20), frameId: "sf" },
+            { ...rect("n", 1500, 20), frameId: "s" },
+         ],
+      };
+      const r = JSON.parse(canvasGet(d, {}));
+      const by = (x: { elements: { id: string }[] }, id: string) =>
+         x.elements.find((e) => e.id === id) as Record<string, unknown>;
+      expect(ids(r)).toEqual(["o", "i", "a", "s"]);
+      expect(by(r, "o")).not.toHaveProperty("frameId");
+      // Members count the content directly in a frame (no frames).
+      expect(by(r, "o")).toMatchObject({ members: 0 });
+      expect(by(r, "i")).toMatchObject({ frameId: "o", members: 1 });
+      expect(by(r, "s")).toMatchObject({ members: 1, subcanvas: true });
+      const inside = JSON.parse(canvasGet(d, { in: "s" }));
+      expect(ids(inside)).toEqual(["sf", "m", "n"]);
+      // The subcanvas is not in its own document: its direct members show no frameId.
+      expect(by(inside, "sf")).not.toHaveProperty("frameId");
+      expect(by(inside, "sf")).toMatchObject({ x: 50, members: 1 });
+      expect(by(inside, "m")).toMatchObject({ x: 100, frameId: "sf" });
+      expect(by(inside, "n")).not.toHaveProperty("frameId");
+      expect(() => canvasGet(d, { in: "sf" })).toThrow(
+         'Frame sf is a frame inside subcanvas s, not a subcanvas: use "in": "s".',
+      );
+   });
+
    describe("in a subcanvas (`in`)", () => {
       const f = (id: string, x: number, y: number, collapsed: boolean): CanvasElement => ({
          ...base,
@@ -440,5 +486,48 @@ describe("canvas_get", () => {
       expect(getSchema.validate({ idz: ["a"] }).valid).toBe(false);
       expect(getSchema.validate({ area: { x: 0, y: 0, w: 0, h: 5 } }).valid).toBe(false);
       expect(getSchema.validate({ ids: [] }).valid).toBe(false);
+   });
+});
+
+describe("canvas_get on Linear links", () => {
+   const link = (id: string, url: string): CanvasElement => ({
+      ...base,
+      id,
+      type: "link",
+      x: 0,
+      y: 0,
+      w: 320,
+      h: 280,
+      url,
+      display: "card",
+   });
+   const d: CanvasDoc = {
+      version: 1,
+      elements: [
+         link("l1", "https://linear.app/acme/issue/ACM-7/fix-the-widget"),
+         link("l2", "https://example.test/page"),
+      ],
+   };
+   const entry = (key: string) =>
+      key === "ACM-7"
+         ? ({
+              status: "found",
+              issue: { title: "Fix the widget", state: { name: "In Progress" } },
+           } as never)
+         : undefined;
+
+   it("gives key, title and state of a cached issue; other links get nothing", () => {
+      const r = JSON.parse(canvasGet(d, {}, undefined, undefined, undefined, null, null, entry));
+      expect(r.elements[0].linear).toEqual({
+         key: "ACM-7",
+         title: "Fix the widget",
+         state: "In Progress",
+      });
+      expect(r.elements[1].linear).toBeUndefined();
+   });
+
+   it("gives the key alone when the issue is not known", () => {
+      const r = JSON.parse(canvasGet(d, {}));
+      expect(r.elements[0].linear).toEqual({ key: "ACM-7" });
    });
 });

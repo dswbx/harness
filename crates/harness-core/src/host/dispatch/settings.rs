@@ -16,6 +16,9 @@ impl Harness {
         if key == AppSettingKey::Voice {
             self.voice.apply(crate::host::voice::is_on(value.as_ref()));
         }
+        if key == AppSettingKey::Linear {
+            self.shared.app_events.emit(AppEvent::LinearChanged);
+        }
         Ok(CommandResult::Ok)
     }
 

@@ -50,7 +50,8 @@ const base = {
    groups: s.array(s.string({ minLength: 1 })).optional(),
    /**
     * The frame element the element is in. Absent: in no frame (older documents). An id that names
-    * no frame is read as absent. Frames do not nest: a frame has none.
+    * no frame is read as absent. Frames nest: a frame can have one too (ADR 0044). A `frameId` in a
+    * cycle (A in B, B in A) is read as absent.
     */
    frameId: s.string({ minLength: 1 }).optional(),
 } as const;

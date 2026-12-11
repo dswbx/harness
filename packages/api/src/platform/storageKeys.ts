@@ -49,6 +49,7 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    app("harness.sharedArtifacts.collapsed", "app/shared-artifacts"),
    app("harness.terminal.optionIsMeta", "frontend-chat/terminal"),
    app("harness.chat.references.list.pr", "frontend-chat/references"),
+   app("harness.chat.references.list.issue", "frontend-chat/references"),
    app("harness.chat.references.list.code", "frontend-chat/references"),
    app("harness.chat.references.list.link", "frontend-chat/references"),
    app("harness.chat.guessInlineCode", "frontend-chat/markdown"),

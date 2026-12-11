@@ -1,4 +1,4 @@
-import type { PrRefKey, SlashCommand } from "@harness/api";
+import type { SlashCommand } from "@harness/api";
 import { cn } from "@harness/ui";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
@@ -11,8 +11,15 @@ import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { HeadingNode } from "@lexical/rich-text";
 import { $createParagraphNode, $getRoot } from "lexical";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { useIssueRefs } from "../issueRefs/issueRefs";
+import { $issueKeys, registerIssueAutoChip } from "../issueRefs/promptIssueRefs";
 import { registerLinkChips } from "../links/promptLinks";
-import { $caretToken, type CaretToken, registerAutoChip } from "../prRefs/promptPrRefs";
+import {
+   $caretToken,
+   type CaretToken,
+   registerAutoChip,
+   type TokenReplacement,
+} from "../prRefs/promptPrRefs";
 import { usePrRefs } from "../prRefs/prRefs";
 import { CommandToken } from "./editor/CommandToken";
 import { config } from "./editor/config";
@@ -33,7 +40,7 @@ export type { CaretToken };
 export type PromptEditorHandle = {
    /** Markdown of the current content (newlines preserved, no escapes outside code). */
    getMarkdown(): string;
-   /** Replace content with plain text (`owner/repo#N` becomes a chip), caret at end, focus. */
+   /** Replace content with plain text (`owner/repo#N` and Linear URLs become chips), caret at end, focus. */
    setText(text: string): void;
    /**
     * A Voice Recording starts (ADR 0044): the editor is read-only, and its live text shows at the caret
@@ -62,8 +69,8 @@ export type PromptEditorHandle = {
    /** Empty the editor; keeps the caret only if the editor has focus. */
    clear(): void;
    focus(): void;
-   /** Replace `token` (if its text is still there) with a PR chip and a space, or with `text`; caret after it, focus. */
-   replaceToken(token: CaretToken, by: { pr: PrRefKey; typed: string } | { text: string }): void;
+   /** Replace `token` (if its text is still there) with a PR or issue chip and a space, or with `text`; caret after it, focus. */
+   replaceToken(token: CaretToken, by: TokenReplacement): void;
 };
 
 export type { MenuKey };
@@ -74,12 +81,16 @@ type Props = {
    /** While true, ArrowUp/ArrowDown/Tab/Enter/Escape go to `onMenuKey` instead of the editor. Otherwise Tab/Shift+Tab nest lists and indent code. */
    menuOpen: boolean;
    onMenuKey(key: MenuKey): void;
-   /** The known command the content starts with: its `/name` is colored, with its description on hover. */
-   command?: SlashCommand | null;
+   /** A chip was turned back into text: keep the menu for the token it leaves closed. */
+   onUnchip?(): void;
+   /** The known commands the content references: each `/name` is colored, with its description on hover. */
+   commands?: SlashCommand[];
    /** `text`: plain text (for matching); `markdown`: what would be sent. */
    onChange(text: string, markdown: string): void;
    /** The `#` token at the caret, after each update. */
    onToken?(token: CaretToken | null): void;
+   /** The issue keys of the Linear chips in the content, after each update. */
+   onIssueKeys?(keys: string[]): void;
    onSubmit(): void;
    /** Content is taller than the max height and scrolls. */
    onOverflowChange?(overflow: boolean): void;
@@ -154,7 +165,7 @@ export function PromptEditor(props: Props) {
                   }
                   ErrorBoundary={LexicalErrorBoundary}
                />
-               {props.command && <CommandToken command={props.command} />}
+               {!!props.commands?.length && <CommandToken commands={props.commands} />}
             </div>
             {scrolled && (
                <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-linear-to-b from-card to-transparent" />
@@ -176,8 +187,11 @@ function Behavior(props: Props & { onUpdate(): void }) {
    });
    const prRefs = usePrRefs();
    const refs = useRef(prRefs);
+   const issueRefs = useIssueRefs();
+   const issues = useRef(issueRefs);
    useLayoutEffect(() => {
       refs.current = prRefs;
+      issues.current = issueRefs;
    });
 
    // Set once per editor: the Markdown it reads and writes.
@@ -190,13 +204,20 @@ function Behavior(props: Props & { onUpdate(): void }) {
             editorState.read(() => {
                p.current.onChange($getRoot().getTextContent(), $exportMarkdown(transformers));
                p.current.onToken?.($caretToken());
+               p.current.onIssueKeys?.($issueKeys());
             });
             p.current.onUpdate();
          }),
          // A typed PR ref followed by a space or punctuation becomes a chip once the PR is found.
          registerAutoChip(editor, () => refs.current),
-         // A typed, pasted or Entered bare URL becomes a link chip (PR URLs: PR chips, while those work).
-         registerLinkChips(editor, () => refs.current !== null),
+         // A typed or pasted issue key (configured prefixes) or Linear URL becomes an issue chip, while Linear is connected.
+         registerIssueAutoChip(editor, () => issues.current),
+         // A typed, pasted or Entered bare URL becomes a link chip (PR and Linear URLs: their chips, while those work).
+         registerLinkChips(
+            editor,
+            () => refs.current !== null,
+            () => !!issues.current?.connected,
+         ),
          registerCodeHighlight(editor),
          registerPromptKeys(editor, () => p.current),
          // Without headings (a prompt), one pasted from a note becomes a paragraph: its `#` could not be sent.

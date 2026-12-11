@@ -2,7 +2,9 @@ import {
    type AddedFile,
    type AttachmentInput,
    errText,
+   type IssueEntry,
    isCommandError,
+   isLinearUrl,
    type LinkPreview,
    type SessionApi,
    type TaskDep,
@@ -10,7 +12,15 @@ import {
 } from "@harness/api";
 import { cachedImage, cachedImageNow } from "@harness/frontend-kit/lib";
 import { useEffect, useSyncExternalStore } from "react";
-import { failedPreview, LINK_CARD, LINK_CARD_PLAIN, linkSize, previewOf } from "./doc/link";
+import {
+   failedPreview,
+   LINK_CARD,
+   LINK_CARD_ISSUE,
+   LINK_CARD_ISSUE_OLD,
+   LINK_CARD_PLAIN,
+   linkSize,
+   previewOf,
+} from "./doc/link";
 import { type Applied, applyOps, type Op } from "./doc/ops";
 import { emptyDoc, parse, serialize } from "./doc/parse";
 import { type CanvasDoc, type LinkPreviewData, NO_TERMINAL } from "./doc/schema";
@@ -120,6 +130,9 @@ function byTask(effects: TaskEffect[]): Map<string, TaskEffect[]> {
    for (const e of effects) out.set(e.taskId, [...(out.get(e.taskId) ?? []), e]);
    return out;
 }
+
+/** The View's Linear issue cache, as the store sees it. */
+export type IssueLookup = { connected: boolean; peek: (key: string) => IssueEntry };
 
 /**
  * The Canvas Document of one Session in this webview: the View and the canvas tools both use it.
@@ -492,6 +505,35 @@ export class CanvasStore {
 
    readonly sessionState = () => this.state;
 
+   private issues: IssueLookup | null = null;
+
+   /** Set by the View: what `canvas_get` and the link preview read of Linear (null: no Linear). */
+   setIssueLookup(lookup: IssueLookup | null) {
+      this.issues = lookup;
+   }
+
+   /** The issue behind a Linear key, from the cache only (never waits for the network). */
+   issueOf = (key: string): IssueEntry | undefined =>
+      this.issues?.connected ? this.issues.peek(key) : undefined;
+
+   /** Whether `url` shows as a Linear issue: Linear is connected and the URL is an issue's. */
+   isIssueUrl = (url: string): boolean => !!this.issues?.connected && isLinearUrl(url);
+
+   /**
+    * A Linear link card still at a default page-card size (with or without an image: a Linear page
+    * read without a login has none) shrinks once to the issue card's (not an undo step; the same
+    * write as the page card's fit in `readLinkPreview`). A resized card stays.
+    */
+   fitIssueCard(id: string): void {
+      const el = this.snap.doc.elements.find((e) => e.id === id);
+      if (el?.type !== "link" || !this.isIssueUrl(el.url) || this.snap.status !== "ready") return;
+      const atDefault = [LINK_CARD, LINK_CARD_PLAIN, ...LINK_CARD_ISSUE_OLD].some(
+         (d) => el.w === d.w && el.h === d.h,
+      );
+      if (el.display !== "card" || !atDefault) return;
+      this.apply([{ op: "update", id, patch: { ...LINK_CARD_ISSUE } }], { undoable: false });
+   }
+
    setSessionState(state: unknown) {
       if (state === this.state) return;
       this.state = state;
@@ -534,6 +576,8 @@ export class CanvasStore {
       const find = () => this.snap.doc.elements.find((e) => e.id === id);
       const el = find();
       if (el?.type !== "link" || this.reading.has(id)) return;
+      // A Linear page needs a login: while Linear is connected the card shows the issue instead.
+      if (this.isIssueUrl(el.url)) return this.fitIssueCard(id);
       this.reading.add(id);
       let preview: LinkPreviewData;
       try {

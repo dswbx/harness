@@ -1,6 +1,6 @@
 import type { SlashCommand } from "@harness/api";
 import { describe, expect, it } from "vitest";
-import { btwQuestion, leadingCommand, matchCommands, withSideThreadCommand } from "./commands";
+import { btwQuestion, matchCommands, usedCommands, withSideThreadCommand } from "./commands";
 
 const c = (name: string): SlashCommand => ({ name, description: "", hint: null }) as SlashCommand;
 const cmds = ["review", "init", "compact", "pr-review", "reset", "release-notes"].map(c);
@@ -32,19 +32,22 @@ describe("matchCommands", () => {
    });
 });
 
-describe("leadingCommand", () => {
-   it("matches a known command at the start, alone or with text after it", () => {
-      expect(leadingCommand(cmds, "/compact")?.name).toBe("compact");
-      expect(leadingCommand(cmds, "/review the auth change")?.name).toBe("review");
-      expect(leadingCommand(cmds, "/init\nmore")?.name).toBe("init");
+describe("usedCommands", () => {
+   const names = (t: string) => usedCommands(cmds, t).map((x) => x.name);
+   it("finds known commands anywhere, after the start or whitespace", () => {
+      expect(names("/compact")).toEqual(["compact"]);
+      expect(names("/review the auth change")).toEqual(["review"]);
+      expect(names("/init\nmore")).toEqual(["init"]);
+      expect(names("run /review")).toEqual(["review"]);
+      expect(names(" /review")).toEqual(["review"]);
+      expect(names("/init lite + /review")).toEqual(["review", "init"]);
    });
-   it("ignores unknown names, partial names, paths and later slashes", () => {
-      expect(leadingCommand(cmds, "/comp")).toBeNull();
-      expect(leadingCommand(cmds, "/compactx")).toBeNull();
-      expect(leadingCommand(cmds, "/api/users is slow")).toBeNull();
-      expect(leadingCommand(cmds, "/review/x")).toBeNull();
-      expect(leadingCommand(cmds, "run /review")).toBeNull();
-      expect(leadingCommand(cmds, " /review")).toBeNull();
+   it("ignores unknown names, partial names and paths", () => {
+      expect(names("/comp")).toEqual([]);
+      expect(names("/compactx")).toEqual([]);
+      expect(names("/api/users is slow")).toEqual([]);
+      expect(names("/review/x")).toEqual([]);
+      expect(names("a/review")).toEqual([]);
    });
 });
 

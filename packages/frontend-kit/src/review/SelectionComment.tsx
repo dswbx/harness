@@ -1,9 +1,10 @@
-import { describeRange, type TextQuote } from "@harness/frontend-kit/lib";
-import { PromptEditor, type PromptEditorHandle } from "@harness/frontend-kit/prompt";
-import { addReviewComment, composerKey, QUOTABLE } from "@harness/frontend-kit/review";
 import { Button } from "@harness/ui";
 import { MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { describeRange, type TextQuote } from "../lib/textQuote";
+import { PromptEditor, type PromptEditorHandle } from "../prompt/PromptEditor";
+import { QUOTABLE } from "./quotable";
+import { addReviewComment, composerKey } from "./reviewComments";
 
 type Spot = {
    quote: string;
@@ -189,6 +190,8 @@ export function SelectionComment({
    return (
       <div
          ref={box}
+         // Floating cards that close on an outside press (canvas side chats) keep open for it.
+         data-selection-comment=""
          style={style}
          className="fixed z-50 rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
       >

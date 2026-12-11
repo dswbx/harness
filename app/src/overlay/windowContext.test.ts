@@ -1,6 +1,6 @@
+import { base64 } from "@harness/api";
 import { describe, expect, it } from "vitest";
 import {
-   base64,
    contextAction,
    contextAttachment,
    contextDetail,

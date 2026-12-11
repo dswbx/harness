@@ -47,6 +47,7 @@ export const settingsHandlers = {
    },
    SetAppSetting: (mock, cmd) => {
       mock.appSettings[cmd.key] = cmd.value;
+      if (cmd.key === "linear") mock.emitApp({ type: "LinearChanged" });
       // Semantic search turned on (or Retry): walk its states again from now.
       if (cmd.key === "search") {
          mock.semanticForced = null;

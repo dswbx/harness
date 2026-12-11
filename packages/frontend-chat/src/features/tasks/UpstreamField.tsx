@@ -1,4 +1,5 @@
-import { type TaskUpstream, upstreamId, webLink } from "@harness/api";
+import { issueKeyOfUrl, type TaskUpstream, upstreamId, webLink } from "@harness/api";
+import { IssueChip, useIssueRefs } from "@harness/frontend-kit/issueRefs";
 import { FIELD_CHIP } from "@harness/frontend-kit/tasks";
 import {
    Button,
@@ -24,7 +25,8 @@ const host = (url: string) => {
 export const upstreamText = (u: TaskUpstream) =>
    upstreamId(u.url) ?? (u.label || host(u.url) || u.url);
 
-/** The task's item in another tracker: a link chip, edited (URL and label) in a popover. */
+/** The task's item in another tracker: a link chip (a Linear issue: its issue chip, with its popover), edited (URL
+ * and label) in a popover. */
 export function UpstreamField({
    upstream,
    onChange,
@@ -56,21 +58,33 @@ export function UpstreamField({
       if (u === upstream?.url && (label.trim() || null) === (upstream.label || null)) return;
       onChange({ url: u, label: label.trim() || null });
    };
+   const issue = upstream ? issueKeyOfUrl(upstream.url) : null;
+   // Linear not connected: the chip would show only the key, so show the link with its label.
+   const connected = !!useIssueRefs()?.connected;
+   const label2 = issue && !connected ? upstream?.label?.trim() : null;
+   const link = upstream && (
+      <a
+         href={upstream.url}
+         target="_blank"
+         rel="noreferrer"
+         className={cn(FIELD_CHIP, "text-sky-600 dark:text-sky-400")}
+         title={upstream.url}
+      >
+         <Link2 className="size-3" />
+         <span className="truncate">{upstreamText(upstream)}</span>
+         {label2 && <span className="truncate text-muted-foreground">{label2}</span>}
+      </a>
+   );
    return (
       <div className="flex min-w-0 items-center gap-1.5">
-         {upstream && (
-            <a
-               href={upstream.url}
-               target="_blank"
-               rel="noreferrer"
-               className={cn(FIELD_CHIP, "text-sky-600 dark:text-sky-400")}
-               title={upstream.url}
-            >
-               <Link2 className="size-3" />
-               <span className="truncate">{upstreamText(upstream)}</span>
-            </a>
+         {upstream && issue && connected ? (
+            <span className="min-w-0 text-[13px]">
+               <IssueChip issueKey={issue} url={upstream.url} fallback={link} />
+            </span>
+         ) : (
+            link
          )}
-         {upstream && host(upstream.url) && (
+         {upstream && !issue && host(upstream.url) && (
             <span className="truncate text-xs text-muted-foreground">{host(upstream.url)}</span>
          )}
          <Popover open={open} onOpenChange={edit}>

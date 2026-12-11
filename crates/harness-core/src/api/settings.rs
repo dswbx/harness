@@ -17,6 +17,8 @@ pub enum AppSettingKey {
     Search,
     /// `VoiceSettings`: voice input (ADR 0044).
     Voice,
+    /// `LinearSettings`: issue prefixes, issue context and the Agent tools (`linear.json`).
+    Linear,
 }
 
 /// Search settings (`AppSettingKey::Search`, `search.json`). Missing: semantic search off.

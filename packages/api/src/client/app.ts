@@ -16,6 +16,10 @@ import type {
    FrontendManifest,
    InstructionsEntry,
    InstructionsScope,
+   LinearIssue,
+   LinearIssueEntry,
+   LinearSettings,
+   LinearStatus,
    McpServerDef,
    NewPermissionRule,
    PermissionRule,
@@ -47,6 +51,17 @@ import {
    unarchiveSession,
 } from "./commands";
 import { expectResult } from "./expect";
+import {
+   getLinearSettings,
+   githubStatus,
+   linearChanged,
+   linearClearKey,
+   linearSetKey,
+   linearStatus,
+   lookupIssues,
+   searchIssues,
+   setLinearSettings,
+} from "./linear";
 import {
    rebuildSearchIndex,
    removeSemanticDownloads,
@@ -636,6 +651,39 @@ export class HarnessClient {
    /** The window's one Task list (`useTasks`). */
    get taskStore(): TaskStore {
       return taskStore(this.transport);
+   }
+   /** The Linear connection and settings. `refresh` asks Linear again instead of the 10 minute cache. */
+   linearStatus(refresh?: boolean): Promise<LinearStatus> {
+      return linearStatus(this.transport, refresh);
+   }
+   /** Checks the key with Linear, then stores it in the Keychain. A rejected key fails with `auth_required`. */
+   linearSetKey(key: string): Promise<LinearStatus> {
+      return linearSetKey(this.transport, key);
+   }
+   /** Removes the Keychain key (`LINEAR_API_KEY` stays). */
+   linearClearKey(): Promise<LinearStatus> {
+      return linearClearKey(this.transport);
+   }
+   lookupIssues(keys: string[]): Promise<LinearIssueEntry[]> {
+      return lookupIssues(this.transport, keys);
+   }
+   searchIssues(query?: string | null): Promise<LinearIssue[]> {
+      return searchIssues(this.transport, query);
+   }
+   /** Calls back when the Linear key or settings changed (any window). */
+   onLinearChanged(onChange: () => void): Promise<Unsubscribe> {
+      return linearChanged(this.transport, onChange);
+   }
+   /** `linear.json` with defaults filled in. */
+   getLinearSettings(): Promise<Required<LinearSettings>> {
+      return getLinearSettings(this.transport);
+   }
+   setLinearSettings(settings: LinearSettings): Promise<void> {
+      return setLinearSettings(this.transport, settings);
+   }
+   /** The `gh` user, null when `gh` is not signed in. */
+   githubStatus(): Promise<string | null> {
+      return githubStatus(this.transport);
    }
    sessionApi(sessionId: string): SessionApi {
       return createSessionApi(this.transport, sessionId);

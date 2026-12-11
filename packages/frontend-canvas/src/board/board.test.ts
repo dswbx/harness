@@ -570,7 +570,7 @@ describe("Board groups", () => {
 });
 
 describe("Board: frame overlay", () => {
-   it("in a subcanvas, a copy off its view joins it and moves to the view's middle; wrap is off", () => {
+   it("in a subcanvas, a copy off its view joins it and moves to the view's middle; wrap is on", () => {
       const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
       add(f);
       const m = {
@@ -585,7 +585,7 @@ describe("Board: frame overlay", () => {
       board.apply([{ op: "create", element: far }]);
       expect(els().find((e) => e.id === far.id)).toMatchObject({ frameId: f.id, x: 175, y: 125 });
       board.select([m.id]);
-      expect(board.canWrap()).toBe(false);
+      expect(board.canWrap()).toBe(true);
    });
 
    it("in a subcanvas, new elements in its view stay; near its edge or with no camera they are not lost", () => {
@@ -668,14 +668,12 @@ describe("Board: frame overlay", () => {
       expect(els().some((e) => e.id === m.id)).toBe(true);
    });
 
-   it("the overlay has no frame tool; opening it leaves it; the side chat tool works", () => {
+   it("the overlay has the frame tool (ADR 0044); opening it keeps it; the side chat tool works", () => {
       const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
       add(f);
       board.setTool("frame");
       board.openFrame(f.id);
-      expect(board.ui.get().tool).toBe("select");
-      board.setTool("frame");
-      expect(board.ui.get().tool).toBe("select");
+      expect(board.ui.get().tool).toBe("frame");
       board.setTool("area");
       expect(board.ui.get().tool).toBe("area");
       board.setTool("rect");
@@ -778,5 +776,199 @@ describe("Board: expandFrame", () => {
       expect(entry("collapse-frame").label).toBe("Turn into subcanvas");
       entry("collapse-frame").run(board);
       expect(get(f.id)).toMatchObject({ collapsed: true });
+   });
+});
+
+describe("Board: nested frames (ADR 0044)", () => {
+   const get = (id: string) =>
+      els().find((e) => e.id === id) as (CanvasElement & { frameId?: string }) | undefined;
+   const shape = (x: number, y: number, frameId?: string) =>
+      ({
+         ...makeShape("rect", { x, y, w: 50, h: 50 }, DEFAULT_STYLE),
+         ...(frameId ? { frameId } : {}),
+      }) as CanvasElement;
+   /** Subcanvas "sub" (0..1000) holds "inner" (100..500 x 100..400), which holds "m". */
+   const subcanvas = () => {
+      const sub = makeFrame({ x: 0, y: 0, w: 1000, h: 800 }, { collapsed: true });
+      const inner = { ...makeFrame({ x: 100, y: 100, w: 400, h: 300 }), frameId: sub.id };
+      add(sub);
+      add(inner);
+      const m = shape(150, 150, inner.id);
+      add(m);
+      return { sub, inner, m };
+   };
+
+   it("in a subcanvas, a new frame goes in it; a shape drawn in an inner frame goes in that one", () => {
+      const { sub, inner } = subcanvas();
+      board.openFrame(sub.id);
+      const f = makeFrame({ x: 600, y: 100, w: 200, h: 200 });
+      board.apply([{ op: "create", element: f }]);
+      expect(get(f.id)?.frameId).toBe(sub.id);
+      const r = shape(200, 200);
+      board.apply([{ op: "create", element: r }]);
+      expect(get(r.id)?.frameId).toBe(inner.id);
+   });
+
+   it("a subcanvas pasted into an open subcanvas opens as a frame around its content", () => {
+      const { sub } = subcanvas();
+      const t = makeFrame({ x: 2000, y: 0, w: 200, h: 150 }, { collapsed: true });
+      add(t);
+      add(shape(3000, 3000, t.id));
+      board.select([t.id]);
+      const text = board.copy()!;
+      board.openFrame(sub.id);
+      expect(board.paste(text)).toBe(true);
+      const doc = board.doc();
+      const pasted = doc.elements.find(
+         (e) => e.type === "frame" && e.frameId === sub.id && e.id !== t.id && e.w !== 400,
+      );
+      expect(pasted).toBeDefined();
+      expect(pasted?.type === "frame" && pasted.collapsed).toBeFalsy();
+      const kid = doc.elements.find((e) => e.frameId === pasted!.id)!;
+      expect(kid.x).toBeGreaterThanOrEqual(pasted!.x);
+      expect(kid.x + kid.w).toBeLessThanOrEqual(pasted!.x + pasted!.w);
+      expect(doc.elements.some((e) => e.type === "frame" && e.collapsed && e.frameId)).toBe(false);
+      board.undo();
+      expect(board.doc().elements).toHaveLength(doc.elements.length - 2);
+   });
+
+   it("a frame drawn (placed, then capture) takes what has the same parent, in the subcanvas", () => {
+      const { sub, inner, m } = subcanvas();
+      const loose = shape(620, 120, sub.id);
+      add(loose);
+      // A board shape at the same place is not taken.
+      const onBoard = shape(640, 140);
+      add(onBoard);
+      board.openFrame(sub.id);
+      const f = makeFrame({ x: 600, y: 100, w: 200, h: 200 });
+      const create = board.place([{ op: "create", element: f }]);
+      expect(create[0]).toMatchObject({ element: { frameId: sub.id } });
+      // Drawn inside "inner": it goes in "inner" and takes "m".
+      const g = makeFrame({ x: 120, y: 120, w: 200, h: 200 });
+      expect(board.place([{ op: "create", element: g }])[0]).toMatchObject({
+         element: { frameId: inner.id },
+      });
+      board.apply(create);
+      board.capture(f.id);
+      expect(get(loose.id)?.frameId).toBe(f.id);
+      expect(get(onBoard.id)?.frameId).toBeUndefined();
+      expect(get(m.id)?.frameId).toBe(inner.id);
+   });
+
+   it("a drag inside the subcanvas moves elements between its frames, never out of it", () => {
+      const { sub, inner, m } = subcanvas();
+      board.openFrame(sub.id);
+      board.apply([{ op: "move", ids: [m.id], dx: 2000, dy: 0 }]);
+      board.refit([m.id]);
+      expect(get(m.id)?.frameId).toBe(sub.id);
+      board.apply([{ op: "move", ids: [m.id], dx: -2000, dy: 0 }]);
+      board.refit([m.id]);
+      expect(get(m.id)?.frameId).toBe(inner.id);
+   });
+
+   it("wraps a frame with a shape; in a subcanvas the new frame stays in it", () => {
+      const outer = makeFrame({ x: 0, y: 0, w: 200, h: 200 });
+      add(outer);
+      const r = shape(400, 0);
+      add(r);
+      board.select([outer.id, r.id]);
+      expect(board.canWrap()).toBe(true);
+      board.wrapSelection();
+      const made = board.ui.get().selection[0]!;
+      expect(get(outer.id)?.frameId).toBe(made);
+      expect(get(r.id)?.frameId).toBe(made);
+      expect(get(made)?.frameId).toBeUndefined();
+
+      const { sub, inner } = subcanvas();
+      board.openFrame(sub.id);
+      board.select([inner.id]);
+      board.wrapSelection();
+      const w = board.ui.get().selection[0]!;
+      expect(get(w)?.frameId).toBe(sub.id);
+      expect(get(inner.id)?.frameId).toBe(w);
+   });
+
+   it("pins alone cannot be wrapped", () => {
+      const pin = {
+         id: "pin1",
+         type: "pin",
+         x: 0,
+         y: 0,
+         w: 24,
+         h: 24,
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         anchor: { x: 0, y: 24 },
+      } as unknown as CanvasElement;
+      add(pin);
+      board.select([pin.id]);
+      expect(board.canWrap()).toBe(false);
+   });
+
+   it("Turn into subcanvas is offered only when the frame can collapse", () => {
+      const entry = ELEMENT_MENU.find((e) => e.id === "collapse-frame")!;
+      const outer = makeFrame({ x: 0, y: 0, w: 800, h: 800 });
+      const inner = { ...makeFrame({ x: 100, y: 100, w: 200, h: 200 }), frameId: outer.id };
+      add(outer);
+      add(inner);
+      board.select([outer.id]);
+      expect(entry.when!(board)).toBe(true);
+      board.collapseFrame(inner.id);
+      expect(get(inner.id)).toMatchObject({ collapsed: true });
+      // "outer" holds a subcanvas now: no.
+      expect(entry.when!(board)).toBe(false);
+      board.collapseFrame(outer.id);
+      expect(get(outer.id)).not.toHaveProperty("collapsed");
+      // A frame inside an open subcanvas: no.
+      const { sub, inner: deep } = subcanvas();
+      board.openFrame(sub.id);
+      board.select([deep.id]);
+      expect(entry.when!(board)).toBe(false);
+   });
+
+   it("revealing an element in an inner frame of the open subcanvas keeps it open", () => {
+      const { sub, m } = subcanvas();
+      const cam = fakeCamera(sub.id);
+      board.openFrame(sub.id);
+      board.reveal([m.id]);
+      expect(board.ui.get().openFrame).toBe(sub.id);
+      expect(cam.revealed).toEqual([[m.id]]);
+   });
+
+   it("select all in a subcanvas takes all below it; closing drops them all", () => {
+      const { sub, inner, m } = subcanvas();
+      board.openFrame(sub.id);
+      board.selectAll();
+      expect(board.ui.get().selection).toEqual([inner.id, m.id]);
+      board.closeFrame();
+      expect(board.ui.get().selection).toEqual([]);
+   });
+
+   it("Remove frame on an inner frame puts its members in the outer frame; Delete takes all", () => {
+      const outer = makeFrame({ x: 0, y: 0, w: 800, h: 800 });
+      const inner = { ...makeFrame({ x: 100, y: 100, w: 200, h: 200 }), frameId: outer.id };
+      const m = shape(150, 150, inner.id);
+      add(outer);
+      add(inner);
+      add(m);
+      board.removeFrame(inner.id);
+      expect(get(m.id)?.frameId).toBe(outer.id);
+      expect(board.ui.get().selection).toEqual([m.id]);
+      board.undo();
+      board.select([outer.id]);
+      board.deleteSelection();
+      expect(els()).toEqual([]);
+   });
+
+   it("Fit frame fits all below it", () => {
+      const outer = makeFrame({ x: 0, y: 0, w: 800, h: 800 });
+      const inner = { ...makeFrame({ x: 100, y: 100, w: 200, h: 200 }), frameId: outer.id };
+      const m = shape(250, 250, inner.id);
+      add(outer);
+      add(inner);
+      add(m);
+      board.fitFrame(outer.id);
+      expect(get(outer.id)).toMatchObject({ x: 68, y: 68, w: 264, h: 264 });
    });
 });

@@ -2,6 +2,8 @@
 
 Status: accepted (2026-12-04). The frame overlay is replaced by subcanvases (ADR 0043).
 
+Nesting: ADR 0044.
+
 The board has Groups (ADR 0033 addendum, GLOSSARY "Group"), but no named area that holds elements, as tldraw and excalidraw have. Users want to sort a board into areas, move an area as one, and fold an area away when it is done, without losing it.
 
 **Decision:** a new element type `frame` and a new optional field `frameId` on every element. A collapsed frame shows as a small card; a double-click opens it over the board (ADR 0043: a subcanvas).
@@ -11,7 +13,7 @@ Example: the user draws a frame around three shapes and names it "Login flow". T
 ## Data
 
 - `frame`: `name`, `collapsed?`. `w` × `h` is always the open size. A collapsed frame's box (`boxOf`, `liveBox`) is its card: 240 px wide, the open ratio, 96 to 240 px high (`collapsedSize`).
-- `frameId?` on any element but a frame or a pin. Frames do not nest. An id that names no frame reads as none. We use `frameId`, not `frame`: note and html elements already have `frame` (`card` or `none`).
+- `frameId?` on any element but a frame or a pin. Frames nest (ADR 0044). An id that names no frame reads as none. We use `frameId`, not `frame`: note and html elements already have `frame` (`card` or `none`).
 - The Canvas Document stays version 1: both fields are optional. Older files load as they are (fixture `v1-frames.json` covers the new format). An older build shows a frame as an unknown-type placeholder and keeps `frameId` (unknown fields are kept).
 
 ## Rules (`doc/frames.ts`, shared by the View and the Agent)

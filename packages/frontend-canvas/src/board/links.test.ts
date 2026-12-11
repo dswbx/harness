@@ -1,7 +1,7 @@
 import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LINK_CARD, LINK_CARD_PLAIN, LINK_CHIP } from "../doc/link";
+import { LINK_CARD, LINK_CARD_ISSUE, LINK_CARD_PLAIN, LINK_CHIP } from "../doc/link";
 import type { LinkElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { Board } from "./board";
@@ -229,5 +229,82 @@ describe("link actions", () => {
       expect(board.selectedLink()).toBeNull();
       board.select([links()[0]!.id]);
       expect(board.selectedLink()?.url).toBe("https://example.test/a");
+   });
+});
+
+describe("Linear issue links", () => {
+   const ISSUE = "https://linear.app/acme/issue/ACM-7/fix-the-widget";
+   const connect = (connected: boolean) =>
+      store.setIssueLookup({
+         connected,
+         peek: () => ({ status: "loading" }) as never,
+      });
+
+   it("a pasted issue URL gets the issue card size while Linear is connected, centered", () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const [el] = links();
+      expect({ w: el!.w, h: el!.h }).toEqual(LINK_CARD_ISSUE);
+      expect(Math.abs(el!.x + el!.w / 2 - center.x)).toBeLessThanOrEqual(0.5); // positions are whole pixels
+      expect(Math.abs(el!.y + el!.h / 2 - center.y)).toBeLessThanOrEqual(0.5);
+   });
+
+   it("keeps the page card size when Linear is not connected", () => {
+      connect(false);
+      board.pasteFrom(ISSUE, [], center);
+      expect({ w: links()[0]!.w, h: links()[0]!.h }).toEqual(LINK_CARD);
+   });
+
+   it("Show as card uses the issue card size", () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const id = links()[0]!.id;
+      board.setLinkDisplay(id, "link");
+      expect(links()[0]).toMatchObject(LINK_CHIP);
+      board.setLinkDisplay(id, "card");
+      expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
+   });
+
+   it("an old card at the page card size shrinks once; a resized one stays", () => {
+      connect(false);
+      board.pasteFrom(ISSUE, [], center);
+      board.pasteFrom(ISSUE, [], { x: 5000, y: 5000 });
+      const [a, b] = links();
+      store.apply([{ op: "update", id: b!.id, patch: { w: 400, h: 280 } }]);
+      connect(true);
+      store.fitIssueCard(a!.id);
+      store.fitIssueCard(b!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
+      expect(links()[1]).toMatchObject({ w: 400, h: 280 });
+      // Not an undo step.
+      board.undo();
+      expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
+   });
+
+   it("a card at the plain page size (a Linear page read without a login) shrinks once too", () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const [a] = links();
+      store.apply([{ op: "update", id: a!.id, patch: { ...LINK_CARD_PLAIN } }]);
+      store.fitIssueCard(a!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
+   });
+
+   it("a chip at the plain page size stays a chip", () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const [a] = links();
+      store.apply([{ op: "update", id: a!.id, patch: { display: "link", ...LINK_CARD_PLAIN } }]);
+      store.fitIssueCard(a!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_PLAIN);
+   });
+
+   it("a card at an earlier issue card size shrinks once too", () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const [a] = links();
+      store.apply([{ op: "update", id: a!.id, patch: { w: 360, h: 200 } }]);
+      store.fitIssueCard(a!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
    });
 });

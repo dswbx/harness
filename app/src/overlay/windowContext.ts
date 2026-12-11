@@ -1,4 +1,4 @@
-import { type AttachmentInput, baseName } from "@harness/api";
+import { type AttachmentInput, base64, baseName } from "@harness/api";
 import { BROWSER_BUNDLE_IDS, type WindowContext } from "../platform/generated";
 
 /**
@@ -133,14 +133,6 @@ export function contextMarkdown(c: WindowContext): string {
       lines.push("", "Selected text:", "", ...quoted);
    }
    return `${lines.join("\n")}\n`;
-}
-
-/** Base64 of a string's UTF-8 bytes. */
-export function base64(text: string): string {
-   const bytes = new TextEncoder().encode(text);
-   let bin = "";
-   for (const b of bytes) bin += String.fromCharCode(b);
-   return btoa(bin);
 }
 
 /** The context as a pasted Markdown file: the core stores it and gives it to the Agent. */

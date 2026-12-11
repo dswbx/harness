@@ -14,9 +14,6 @@ export type Tool =
    | "brace"
    | "frame";
 
-/** Whether `tool` works in an open subcanvas: all but the frame tool (no nesting). */
-export const inOverlay = (tool: Tool) => tool !== "frame";
-
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
 

@@ -11,6 +11,7 @@ export const SETTINGS_SECTIONS = [
    "permissions",
    "agents",
    "mcp",
+   "integrations",
    "components",
    "about",
 ] as const;

@@ -193,16 +193,24 @@ A set of canvas Elements the user selects, moves, resizes, copies and deletes as
 _Avoid_: frame (that is a Frame), container, layer
 
 **Frame**:
-A canvas Element that is a named area holding other Elements: those whose `frameId` is its id. Its members move with it and are clipped to its edge; it is drawn behind every other Element. Membership follows the place: an Element joins the open Frame its center is in when it is made or moved, and a Frame takes what lies wholly inside it when it is made or resized. Frames do not nest. Collapsed, it is a Subcanvas (ADR 0043). The user draws one with the frame tool (F) or wraps a selection (⌘⌥F); the Agent makes one with `canvas_edit`. Not the `frame` field of a note or html element (its card), and not an Html frame.
+A canvas Element that is a named area holding other Elements: those whose `frameId` is its id. Its members move with it and are clipped to its edge; it is drawn behind every other Element. Membership follows the place: an Element joins the open Frame its center is in when it is made or moved, and a Frame takes what lies wholly inside it when it is made or resized. A Frame can be in a Frame (its `frameId`); moving, deleting and copying a Frame take everything in it (ADR 0044). Collapsed, it is a Subcanvas (ADR 0043). The user draws one with the frame tool (F) or wraps a selection (⌘⌥F); the Agent makes one with `canvas_edit`. Not the `frame` field of a note or html element (its card), and not an Html frame.
 _Avoid_: section, artboard, container, Group
 
 **Subcanvas**:
-A collapsed Frame. The board shows it as a small card with a map of its members and hides the members. It opens in a fixed-size window over the board, with its own camera to pan and zoom. Its members keep their board position. The Agent uses local coordinates (0, 0 is the Frame's top-left corner) with `in` on `canvas_get`, `canvas_view` and `canvas_edit`. The user makes one with "Turn into subcanvas" and undoes it with "Turn back into frame", both in the menu. One level only (ADR 0043).
+A collapsed Frame. The board shows it as a small card with a map of its members and hides the members. It opens in a fixed-size window over the board, with its own camera to pan and zoom. Its members keep their board position. The Agent uses local coordinates (0, 0 is the Frame's top-left corner) with `in` on `canvas_get`, `canvas_view` and `canvas_edit`. The user makes one with "Turn into subcanvas" and undoes it with "Turn back into frame", both in the menu. It can hold Frames but not a Subcanvas (ADR 0043, ADR 0044).
 _Avoid_: folded frame, Group
 
 **Icon**:
 A canvas Element showing one Lucide icon by its kebab-case `name`, in a square box, with an optional label placed by `labelAt` (default below). The user picks it from the icon picker (I) and the Agent names it in `canvas_edit`, which fails for a name Lucide does not have. An icon this build cannot find draws as a dashed box with its name.
 _Avoid_: emoji, sticker, symbol
+
+**Issue Chip**:
+A chip for a Linear issue in a prompt or a message. It shows the issue key and its live state (cached, ADR 0045). A Linear URL always makes one; a bare key makes one only for a prefix the user listed in Settings.
+_Avoid_: ticket badge, issue link
+
+**Integration**:
+An outside service the Harness reads with the user's own key, set up in Settings › Integrations (Linear; GitHub through `gh`). The key stays in the Keychain or the environment, never in a JSON file (ADR 0045).
+_Avoid_: connector, plugin
 
 **Link Preview**:
 What a web page says about itself (title, description, site name, image, icon), read by the core from the page's Open Graph tags (else its `<title>`, meta description and icon) with `FrontendLinkPreview`. A canvas `link` element keeps a copy, so its card shows offline (ADR 0036).

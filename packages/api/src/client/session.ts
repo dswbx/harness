@@ -12,6 +12,9 @@ import type {
    FrontendAnswer,
    GitStatus,
    KnownRepo,
+   LinearIssue,
+   LinearIssueEntry,
+   LinearStatus,
    LineComment,
    LinkPreview,
    LogPage,
@@ -46,6 +49,7 @@ import { coreApi } from "./session/core";
 import { filesApi } from "./session/files";
 import { frontendFilesApi } from "./session/frontendFiles";
 import { gitApi } from "./session/git";
+import { linearApi } from "./session/linear";
 import { noteApi } from "./session/note";
 import { prsApi } from "./session/prs";
 import { sharedApi } from "./session/shared";
@@ -160,6 +164,14 @@ export interface SessionApi {
    lookupPrs(refs: PrRefKey[]): Promise<(PrInfo | null)[]>;
    /** Up to 30 PRs of `repo` in any state, the user's own first; `query` matches titles. */
    searchPrs(repo: RepoId, query?: string | null): Promise<PrInfo[]>;
+   /** The Linear connection and settings. `refresh` asks Linear again instead of the 10 minute cache. */
+   linearStatus(refresh?: boolean): Promise<LinearStatus>;
+   /** Entries in the order of `keys`; cached in the core. Fails with `auth_required` without a key. */
+   lookupIssues(keys: string[]): Promise<LinearIssueEntry[]>;
+   /** Up to 25 issues: no query, the user's open assigned ones; a key, that issue; else a title search. */
+   searchIssues(query?: string | null): Promise<LinearIssue[]>;
+   /** Calls back when the Linear key or settings changed (any window): drop cached issues, read the status again. */
+   onLinearChanged(onChange: () => void): Promise<Unsubscribe>;
    /** The Session's GitHub repo, the PR it works on (started from, else by head branch) and the branch it merges to. */
    branchPr(
       refresh?: boolean,
@@ -427,6 +439,7 @@ export function createSessionApi(transport: Transport, sessionId: string): Sessi
       ...filesApi(transport, sessionId),
       ...gitApi(transport, sessionId),
       ...prsApi(transport, sessionId),
+      ...linearApi(transport, sessionId),
       ...frontendFilesApi(transport, sessionId),
       ...terminalApi(transport, sessionId),
       ...appsApi(transport, sessionId),

@@ -85,6 +85,8 @@ pub enum AppEvent {
     SessionLogHealth { session_id: SessionId, error: Option<String>, dropped: u32 },
     /// A settings file did not load and was reset (see `Command::TakeNotices`).
     NoticesChanged,
+    /// The Linear key or settings changed: read `LinearStatus` again and drop cached issues.
+    LinearChanged,
 }
 
 /// Why a settings file was reset.

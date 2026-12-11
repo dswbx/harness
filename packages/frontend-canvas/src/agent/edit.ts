@@ -2,17 +2,22 @@ import type { AddedFile } from "@harness/api";
 import { countChanges, receiptLabel } from "../doc/changes";
 import { defaultSize, fileElement, isImage } from "../doc/files";
 import {
+   ancestors,
    captureOps,
    collapseOps,
+   descendants,
    expandOps,
    FRAME_SIZE,
    foldedMembers,
    framable,
+   frameByPlace,
    frameIdOf,
    isFrame,
+   isInside,
    makeFrame,
    placeCreates,
    refitOps,
+   subcanvasDoc,
 } from "../doc/frames";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
 import { groupOps, membersOf, ungroupOps } from "../doc/groups";
@@ -30,7 +35,7 @@ import {
    TASK_CARD_SIZE,
    TEXT_PAD,
 } from "../doc/make";
-import { applyOp, type Op, OpError } from "../doc/ops";
+import { applyOp, moved, type Op, OpError } from "../doc/ops";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -86,6 +91,7 @@ const TYPE_FIELDS: Record<string, string[]> = {
    link: ["label", "icon"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
    image: [],
+   // `frameId` too (all but pins take it): frames nest (ADR 0044).
    frame: ["name", "collapsed"],
    // Shows a live Task (ADR 0041): only its box changes; the Task changes with task_update.
    task: [],
@@ -182,6 +188,8 @@ export function planEdit(
    added: ReadonlyMap<number, AddedFile> | "dry" = new Map(),
    /** The ids of all Tasks, to check a task card's `taskId` (the caller loads them when an op makes one). */
    tasks?: ReadonlySet<string>,
+   /** Whether a URL is a Linear issue shown from Linear (a link to it gets the issue card's size). */
+   isIssueUrl?: (url: string) => boolean,
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
@@ -207,6 +215,20 @@ export function planEdit(
    const membersIn = (d: CanvasDoc, except?: ReadonlySet<string>) => {
       const folded = foldedMembers(d);
       return d.elements.filter((e) => folded.get(e.id) === sub && !except?.has(e.id));
+   };
+   /** With `in`: the frame `e` is in by its center: the deepest open frame in `sub` there, else `sub`. */
+   const placeIn = (d: CanvasDoc, e: CanvasElement): string => {
+      const f = d.elements.find((x) => x.id === sub)!;
+      return frameByPlace(subcanvasDoc(d, sub!), moved(e, -f.x, -f.y)) ?? sub!;
+   };
+   /** The ops that put the elements `ids` in the frame their place says (after a move). */
+   const refit = (d: CanvasDoc, ids: readonly string[]): Op[] => {
+      if (sub === undefined) return refitOps(d, ids);
+      return d.elements.flatMap((e): Op[] => {
+         if (!ids.includes(e.id) || !framable(e)) return [];
+         const to = placeIn(d, e);
+         return frameIdOf(e) === to ? [] : [{ op: "update", id: e.id, patch: { frameId: to } }];
+      });
    };
 
    for (const [i, raw] of input.ops.entries()) {
@@ -252,23 +274,44 @@ export function planEdit(
       };
       const target = (end: ArrowEnd): ArrowEnd =>
          "element" in end ? { element: reach(end.element) } : { x: end.x + ox, y: end.y + oy };
-      /** The frame a `frameId` names (id or ref); null for "" or null: in none. */
-      const frameTarget = (v: string | null): string | null => {
-         if (sub !== undefined) {
-            if (v === null || id(v) !== sub)
-               fail(
-                  `with "in", elements stay in subcanvas ${sub}: frameId can only be ${sub} (or left out)`,
-               );
-            return sub;
+      /**
+       * The frame a `frameId` names (id or ref); null for "" or null: in none. With `in`, the
+       * subcanvas or a frame in it. Never `self` (the element that gets it) or a frame inside it.
+       */
+      const frameTarget = (v: string | null, self?: string): string | null => {
+         const stay = `with "in", elements stay in subcanvas ${sub}: frameId can only be ${sub} or a frame in it (or left out)`;
+         if (v === null || v === "") {
+            if (sub !== undefined) fail(stay);
+            return null;
          }
-         if (v === null || v === "") return null;
          const f = cur.elements.find((e) => e.id === id(v));
-         if (!f || !isFrame(f)) fail(`frameId ${v} is not a frame`);
-         if (isFrame(f!) && f.collapsed)
+         if (!f || !isFrame(f)) return fail(`frameId ${v} is not a frame`);
+         folded ??= foldedMembers(cur);
+         const up = folded.get(f.id);
+         if (sub !== undefined) {
+            if (f.id !== sub && up !== sub) fail(stay);
+         } else if (f.collapsed)
             fail(
                `frameId ${v} is a subcanvas (a collapsed frame): make new elements in it with "in": "${f.id}"; board elements cannot move into it`,
             );
-         return f!.id;
+         else if (up) fail(`frameId ${inSubcanvasHint(v, up)}; board elements cannot move into it`);
+         if (self && (f.id === self || isInside(cur, f.id, self)))
+            fail(
+               `frame ${self} cannot go in frame ${f.id}: ${f.id} is ${self} or a frame inside it`,
+            );
+         return f.id;
+      };
+      /** Why frame `x` cannot turn into a subcanvas (a subcanvas cannot hold a subcanvas); null when it can. */
+      const collapseError = (x: string): string | null => {
+         const shut = (y: string) =>
+            cur.elements.some((e) => e.id === y && isFrame(e) && e.collapsed);
+         const above = ancestors(cur, x).find(shut);
+         if (above)
+            return `frame ${x} is inside subcanvas ${above}: a subcanvas cannot hold a subcanvas`;
+         const below = descendants(cur, x).find(shut);
+         if (below)
+            return `frame ${x} holds subcanvas ${below}: a subcanvas cannot hold a subcanvas`;
+         return null;
       };
       const iconName = (name: string) => {
          if (icons && !icons.has(name)) {
@@ -306,8 +349,8 @@ export function planEdit(
                fail(`source is for images and files, not a ${op.type}`);
             if (op.taskId !== undefined && op.type !== "task")
                fail(`taskId is for task cards, not a ${op.type}`);
-            if (sub !== undefined && op.type === "frame")
-               fail(`subcanvas ${sub} cannot hold a frame: frames do not nest`);
+            if (sub !== undefined && op.type === "frame" && op.collapsed)
+               fail(`subcanvas ${sub} cannot hold a subcanvas: leave out collapsed`);
             allowed(op.type, o, SET_FIELDS);
             if (op.ref !== undefined) {
                if (refs.has(op.ref)) fail(`ref ${op.ref} is used twice`);
@@ -398,13 +441,14 @@ export function planEdit(
                   if (!url) fail(`${op.url} is not a web URL: a link takes an http or https URL`);
                   // The user's paste makes a link centered on a point, with the default look.
                   const display = op.display ?? "card";
-                  const size = linkSize(display);
+                  const issue = isIssueUrl?.(url!) ?? false;
+                  const size = linkSize(display, undefined, issue);
                   const w = op.w ?? size.w;
                   const h = op.h ?? size.h;
                   if (op.icon !== undefined) linkIcon(op.icon);
                   const label = op.label?.trim();
                   el = {
-                     ...makeLink(url!, { x: 0, y: 0 }, display, origin),
+                     ...makeLink(url!, { x: 0, y: 0 }, display, origin, issue),
                      ...base,
                      x: op.x!,
                      y: op.y!,
@@ -522,9 +566,14 @@ export function planEdit(
                   };
                }
             }
-            // In the frame it names, else in the open frame its center is in; with `in`, in the subcanvas.
-            const named = op.frameId !== undefined ? op.frameId : sub;
-            const inFrame = named === undefined ? undefined : frameTarget(named);
+            // In the frame it names, else in the open frame its center is in; with `in`, in the
+            // deepest frame in the subcanvas there, else in the subcanvas.
+            const inFrame =
+               op.frameId !== undefined
+                  ? frameTarget(op.frameId)
+                  : sub !== undefined
+                    ? placeIn(cur, el)
+                    : undefined;
             if (inFrame) el = { ...el, frameId: inFrame };
             if (op.ref !== undefined) refs.set(op.ref, newIdOf);
             created.push({
@@ -538,7 +587,11 @@ export function planEdit(
                element: el,
                ...(index !== undefined ? { index } : {}),
             };
-            step.push(...(named === undefined ? placeCreates(cur, [create]) : [create]));
+            step.push(
+               ...(op.frameId === undefined && sub === undefined
+                  ? placeCreates(cur, [create])
+                  : [create]),
+            );
             break;
          }
          case "update": {
@@ -564,7 +617,7 @@ export function planEdit(
             );
             const unset: string[] = [];
             if (set.frameId !== undefined) {
-               const to = frameTarget(set.frameId as string | null);
+               const to = frameTarget(set.frameId as string | null, el!.id);
                if (to && to !== frameIdOf(el!)) patch.frameId = to;
                if (!to && frameIdOf(el!)) unset.push("frameId");
             }
@@ -575,6 +628,8 @@ export function planEdit(
             }
             // Turning a frame into a subcanvas takes the side chat pins inside it, as the user's does.
             if (set.collapsed === true && el!.type === "frame" && !el!.collapsed) {
+               const why = collapseError(el!.id);
+               if (why) fail(why);
                delete patch.collapsed;
                after.push((d) => collapseOps(d, el!.id));
             }
@@ -589,13 +644,12 @@ export function planEdit(
                   after.push(() => [{ op: "move", ids: [el!.id], dx: dx - el!.x, dy: dy - el!.y }]);
             }
             // Membership follows the place: a frame's new box takes what is wholly inside it; an
-            // element moved or resized joins the frame its center is in (unless it names one).
-            // Turning back into a frame takes nothing (`expandOps`).
+            // element moved or resized (a frame too) joins the frame its center is in (unless it
+            // names one). Turning back into a frame takes nothing (`expandOps`).
             const placed = keys.some((k) => PLACE.includes(k));
-            if (placed && isFrame(el!)) {
-               if (set.collapsed !== false) after.push((d) => captureOps(d, el!.id));
-            } else if (placed && set.frameId === undefined)
-               after.push((d) => refitOps(d, [el!.id]));
+            if (placed && set.frameId === undefined) after.push((d) => refit(d, [el!.id]));
+            if (placed && isFrame(el!) && set.collapsed !== false)
+               after.push((d) => captureOps(d, el!.id));
             if (el!.type === "task" && (set.w !== undefined || set.h !== undefined))
                Object.assign(
                   patch,
@@ -648,15 +702,10 @@ export function planEdit(
          case "move": {
             const ids = op.ids.map(reach);
             step.push({ op: "move", ids, dx: op.dx, dy: op.dy });
-            // Moved elements join the frame they land in; a moved frame's members go with it.
-            const frames = new Set(
-               ids.filter((x) => cur.elements.some((e) => e.id === x && isFrame(e))),
-            );
-            const loose = ids.filter((x) => {
-               const e = cur.elements.find((y) => y.id === x);
-               return e && !frames.has(frameIdOf(e) ?? "");
-            });
-            after.push((d) => refitOps(d, loose));
+            // Moved elements join the frame they land in; a moved frame's descendants go with it.
+            const moving = new Set(ids);
+            const loose = ids.filter((x) => !ancestors(cur, x).some((a) => moving.has(a)));
+            after.push((d) => refit(d, loose));
             break;
          }
          case "connect": {
@@ -669,7 +718,7 @@ export function planEdit(
          }
          case "delete": {
             const ids = op.ids.map(reach);
-            // A subcanvas's members stay (in no frame) where its card is, as the user's Remove frame.
+            // A subcanvas's members stay where its card is, in its parent frame, as the user's Remove frame.
             for (const id of ids) step.push(...expandOps(cur, id));
             step.push({ op: "delete", ids });
             break;
