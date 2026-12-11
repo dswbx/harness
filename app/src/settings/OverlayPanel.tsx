@@ -6,19 +6,14 @@ import type {
    QuickAgent,
 } from "@harness/api";
 import { errText, inTauri } from "@harness/api";
-import {
-   Button,
-   cn,
-   Input,
-   Select,
-   SelectContent,
-   SelectItem,
-   SelectTrigger,
-   SelectValue,
-} from "@harness/ui";
+import { cn, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@harness/ui";
 import { useEffect, useState } from "react";
 import { getOverlaySettings, type OverlayConfig, setOverlaySettings } from "../overlay/overlayHost";
 import { SectionHeader } from "./SectionHeader";
+import { ShortcutRecorder } from "./ShortcutRecorder";
+
+/** The shortcut "Reset" goes back to (the core's default). */
+const DEFAULT_SHORTCUT = "Alt+Space";
 
 const POSITIONS: { id: OverlayPosition; label: string; hint: string }[] = [
    { id: "cursor", label: "At the mouse", hint: "Opens where the pointer is" },
@@ -131,28 +126,30 @@ function QuickAgentField({ client }: { client: HarnessClient }) {
 /** Settings > Quick overlay: the global shortcut, where the prompt opens (ADR 0022), and the quick Agent. */
 export function OverlayPanel({ client }: { client: HarnessClient }) {
    const [settings, setSettings] = useState<OverlayConfig | null>(null);
-   const [shortcut, setShortcut] = useState("");
    const [error, setError] = useState<string | null>(null);
    useEffect(() => {
       if (!inTauri()) return;
       getOverlaySettings().then(
          (st) => {
             setSettings(st.settings);
-            setShortcut(st.settings.shortcut);
             setError(st.shortcut_error);
          },
          (e) => setError(errText(e)),
       );
    }, []);
-   const save = (next: OverlayConfig) =>
+   /** Saves; the error shows below the shortcut. Rejects when it fails, so callers can tell. */
+   const saveOrThrow = (next: OverlayConfig) =>
       setOverlaySettings(next).then(
          (st) => {
             setSettings(st.settings);
-            setShortcut(st.settings.shortcut);
             setError(null);
          },
-         (e) => setError(errText(e)),
+         (e) => {
+            setError(errText(e));
+            throw e;
+         },
       );
+   const save = (next: OverlayConfig) => saveOrThrow(next).catch(() => {});
    if (!inTauri())
       return (
          <div>
@@ -170,43 +167,22 @@ export function OverlayPanel({ client }: { client: HarnessClient }) {
             <QuickAgentField client={client} />
          </div>
       ) : null;
-   const changed = shortcut.trim() !== settings.shortcut;
    return (
       <div>
          <SectionHeader
             title="Quick overlay"
             description="A global shortcut opens a floating prompt over any app. Sending starts a Quick Session that stays on top as a small chat."
          />
-         <form
-            className="grid max-w-lg grid-cols-1 gap-1.5 text-sm"
-            onSubmit={(e) => {
-               e.preventDefault();
-               if (shortcut.trim()) void save({ ...settings, shortcut: shortcut.trim() });
-            }}
-         >
-            <span className="text-muted-foreground">Shortcut</span>
-            <div className="flex gap-2">
-               <Input
-                  className="font-mono text-xs"
-                  value={shortcut}
-                  onChange={(e) => setShortcut(e.target.value)}
-                  aria-label="Shortcut"
-                  placeholder="Alt+Space"
-               />
-               <Button type="submit" variant="outline" disabled={!changed || !shortcut.trim()}>
-                  Save
-               </Button>
-            </div>
-            <span className="text-xs text-muted-foreground">
-               For example Alt+Space or CmdOrCtrl+Shift+K. Another app (Raycast, Alfred) may already
-               use it.
-            </span>
-            {error && (
-               <p role="alert" className="text-xs text-destructive">
-                  {error}
-               </p>
-            )}
-         </form>
+         <div className="grid max-w-lg grid-cols-1 gap-1.5 text-sm">
+            <span className="select-none text-muted-foreground">Shortcut</span>
+            <ShortcutRecorder
+               aria-label="Shortcut"
+               value={settings.shortcut}
+               defaultValue={DEFAULT_SHORTCUT}
+               error={error}
+               onChange={(shortcut) => saveOrThrow({ ...settings, shortcut })}
+            />
+         </div>
          <div
             role="radiogroup"
             aria-label="Opens"

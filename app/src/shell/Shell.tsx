@@ -44,6 +44,7 @@ import { useSessions } from "../sessions/useSessions";
 import { useTurnNotices } from "../sessions/useTurnNotices";
 import type { AgentsTarget } from "../settings/AgentsPanel";
 import { useAgentUpdates } from "../settings/agents/useAgentUpdates";
+import { RECORDING_ATTR } from "../settings/hotkey";
 import { SettingsDialog, type SettingsSection } from "../settings/SettingsDialog";
 import { sectionStore } from "../settings/settingsStore";
 import { AttachDialog } from "../shared-artifacts/AttachDialog";
@@ -179,6 +180,8 @@ export function Shell({ transport }: { transport: Transport }) {
    // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog, Cmd+B toggles the sidebar (not in a rich-text editor: there it makes text bold). Capture phase, so the terminal or an editor never eats it.
    useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
+         // The shortcut recorder takes every key while it records.
+         if ((e.target as Element | null)?.closest?.(`[${RECORDING_ATTR}]`)) return;
          let run: (() => void) | undefined;
          if (isShortcut(e, "settings"))
             run = () => setSettingsSection((s) => s ?? sectionStore.get());

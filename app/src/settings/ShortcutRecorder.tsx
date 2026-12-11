@@ -1,0 +1,177 @@
+import { cn, Kbd, KbdGroup } from "@harness/ui";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { hotkeyKeys, RECORDING_ATTR, readHotkey } from "./hotkey";
+
+/**
+ * The global shortcut as keycaps. Click it, press the new keys, and it saves at once. Escape (or leaving the
+ * field) cancels.
+ */
+export function ShortcutRecorder({
+   value,
+   onChange,
+   defaultValue,
+   error,
+   "aria-label": label = "Shortcut",
+}: {
+   value: string;
+   /** Saves the new shortcut; rejects when it fails (the parent shows `error`). */
+   onChange: (value: string) => Promise<void>;
+   defaultValue: string;
+   /** Why the shortcut does not work, e.g. another app has it. */
+   error: string | null;
+   "aria-label"?: string;
+}) {
+   const ref = useRef<HTMLButtonElement>(null);
+   const [recording, setRecording] = useState(false);
+   const [held, setHeld] = useState<string[]>([]);
+   const [needsModifier, setNeedsModifier] = useState(false);
+   const [saved, setSaved] = useState(false);
+   // The keyup of the Space/Enter that saved must not "click" the button and start again.
+   const skipClick = useRef(false);
+   const hintId = useId();
+
+   const start = () => {
+      setRecording(true);
+      setHeld([]);
+      setNeedsModifier(false);
+      setSaved(false);
+      ref.current?.focus();
+   };
+   const stop = () => {
+      setRecording(false);
+      setHeld([]);
+      setNeedsModifier(false);
+   };
+   const commit = (next: string) => {
+      stop();
+      setSaved(false);
+      onChange(next).then(
+         () => setSaved(true),
+         () => {},
+      );
+   };
+
+   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+      if (!recording) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      const read = readHotkey(e);
+      if (read.kind === "held") setHeld(read.keys);
+      else if (read.kind === "cancel") stop();
+      else if (read.kind === "needs-modifier") setNeedsModifier(true);
+      else {
+         skipClick.current = true;
+         commit(read.value);
+      }
+   };
+   const onKeyUp = (e: KeyboardEvent<HTMLButtonElement>) => {
+      if (skipClick.current) {
+         e.preventDefault();
+         // The click (if any) comes right after this keyup.
+         setTimeout(() => {
+            skipClick.current = false;
+         }, 0);
+      }
+      if (!recording) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const read = readHotkey(e);
+      // A key let go: show the modifiers still down.
+      setHeld(read.kind === "held" ? read.keys : []);
+   };
+
+   const keys = hotkeyKeys(value);
+   const defaultKeys = hotkeyKeys(defaultValue).join(" ");
+   return (
+      <div className="grid grid-cols-1 gap-1.5">
+         <button
+            ref={ref}
+            type="button"
+            {...{ [RECORDING_ATTR]: recording ? "" : undefined }}
+            // The Settings dialog keeps Escape for us while recording.
+            data-keep-escape={recording ? "" : undefined}
+            aria-label={
+               recording
+                  ? `${label}: recording. Press the new keys, or Escape to cancel.`
+                  : `${label}: ${keys.join(" ")}. Press to record.`
+            }
+            aria-describedby={hintId}
+            onClick={() => {
+               if (skipClick.current) {
+                  skipClick.current = false;
+                  return;
+               }
+               if (!recording) start();
+            }}
+            onKeyDown={onKeyDown}
+            onKeyUp={onKeyUp}
+            onBlur={() => recording && stop()}
+            className={cn(
+               "flex h-10 w-full min-w-0 select-none items-center gap-2 rounded-md border border-input bg-transparent px-3 text-left text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+               recording && "border-ring ring-2 ring-ring/40",
+               !recording && error && "border-destructive",
+            )}
+         >
+            {recording && (
+               <span
+                  aria-hidden
+                  className="size-2 shrink-0 animate-pulse rounded-full bg-destructive"
+               />
+            )}
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+               {!recording ? (
+                  <KbdGroup keys={keys} />
+               ) : held.length > 0 ? (
+                  <>
+                     <KbdGroup keys={held} />
+                     <Kbd aria-hidden className="border-dashed bg-transparent" />
+                  </>
+               ) : (
+                  <span className="truncate text-muted-foreground">Press the new shortcut…</span>
+               )}
+            </span>
+            {recording ? (
+               <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                  <Kbd className="h-5 min-w-5 px-1 text-[0.7rem]">esc</Kbd>
+                  cancel
+               </span>
+            ) : (
+               <span className="shrink-0 rounded border px-1.5 py-0.5 text-[0.7rem] text-muted-foreground">
+                  Record
+               </span>
+            )}
+         </button>
+         <div className="flex select-none flex-wrap items-baseline gap-x-2 text-xs">
+            <span
+               id={hintId}
+               role="status"
+               className={needsModifier ? "text-destructive" : "text-muted-foreground"}
+            >
+               {needsModifier
+                  ? "Add a modifier: ⌘, ⌥, ⌃ or ⇧."
+                  : recording
+                    ? "Hold ⌘, ⌥, ⌃ or ⇧, then press a key."
+                    : "Click to record a new shortcut. Another app (Raycast, Alfred) may already use it."}
+            </span>
+            {saved && !recording && !error && (
+               <span className="text-emerald-700 dark:text-emerald-400">Saved.</span>
+            )}
+            {!recording && value !== defaultValue && (
+               <button
+                  type="button"
+                  className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  onClick={() => commit(defaultValue)}
+               >
+                  Reset to {defaultKeys}
+               </button>
+            )}
+         </div>
+         {error && (
+            <p role="alert" className="select-text text-xs text-destructive">
+               {error}
+            </p>
+         )}
+      </div>
+   );
+}
