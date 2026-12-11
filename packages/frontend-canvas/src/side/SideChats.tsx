@@ -206,7 +206,7 @@ export const SideChats = memo(function SideChats({
          const t = e.target as Element;
          if (
             t.closest?.(
-               "[data-side-card], [data-pin], [data-radix-popper-content-wrapper], [role=dialog]",
+               "[data-side-card], [data-pin], [data-radix-popper-content-wrapper], [role=dialog], [data-selection-comment]",
             )
          )
             return;

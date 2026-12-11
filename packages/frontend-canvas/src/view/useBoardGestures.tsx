@@ -9,7 +9,7 @@ import {
 import { type Board, newGestureKey, round, swallowNextClick } from "../board/board";
 import type { FlowEdge, FlowNode } from "../board/flow";
 import { isTyping } from "../board/keys";
-import { inOverlay, type Tool } from "../board/uiState";
+import type { Tool } from "../board/uiState";
 import { facingOfDrag } from "../doc/brace";
 import { captureOps, FRAME_SIZE, makeFrame } from "../doc/frames";
 import {
@@ -140,7 +140,7 @@ export function constrainGesture(g: Omit<Gesture, "from">, shift: boolean): Pt {
  * handlers for the wrap, the cursor, and the gesture to preview (null under a drag).
  *
  * The frame overlay uses it too, with `fold` `{ open: frameId }`: arrows bind only to that frame's
- * members, new elements go in the frame (`Board.apply`), and the frame and area tools do nothing.
+ * members, and new elements (frames too) go in the frame (`Board.apply`).
  */
 export function useBoardGestures(
    board: Board,
@@ -149,8 +149,7 @@ export function useBoardGestures(
    space: boolean,
    fold: Fold = BOARD_FOLD,
 ) {
-   const overlay = fold.open !== null;
-   const draws = GESTURE_TOOLS.has(tool) && (!overlay || inOverlay(tool));
+   const draws = GESTURE_TOOLS.has(tool);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const [gesture, setGesture] = useState<Gesture | null>(null);
 
@@ -190,10 +189,11 @@ export function useBoardGestures(
                ? box
                : { x: round(a.x - fw / 2), y: round(a.y - fh / 2), w: fw, h: fh },
          );
-         const create = { op: "create" as const, element: frame };
-         // The new frame takes what lies wholly inside it, in the same undo step.
-         const capture = captureOps(applyOps(board.doc(), [create]).doc, frame.id);
-         board.apply([create, ...capture], { undoKey: key });
+         // Placed first (in a frame, or in the open subcanvas): the new frame takes what lies wholly
+         // inside it with the same parent, in the same undo step.
+         const create = board.place([{ op: "create", element: frame }]);
+         const capture = captureOps(applyOps(board.doc(), create).doc, frame.id);
+         board.apply([...create, ...capture], { undoKey: key });
          board.ui.set({ tool: "select" });
          return board.select([frame.id]);
       }

@@ -66,8 +66,8 @@ type Props = {
    onMenuKey(key: MenuKey): void;
    /** A chip was turned back into text: keep the menu for the token it leaves closed. */
    onUnchip?(): void;
-   /** The known command the content starts with: its `/name` is colored, with its description on hover. */
-   command?: SlashCommand | null;
+   /** The known commands the content references: each `/name` is colored, with its description on hover. */
+   commands?: SlashCommand[];
    /** `text`: plain text (for matching); `markdown`: what would be sent. */
    onChange(text: string, markdown: string): void;
    /** The `#` token at the caret, after each update. */
@@ -148,7 +148,7 @@ export function PromptEditor(props: Props) {
                   }
                   ErrorBoundary={LexicalErrorBoundary}
                />
-               {props.command && <CommandToken command={props.command} />}
+               {!!props.commands?.length && <CommandToken commands={props.commands} />}
             </div>
             {scrolled && (
                <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-linear-to-b from-card to-transparent" />

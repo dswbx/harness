@@ -1,4 +1,4 @@
-import { frameIdOf, isFrame } from "./frames";
+import { descendants, frameIdOf, frameTree, isFrame, isInside } from "./frames";
 import { elementError } from "./parse";
 import {
    type ArrowEnd,
@@ -20,14 +20,14 @@ export type Op =
    | { op: "update"; id: string; patch: Record<string, unknown>; unset?: string[] }
    /**
     * Moves elements by `dx`, `dy`: arrows move their loose ends, pins their point or area, frames
-    * the elements in them.
+    * all elements in them, inner frames and their elements too.
     */
    | { op: "move"; ids: string[]; dx: number; dy: number }
    /** Points one end of an arrow at an element or a point. */
    | { op: "connect"; id: string; end: "from" | "to"; target: ArrowEnd }
    /**
     * Removes elements. Arrow ends and pins bound to them stay where the element was, as points; the
-    * elements in a removed frame stay, in no frame.
+    * elements in a removed frame stay, in its parent frame (the nearest one that stays), or in none.
     */
    | { op: "delete"; ids: string[] }
    /** Moves elements in z-order, keeping their order: to the front, the back, or to `index` among the others. */
@@ -96,6 +96,9 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
       case "update": {
          const i = indexOf(doc, op.id);
          const old = els[i]!;
+         const to = op.patch.frameId;
+         if (isFrame(old) && typeof to === "string" && (to === op.id || isInside(doc, to, op.id)))
+            throw new OpError(`frame ${op.id} cannot be put in itself or a frame in it (${to})`);
          const prev = old as Record<string, unknown>;
          const next: Record<string, unknown> = { ...prev };
          const restore: Record<string, unknown> = {};
@@ -119,12 +122,18 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
       case "move": {
          const ids = new Set(op.ids);
          for (const id of ids) indexOf(doc, id);
-         // A frame carries the elements in it (the inverse, moving the frame back, carries them back).
+         // A frame carries all elements in it, and the side chat pins of a subcanvas (the inverse,
+         // moving the frame back, carries them back).
          const frames = new Set(els.flatMap((e) => (isFrame(e) && ids.has(e.id) ? [e.id] : [])));
+         for (const f of [...frames])
+            for (const d of descendants(doc, f)) {
+               ids.add(d);
+               frames.add(d);
+            }
          if (frames.size)
             for (const e of els) {
                const f = frameIdOf(e);
-               if (f && frames.has(f) && !isFrame(e)) ids.add(e.id);
+               if (f && frames.has(f) && e.type === "pin") ids.add(e.id);
             }
          return {
             doc: { ...doc, elements: els.map((e) => (ids.has(e.id) ? moved(e, op.dx, op.dy) : e)) },
@@ -158,6 +167,14 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
             isBound(end) && gone.has(end.element) ? centerOf(byId.get(end.element)!) : end;
          const elements: CanvasElement[] = [];
          const unframe: Op[] = [];
+         // Members of a removed frame go to the nearest frame above it that stays, or to none.
+         const { parent } = frameTree(doc);
+         const stays = (f: string, e: CanvasElement) => {
+            if (parent.get(e.id) !== f) return undefined;
+            let p = parent.get(f);
+            while (p && gone.has(p)) p = parent.get(p);
+            return p;
+         };
          els.forEach((e, index) => {
             if (gone.has(e.id)) {
                restore.push({ op: "create", element: e, index });
@@ -166,8 +183,9 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
             const f = frameIdOf(e);
             if (f && gone.has(f)) {
                unframe.push({ op: "update", id: e.id, patch: { frameId: f } });
+               const up = stays(f, e);
                const { frameId: _, ...rest } = e as CanvasElement & { frameId?: string };
-               e = rest as CanvasElement;
+               e = (up ? { ...rest, frameId: up } : rest) as CanvasElement;
             }
             if (e.type === "arrow") {
                const from = loose(e.from);

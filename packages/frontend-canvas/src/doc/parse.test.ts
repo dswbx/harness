@@ -4,6 +4,7 @@ import v1Frames from "./fixtures/v1-frames.json?raw";
 import v1Groups from "./fixtures/v1-groups.json?raw";
 import v1Html from "./fixtures/v1-html.json?raw";
 import v1Links from "./fixtures/v1-links.json?raw";
+import v1Nested from "./fixtures/v1-nested-frames.json?raw";
 import v1Shapes from "./fixtures/v1-shapes.json?raw";
 import v1Tasks from "./fixtures/v1-tasks.json?raw";
 import { emptyDoc, parse, serialize } from "./parse";
@@ -52,6 +53,14 @@ describe("parse", () => {
          return r.ok ? r.doc.elements.map((e) => e.type) : [];
       });
       expect(new Set(types)).toEqual(new Set(Object.keys(ELEMENT_SCHEMAS)));
+   });
+
+   it("loads nested frames (frameId on a frame is additive: still version 1)", () => {
+      const r = parse(v1Nested);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.doc.version).toBe(1);
+      expect(r.doc.elements.find((e) => e.id === "f_inner")).toMatchObject({ frameId: "f_outer" });
+      expect(parse(serialize(r.doc))).toEqual(r);
    });
 
    it("loads braces and icons (additive: older fixtures have none, and labelAt is optional)", () => {

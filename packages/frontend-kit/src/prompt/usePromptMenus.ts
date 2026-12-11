@@ -4,14 +4,14 @@ import { type IssueMenu, useIssueMenu } from "../issueRefs/issueMenu";
 import { useIssueRefs } from "../issueRefs/issueRefs";
 import { repoToken } from "../prRefs/prMenu";
 import { usePrRefs } from "../prRefs/prRefs";
-import { leadingCommand, matchCommands, withSideThreadCommand } from "./commands";
+import { matchCommands, usedCommands, withSideThreadCommand } from "./commands";
 import type { CaretToken, MenuKey, PromptEditorHandle } from "./PromptEditor";
 import { type PrMenu, usePrMenu } from "./PromptMenu";
 
 /**
- * The menus above the box (one at a time): "/" commands, else PRs for the `#` token at the caret, else Linear issues
- * for a `PREFIX-` token at the caret (a configured team key). `text`: the editor's plain text. `commands`: the Agent's
- * slash commands. Escape closes a menu until its key changes (the text for "/", the token for the others).
+ * The menus above the box (one at a time): commands for the `/` token at the caret, else PRs for the `#` token, else
+ * Linear issues for a `PREFIX-` token (a configured team key). `text`: the editor's plain text. `commands`: the
+ * Agent's slash commands. Escape closes a menu until its token changes.
  */
 export function usePromptMenus({
    text,
@@ -27,27 +27,28 @@ export function usePromptMenus({
    editor: RefObject<PromptEditorHandle | null>;
 }) {
    const [sel, setSel] = useState(0);
-   // The token at the caret (for the PR and issue menus).
+   // The `/`, `#` or `PREFIX-` token at the caret (for the command, PR or issue menu).
    const [token, setToken] = useState<CaretToken | null>(null);
-   // The menu closed with Escape: its key (the text for "/", the token for the others); a change opens it again.
+   // The menu closed with Escape: its key (its token); a change opens it again.
    const [closedAt, setClosedAt] = useState<string | null>(null);
    const commands = useMemo(
       () => (threadId || !onSideThread ? agentCommands : withSideThreadCommand(agentCommands)),
       [agentCommands, threadId, onSideThread],
    );
-   const all = useMemo(() => matchCommands(commands, text), [commands, text]);
-   const used = useMemo(() => leadingCommand(commands, text), [commands, text]);
+   const slash = token?.text.startsWith("/") ? token.text : "";
+   const all = useMemo(() => matchCommands(commands, slash), [commands, slash]);
+   const used = useMemo(() => usedCommands(commands, text), [commands, text]);
    const refs = usePrRefs();
-   const prMenu = usePrMenu(all.length ? null : (token?.text ?? null), refs);
+   const prMenu = usePrMenu(all.length || slash ? null : (token?.text ?? null), refs);
    const issueRefs = useIssueRefs();
-   const issueMenu = useIssueMenu(all.length ? null : (token?.text ?? null), issueRefs);
+   const issueMenu = useIssueMenu(all.length || slash ? null : (token?.text ?? null), issueRefs);
    // One menu at a time: "/" commands, else PRs for a `#` token, else issues for a `PREFIX-` token.
    const menu:
       | { kind: "slash"; key: string; items: SlashCommand[] }
       | { kind: "pr"; key: string; menu: PrMenu }
       | { kind: "issue"; key: string; menu: IssueMenu }
       | null = all.length
-      ? { kind: "slash", key: `/${text}`, items: all }
+      ? { kind: "slash", key: `/${token!.nodeKey}:${token!.start}:${slash}`, items: all }
       : prMenu && token
         ? { kind: "pr", key: `#${token.nodeKey}:${token.start}:${token.text}`, menu: prMenu }
         : issueMenu && token
@@ -67,7 +68,9 @@ export function usePromptMenus({
           : open.menu.issues.length;
    const index = Math.min(sel, Math.max(0, count - 1));
 
-   const pick = (c: SlashCommand) => editor.current?.setText(`/${c.name} `);
+   // A command replaces the `/` token at the caret, wherever it is in the text.
+   const pick = (c: SlashCommand) =>
+      token && editor.current?.replaceToken(token, { text: `/${c.name} ` });
    // A PR becomes a chip (`#N` in the Session's repo, else `owner/repo#N`); a repo turns the token into `owner/repo#`.
    const pickPr = (i: number) => {
       const row = open?.kind === "pr" ? open.menu.rows[i] : undefined;

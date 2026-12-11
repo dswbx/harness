@@ -13,7 +13,7 @@ import {
    startSideThreadWith,
 } from "@harness/frontend-kit/prompt";
 import { composerKey } from "@harness/frontend-kit/review";
-import { initialState, type ThreadState } from "@harness/frontend-kit/state";
+import { groupConfigOptions, initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { newGestureKey, useBoard, useDoc } from "../board/board";
@@ -28,7 +28,7 @@ const DRAFT_ID = "canvas-pin-draft";
 type Source = Extract<ThreadStart, "fresh" | "fork">;
 
 /**
- * The composer of a new side chat, beside its pin: Fresh (default) or Fork, and the nearby elements
+ * The composer of a new side chat, beside its pin: Fresh (default) or Fork, its mode, and the nearby elements
  * as a removable context chip. The first message starts the Side Thread, then the pin goes on the
  * board (one undo step) with the Thread's id, and its chat opens. Escape closes it.
  */
@@ -67,9 +67,21 @@ export function PinComposer({
          onRemove: () => setDropped(true),
       };
    }, [items, dropped, anchor, board, space]);
+   // The mode is picked here before the first message, as in the chat's new side chat (SideDraft).
+   const [picked, setPicked] = useState<string | null>(null);
+   const mainMode = useMemo(
+      () => groupConfigOptions(main.configOptions).mode,
+      [main.configOptions],
+   );
+   const mode = mainMode ? (picked ?? main.sideMode ?? mainMode.currentValue) : undefined;
    const state = useMemo(
-      () => ({ ...initialState(), commands: main.commands, promptCaps: main.promptCaps }),
-      [main.commands, main.promptCaps],
+      () => ({
+         ...initialState(),
+         commands: main.commands,
+         promptCaps: main.promptCaps,
+         configOptions: mainMode && mode ? [{ ...mainMode, currentValue: mode }] : [],
+      }),
+      [main.commands, main.promptCaps, mainMode, mode],
    );
 
    const prompt = useRef<PromptBoxHandle>(null);
@@ -80,7 +92,7 @@ export function PinComposer({
    const send = async (text: string, attachments: AttachmentInput[], item: PendingMessage) => {
       const { threadId, sent } = await startSideThreadWith(
          api,
-         { source },
+         { source, ...(mode && { mode }) },
          text,
          attachments,
          item,
@@ -135,12 +147,10 @@ export function PinComposer({
             threadId={DRAFT_ID}
             context={context}
             onSend={send}
-            onConfigChange={noop}
+            onConfigChange={(_, value) => setPicked(value)}
             contextRing={false}
             tray
          />
       </section>
    );
 }
-
-const noop = () => {};

@@ -185,11 +185,11 @@ A set of canvas Elements the user selects, moves, resizes, copies and deletes as
 _Avoid_: frame (that is a Frame), container, layer
 
 **Frame**:
-A canvas Element that is a named area holding other Elements: those whose `frameId` is its id. Its members move with it and are clipped to its edge; it is drawn behind every other Element. Membership follows the place: an Element joins the open Frame its center is in when it is made or moved, and a Frame takes what lies wholly inside it when it is made or resized. Frames do not nest. Collapsed, it is a Subcanvas (ADR 0043). The user draws one with the frame tool (F) or wraps a selection (⌘⌥F); the Agent makes one with `canvas_edit`. Not the `frame` field of a note or html element (its card), and not an Html frame.
+A canvas Element that is a named area holding other Elements: those whose `frameId` is its id. Its members move with it and are clipped to its edge; it is drawn behind every other Element. Membership follows the place: an Element joins the open Frame its center is in when it is made or moved, and a Frame takes what lies wholly inside it when it is made or resized. A Frame can be in a Frame (its `frameId`); moving, deleting and copying a Frame take everything in it (ADR 0044). Collapsed, it is a Subcanvas (ADR 0043). The user draws one with the frame tool (F) or wraps a selection (⌘⌥F); the Agent makes one with `canvas_edit`. Not the `frame` field of a note or html element (its card), and not an Html frame.
 _Avoid_: section, artboard, container, Group
 
 **Subcanvas**:
-A collapsed Frame. The board shows it as a small card with a map of its members and hides the members. It opens in a fixed-size window over the board, with its own camera to pan and zoom. Its members keep their board position. The Agent uses local coordinates (0, 0 is the Frame's top-left corner) with `in` on `canvas_get`, `canvas_view` and `canvas_edit`. The user makes one with "Turn into subcanvas" and undoes it with "Turn back into frame", both in the menu. One level only (ADR 0043).
+A collapsed Frame. The board shows it as a small card with a map of its members and hides the members. It opens in a fixed-size window over the board, with its own camera to pan and zoom. Its members keep their board position. The Agent uses local coordinates (0, 0 is the Frame's top-left corner) with `in` on `canvas_get`, `canvas_view` and `canvas_edit`. The user makes one with "Turn into subcanvas" and undoes it with "Turn back into frame", both in the menu. It can hold Frames but not a Subcanvas (ADR 0043, ADR 0044).
 _Avoid_: folded frame, Group
 
 **Icon**:
