@@ -48,6 +48,7 @@ import {
    type Facing,
    type LabelAt,
 } from "../doc/schema";
+import { ALIGN_ACTIONS, type ArrangeAction, DISTRIBUTE_ACTIONS } from "./arrange";
 import { IconPicker } from "./IconPicker";
 import { MARK_BUTTONS, PRESSED, SIZE_LABEL } from "./textFormat";
 
@@ -295,6 +296,42 @@ function IconButton({ board, els }: { board: Board; els: CanvasElement[] }) {
    );
 }
 
+/** Icon buttons that run an action each (not a choice: none stays selected), in a segmented track. */
+function ActionRow({ board, actions }: { board: Board; actions: ArrangeAction[] }) {
+   return (
+      <div className="flex h-[30px] w-full items-center gap-0.5 rounded-lg border bg-muted p-0.5">
+         {actions.map((a) => (
+            <Tooltip key={a.id} content={a.label}>
+               <Button
+                  variant="ghost"
+                  aria-label={a.label}
+                  onClick={() => board.arrange(a.how)}
+                  className="h-full flex-1 rounded-md px-0 text-muted-foreground hover:bg-background hover:text-foreground dark:hover:bg-accent"
+               >
+                  <a.icon />
+               </Button>
+            </Tooltip>
+         ))}
+      </div>
+   );
+}
+
+/** What the selection can do: align (2+ units, or one in a frame), distribute (3+). */
+function useArrangeable(board: Board, selection: readonly string[]) {
+   const key = useDocSelect(
+      board,
+      useCallback(
+         () =>
+            selection.length
+               ? `${board.canArrange("align")} ${board.canArrange("distribute")}`
+               : "false false",
+         [board, selection],
+      ),
+   );
+   const [align, distribute] = key.split(" ").map((v) => v === "true");
+   return { align: !!align, distribute: !!distribute };
+}
+
 /**
  * "Text": bold, italic, underline and strikethrough of the whole text of the selected elements that
  * have text. Pressed: all of it has the mark; dashed: some of it; a click sets it on all (or, when
@@ -384,7 +421,9 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
    const pick = (key: keyof StyleDefaults | "bend") =>
       none ? (key === "bend" ? undefined : defaults[key]) : common(els, key);
    const apply = (p: StylePatch) => board.applyStyle(p);
-   if (!none && !has("rect", "ellipse", "text", "arrow", "brace", "icon", "frame")) return null;
+   const arrange = useArrangeable(board, selection);
+   const styled = none || has("rect", "ellipse", "text", "arrow", "brace", "icon", "frame");
+   if (!styled && !arrange.align) return null;
 
    return (
       <div
@@ -423,32 +462,47 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
          </button>
          {!collapsed && (
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-               <Row label="Color">
-                  <ToggleGroup
-                     type="single"
-                     aria-label="Color"
-                     value={pick("color") ?? ""}
-                     onValueChange={(v) => {
-                        if (v) apply({ color: v as ColorName });
-                     }}
-                     className="grid h-auto grid-cols-5 gap-1 rounded-none border-0 bg-transparent p-0"
-                  >
-                     {COLORS.map((c) => (
-                        <Tooltip key={c} content={COLOR_LABEL[c]}>
-                           <ToggleGroupItem
-                              value={c}
-                              aria-label={COLOR_LABEL[c]}
-                              className="size-8 rounded-md px-0 aria-checked:bg-accent"
-                           >
-                              <span
-                                 className="size-4 rounded-full"
-                                 style={{ background: strokeColor(c) }}
-                              />
-                           </ToggleGroupItem>
-                        </Tooltip>
-                     ))}
-                  </ToggleGroup>
-               </Row>
+               {arrange.align && (
+                  <>
+                     <Row label="Align">
+                        <ActionRow board={board} actions={ALIGN_ACTIONS} />
+                     </Row>
+                     {arrange.distribute && (
+                        <Row label="Distribute">
+                           <ActionRow board={board} actions={DISTRIBUTE_ACTIONS} />
+                        </Row>
+                     )}
+                     {styled && <div className="h-px shrink-0 bg-border" />}
+                  </>
+               )}
+               {styled && (
+                  <Row label="Color">
+                     <ToggleGroup
+                        type="single"
+                        aria-label="Color"
+                        value={pick("color") ?? ""}
+                        onValueChange={(v) => {
+                           if (v) apply({ color: v as ColorName });
+                        }}
+                        className="grid h-auto grid-cols-5 gap-1 rounded-none border-0 bg-transparent p-0"
+                     >
+                        {COLORS.map((c) => (
+                           <Tooltip key={c} content={COLOR_LABEL[c]}>
+                              <ToggleGroupItem
+                                 value={c}
+                                 aria-label={COLOR_LABEL[c]}
+                                 className="size-8 rounded-md px-0 aria-checked:bg-accent"
+                              >
+                                 <span
+                                    className="size-4 rounded-full"
+                                    style={{ background: strokeColor(c) }}
+                                 />
+                              </ToggleGroupItem>
+                           </Tooltip>
+                        ))}
+                     </ToggleGroup>
+                  </Row>
+               )}
                {has("rect", "ellipse", "frame") && (
                   <Row label="Fill">
                      <Seg
@@ -527,9 +581,9 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
                            />
                         </Row>
                      )}
-                     <Row label="Align">
+                     <Row label="Text align">
                         <Seg
-                           label="Align"
+                           label="Text align"
                            value={pick("align")}
                            options={[
                               ["start", "Left"],

@@ -1,9 +1,16 @@
-import { ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "@harness/ui";
+import {
+   ContextMenuContent,
+   ContextMenuItem,
+   ContextMenuSeparator,
+   ContextMenuSub,
+   ContextMenuSubContent,
+   ContextMenuSubTrigger,
+} from "@harness/ui";
 import { Fragment, memo, type MouseEvent as ReactMouseEvent } from "react";
 import { type Board, useDoc } from "../board/board";
 import { ownerOf } from "../board/flow";
 import { useUi } from "../board/uiState";
-import { ELEMENT_MENU } from "./menu";
+import { ELEMENT_MENU, type MenuEntry } from "./menu";
 
 /** The menu for the selected elements (the board selects what was right-clicked first). */
 export const ElementMenu = memo(function ElementMenu({ board }: { board: Board }) {
@@ -27,28 +34,47 @@ function Entries({ board }: { board: Board }) {
    // Entries depend on the selection and the document.
    useUi(board.ui, (s) => s.selection);
    useDoc(board);
-   const entries = ELEMENT_MENU.filter((e) => e.when?.(board) ?? true);
-   const groups = [...new Set(entries.map((e) => e.group))];
+   return <EntryList board={board} entries={ELEMENT_MENU} />;
+}
+
+/** `entries` shown for the selection, grouped, a line between groups; a submenu for children. */
+function EntryList({ board, entries }: { board: Board; entries: readonly MenuEntry[] }) {
+   const shown = entries.filter((e) => e.when?.(board) ?? true);
+   const groups = [...new Set(shown.map((e) => e.group))];
    return groups.map((g, i) => (
       <Fragment key={g}>
          {i > 0 && <ContextMenuSeparator />}
-         {entries
+         {shown
             .filter((e) => e.group === g)
-            .map((e) => (
-               <ContextMenuItem
-                  key={e.id}
-                  onSelect={() => e.run(board)}
-                  className={e.destructive ? "text-destructive focus:text-destructive" : undefined}
-               >
-                  <e.icon />
-                  {e.labelOf?.(board) ?? e.label}
-                  {e.shortcut && (
-                     <span className="ml-auto pl-4 text-xs text-muted-foreground">
-                        {e.shortcut}
-                     </span>
-                  )}
-               </ContextMenuItem>
-            ))}
+            .map((e) =>
+               e.children ? (
+                  <ContextMenuSub key={e.id}>
+                     <ContextMenuSubTrigger>
+                        <e.icon />
+                        {e.labelOf?.(board) ?? e.label}
+                     </ContextMenuSubTrigger>
+                     <ContextMenuSubContent className="min-w-48">
+                        <EntryList board={board} entries={e.children} />
+                     </ContextMenuSubContent>
+                  </ContextMenuSub>
+               ) : (
+                  <ContextMenuItem
+                     key={e.id}
+                     onSelect={() => e.run(board)}
+                     className={
+                        e.destructive ? "text-destructive focus:text-destructive" : undefined
+                     }
+                  >
+                     <e.icon />
+                     {e.labelOf?.(board) ?? e.label}
+                     {e.shortcut && (
+                        <span className="ml-auto pl-4 text-xs text-muted-foreground">
+                           {e.shortcut}
+                        </span>
+                     )}
+                  </ContextMenuItem>
+               ),
+            )}
       </Fragment>
    ));
 }

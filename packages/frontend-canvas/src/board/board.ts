@@ -10,6 +10,7 @@ import {
    wouldLoop,
 } from "@harness/api";
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { type Arrange, type ArrangeOpts, arrangeOps, canArrange, movedIds } from "../doc/arrange";
 import { changedIds, countChanges } from "../doc/changes";
 import { elementsHtml } from "../doc/clipHtml";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
@@ -1571,6 +1572,28 @@ export class Board {
       const ids = this.selected();
       if (ids.length !== this.ui.get().selection.length) this.select(ids);
    }
+
+   // Arrange
+
+   private arrangeOpts = (): ArrangeOpts => ({
+      drill: this.ui.get().drill,
+      sizes: this.sizes,
+      fold: { open: this.ui.get().openFrame },
+   });
+
+   /** Whether the selection can be aligned (2+ units, or one in a frame) or distributed (3+). */
+   canArrange = (how: "align" | "distribute") =>
+      canArrange(this.doc(), this.selected(), how, this.arrangeOpts());
+
+   /** Aligns or distributes the selection; moved elements join the frame they land in. One undo step. */
+   arrange = (how: Arrange) => {
+      const doc = this.doc();
+      const moves = arrangeOps(doc, this.selected(), how, this.arrangeOpts());
+      if (!moves.length) return;
+      const after = applyOps(doc, moves).doc;
+      const refit = refitOps(after, this.expand(movedIds(moves)), this.ui.get().openFrame);
+      this.apply([...moves, ...refit]);
+   };
 
    // Style
 

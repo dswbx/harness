@@ -1000,6 +1000,25 @@ describe("nested frames through canvas_edit", () => {
    });
 });
 
+describe("canvas_edit align and distribute", () => {
+   it("align moves elements like the style panel", () => {
+      const d: CanvasDoc = { version: 1, elements: [rect("a"), { ...rect("b", 300), y: 80 }] };
+      const out = run([{ op: "align", ids: ["a", "b"], to: "top" }], d);
+      expect([find(out, "a").y, find(out, "b").y]).toEqual([0, 0]);
+      expect(editSchema.validate({ ops: [{ op: "align", ids: ["a"], to: "up" }] }).valid).toBe(
+         false,
+      );
+   });
+
+   it("distribute spaces 3 or more; fewer fails with a message", () => {
+      const d: CanvasDoc = { version: 1, elements: [rect("a"), rect("b", 120), rect("c", 600)] };
+      const out = run([{ op: "distribute", ids: ["a", "b", "c"], axis: "x" }], d);
+      expect(find(out, "b").x).toBe(300);
+      expect(() => plan([{ op: "distribute", ids: ["a", "b"], axis: "x" }], d)).toThrow(EditError);
+      expect(() => plan([{ op: "align", ids: ["a"], to: "left" }], d)).toThrow(/2 or more/);
+   });
+});
+
 describe("canvas_edit runs", () => {
    const bold = { text: "v2", bold: true };
    const runs = [{ text: "Cart " }, bold];
