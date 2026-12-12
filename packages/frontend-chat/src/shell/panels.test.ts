@@ -138,7 +138,7 @@ describe("registry", () => {
       expect(sc.match(key({ metaKey: true }))).toBe(true);
       expect(sc.match(key({ metaKey: true, shiftKey: true }))).toBe(false);
       expect(sc.match(key({ ctrlKey: true }))).toBe(false);
-      expect(sc.match(key({ metaKey: true, code: "KeyK" }))).toBe(false);
+      expect(sc.match(key({ metaKey: true, code: "KeyK", key: "k" }))).toBe(false);
       expect(PANELS.filter((p) => p.shortcut).map((p) => p.id)).toEqual(["terminal"]);
    });
 

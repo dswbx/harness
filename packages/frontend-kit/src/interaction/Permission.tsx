@@ -227,9 +227,13 @@ export function PermissionActions({ item, api }: { item: Perm; api: SessionApi }
    const onceId = once?.option_id;
    const answerRef = useRef(answer);
    answerRef.current = answer;
+   const rootRef = useRef<HTMLDivElement>(null);
    useEffect(() => {
       if (!onceId) return;
-      return registerAllowTarget({ allow: () => answerRef.current(onceId) });
+      return registerAllowTarget({
+         allow: () => answerRef.current(onceId),
+         el: () => rootRef.current,
+      });
    }, [onceId]);
    const submit = () => {
       if (!chosen) return;
@@ -252,7 +256,7 @@ export function PermissionActions({ item, api }: { item: Perm; api: SessionApi }
    const hasMenu = !!always || !!rejectAlways;
    return (
       <>
-         <div className="flex flex-wrap gap-2">
+         <div ref={rootRef} className="flex flex-wrap gap-2">
             <div className="flex">
                <Tooltip
                   content={once ? "Allow once" : null}

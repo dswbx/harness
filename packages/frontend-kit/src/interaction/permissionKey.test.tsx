@@ -16,9 +16,15 @@ const enter = (init: KeyboardEventInit = {}) =>
 
 afterEach(() => setShortcutBindings({}));
 
+/** A card element shown on screen or not. */
+const card =
+   (shown = true) =>
+   () =>
+      ({ checkVisibility: () => shown }) as unknown as HTMLElement;
+
 test("the newest request answers, and the older one after it is gone", () => {
-   const a = { allow: vi.fn() };
-   const b = { allow: vi.fn() };
+   const a = { allow: vi.fn(), el: card() };
+   const b = { allow: vi.fn(), el: card() };
    const offA = registerAllowTarget(a);
    const offB = registerAllowTarget(b);
    enter();
@@ -32,8 +38,22 @@ test("the newest request answers, and the older one after it is gone", () => {
    expect(a.allow).toHaveBeenCalledTimes(1);
 });
 
+test("a request in a hidden tab or panel is skipped", () => {
+   const shown = { allow: vi.fn(), el: card() };
+   const hidden = { allow: vi.fn(), el: card(false) };
+   const offA = registerAllowTarget(shown);
+   const offB = registerAllowTarget(hidden);
+   enter();
+   expect(hidden.allow).not.toHaveBeenCalled();
+   expect(shown.allow).toHaveBeenCalledTimes(1);
+   offA();
+   enter();
+   expect(hidden.allow).not.toHaveBeenCalled();
+   offB();
+});
+
 test("other keys do nothing; a rebinding moves it", () => {
-   const a = { allow: vi.fn() };
+   const a = { allow: vi.fn(), el: card() };
    const off = registerAllowTarget(a);
    enter({ shiftKey: false });
    expect(a.allow).not.toHaveBeenCalled();

@@ -89,10 +89,17 @@ export function canon(hotkey: string | null): string {
    return [...MOD_ORDER.filter((m) => mods.has(m)), key.toLowerCase()].join("+");
 }
 
-/** The id that has `hotkey` now, other than `except`. */
+/** The id that has `hotkey` now, other than `except`: its binding, or a fixed entry's key (`takes`). */
 export function shortcutUsing(hotkey: string, except?: ShortcutId): ShortcutId | null {
    const c = canon(hotkey);
-   return SHORTCUT_IDS.find((id) => id !== except && canon(shortcutBinding(id)) === c) ?? null;
+   return (
+      SHORTCUT_IDS.find(
+         (id) =>
+            id !== except &&
+            (canon(shortcutBinding(id)) === c ||
+               (shortcutDef(id).takes ?? []).some((t) => canon(t) === c)),
+      ) ?? null
+   );
 }
 
 /** Text a focused rich-text editor keeps for itself (bold, italic, underline). */
@@ -114,7 +121,7 @@ export function isShortcutEvent(e: KeyEv, id: ShortcutId): boolean {
    if (!b) return false;
    const t = e.target as Element | null;
    if (t?.closest?.(`[${RECORDING_ATTR}]`)) return false;
-   const read = readHotkey(e);
+   const read = readHotkey(e, true);
    if (read.kind !== "hotkey") return false;
    const c = canon(read.value);
    if (c !== canon(b)) return false;

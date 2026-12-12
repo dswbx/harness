@@ -49,7 +49,7 @@ type Row = {
    changed: boolean;
    /** A key that cannot be changed here (alternatives). */
    fixed?: string[][];
-   mode: "global" | "hold";
+   mode: "global" | "hold" | "app";
    disabled?: boolean;
    /** Replaces the hint, e.g. why the row is disabled. */
    note?: string;
@@ -158,7 +158,7 @@ export function ShortcutsPanel({ client }: { client: HarnessClient }) {
             def: def.default,
             changed: shortcutChanged(id),
             fixed: def.fixed,
-            mode: "global",
+            mode: "app",
             save: (v) => saveShortcut(client, id, v),
          });
       }
@@ -171,6 +171,10 @@ export function ShortcutsPanel({ client }: { client: HarnessClient }) {
       unset: rows.filter((r) => !r.fixed && !r.value).length,
    };
    const q = query.trim().toLowerCase();
+   const held = useMemo<Held[]>(
+      () => rows.filter((r) => !r.id).map((r) => ({ key: r.key, label: r.label, value: r.value })),
+      [rows],
+   );
    const shown = rows.filter(
       (r) =>
          r.label.toLowerCase().includes(q) &&
@@ -227,7 +231,7 @@ export function ShortcutsPanel({ client }: { client: HarnessClient }) {
                   </h3>
                   <div className="flex flex-col divide-y">
                      {list.map((r) => (
-                        <ShortcutRow key={r.key} row={r} client={client} />
+                        <ShortcutRow key={r.key} row={r} client={client} held={held} />
                      ))}
                   </div>
                </section>
@@ -237,22 +241,43 @@ export function ShortcutsPanel({ client }: { client: HarnessClient }) {
    );
 }
 
-function ShortcutRow({ row, client }: { row: Row; client: HarnessClient }) {
+/** A key held by a row outside the catalog (the overlay's, the hold key): checked for conflicts too. */
+type Held = { key: string; label: string; value: string | null };
+
+function ShortcutRow({
+   row,
+   client,
+   held,
+}: {
+   row: Row;
+   client: HarnessClient;
+   held: readonly Held[];
+}) {
    const [status, setStatus] = useState<RecorderStatus>({
       recording: false,
       problem: null,
       saved: false,
    });
-   const [conflict, setConflict] = useState<{ value: string | null; other: ShortcutId } | null>(
-      null,
-   );
+   /** `other`: the catalog entry that has the key and may give it up (Replace); null: it can't (fixed, overlay, hold). */
+   const [conflict, setConflict] = useState<{
+      value: string | null;
+      label: string;
+      other: ShortcutId | null;
+   } | null>(null);
    const [failed, setFailed] = useState<string | null>(null);
 
    /** True when another shortcut has `value`: the row asks before it saves. */
    const takenBy = (value: string | null): boolean => {
-      const other = value && row.id ? shortcutUsing(value, row.id) : null;
-      if (other) setConflict({ value, other });
-      return !!other;
+      if (!value) return false;
+      const other = shortcutUsing(value, row.id);
+      if (other) {
+         const def = shortcutDef(other);
+         setConflict({ value, label: def.label, other: def.fixed ? null : other });
+         return true;
+      }
+      const h = held.find((x) => x.key !== row.key && x.value && canon(x.value) === canon(value));
+      if (h) setConflict({ value, label: h.label, other: null });
+      return !!h;
    };
    const save = (value: string | null) => {
       setFailed(null);
@@ -268,6 +293,7 @@ function ShortcutRow({ row, client }: { row: Row; client: HarnessClient }) {
    const replace = async () => {
       if (!conflict) return;
       const { value, other } = conflict;
+      if (!other) return;
       setConflict(null);
       try {
          await saveShortcut(client, other, null);
@@ -278,7 +304,7 @@ function ShortcutRow({ row, client }: { row: Row; client: HarnessClient }) {
    const resetLabel = `Reset to ${spoken(row.def)}`;
    const line = conflict ? null : failed ? failed : row.error;
    const text = conflict
-      ? `${spoken(conflict.value)} is used by ${shortcutDef(conflict.other).label}.`
+      ? `${spoken(conflict.value)} is used by ${conflict.label}.${conflict.other ? "" : " Pick another key."}`
       : status.problem
         ? status.problem
         : line
@@ -319,14 +345,16 @@ function ShortcutRow({ row, client }: { row: Row; client: HarnessClient }) {
                </span>
                {conflict && (
                   <>
-                     <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-5 px-2 text-xs"
-                        onClick={() => void replace()}
-                     >
-                        Replace
-                     </Button>
+                     {conflict.other && (
+                        <Button
+                           size="sm"
+                           variant="outline"
+                           className="h-5 px-2 text-xs"
+                           onClick={() => void replace()}
+                        >
+                           Replace
+                        </Button>
+                     )}
                      <Button
                         size="sm"
                         variant="ghost"

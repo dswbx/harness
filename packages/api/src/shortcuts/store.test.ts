@@ -99,3 +99,22 @@ describe("shortcut store", () => {
       expect(shortcutBinding("settings")).toBe("CmdOrCtrl+Comma");
    });
 });
+
+describe("keyboard layouts and fixed keys", () => {
+   it("matches letters by the key's label, not its place (AZERTY, Dvorak)", () => {
+      // Dvorak: the key labelled B sits where QWERTY has N.
+      expect(isShortcutEvent(key("KeyN", { key: "b" }), "toggleSidebar")).toBe(true);
+      expect(isShortcutEvent(key("KeyN", { key: "b" }), "newSession")).toBe(false);
+      // AZERTY: "," is on the M key.
+      expect(isShortcutEvent(key("KeyM", { key: "," }), "settings")).toBe(true);
+      expect(isShortcutEvent(key("KeyM", { key: "," }), "minimizeOverlay")).toBe(false);
+      // ⌥ changes `key` on macOS: the physical key counts then.
+      setShortcutBindings({ archiveSession: "Alt+CmdOrCtrl+A" });
+      expect(isShortcutEvent(key("KeyA", { altKey: true, key: "å" }), "archiveSession")).toBe(true);
+   });
+
+   it("counts the keys fixed entries take as used", () => {
+      expect(shortcutUsing("CmdOrCtrl+3")).toBe("goToSession");
+      expect(shortcutUsing("CmdOrCtrl+BracketLeft")).toBe("back");
+   });
+});

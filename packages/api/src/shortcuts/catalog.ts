@@ -14,6 +14,8 @@ export type ShortcutDef = {
    default: string | null;
    /** Shown but not changeable here (a menu accelerator, a key range). `keys` shows it. */
    fixed?: string[][];
+   /** The hotkeys a fixed entry takes: no other shortcut may have them. */
+   takes?: string[];
 };
 
 export const SHORTCUT_CATALOG = {
@@ -40,6 +42,7 @@ export const SHORTCUT_CATALOG = {
          ["⌥", "⌘", "←"],
          ["⌘", "["],
       ],
+      takes: ["Alt+CmdOrCtrl+ArrowLeft", "CmdOrCtrl+BracketLeft"],
    },
    forward: {
       label: "Forward",
@@ -49,6 +52,7 @@ export const SHORTCUT_CATALOG = {
          ["⌥", "⌘", "→"],
          ["⌘", "]"],
       ],
+      takes: ["Alt+CmdOrCtrl+ArrowRight", "CmdOrCtrl+BracketRight"],
    },
    nextSession: {
       label: "Next session",
@@ -68,6 +72,7 @@ export const SHORTCUT_CATALOG = {
       group: "app",
       default: null,
       fixed: [["⌘", "1…9"]],
+      takes: ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => `CmdOrCtrl+${d}`),
    },
    focusPrompt: { label: "Focus prompt box", group: "session", default: "CmdOrCtrl+L" },
    stopTurn: {

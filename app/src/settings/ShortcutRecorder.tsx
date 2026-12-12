@@ -49,7 +49,8 @@ export function ShortcutRecorder({
    /** "field": own hint line below. "compact": just the button; status goes to `onStatus`. */
    variant?: "field" | "compact";
    /** "global": a hotkey with ⌘, ⌥ or ⌃. "hold": also F-keys alone and a modifier alone, as `parseHoldKey` reads. */
-   mode?: "global" | "hold";
+   /** "app": an in-app shortcut, read by the keyboard layout (letters, digits, punctuation by `key`). */
+   mode?: "global" | "hold" | "app";
    /** Shows a Clear action (field variant): the value may be empty. */
    clearable?: boolean;
    disabled?: boolean;
@@ -130,7 +131,7 @@ export function ShortcutRecorder({
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      const read = readHotkey(e);
+      const read = readHotkey(e, mode === "app");
       if (read.kind === "held") setHeld(read.keys);
       else if (read.kind === "cancel") stop();
       else {
@@ -160,7 +161,7 @@ export function ShortcutRecorder({
          take(e.code);
          return;
       }
-      const read = readHotkey(e);
+      const read = readHotkey(e, mode === "app");
       // A key let go: show the modifiers still down.
       setHeld(read.kind === "held" ? read.keys : []);
    };

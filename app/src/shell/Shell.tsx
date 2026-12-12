@@ -350,7 +350,7 @@ export function Shell({ transport }: { transport: Transport }) {
       toggleSidebar,
       nextSession: () => step(1),
       previousSession: () => step(-1),
-      archiveSession: current ? () => toggleArchive(current) : undefined,
+      archiveSession: current && !current.archived ? () => toggleArchive(current) : undefined,
       deleteSession: current ? () => askDelete(current) : undefined,
    };
    goTo.current = (n) => {
