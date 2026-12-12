@@ -1,4 +1,4 @@
-import type { SessionApi } from "@harness/api";
+import type { AgentSwitch, SessionApi } from "@harness/api";
 import { IssueRefProvider, useIssueRefs } from "@harness/frontend-kit/issueRefs";
 import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@harness/ui";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
@@ -38,7 +38,8 @@ function IssueLookup({ store }: { store: CanvasStore }) {
 
 /**
  * The canvas Frontend's View: the Session's board, or the state of its file while it is not ready.
- * The task panel gets the host's `TaskDetail` and links (`TaskHost`).
+ * The task panel gets the host's `TaskDetail` and links (`TaskHost`). `agentSwitch`: the Master Chat's
+ * prompt box offers the Agent > model menu (a Quick Session not used yet).
  */
 export function View({
    api,
@@ -47,7 +48,8 @@ export function View({
    onStartFromTask,
    onOpenSession,
    sessions,
-}: { api: SessionApi } & TaskHost) {
+   agentSwitch,
+}: { api: SessionApi; agentSwitch?: AgentSwitch } & TaskHost) {
    const { status, error, saveFailed, store } = useCanvas(api);
    // The task list for task cards and dependency lines (ADR 0041).
    const tasks = useBoardTaskList(api, sessions);
@@ -65,7 +67,7 @@ export function View({
                <IssueLookup store={store} />
                <BoardTasksContext.Provider value={tasks}>
                   <BoardView sessionId={api.sessionId} store={store}>
-                     <Chats api={api} onRightInset={setChatRight} />
+                     <Chats api={api} onRightInset={setChatRight} agentSwitch={agentSwitch} />
                      <TaskSide api={api} host={host} />
                   </BoardView>
                </BoardTasksContext.Provider>
