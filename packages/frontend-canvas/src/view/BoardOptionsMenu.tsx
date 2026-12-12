@@ -238,7 +238,6 @@ export function BoardOptionsMenu() {
                         />
                      </Section>
                      <Section title="View">
-                        <Toggle label="Minimap" name="minimap" checked={o.minimap} />
                         <Toggle label="Task links" name="taskLinks" checked={o.taskLinks} />
                         <Toggle
                            label="Highlight Agent edits"

@@ -11,6 +11,18 @@ export type OnOpen = "restore" | "fit";
 export const GRID_SIZES = [8, 16, 32] as const;
 export type GridSize = (typeof GRID_SIZES)[number];
 
+export type MinimapSize = { w: number; h: number };
+
+/** The minimap's smallest and largest size (px). */
+export const MINIMAP_MIN: MinimapSize = { w: 160, h: 100 };
+export const MINIMAP_MAX: MinimapSize = { w: 640, h: 480 };
+
+/** A size within the minimap's bounds, in whole px. */
+export function clampMinimap(s: MinimapSize): MinimapSize {
+   const c = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
+   return { w: c(s.w, MINIMAP_MIN.w, MINIMAP_MAX.w), h: c(s.h, MINIMAP_MIN.h, MINIMAP_MAX.h) };
+}
+
 export type BoardOptions = {
    background: BoardBackground;
    gridSize: GridSize;
@@ -21,6 +33,8 @@ export type BoardOptions = {
    /** What a side chat pin shows when the board is zoomed far out. */
    zoomedOut: ZoomedOut;
    minimap: boolean;
+   /** The minimap's size (px), set with its resize handle. */
+   minimapSize: MinimapSize;
    /** Dependency Lines between task cards. */
    taskLinks: boolean;
    /** Elements an Agent just changed are outlined for a moment. */
@@ -36,6 +50,7 @@ export const DEFAULT_BOARD_OPTIONS: BoardOptions = {
    showResolved: false,
    zoomedOut: "dot",
    minimap: false,
+   minimapSize: { w: 288, h: 160 },
    taskLinks: true,
    highlightEdits: true,
    wheel: "pan",
@@ -55,6 +70,10 @@ const FIELDS: { [K in keyof BoardOptions]: (v: unknown) => v is BoardOptions[K] 
    showResolved: isBool,
    zoomedOut: oneOf("card", "dot", "hide"),
    minimap: isBool,
+   minimapSize: (v): v is MinimapSize => {
+      const o = v as MinimapSize | null;
+      return typeof o === "object" && o !== null && Number.isFinite(o.w) && Number.isFinite(o.h);
+   },
    taskLinks: isBool,
    highlightEdits: isBool,
    wheel: oneOf("pan", "zoom"),
@@ -78,6 +97,7 @@ export function parseBoardOptions(raw: string | null): BoardOptions {
    const src = v as Record<string, unknown>;
    for (const k of Object.keys(FIELDS) as (keyof BoardOptions)[])
       if (FIELDS[k](src[k])) (out as Record<string, unknown>)[k] = src[k];
+   out.minimapSize = clampMinimap(out.minimapSize);
    return out;
 }
 

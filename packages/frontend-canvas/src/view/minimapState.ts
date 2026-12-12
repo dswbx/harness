@@ -5,9 +5,6 @@ import type { CanvasElement } from "../doc/schema";
 
 // The minimap: a small view of the whole board above the zoom bar. Pure parts here, for tests.
 
-/** The minimap's size (px). As wide as the Finder (`w-72`), so the two line up above the zoom bar. */
-export const MINIMAP = { w: 288, h: 160 } as const;
-
 /** Elements without a color of their own (notes, terminals, files, images) in the minimap. */
 const NEUTRAL = "color-mix(in oklab, var(--muted-foreground) 45%, transparent)";
 

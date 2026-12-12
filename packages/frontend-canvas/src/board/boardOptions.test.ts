@@ -34,6 +34,23 @@ describe("parseBoardOptions", () => {
       expect(o).not.toHaveProperty("future");
    });
 
+   it("minimap size: missing (an older build's options) is the default, out of bounds is clamped", () => {
+      expect(parseBoardOptions(JSON.stringify({ minimap: true })).minimapSize).toEqual({
+         w: 288,
+         h: 160,
+      });
+      expect(
+         parseBoardOptions(JSON.stringify({ minimapSize: { w: 5000, h: 10 } })).minimapSize,
+      ).toEqual({
+         w: 640,
+         h: 100,
+      });
+      expect(parseBoardOptions(JSON.stringify({ minimapSize: { w: "x" } })).minimapSize).toEqual({
+         w: 288,
+         h: 160,
+      });
+   });
+
    it("garbage reads as the defaults", () => {
       for (const raw of ["{", "[]", "3", '"x"', "null", ""])
          expect(parseBoardOptions(raw)).toEqual(DEFAULT_BOARD_OPTIONS);

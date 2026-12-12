@@ -47,7 +47,6 @@ import {
    type LabelAt,
 } from "../doc/schema";
 import { IconPicker } from "./IconPicker";
-import { MINIMAP } from "./minimapState";
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
    <div className="flex flex-col gap-1">
@@ -223,12 +222,12 @@ const GAP = 8;
  * While the panel shows, keeps the Finder's panel and the minimap under it (`BoardView`) clear of
  * it, with CSS variables on the board's UI layer: `--cv-finder-max` (their height below this panel)
  * when there is room for them there, else `--cv-finder-shift` (they move left of this panel).
- * `minimap`: the minimap is open and needs its room too.
+ * `minimapH`: the open minimap's height (0: closed), it needs its room too.
  */
-function keepFinderClear(el: HTMLDivElement | null, minimap: boolean) {
+function keepFinderClear(el: HTMLDivElement | null, minimapH: number) {
    const layer = el?.parentElement;
    if (!el || !layer) return;
-   const least = FINDER_MIN + (minimap ? MINIMAP.h + GAP : 0);
+   const least = FINDER_MIN + (minimapH ? minimapH + GAP : 0);
    const set = () => {
       const below = layer.clientHeight - FINDER_BOTTOM - (el.offsetTop + el.offsetHeight) - GAP;
       if (below >= least) {
@@ -303,18 +302,19 @@ const collapsedPref = localPref("harness.canvas.styleCollapsed", false);
 /** Style of the selection; with nothing selected, the style of new elements. Collapsible to its title row. */
 export const StylePanel = memo(function StylePanel({ board }: { board: Board }) {
    const collapsed = collapsedPref.use();
-   const minimap = useBoardOptions().minimap;
+   const options = useBoardOptions();
+   const minimapH = options.minimap ? options.minimapSize.h : 0;
    const [low, setLow] = useState(false);
    const clearRef = useCallback(
       (el: HTMLDivElement | null) => {
-         const a = keepFinderClear(el, minimap);
+         const a = keepFinderClear(el, minimapH);
          const b = avoidToolbar(el, setLow);
          return () => {
             a?.();
             b?.();
          };
       },
-      [minimap],
+      [minimapH],
    );
    const selection = useUi(board.ui, (s) => s.selection);
    const defaults = useUi(board.ui, (s) => s.style);
