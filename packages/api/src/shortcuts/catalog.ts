@@ -4,7 +4,8 @@
  * `global-hotkey` string as `readHotkey` writes it (`CmdOrCtrl+Shift+B`); null: no key.
  */
 
-export type ShortcutGroup = "app" | "session";
+/** `canvas`: keys of the canvas text editor. They only count there, so they may share a key with an app shortcut (⌘B). */
+export type ShortcutGroup = "app" | "session" | "canvas";
 
 export type ShortcutDef = {
    label: string;
@@ -100,6 +101,26 @@ export const SHORTCUT_CATALOG = {
       hint: "Asks to confirm first",
       group: "session",
       default: null,
+   },
+   "canvas.format.bold": { label: "Bold", group: "canvas", default: "CmdOrCtrl+B" },
+   "canvas.format.italic": { label: "Italic", group: "canvas", default: "CmdOrCtrl+I" },
+   "canvas.format.underline": { label: "Underline", group: "canvas", default: "CmdOrCtrl+U" },
+   "canvas.format.strike": {
+      label: "Strikethrough",
+      group: "canvas",
+      default: "CmdOrCtrl+Shift+X",
+   },
+   "canvas.format.sizeUp": {
+      label: "Larger text",
+      hint: "One size step",
+      group: "canvas",
+      default: "CmdOrCtrl+Shift+Period",
+   },
+   "canvas.format.sizeDown": {
+      label: "Smaller text",
+      hint: "One size step",
+      group: "canvas",
+      default: "CmdOrCtrl+Shift+Comma",
    },
 } as const satisfies Record<string, ShortcutDef>;
 

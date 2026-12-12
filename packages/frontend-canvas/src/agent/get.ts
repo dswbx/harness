@@ -10,6 +10,7 @@ import {
 import { depEdges } from "../board/deps";
 import { foldedMembers, frameIdOf, frameOf, isContent, isFrame } from "../doc/frames";
 import { pinBox } from "../doc/pin";
+import { runsOf, textFieldOf } from "../doc/runs";
 import {
    type ArrowElement,
    type CanvasDoc,
@@ -204,7 +205,13 @@ export function canvasGet(
               : null;
       const framed = frameFields(doc, e, members);
       const { frameId: _, ...unframed } = e;
-      const own = framed.drop ? unframed : e;
+      const framedOwn = framed.drop ? unframed : e;
+      // Runs only while they match the text (ADR 0048): stale ones are left out.
+      const { runs: _runs, ...noRuns } = framedOwn as Record<string, unknown>;
+      const valid = runsOf(e);
+      const own = (
+         textFieldOf(e) ? (valid ? { ...noRuns, runs: valid } : noRuns) : framedOwn
+      ) as typeof framedOwn;
       const el =
          e.type === "pin"
             ? { ...own, ...pinBox(doc, e) }

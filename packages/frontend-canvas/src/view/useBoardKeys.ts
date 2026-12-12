@@ -162,6 +162,8 @@ export function useBoardKeys(
          const text = board.copy();
          if (!text || !e.clipboardData) return;
          e.clipboardData.setData("text/plain", text);
+         const html = board.copyHtml();
+         if (html) e.clipboardData.setData("text/html", html);
          e.preventDefault();
       };
       // Board elements first (our own copy), else images and files from the clipboard, at the view's center.
@@ -171,7 +173,8 @@ export function useBoardKeys(
          const text = e.clipboardData?.getData("text/plain");
          const files = [...(e.clipboardData?.files ?? [])];
          const at = board.camera()?.center() ?? { x: 0, y: 0 };
-         if (board.pasteFrom(text, files, at)) e.preventDefault();
+         const html = e.clipboardData?.getData("text/html");
+         if (board.pasteFrom(text, files, at, html)) e.preventDefault();
       };
       window.addEventListener("keydown", keydown, true);
       window.addEventListener("keyup", keyup);

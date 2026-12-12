@@ -5,7 +5,9 @@ import type { CanvasElement, COLORS } from "./schema";
 
 export type ColorName = (typeof COLORS)[number];
 export type Fill = "none" | "semi" | "solid";
-export type Size = "s" | "m" | "l" | "xl";
+/** The size presets, smallest first. */
+export const SIZES = ["s", "m", "l", "xl"] as const;
+export type Size = (typeof SIZES)[number];
 export type Align = "start" | "middle" | "end";
 export type Weight = "normal" | "bold";
 export type Heads = "none" | "start" | "end" | "both";
@@ -40,8 +42,7 @@ export function fillColor(c: ColorName, fill: Fill): string {
 }
 
 /** The font size key for a text's `fontSize`, when it is one of the presets. */
-export const sizeOfFont = (px: number): Size | undefined =>
-   (Object.keys(FONT) as Size[]).find((k) => FONT[k] === px);
+export const sizeOfFont = (px: number): Size | undefined => SIZES.find((k) => FONT[k] === px);
 
 /** Style for new elements; the style panel edits it while nothing is selected. */
 export type StyleDefaults = {
