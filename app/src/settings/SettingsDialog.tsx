@@ -16,6 +16,7 @@ import {
    Code,
    GitBranch,
    Info,
+   Keyboard,
    LayoutGrid,
    Mic,
    NotebookPen,
@@ -37,6 +38,7 @@ import { IntegrationsPanel } from "./IntegrationsPanel";
 import { McpPanel } from "./McpPanel";
 import { OverlayPanel } from "./OverlayPanel";
 import { PermissionsPanel } from "./PermissionsPanel";
+import { ShortcutsPanel } from "./ShortcutsPanel";
 import { frameStore, type SettingsSection } from "./settingsStore";
 import { VoicePanel } from "./VoicePanel";
 
@@ -57,6 +59,7 @@ const NAV: { id: SettingsSection; label: string; icon: typeof Shield }[] = [
    { id: "instructions", label: "Instructions", icon: NotebookPen },
    { id: "overlay", label: "Quick overlay", icon: Zap },
    { id: "voice", label: "Voice", icon: Mic },
+   { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
    { id: "permissions", label: "Permissions", icon: Shield },
    { id: "agents", label: "Agents", icon: Bot },
    { id: "mcp", label: "MCP servers", icon: Plug },
@@ -139,8 +142,8 @@ export function SettingsDialog({
                >
                   <DialogTitle className="w-44 shrink-0 text-base">Settings</DialogTitle>
                   <DialogDescription className="sr-only">
-                     Appearance, Editor, Git, Instructions, Quick overlay, Permission rules, Agents,
-                     MCP servers, UI components and About.
+                     Appearance, Editor, Git, Instructions, Quick overlay, Voice, Keyboard
+                     shortcuts, Permission rules, Agents, MCP servers, UI components and About.
                   </DialogDescription>
                </div>
                <div className="flex min-h-0 flex-1">
@@ -184,6 +187,7 @@ export function SettingsDialog({
                            {section === "git" && <GitPanel client={client} />}
                            {section === "overlay" && <OverlayPanel client={client} />}
                            {section === "voice" && <VoicePanel client={client} />}
+                           {section === "shortcuts" && <ShortcutsPanel client={client} />}
                            {section === "permissions" && (
                               <PermissionsPanel
                                  client={client}

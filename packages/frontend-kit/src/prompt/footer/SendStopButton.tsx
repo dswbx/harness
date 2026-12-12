@@ -1,3 +1,4 @@
+import { useShortcutKeys } from "@harness/api";
 import { Button, Tooltip } from "@harness/ui";
 import { ArrowUp, Square } from "lucide-react";
 
@@ -13,8 +14,9 @@ export function SendStopButton({
    onSend: () => void;
    onStop: () => void;
 }) {
+   const stopKeys = useShortcutKeys("stopTurn");
    return running ? (
-      <Tooltip content="Stop Agent">
+      <Tooltip content="Stop Agent" shortcut={stopKeys.length > 0 ? stopKeys : undefined}>
          <Button
             size="icon"
             className="size-6.5 rounded-full [&_svg]:size-3.5"

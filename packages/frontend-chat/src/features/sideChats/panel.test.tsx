@@ -224,7 +224,7 @@ describe("Side chats panel", () => {
          window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyB", ...init }));
       });
 
-   it("Cmd or Ctrl+Shift+B starts a new chat, and only that exact chord", () => {
+   it("Cmd+Shift+B starts a new chat, and only that exact chord", () => {
       const { out } = setup();
       press({ metaKey: true });
       press({ shiftKey: true });
@@ -233,11 +233,6 @@ describe("Side chats panel", () => {
       press({ metaKey: true, shiftKey: true });
       expect(out.model.open).toHaveLength(1);
       expect(sideOpen(out.lay)).toBe(true);
-      cleanup();
-      localStorage.clear();
-      const again = setup();
-      press({ ctrlKey: true, shiftKey: true });
-      expect(again.out.model.open).toHaveLength(1);
    });
 
    it("has no shortcut in the Quick Overlay, and keeps its tabs in memory", () => {

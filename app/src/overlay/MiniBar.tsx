@@ -1,3 +1,4 @@
+import { useShortcutKeys } from "@harness/api";
 import { Badge, Button, Tooltip } from "@harness/ui";
 import { ChevronUp, X, Zap } from "lucide-react";
 import type { ReactNode } from "react";
@@ -38,6 +39,7 @@ export function MiniBar({
    onClose: () => void;
    onExpand: () => void;
 }) {
+   const expandKeys = useShortcutKeys("minimizeOverlay").join("");
    return (
       <div
          data-tauri-drag-region
@@ -56,7 +58,7 @@ export function MiniBar({
                New reply
             </Badge>
          )}
-         <IconButton label="Expand (⌘M)" onClick={onExpand}>
+         <IconButton label={expandKeys ? `Expand (${expandKeys})` : "Expand"} onClick={onExpand}>
             <ChevronUp />
          </IconButton>
       </div>

@@ -19,6 +19,8 @@ pub enum AppSettingKey {
     Voice,
     /// `LinearSettings`: issue prefixes, issue context and the Agent tools (`linear.json`).
     Linear,
+    /// `{ bindings: { <shortcut id>: hotkey | null } }`: the keyboard shortcuts the user changed (`shortcuts.json`).
+    Shortcuts,
 }
 
 /// Search settings (`AppSettingKey::Search`, `search.json`). Missing: semantic search off.

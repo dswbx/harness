@@ -12,7 +12,10 @@ import {
    diffWindowUrl,
    errText,
    forgetSession,
+   isShortcutEvent,
    openWindow,
+   RECORDING_ATTR,
+   type ShortcutId,
    useSharedArtifacts,
    useTasks,
 } from "@harness/api";
@@ -44,7 +47,6 @@ import { useSessions } from "../sessions/useSessions";
 import { useTurnNotices } from "../sessions/useTurnNotices";
 import type { AgentsTarget } from "../settings/AgentsPanel";
 import { useAgentUpdates } from "../settings/agents/useAgentUpdates";
-import { RECORDING_ATTR } from "../settings/hotkey";
 import { SettingsDialog, type SettingsSection } from "../settings/SettingsDialog";
 import { sectionStore } from "../settings/settingsStore";
 import { AttachDialog } from "../shared-artifacts/AttachDialog";
@@ -55,7 +57,6 @@ import { useUpdate } from "../updates/updates";
 import { needsEditor } from "./editorError";
 import { useRestorePanelWindows } from "./restorePanelWindows";
 import { StartScreen } from "./StartScreen";
-import { isShortcut } from "./shortcuts";
 import { useCliRequests } from "./useCliRequests";
 import { useNavHistory } from "./useNavHistory";
 import { useSidebarOpen, useSidebarWidth } from "./useSidebar";
@@ -177,16 +178,28 @@ export function Shell({ transport }: { transport: Transport }) {
    const TasksView = tasksView();
    const update = useUpdate();
 
-   // Cmd+, opens Settings (macOS convention), Cmd+N the New Session dialog, Cmd+B toggles the sidebar (not in a rich-text editor: there it makes text bold). Capture phase, so the terminal or an editor never eats it.
+   // The sidebar's rows, top to bottom (next/previous session, go to session N).
+   const order = useRef<string[]>([]);
+   const onOrder = useCallback((ids: string[]) => {
+      order.current = ids;
+   }, []);
+   /** The app shell's shortcuts (the user's bindings); set each render, so they act on the current state. */
+   const keyActions = useRef<Partial<Record<ShortcutId, () => void>>>({});
+   const goTo = useRef<(n: number) => void>(() => {});
+   // Capture phase, so the terminal or an editor never eats them. The recorder in Settings takes every key while it records.
    useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
-         // The shortcut recorder takes every key while it records.
          if ((e.target as Element | null)?.closest?.(`[${RECORDING_ATTR}]`)) return;
          let run: (() => void) | undefined;
-         if (isShortcut(e, "settings"))
-            run = () => setSettingsSection((s) => s ?? sectionStore.get());
-         else if (isShortcut(e, "newSession")) run = () => setComposer(true);
-         else if (isShortcut(e, "toggleSidebar")) run = toggleSidebar;
+         const n = goToKey(e);
+         if (n !== null) run = () => goTo.current(n);
+         else
+            for (const [id, act] of Object.entries(keyActions.current)) {
+               if (act && isShortcutEvent(e, id as ShortcutId)) {
+                  run = act;
+                  break;
+               }
+            }
          if (!run) return;
          e.preventDefault();
          e.stopPropagation();
@@ -194,7 +207,7 @@ export function Shell({ transport }: { transport: Transport }) {
       };
       window.addEventListener("keydown", onKey, true);
       return () => window.removeEventListener("keydown", onKey, true);
-   }, [setComposer, toggleSidebar]);
+   }, []);
 
    const { back, forward } = nav;
    // Back/forward from the app menu (View > Back / Forward, Opt+Cmd+Left / Right).
@@ -323,6 +336,27 @@ export function Shell({ transport }: { transport: Transport }) {
          setDeleting(false);
       }
    };
+   const step = (by: number) => {
+      const ids = order.current;
+      if (ids.length === 0) return;
+      const at = selected ? ids.indexOf(selected) : -1;
+      const next = at < 0 ? (by > 0 ? 0 : ids.length - 1) : (at + by + ids.length) % ids.length;
+      const id = ids[next];
+      if (id) setSelected(id);
+   };
+   keyActions.current = {
+      settings: () => setSettingsSection((s) => s ?? sectionStore.get()),
+      newSession: () => setComposer(true),
+      toggleSidebar,
+      nextSession: () => step(1),
+      previousSession: () => step(-1),
+      archiveSession: current ? () => toggleArchive(current) : undefined,
+      deleteSession: current ? () => askDelete(current) : undefined,
+   };
+   goTo.current = (n) => {
+      const id = order.current[n - 1];
+      if (id) setSelected(id);
+   };
    const controls = (
       <WindowControls
          sidebarOpen={sidebarOpen}
@@ -348,6 +382,8 @@ export function Shell({ transport }: { transport: Transport }) {
    useEffect(() => {
       setReveal((r) => (r && r.sessionId !== selected ? null : r));
    }, [selected]);
+   const canArchive = !!current && !current.archived;
+   const canDelete = !!current;
    const overlayCmds = useMemo(
       () =>
          overlayCommands({
@@ -357,12 +393,26 @@ export function Shell({ transport }: { transport: Transport }) {
             toggleSidebar,
             back,
             forward,
+            // Through `keyActions`: they act on the Session selected when run.
+            archiveSession: canArchive ? () => keyActions.current.archiveSession?.() : undefined,
+            deleteSession: canDelete ? () => keyActions.current.deleteSession?.() : undefined,
             rebuildSearchIndex: () =>
                client
                   .rebuildSearchIndex()
                   .catch((e) => report("Could not rebuild the search index", e)),
          }),
-      [setComposer, TasksView, openTasks, toggleSidebar, back, forward, client, report],
+      [
+         setComposer,
+         TasksView,
+         openTasks,
+         toggleSidebar,
+         back,
+         forward,
+         canArchive,
+         canDelete,
+         client,
+         report,
+      ],
    );
    const onOverlayAction = (a: OverlayAction) => {
       if (a.type === "select") {
@@ -408,6 +458,7 @@ export function Shell({ transport }: { transport: Transport }) {
                      sessions={listed}
                      selected={selected}
                      onSelect={setSelected}
+                     onOrder={onOrder}
                      onArchive={toggleArchive}
                      onDelete={askDelete}
                      onRename={setRenaming}
@@ -646,4 +697,11 @@ export function Shell({ transport }: { transport: Transport }) {
          />
       </div>
    );
+}
+
+/** ⌘1 to ⌘9 (no other modifier, not in a recorder): the sidebar's row N. Fixed, not a binding. */
+function goToKey(e: KeyboardEvent): number | null {
+   if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null;
+   const m = /^Digit([1-9])$/.exec(e.code);
+   return m ? Number(m[1]) : null;
 }

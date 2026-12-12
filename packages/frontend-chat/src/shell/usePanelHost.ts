@@ -1,4 +1,10 @@
-import { type SessionApi, sendPanelOpen, showPanelWindow, type ViewVariant } from "@harness/api";
+import {
+   type SessionApi,
+   sendPanelOpen,
+   showPanelWindow,
+   useShortcutsVersion,
+   type ViewVariant,
+} from "@harness/api";
 import type { ThreadState } from "@harness/frontend-kit/state";
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -67,6 +73,8 @@ export function usePanelHost(o: {
    /** In a panel window: the panel it shows. Only that one can show here; others go to the main window. */
    popout?: string;
 }) {
+   // Panel shortcuts (stripe tooltips) follow the user's bindings.
+   useShortcutsVersion();
    const { api, state, variant, lay, update, chat, host, panels = PANELS, families = FAMILIES } = o;
    const { popout } = o;
    const layRef = useRef(lay);

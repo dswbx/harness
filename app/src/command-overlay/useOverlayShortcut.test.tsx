@@ -1,6 +1,6 @@
+import { RECORDING_ATTR } from "@harness/api";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { RECORDING_ATTR } from "../settings/hotkey";
 import { useOverlayShortcut } from "./useOverlayShortcut";
 
 afterEach(cleanup);

@@ -33,6 +33,29 @@ const oneOf =
 const strings = (v: unknown): v is string[] =>
    Array.isArray(v) && v.every((x) => typeof x === "string");
 
+/** The ids of the rows a list of groups shows, top to bottom: open groups, open Sub Sessions, revealed hidden ones. */
+export function visibleOrder(
+   groups: { id: string; sessions: SessionSummary[]; hidden?: SessionSummary[] }[],
+   subs: ReadonlyMap<string, SessionSummary[]>,
+   collapsed: readonly string[],
+   revealed: readonly string[],
+   searching: boolean,
+): string[] {
+   const out: string[] = [];
+   const add = (s: SessionSummary) => {
+      out.push(s.id);
+      const kids = subs.get(s.id);
+      if (kids?.length && (searching || !collapsed.includes(`sub:${s.id}`)))
+         for (const k of kids) out.push(k.id);
+   };
+   for (const g of groups) {
+      if (g.id !== "all" && collapsed.includes(g.id)) continue;
+      g.sessions.forEach(add);
+      if (revealed.includes(g.id)) g.hidden?.forEach(add);
+   }
+   return out;
+}
+
 /**
  * The sidebar's Session list: search, view options (sort, display, grouping; kept in localStorage),
  * collapsible groups, then the Archived section. `children` goes at the end of the scroll area.
@@ -49,6 +72,7 @@ export function SessionList({
    onNewInFolder,
    onNewQuick,
    frontends,
+   onOrder,
    children,
 }: {
    sessions: SessionSummary[];
@@ -66,6 +90,8 @@ export function SessionList({
    onNewQuick?: (frontendId?: string) => void;
    /** The Frontends the Quick group's + offers. */
    frontends?: FrontendManifest[];
+   /** The ids of the rows shown, top to bottom (next/previous session, go to session N). */
+   onOrder?: (ids: string[]) => void;
    children?: ReactNode;
 }) {
    const panelWindows = usePanelWindows();
@@ -138,6 +164,11 @@ export function SessionList({
       if (next !== folderOrder) setFolderOrder(next);
    }, [groups, folderOrder, setFolderOrder]);
    const shownFolders = groups.filter((g) => g.folder).map((g) => g.id);
+   const order = useMemo(
+      () => visibleOrder(groups, subs, collapsed, revealed, q !== ""),
+      [groups, subs, collapsed, revealed, q],
+   );
+   useEffect(() => onOrder?.(order), [order, onOrder]);
    const { drag, start: startDrag } = useFolderDrag((id, before) => {
       const next = moveFolder(withNewFolders(folderOrder, groups), shownFolders, id, before);
       if (next) setFolderOrder(next);

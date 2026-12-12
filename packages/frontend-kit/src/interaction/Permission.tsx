@@ -1,5 +1,5 @@
 import type { PermissionOption, SessionApi } from "@harness/api";
-import { errText, toolDetail } from "@harness/api";
+import { errText, toolDetail, useShortcutKeys } from "@harness/api";
 import {
    Button,
    cn,
@@ -17,6 +17,7 @@ import {
    DropdownMenuRadioItem,
    DropdownMenuSeparator,
    DropdownMenuTrigger,
+   Tooltip,
    Trace,
    TraceDescription,
    TraceDetail,
@@ -26,7 +27,7 @@ import {
    TraceVerb,
 } from "@harness/ui";
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Item, permissionTitle } from "../state/reducer";
 import { Block, PlusMinus } from "../toolDisplay/blocks";
 import { CodeFrame } from "../toolDisplay/CodeFrame";
@@ -35,6 +36,7 @@ import { askVerb, gitSummary } from "../toolDisplay/label";
 import { inputOf, json, present } from "../toolDisplay/raw";
 import { STEP_ICONS } from "../toolDisplay/stepIcons";
 import { stepView } from "../toolDisplay/stepView";
+import { registerAllowTarget } from "./permissionKey";
 
 type Perm = Extract<Item, { type: "permission" }>;
 
@@ -220,6 +222,15 @@ export function PermissionActions({ item, api }: { item: Perm; api: SessionApi }
          : choice === "global"
            ? "Allow · all Sessions"
            : "Allow";
+   // Allow permission request key: this request's allow-once option, while it is the newest mounted one.
+   const allowKeys = useShortcutKeys("allowPermission");
+   const onceId = once?.option_id;
+   const answerRef = useRef(answer);
+   answerRef.current = answer;
+   useEffect(() => {
+      if (!onceId) return;
+      return registerAllowTarget({ allow: () => answerRef.current(onceId) });
+   }, [onceId]);
    const submit = () => {
       if (!chosen) return;
       if (choice === "global") setConfirm(true);
@@ -243,14 +254,19 @@ export function PermissionActions({ item, api }: { item: Perm; api: SessionApi }
       <>
          <div className="flex flex-wrap gap-2">
             <div className="flex">
-               <Button
-                  size="sm"
-                  className={hasMenu ? "rounded-r-none" : undefined}
-                  disabled={!chosen}
-                  onClick={submit}
+               <Tooltip
+                  content={once ? "Allow once" : null}
+                  shortcut={allowKeys.length > 0 ? allowKeys : undefined}
                >
-                  {text}
-               </Button>
+                  <Button
+                     size="sm"
+                     className={hasMenu ? "rounded-r-none" : undefined}
+                     disabled={!chosen}
+                     onClick={submit}
+                  >
+                     {text}
+                  </Button>
+               </Tooltip>
                {hasMenu && (
                   <DropdownMenu>
                      <DropdownMenuTrigger asChild>

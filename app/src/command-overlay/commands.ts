@@ -1,4 +1,5 @@
 import {
+   Archive,
    ArrowLeft,
    ArrowRight,
    DatabaseZap,
@@ -6,6 +7,7 @@ import {
    PanelLeft,
    Plus,
    Settings,
+   Trash2,
 } from "lucide-react";
 import { shortcutLabel } from "../shell/shortcuts";
 import type { OverlayCommand } from "./types";
@@ -19,6 +21,10 @@ export type CommandDeps = {
    toggleSidebar: () => void;
    back: () => void;
    forward: () => void;
+   /** Archives the selected Session (only with one selected). */
+   archiveSession?: () => void;
+   /** Asks to delete the selected Session (only with one selected). */
+   deleteSession?: () => void;
    /** Drops the Search Index and builds it again in the background (ADR 0037). */
    rebuildSearchIndex?: () => void;
 };
@@ -75,6 +81,26 @@ export function overlayCommands(d: CommandDeps): OverlayCommand[] {
          shortcut: shortcutLabel("forward"),
          run: d.forward,
       },
+      d.archiveSession
+         ? {
+              id: "archive-session",
+              title: "Archive session",
+              icon: Archive,
+              keywords: ["hide", "done"],
+              shortcut: shortcutLabel("archiveSession"),
+              run: d.archiveSession,
+           }
+         : null,
+      d.deleteSession
+         ? {
+              id: "delete-session",
+              title: "Delete session…",
+              icon: Trash2,
+              keywords: ["remove"],
+              shortcut: shortcutLabel("deleteSession"),
+              run: d.deleteSession,
+           }
+         : null,
       d.rebuildSearchIndex
          ? {
               id: "rebuild-search-index",

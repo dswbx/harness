@@ -1,5 +1,5 @@
 import type { AttachmentInput, ThreadInfo } from "@harness/api";
-import { errText, threadTitle } from "@harness/api";
+import { errText, isShortcutEvent, shortcutKeys, threadTitle } from "@harness/api";
 import type { PendingMessage } from "@harness/frontend-kit/prompt";
 import { clearDraft, startSideThreadWith } from "@harness/frontend-kit/prompt";
 import { addReviewComment, composerKey, setReviewComments } from "@harness/frontend-kit/review";
@@ -71,8 +71,7 @@ export type SideChatsModel = {
 };
 
 /** Cmd/Ctrl+Shift+B: a new Side Thread ("by the way"). */
-export const isNewSideChatKey = (e: KeyboardEvent) =>
-   (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === "KeyB";
+export const isNewSideChatKey = (e: KeyboardEvent) => isShortcutEvent(e, "newSideThread");
 
 /**
  * The side chats: one tab per Side Thread, in their own store (`threadTabs.ts`), not in the dock layout.
@@ -286,12 +285,15 @@ export const sideChatsPanel = definePanel<SideChatsModel>({
          ],
       );
    },
-   status: (m) => ({
-      presence: m.open.length > 0 || m.inlineCount !== null ? "ready" : "icon",
-      badge: m.count,
-      dot: m.unread > 0,
-      tip: "Side chats (⇧⌘B new)",
-   }),
+   status: (m) => {
+      const newKeys = shortcutKeys("newSideThread");
+      return {
+         presence: m.open.length > 0 || m.inlineCount !== null ? "ready" : "icon",
+         badge: m.count,
+         dot: m.unread > 0,
+         tip: `Side chats${newKeys.length > 0 ? ` (${newKeys.join("")} new)` : ""}`,
+      };
+   },
    // The icon: hides the panel when shown, else shows the last chat, else starts a new one.
    activate: (m, self) => {
       if (m.active) {

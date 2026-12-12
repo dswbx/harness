@@ -37,6 +37,7 @@ import { SendStopButton } from "./footer/SendStopButton";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { IssueMenuPopup, PrMenuPopup } from "./PromptMenu";
 import { type PendingMessage, updatePendingMessages } from "./pendingMessages";
+import { registerKeyBox } from "./promptKeys";
 import { lineCount } from "./promptMarkdown";
 import { SlashMenu } from "./SlashMenu";
 import { useAttachments } from "./useAttachments";
@@ -133,6 +134,25 @@ export function PromptBox({
    const key = composerKey(api.sessionId, threadId);
    const saveDraft = useDraft(key, ref);
    const running = state.turnId !== null;
+   const stop = () => {
+      setError(null);
+      api.cancel(threadId).catch((err) => setError(errText(err)));
+   };
+   // Stop turn and Focus prompt box (rebindable): read through a ref, registered once.
+   const keyRef = useRef({ running, stop });
+   keyRef.current = { running, stop };
+   const isMain = threadId === null;
+   useEffect(
+      () =>
+         registerKeyBox({
+            el: () => boxRef.current,
+            main: isMain,
+            running: () => keyRef.current.running,
+            stop: () => keyRef.current.stop(),
+            focus: () => ref.current?.focus(),
+         }),
+      [isMain],
+   );
    const {
       open,
       count,
@@ -492,10 +512,7 @@ export function PromptBox({
                      speech.active
                   }
                   onSend={send}
-                  onStop={() => {
-                     setError(null);
-                     api.cancel(threadId).catch((err) => setError(errText(err)));
-                  }}
+                  onStop={stop}
                />
             </div>
          </div>

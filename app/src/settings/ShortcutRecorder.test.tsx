@@ -5,7 +5,7 @@ import { ShortcutRecorder } from "./ShortcutRecorder";
 afterEach(cleanup);
 
 function setup(value = "CmdOrCtrl+Shift+K", error: string | null = null) {
-   const onChange = vi.fn((_: string) => Promise.resolve());
+   const onChange = vi.fn((_: string | null) => Promise.resolve());
    render(
       <ShortcutRecorder
          aria-label="Shortcut"

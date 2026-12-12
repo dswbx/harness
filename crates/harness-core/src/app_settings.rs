@@ -15,6 +15,7 @@ fn file(key: AppSettingKey) -> &'static str {
         AppSettingKey::Search => "search.json",
         AppSettingKey::Voice => "voice.json",
         AppSettingKey::Linear => "linear.json",
+        AppSettingKey::Shortcuts => "shortcuts.json",
     }
 }
 

@@ -1,9 +1,8 @@
 import type { HarnessClient, VoiceSettings, VoiceState } from "@harness/api";
 import { errText } from "@harness/api";
-import { parseHoldKey, refreshVoice } from "@harness/frontend-kit/voice";
+import { refreshVoice } from "@harness/frontend-kit/voice";
 import {
    Button,
-   Input,
    Select,
    SelectContent,
    SelectItem,
@@ -15,6 +14,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { megabytes, percentOf } from "../command-overlay/semantic";
 import { SectionHeader } from "./SectionHeader";
 import { SAVE_GRACE_MS } from "./SemanticSearchSection";
+import { ShortcutRecorder } from "./ShortcutRecorder";
 
 /** Read the state again this often while it downloads. */
 const POLL_MS = 1000;
@@ -181,9 +181,7 @@ export function VoicePanel({ client }: { client: HarnessClient }) {
                </span>
             )}
          </div>
-         {settings && !unsupported && (
-            <Options settings={settings} disabled={busy} onSave={(p) => void save(p)} />
-         )}
+         {settings && !unsupported && <Options settings={settings} disabled={busy} onSave={save} />}
       </div>
    );
 }
@@ -195,7 +193,7 @@ function Options({
 }: {
    settings: Required<VoiceSettings>;
    disabled: boolean;
-   onSave: (patch: Partial<VoiceSettings>) => void;
+   onSave: (patch: Partial<VoiceSettings>) => Promise<boolean>;
 }) {
    const keep = settings.keep_audio_days;
    const keepDays = keep === null || KEEP_DAYS.includes(keep) ? KEEP_DAYS : [...KEEP_DAYS, keep];
@@ -209,7 +207,9 @@ function Options({
             <Select
                value={keep === null ? FOREVER : String(keep)}
                disabled={disabled}
-               onValueChange={(v) => onSave({ keep_audio_days: v === FOREVER ? null : Number(v) })}
+               onValueChange={(v) =>
+                  void onSave({ keep_audio_days: v === FOREVER ? null : Number(v) })
+               }
             >
                <SelectTrigger aria-label="Keep audio" className="w-full">
                   <SelectValue />
@@ -233,7 +233,7 @@ function Options({
             <Select
                value={String(settings.vad_silence_ms)}
                disabled={disabled}
-               onValueChange={(v) => onSave({ vad_silence_ms: Number(v) })}
+               onValueChange={(v) => void onSave({ vad_silence_ms: Number(v) })}
             >
                <SelectTrigger aria-label="Pause that ends a sentence" className="w-full">
                   <SelectValue />
@@ -263,44 +263,23 @@ function HoldKeyField({
 }: {
    value: string | null;
    disabled: boolean;
-   onSave: (patch: Partial<VoiceSettings>) => void;
+   onSave: (patch: Partial<VoiceSettings>) => Promise<boolean>;
 }) {
-   const [text, setText] = useState(value ?? "");
-   useEffect(() => setText(value ?? ""), [value]);
-   const typed = text.trim();
-   const bad = typed !== "" && !parseHoldKey(typed);
-   const changed = typed !== (value ?? "");
    return (
-      <form
-         className="grid gap-1.5"
-         onSubmit={(e) => {
-            e.preventDefault();
-            if (!bad) onSave({ hold_key: typed || null });
-         }}
-      >
-         <span className="text-muted-foreground">Hold-to-talk key</span>
-         <div className="flex gap-2">
-            <Input
-               className="font-mono text-xs"
-               value={text}
-               onChange={(e) => setText(e.target.value)}
-               aria-label="Hold-to-talk key"
-               placeholder="F5"
-            />
-            <Button type="submit" variant="outline" disabled={disabled || !changed || bad}>
-               Save
-            </Button>
-         </div>
-         <span className="text-xs text-muted-foreground">
-            Hold it to talk, let go to stop. It works in the focused prompt box, else in the main
-            one. For example F5 or Alt+Space. Empty: no key.
-         </span>
-         {bad && (
-            <p role="alert" className="text-xs text-destructive">
-               Harness does not know this key. Try F5 or Alt+Space.
-            </p>
-         )}
-      </form>
+      <div className="grid gap-1.5">
+         <span className="select-none text-muted-foreground">Hold-to-talk key</span>
+         <ShortcutRecorder
+            aria-label="Hold-to-talk key"
+            mode="hold"
+            clearable
+            disabled={disabled}
+            value={value}
+            hint="Hold it to talk, let go to stop. Works in the focused prompt box, else the main one."
+            onChange={async (hold_key) => {
+               if (!(await onSave({ hold_key }))) throw new Error("not saved");
+            }}
+         />
+      </div>
    );
 }
 

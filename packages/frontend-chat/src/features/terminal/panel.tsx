@@ -1,3 +1,4 @@
+import { isShortcutEvent, shortcutKeys } from "@harness/api";
 import { SquareTerminal } from "lucide-react";
 import { lazy } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
@@ -24,10 +25,12 @@ export const terminalPanel = definePanel<null, number>({
    icon: SquareTerminal,
    placement: { edge: "bottom" },
    mount: "afterFirstOpen",
-   // Cmd+J toggles it, as in VS Code. The host listens in the capture phase, so xterm never sees it.
+   // Cmd+J toggles it, as in VS Code (rebindable). The host listens in the capture phase, so xterm never sees it.
    shortcut: {
-      keys: ["⌘", "J"],
-      match: (e) => e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyJ",
+      get keys() {
+         return shortcutKeys("toggleTerminal");
+      },
+      match: (e) => isShortcutEvent(e, "toggleTerminal"),
    },
    useModel: () => null,
    status: () => ({ presence: "ready" }),

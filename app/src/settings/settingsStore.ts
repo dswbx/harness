@@ -8,6 +8,7 @@ export const SETTINGS_SECTIONS = [
    "instructions",
    "overlay",
    "voice",
+   "shortcuts",
    "permissions",
    "agents",
    "mcp",

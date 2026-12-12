@@ -1,4 +1,4 @@
-import type { SubagentRow } from "@harness/api";
+import { type SubagentRow, setShortcutBindings } from "@harness/api";
 import { describe, expect, test } from "vitest";
 import type { PanelStatus } from "../panels/contract";
 import { defaultLayout } from "./dock/model";
@@ -121,7 +121,7 @@ describe("registry", () => {
       expect(PANELS.filter((p) => p.overlay)).toEqual([]);
    });
 
-   test("Cmd+J is the Terminal's shortcut, and only Cmd+J", () => {
+   test("Cmd+J is the Terminal's shortcut by default, and only Cmd+J", () => {
       const sc = panelDef("terminal")!.shortcut!;
       const key = (o: Partial<KeyboardEvent>) =>
          ({
@@ -130,6 +130,8 @@ describe("registry", () => {
             altKey: false,
             shiftKey: false,
             code: "KeyJ",
+            key: "j",
+            target: null,
             ...o,
          }) as KeyboardEvent;
       expect(sc.keys).toEqual(["⌘", "J"]);
@@ -138,6 +140,30 @@ describe("registry", () => {
       expect(sc.match(key({ ctrlKey: true }))).toBe(false);
       expect(sc.match(key({ metaKey: true, code: "KeyK" }))).toBe(false);
       expect(PANELS.filter((p) => p.shortcut).map((p) => p.id)).toEqual(["terminal"]);
+   });
+
+   test("the Terminal's shortcut follows the user's binding", () => {
+      const sc = panelDef("terminal")!.shortcut!;
+      const key = (o: Partial<KeyboardEvent>) =>
+         ({
+            metaKey: false,
+            ctrlKey: false,
+            altKey: false,
+            shiftKey: false,
+            code: "KeyJ",
+            key: "j",
+            ...o,
+         }) as KeyboardEvent;
+      setShortcutBindings({ toggleTerminal: "CmdOrCtrl+Shift+KeyT" });
+      try {
+         expect(sc.keys).toEqual(["⇧", "⌘", "T"]);
+         expect(sc.match(key({ metaKey: true }))).toBe(false);
+         expect(sc.match(key({ metaKey: true, shiftKey: true, code: "KeyT", key: "T" }))).toBe(
+            true,
+         );
+      } finally {
+         setShortcutBindings({});
+      }
    });
 });
 
