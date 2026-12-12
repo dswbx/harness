@@ -18,9 +18,13 @@ import {
    ArrowRightToLine,
    ArrowUp,
    ArrowUpToLine,
+   Bold,
    ChevronDown,
    Focus,
+   Italic,
    Shapes,
+   Strikethrough,
+   Underline,
 } from "lucide-react";
 import { memo, type ReactNode, useCallback, useState } from "react";
 import type { Board, StylePatch } from "../board/board";
@@ -38,6 +42,7 @@ import {
    strokeColor,
    styleOf,
 } from "../doc/look";
+import { MARKS, type Mark, type MarkState, markState, textFieldOf } from "../doc/runs";
 import {
    type CanvasDoc,
    type CanvasElement,
@@ -140,6 +145,7 @@ function lookOf(e: CanvasElement): string {
       e.type === "brace" ? e.facing : "",
       e.type === "brace" || e.type === "icon" ? labelAtOf(e) : "",
       e.type === "icon" ? e.name : "",
+      ...MARKS.map((m) => markState([e], m)),
    ].join("\u0000");
 }
 
@@ -293,6 +299,52 @@ function IconButton({ board, els }: { board: Board; els: CanvasElement[] }) {
             />
          </PopoverContent>
       </Popover>
+   );
+}
+
+const TEXT_MARKS: { mark: Mark; label: string; icon: typeof Bold }[] = [
+   { mark: "bold", label: "Bold", icon: Bold },
+   { mark: "italic", label: "Italic", icon: Italic },
+   { mark: "underline", label: "Underline", icon: Underline },
+   { mark: "strike", label: "Strikethrough", icon: Strikethrough },
+];
+
+/**
+ * "Text": bold, italic, underline and strikethrough of the whole text of the selected elements that
+ * have text. Pressed: all of it has the mark; dashed: some of it; a click sets it on all (or, when
+ * all has it, clears it): one undo step.
+ */
+function TextMarks({ board, els }: { board: Board; els: CanvasElement[] }) {
+   const states = Object.fromEntries(
+      TEXT_MARKS.map((m) => [m.mark, markState(els, m.mark)]),
+   ) as Record<Mark, MarkState>;
+   return (
+      <ToggleGroup
+         type="multiple"
+         aria-label="Text"
+         value={TEXT_MARKS.filter((m) => states[m.mark] === "on").map((m) => m.mark)}
+         className="flex w-full rounded-lg"
+      >
+         {TEXT_MARKS.map(({ mark, label, icon: Icon }) => (
+            <Tooltip key={mark} content={label}>
+               <ToggleGroupItem
+                  value={mark}
+                  aria-label={label}
+                  aria-pressed={states[mark] === "mixed" ? "mixed" : states[mark] === "on"}
+                  className={cn(
+                     "flex-1 rounded-md border border-transparent px-1.5",
+                     // `data-state` is the tooltip's here: the pressed look by ARIA.
+                     "aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:aria-pressed:bg-accent",
+                     states[mark] === "mixed" &&
+                        "border-dashed border-foreground/40 text-foreground",
+                  )}
+                  onClick={() => board.setMarks(mark, states[mark] !== "on")}
+               >
+                  <Icon className="size-4" />
+               </ToggleGroupItem>
+            </Tooltip>
+         ))}
+      </ToggleGroup>
    );
 }
 
@@ -458,19 +510,27 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
                   </Row>
                )}
                {!none && has("icon") && <IconButton board={board} els={els} />}
+               {!none && els.some((e) => textFieldOf(e)) && (
+                  <Row label="Text">
+                     <TextMarks board={board} els={els} />
+                  </Row>
+               )}
                {has("text") && (
                   <>
-                     <Row label="Weight">
-                        <Seg
-                           label="Weight"
-                           value={pick("weight")}
-                           options={[
-                              ["normal", "Regular"],
-                              ["bold", <b key="b">Bold</b>],
-                           ]}
-                           onPick={(weight) => apply({ weight })}
-                        />
-                     </Row>
+                     {/* New elements: the default weight. A selected text's bold is the Text row's. */}
+                     {none && (
+                        <Row label="Weight">
+                           <Seg
+                              label="Weight"
+                              value={pick("weight")}
+                              options={[
+                                 ["normal", "Regular"],
+                                 ["bold", <b key="b">Bold</b>],
+                              ]}
+                              onPick={(weight) => apply({ weight })}
+                           />
+                        </Row>
+                     )}
                      <Row label="Align">
                         <Seg
                            label="Align"

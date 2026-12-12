@@ -14,7 +14,8 @@ export function textFieldOf(el: { type: string }): "text" | "label" | undefined 
 /** The texts of `runs` joined: what the plain field must be for them to count. */
 export const plainOf = (runs: readonly Run[]): string => runs.map((r) => r.text).join("");
 
-const MARKS = ["bold", "italic", "underline", "strike"] as const;
+export const MARKS = ["bold", "italic", "underline", "strike"] as const;
+export type Mark = (typeof MARKS)[number];
 
 /** Whether a run carries a mark (a size is one). */
 const marked = (r: Run) => MARKS.some((k) => r[k] === true) || r.size !== undefined;
@@ -58,8 +59,7 @@ export function runsOf(el: CanvasElement): Run[] | undefined {
  * What a `text` element stores for bold, from the runs as the editor shows them (an element-wide
  * bold weight counts on every run): all text bold -> `weight: "bold"` and no run bold; else
  * `weight: "normal"` and the runs carry `bold`. No text: `weight` stays. Runs come back normalized.
- * Used by the rich editor (a later step).
- * @public
+ * Used by the rich editor.
  */
 export function textBoldPatch(
    runs: readonly Run[],
@@ -92,3 +92,58 @@ export function linesHeight(text: string, runs: readonly Run[] | undefined, base
 /** The largest font size in px of the text: a floor for one line's height. */
 export const largestSize = (runs: readonly Run[] | undefined, base: number): number =>
    Math.max(base, ...(runs ?? []).map((r) => (r.size ? FONT[r.size] : base)));
+
+/** Whether all, some or none of the text has a mark. */
+export type MarkState = "on" | "mixed" | "off";
+
+/**
+ * The element's text as runs covering all of it, with an element-wide bold weight counted on every
+ * run (what the editor shows). Empty for no text.
+ */
+function coveredRuns(el: CanvasElement): Run[] {
+   const field = textFieldOf(el);
+   if (!field) return [];
+   const plain = (el as unknown as Record<string, unknown>)[field];
+   if (typeof plain !== "string" || !plain) return [];
+   const runs = runsOf(el) ?? [{ text: plain }];
+   return el.type === "text" && el.weight === "bold"
+      ? runs.map((r) => ({ ...r, bold: true }))
+      : runs;
+}
+
+/** The state of `mark` over the text of `els` (elements without text count for nothing). */
+export function markState(els: readonly CanvasElement[], mark: Mark): MarkState {
+   let on = 0;
+   let off = 0;
+   for (const r of els.flatMap(coveredRuns)) {
+      if (!r.text) continue;
+      if (r[mark]) on++;
+      else off++;
+   }
+   return on && off ? "mixed" : on ? "on" : "off";
+}
+
+/**
+ * The update that sets (`on`) or clears `mark` on all of the element's text: `patch` and the
+ * fields to `unset`; undefined when the element has no text field. A `text` element's bold goes
+ * through `weight` (no run carries it).
+ */
+export function markPatch(
+   el: CanvasElement,
+   mark: Mark,
+   on: boolean,
+): { patch: Record<string, unknown>; unset?: string[] } | undefined {
+   if (!textFieldOf(el)) return undefined;
+   const field = textFieldOf(el)!;
+   const plain = (el as unknown as Record<string, unknown>)[field];
+   const hadRuns = "runs" in el;
+   const runs = (runsOf(el) ?? (plain ? [{ text: plain as string }] : [])).map((r) => {
+      const { [mark]: _, ...rest } = r;
+      return mark === "bold" && el.type === "text" ? rest : on ? { ...rest, [mark]: true } : rest;
+   });
+   const next = normalizeRuns(runs);
+   const patch: Record<string, unknown> = {};
+   if (next) patch.runs = next;
+   if (mark === "bold" && el.type === "text") patch.weight = on ? "bold" : "normal";
+   return { patch, ...(!next && hadRuns ? { unset: ["runs"] } : {}) };
+}

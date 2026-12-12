@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { linesHeight, normalizeRuns, plainOf, runsOf, textBoldPatch, textFieldOf } from "./runs";
+import {
+   linesHeight,
+   markPatch,
+   markState,
+   normalizeRuns,
+   plainOf,
+   runsOf,
+   textBoldPatch,
+   textFieldOf,
+} from "./runs";
 import type { CanvasElement } from "./schema";
 
 const base = { x: 0, y: 0, w: 100, h: 50, style: {}, createdAt: 1, createdBy: "user" };
@@ -127,5 +136,94 @@ describe("linesHeight", () => {
       // xl = 44px on line 2 only.
       const runs = [{ text: "ab\n" }, { text: "c", size: "xl" as const }];
       expect(linesHeight("ab\nc", runs, 20)).toBeCloseTo((20 + 44) * 1.35);
+   });
+});
+
+describe("markState and markPatch (style panel Text row)", () => {
+   const text = (t: string, extra: Record<string, unknown> = {}): CanvasElement =>
+      ({
+         ...base,
+         id: "t",
+         type: "text",
+         text: t,
+         fontSize: 22,
+         weight: "normal",
+         align: "start",
+         ...extra,
+      }) as CanvasElement;
+
+   it("is on, mixed or off over all text of all elements", () => {
+      const bold = rect("ab", [{ text: "ab", bold: true }]);
+      const half = rect("ab", [{ text: "a", bold: true }, { text: "b" }]);
+      const plain = rect("ab");
+      expect(markState([bold], "bold")).toBe("on");
+      expect(markState([half], "bold")).toBe("mixed");
+      expect(markState([plain], "bold")).toBe("off");
+      expect(markState([bold, plain], "bold")).toBe("mixed");
+      expect(markState([bold, bold], "bold")).toBe("on");
+      expect(markState([bold], "italic")).toBe("off");
+      // No text, no vote.
+      expect(markState([rect("")], "bold")).toBe("off");
+      expect(markState([bold, rect("")], "bold")).toBe("on");
+   });
+
+   it("counts a bold weight as bold on every run", () => {
+      expect(markState([text("ab", { weight: "bold" })], "bold")).toBe("on");
+      expect(markState([text("ab", { weight: "bold" }), text("c")], "bold")).toBe("mixed");
+      expect(markState([text("ab", { weight: "bold" })], "italic")).toBe("off");
+   });
+
+   it("sets a mark on all runs, and drops runs when none is marked", () => {
+      const half = rect("ab", [{ text: "a", italic: true }, { text: "b" }]);
+      expect(markPatch(half, "italic", true)).toEqual({
+         patch: { runs: [{ text: "ab", italic: true }] },
+      });
+      expect(markPatch(half, "italic", false)).toEqual({ patch: {}, unset: ["runs"] });
+      expect(markPatch(rect("ab"), "strike", true)).toEqual({
+         patch: { runs: [{ text: "ab", strike: true }] },
+      });
+      // Off on plain text: nothing to unset.
+      expect(markPatch(rect("ab"), "strike", false)).toEqual({ patch: {} });
+      // Other marks and sizes stay.
+      const sized = rect("ab", [{ text: "ab", bold: true, size: "l" }]);
+      expect(markPatch(sized, "italic", true)?.patch.runs).toEqual([
+         { text: "ab", bold: true, italic: true, size: "l" },
+      ]);
+   });
+
+   it("writes a text element's bold to weight and clears run bold", () => {
+      const mixed = text("ab", {
+         runs: [
+            { text: "a", bold: true },
+            { text: "b", italic: true },
+         ],
+      });
+      expect(markPatch(mixed, "bold", true)).toEqual({
+         patch: { weight: "bold", runs: [{ text: "a" }, { text: "b", italic: true }] },
+      });
+      expect(markPatch(text("ab", { weight: "bold" }), "bold", false)).toEqual({
+         patch: { weight: "normal" },
+      });
+      expect(markPatch(mixed, "bold", false)?.patch.weight).toBe("normal");
+      // Bold alone on a text with runs of other marks only drops the bold, not the runs.
+      expect(
+         markPatch(
+            text("ab", { weight: "bold", runs: [{ text: "ab", italic: true }] }),
+            "bold",
+            false,
+         ),
+      ).toEqual({
+         patch: { weight: "normal", runs: [{ text: "ab", italic: true }] },
+      });
+   });
+
+   it("has no patch for an element without text", () => {
+      expect(
+         markPatch(
+            { ...base, id: "f", type: "frame", name: "x" } as unknown as CanvasElement,
+            "bold",
+            true,
+         ),
+      ).toBeUndefined();
    });
 });

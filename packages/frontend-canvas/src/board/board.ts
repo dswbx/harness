@@ -56,6 +56,7 @@ import {
    TERMINAL_SIZE,
 } from "../doc/make";
 import { type Applied, applyOps, moved, type Op, OpError } from "../doc/ops";
+import { type Mark, markPatch, normalizeRuns, textBoldPatch } from "../doc/runs";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -68,6 +69,7 @@ import {
    type LinkElement,
    NO_TERMINAL,
    type PinAnchor,
+   type Run,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { type CameraTarget, type SubView, Watched } from "./camera";
@@ -80,7 +82,7 @@ import {
 } from "./clipboard";
 import { depLineTasks, placeLeftOf } from "./deps";
 import type { BoardTasks } from "./tasks";
-import { type PlaceTool, type Tool, UiStore } from "./uiState";
+import { type PlaceTool, type RichHandle, type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
 const EDITABLE = new Set<CanvasElement["type"]>([
@@ -457,6 +459,51 @@ export class Board {
          { undoKey: key },
       );
    }
+
+   /**
+    * Sets an edited text or label from the rich editor (one undo step per edit): the plain text and
+    * its `runs` (covering all of it) in one update. A `text` element's bold goes to `weight`
+    * (`textBoldPatch`). Runs no longer needed are removed.
+    */
+   setRich(id: string, field: "text" | "label", text: string, runs: readonly Run[]) {
+      const el = this.find(id);
+      const patch: Record<string, unknown> = { [field]: text };
+      let next: Run[] | undefined;
+      if (el?.type === "text") {
+         const b = textBoldPatch(runs, el.weight);
+         patch.weight = b.weight;
+         next = b.runs;
+      } else next = normalizeRuns(runs);
+      if (next) patch.runs = next;
+      const unset = !next && el !== undefined && "runs" in el;
+      this.apply([{ op: "update", id, patch, ...(unset ? { unset: ["runs"] } : {}) }], {
+         undoKey: this.ui.get().editing?.key,
+      });
+   }
+
+   /** The rich editor of the element in edit mode (set while it is shown; the format bar drives it). */
+   richEditor: RichHandle | null = null;
+   registerRichEditor(handle: RichHandle): () => void {
+      this.richEditor = handle;
+      return () => {
+         if (this.richEditor === handle) this.richEditor = null;
+      };
+   }
+
+   /**
+    * Sets (`on`) or clears a mark on all the text of the selected elements, one undo step (the style
+    * panel's Text row). A `text` element's bold is its `weight`.
+    */
+   setMarks = (mark: Mark, on: boolean) => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         const u = el && markPatch(el, mark, on);
+         if (u)
+            ops.push({ op: "update", id, patch: u.patch, ...(u.unset ? { unset: u.unset } : {}) });
+      }
+      this.apply(ops);
+   };
 
    /**
     * Create ops with `frameId` by place (`placeCreates`). While a subcanvas is open, new elements (a

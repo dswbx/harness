@@ -184,7 +184,7 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
                      value={arrow.label}
                      runs={runsOf(arrow)}
                      editing={editing}
-                     onChange={(label) => board.setText(id, "label", label)}
+                     rich={{ onChange: (label, runs) => board.setRich(id, "label", label, runs) }}
                      className="text-center font-medium whitespace-pre"
                   />
                </div>

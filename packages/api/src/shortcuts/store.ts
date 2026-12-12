@@ -89,13 +89,18 @@ export function canon(hotkey: string | null): string {
    return [...MOD_ORDER.filter((m) => mods.has(m)), key.toLowerCase()].join("+");
 }
 
-/** The id that has `hotkey` now, other than `except`: its binding, or a fixed entry's key (`takes`). */
+/**
+ * The id that has `hotkey` now, other than `except`: its binding, or a fixed entry's key (`takes`).
+ * Canvas text keys only meet each other (they count only inside the canvas text editor).
+ */
 export function shortcutUsing(hotkey: string, except?: ShortcutId): ShortcutId | null {
    const c = canon(hotkey);
+   const scope = except ? shortcutDef(except).group === "canvas" : null;
    return (
       SHORTCUT_IDS.find(
          (id) =>
             id !== except &&
+            (scope === null || (shortcutDef(id).group === "canvas") === scope) &&
             (canon(shortcutBinding(id)) === c ||
                (shortcutDef(id).takes ?? []).some((t) => canon(t) === c)),
       ) ?? null
@@ -114,7 +119,7 @@ type KeyEv = Pick<
 
 /**
  * Whether `e` is the key of `id` now. Never while a shortcut recorder records, and never ⌘B, ⌘I or ⌘U in a
- * rich-text editor (they format text there).
+ * rich-text editor (they format text there), except a canvas text key.
  */
 export function isShortcutEvent(e: KeyEv, id: ShortcutId): boolean {
    const b = shortcutBinding(id);
@@ -125,6 +130,8 @@ export function isShortcutEvent(e: KeyEv, id: ShortcutId): boolean {
    if (read.kind !== "hotkey") return false;
    const c = canon(read.value);
    if (c !== canon(b)) return false;
+   // The canvas text editor is itself a rich-text editor: its own keys count there.
+   if (shortcutDef(id).group === "canvas") return true;
    return !(RICH_TEXT_KEYS.has(c) && t?.closest?.(RICH_TEXT));
 }
 

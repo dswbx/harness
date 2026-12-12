@@ -118,3 +118,33 @@ describe("keyboard layouts and fixed keys", () => {
       expect(shortcutUsing("CmdOrCtrl+BracketLeft")).toBe("back");
    });
 });
+
+describe("canvas text keys", () => {
+   it("match inside a rich-text editor, where app ⌘B is left to the editor", () => {
+      document.body.innerHTML =
+         '<div data-lexical-editor="true" contenteditable="true"><span id="t">Hi</span></div>';
+      const t = document.getElementById("t");
+      expect(isShortcutEvent(key("KeyB", {}, t), "canvas.format.bold")).toBe(true);
+      expect(isShortcutEvent(key("KeyB", {}, t), "toggleSidebar")).toBe(false);
+      expect(isShortcutEvent(key("KeyX", { shiftKey: true }, t), "canvas.format.strike")).toBe(
+         true,
+      );
+      expect(isShortcutEvent(key("Period", { shiftKey: true }, t), "canvas.format.sizeUp")).toBe(
+         true,
+      );
+      expect(isShortcutEvent(key("Comma", { shiftKey: true }, t), "canvas.format.sizeDown")).toBe(
+         true,
+      );
+      // Rebindable like any other.
+      setShortcutBindings({ "canvas.format.bold": "CmdOrCtrl+Shift+B" });
+      expect(isShortcutEvent(key("KeyB", {}, t), "canvas.format.bold")).toBe(false);
+      expect(shortcutKeys("canvas.format.italic")).toEqual(["⌘", "I"]);
+   });
+
+   it("conflict only with each other, not with the app's keys", () => {
+      expect(shortcutUsing("CmdOrCtrl+B", "canvas.format.italic")).toBe("canvas.format.bold");
+      expect(shortcutUsing("CmdOrCtrl+B", "canvas.format.underline")).toBe("canvas.format.bold");
+      expect(shortcutUsing("CmdOrCtrl+B", "toggleSidebar")).toBeNull();
+      expect(shortcutUsing("CmdOrCtrl+J", "canvas.format.bold")).toBeNull();
+   });
+});
