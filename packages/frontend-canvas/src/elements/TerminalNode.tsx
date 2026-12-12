@@ -52,15 +52,10 @@ function useTerminals(): TerminalInfo[] | null {
    return tabs;
 }
 
-/** Leaves interact mode (a plain Escape goes to the shell). */
-const LEAVE_KEY = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "")
-   ? "⌘Esc"
-   : "Ctrl+Esc";
-
 /**
  * A `terminal` element: one of the Session's Terminal tabs (ADR 0017), drawn by the kit's terminal
  * body. Double-click (or Enter) enters interact mode: the shell gets the keys and the mouse (select
- * text, scroll); ⌘Escape leaves it. Outside it a cover takes the pointer, so the board drags and selects it. Tabs live
+ * text, scroll); a click outside leaves it. Outside it a cover takes the pointer, so the board drags and selects it. Tabs live
  * while the app runs: after a restart (or on a copy, `NO_TERMINAL`) the element offers a new shell.
  */
 export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
@@ -105,7 +100,7 @@ export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
             <span className="flex-1" />
             {tab && (
                <span className="shrink-0 opacity-60">
-                  {editing ? `${LEAVE_KEY} to leave` : "double-click to type"}
+                  {editing ? "click outside to leave" : "double-click to type"}
                </span>
             )}
          </div>
@@ -142,7 +137,10 @@ export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
                         autoFocus={false}
                         scale={zoom}
                         onHandle={onHandle}
-                        className="absolute inset-0 py-1 pl-2"
+                        // Its own stacking context: xterm's layers have a z-index, and at zoom 1 (no
+                        // scale transform) they would rise above the cover. A press would then start a
+                        // text selection whose mouseup React Flow's node drag swallows.
+                        className="absolute inset-0 isolate py-1 pl-2"
                      />
                   </Suspense>
                )
