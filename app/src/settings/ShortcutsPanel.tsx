@@ -225,7 +225,7 @@ export function ShortcutsPanel({ client }: { client: HarnessClient }) {
                   <h3 className="mb-1.5 select-none text-xs font-medium text-muted-foreground">
                      {g.title}
                   </h3>
-                  <div className="flex flex-col">
+                  <div className="flex flex-col divide-y">
                      {list.map((r) => (
                         <ShortcutRow key={r.key} row={r} client={client} />
                      ))}
