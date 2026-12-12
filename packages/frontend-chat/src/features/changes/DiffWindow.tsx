@@ -8,6 +8,7 @@ import {
    inTauri,
    rememberWindowFrame,
    type SessionApi,
+   type SessionDiffProps,
    storedNumber,
 } from "@harness/api";
 import {
@@ -539,6 +540,11 @@ export function DiffWindow({
 }
 
 /** The Frontend's Folder Diff window: the same diff window, reading a folder's repository with no Session. */
+/** A Session's pop-out diff window (any Session's: the host opens it for every Frontend). */
+export function SessionDiff({ api, scope }: SessionDiffProps) {
+   return <DiffWindow source={{ kind: "session", api }} scope={scope} />;
+}
+
 export function FolderDiff({ folder, git, scope }: FolderDiffProps) {
    return <DiffWindow source={{ kind: "folder", folder, git }} scope={scope} />;
 }
