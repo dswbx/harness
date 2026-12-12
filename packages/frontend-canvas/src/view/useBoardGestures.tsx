@@ -7,8 +7,10 @@ import {
    useState,
 } from "react";
 import { type Board, newGestureKey, round, swallowNextClick } from "../board/board";
+import { activeSnap } from "../board/boardOptions";
 import type { FlowEdge, FlowNode } from "../board/flow";
 import { isTyping } from "../board/keys";
+import { snapPoint, snapV } from "../board/snap";
 import { isPlaceTool, PLACE_TOOLS, type Tool } from "../board/uiState";
 import { facingOfDrag } from "../doc/brace";
 import { captureOps, FRAME_SIZE, makeFrame } from "../doc/frames";
@@ -163,14 +165,19 @@ export function useBoardGestures(
       const a = toFlowPt(g.sx, g.sy);
       const end = constrainGesture(g, board.ui.get().shift);
       const b = toFlowPt(end.x, end.y);
+      // The "Snap to grid" option: a dragged box or arrow has its corners on the grid, a click
+      // puts the element's corner (or center) on it.
+      const grid = activeSnap();
+      const pa = dragged ? snapPoint(a, grid) : a;
+      const pb = dragged ? snapPoint(b, grid) : b;
       const box = {
-         x: round(Math.min(a.x, b.x)),
-         y: round(Math.min(a.y, b.y)),
-         w: Math.round(Math.abs(b.x - a.x)),
-         h: Math.round(Math.abs(b.y - a.y)),
+         x: round(Math.min(pa.x, pb.x)),
+         y: round(Math.min(pa.y, pb.y)),
+         w: Math.round(Math.abs(pb.x - pa.x)),
+         h: Math.round(Math.abs(pb.y - pa.y)),
       };
       if (g.tool !== "dep" && isPlaceTool(g.tool))
-         return board.placeAt(g.tool, a, dragged ? box : undefined);
+         return board.placeAt(g.tool, snapPoint(a, grid), dragged ? box : undefined);
       if (g.tool === "area") {
          board.ui.set({ tool: "select" });
          if (dragged && box.w >= AREA_MIN && box.h >= AREA_MIN)
@@ -183,14 +190,19 @@ export function useBoardGestures(
       if (g.tool === "arrow" || g.tool === "line") {
          board.ui.set({ hoverTarget: null });
          if (!dragged) return;
-         return finishArrow(board, a, b, { line: g.tool === "line", alt, style, key, fold });
+         return finishArrow(board, pa, pb, { line: g.tool === "line", alt, style, key, fold });
       }
       if (g.tool === "frame") {
          const [fw, fh] = FRAME_SIZE;
          const frame = makeFrame(
             dragged && box.w >= 40 && box.h >= 40
                ? box
-               : { x: round(a.x - fw / 2), y: round(a.y - fh / 2), w: fw, h: fh },
+               : {
+                    x: round(snapV(a.x - fw / 2, grid)),
+                    y: round(snapV(a.y - fh / 2, grid)),
+                    w: fw,
+                    h: fh,
+                 },
          );
          // Placed first (in a frame, or in the open subcanvas): the new frame takes what lies wholly
          // inside it with the same parent, in the same undo step.
@@ -205,7 +217,10 @@ export function useBoardGestures(
             const [bw, bh] = BRACE_SIZE;
             return create(
                board,
-               makeBrace({ x: round(a.x - bw / 2), y: round(a.y - bh / 2), w: bw, h: bh }, style),
+               makeBrace(
+                  { x: snapV(a.x - bw / 2, grid), y: snapV(a.y - bh / 2, grid), w: bw, h: bh },
+                  style,
+               ),
                key,
             );
          }
@@ -223,14 +238,27 @@ export function useBoardGestures(
       const type = g.tool as ShapeType;
       if (type === "text") {
          const w = dragged && box.w > 24 ? box.w : 0;
-         const el = makeShape("text", { x: round(a.x), y: round(a.y - 16), w, h: 0 }, style);
+         const el = makeShape(
+            "text",
+            { x: round(snapV(a.x, grid)), y: round(snapV(a.y - 16, grid)), w, h: 0 },
+            style,
+         );
          create(board, el, key);
          return board.startEditing(el.id, { key, created: true });
       }
       const [dw, dh] = DEFAULT_SIZE[type];
       const el = dragged
          ? makeShape(type, { ...box, w: Math.max(box.w, 16), h: Math.max(box.h, 16) }, style)
-         : makeShape(type, { x: round(a.x - dw / 2), y: round(a.y - dh / 2), w: dw, h: dh }, style);
+         : makeShape(
+              type,
+              {
+                 x: round(snapV(a.x - dw / 2, grid)),
+                 y: round(snapV(a.y - dh / 2, grid)),
+                 w: dw,
+                 h: dh,
+              },
+              style,
+           );
       create(board, el, key);
    };
 
@@ -361,10 +389,11 @@ export function useBoardGestures(
       }
       if (!(e.target as HTMLElement).classList.contains("react-flow__pane")) return;
       const p = toFlowPt(e.clientX, e.clientY);
+      const grid = activeSnap();
       const key = newGestureKey("create");
       const el = makeShape(
          "text",
-         { x: round(p.x), y: round(p.y - 16), w: 0, h: 0 },
+         { x: round(snapV(p.x, grid)), y: round(snapV(p.y - 16, grid)), w: 0, h: 0 },
          board.ui.get().style,
       );
       create(board, el, key);

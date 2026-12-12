@@ -1,10 +1,11 @@
 import type { EdgeChangeset, NodeChange, NodeChangeset } from "@xyflow/react";
 import { endAnchor, lockAxis, snapAngle } from "../doc/geometry";
 import type { Op } from "../doc/ops";
-import { type CanvasDoc, isArrow } from "../doc/schema";
+import { type CanvasDoc, type CanvasElement, isArrow } from "../doc/schema";
 import { type Board, newGestureKey, round } from "./board";
 import { isDepLine } from "./deps";
 import { type FlowEdge, type FlowNode, ownerOf, pointEnd } from "./flow";
+import { snapPoint, snapSpan, snapV } from "./snap";
 
 // React Flow -> document
 
@@ -26,8 +27,15 @@ function nodeAt(doc: CanvasDoc, id: string) {
    return { x: owner.x, y: owner.y };
 }
 
-/** Node changes from React Flow (moves, resizes, measured sizes, selection) applied to the board. */
-export function applyNodeChanges(board: Board, changes: NodeChangeset<FlowNode>) {
+/**
+ * Node changes from React Flow (moves, resizes, measured sizes, selection) applied to the board.
+ * `snap`: the grid size moved and resized elements land on (null: free).
+ */
+export function applyNodeChanges(
+   board: Board,
+   changes: NodeChangeset<FlowNode>,
+   snap: number | null = null,
+) {
    const cur = board.doc();
    const byId = new Map(cur.elements.map((e) => [e.id, e]));
    const positions = new Map<string, { x: number; y: number }>();
@@ -46,6 +54,7 @@ export function applyNodeChanges(board: Board, changes: NodeChangeset<FlowNode>)
    // Shift while dragging: moved loose ends snap to 15° around the other end (alone), else the
    // move locks to its dominant axis, measured from where the drag began.
    constrainDrag(board, cur, [...changes], positions, resized);
+   if (snap) snapChanges(board, byId, [...changes], positions, resized, snap);
    const ops: Op[] = [];
    // Resizes: position (left or top handle) and size in one update.
    for (const [id, size] of resized) {
@@ -160,4 +169,48 @@ function constrainDrag(
       const start = rec.at.get(id);
       if (start) positions.set(id, lockAxis(start, p));
    }
+}
+
+/**
+ * Puts the moves and resizes on the grid, in place. A move shifts every dragged node by one offset
+ * (that of the first), so a selection keeps its layout; a resize puts its edges on the grid. Loose
+ * arrow ends snap alone, unless Shift holds them to an angle.
+ */
+function snapChanges(
+   board: Board,
+   byId: Map<string, CanvasElement>,
+   changes: NodeChange<FlowNode>[],
+   positions: Map<string, { x: number; y: number }>,
+   resized: Map<string, { w: number; h: number }>,
+   g: number,
+) {
+   for (const [id, size] of resized) {
+      const el = byId.get(id);
+      if (!el || isArrow(el)) continue;
+      const p = positions.get(id);
+      const x = snapEdge(p?.x ?? el.x, el.x, size.w, g);
+      // A text's height follows its content.
+      const y = el.type === "text" ? null : snapEdge(p?.y ?? el.y, el.y, size.h, g);
+      if (p) positions.set(id, { x: x.x, y: y ? y.x : p.y });
+      resized.set(id, { w: x.w, h: y ? y.w : size.h });
+   }
+   const dragging = new Set(
+      changes.flatMap((c) => (c.type === "position" && c.dragging ? [c.id] : [])),
+   );
+   let offset: { x: number; y: number } | null = null;
+   for (const [id, p] of positions) {
+      if (resized.has(id) || !dragging.has(id)) continue;
+      if (pointEnd(id)) {
+         if (!board.ui.get().shift) positions.set(id, snapPoint(p, g));
+         continue;
+      }
+      offset ??= { x: snapV(p.x, g) - p.x, y: snapV(p.y, g) - p.y };
+      positions.set(id, { x: p.x + offset.x, y: p.y + offset.y });
+   }
+}
+
+/** A resized span from `start` (`from`: where it began): its moving edges on the grid. */
+function snapEdge(start: number, from: number, len: number, g: number) {
+   if (start !== from) return snapSpan(start, len, g);
+   return { x: from, w: Math.max(g, snapV(from + len, g) - from) };
 }

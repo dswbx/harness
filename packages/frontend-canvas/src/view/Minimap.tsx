@@ -1,16 +1,15 @@
 import { Button, cn, Tooltip } from "@harness/ui";
 import { MiniMap } from "@xyflow/react";
 import { Map as MapIcon } from "lucide-react";
-import { memo, useEffect, useMemo } from "react";
-import type { Board } from "../board/board";
+import { memo } from "react";
+import { setBoardOptions, useBoardOptions } from "../board/boardOptions";
 import { PANEL } from "../board/chrome";
 import type { FlowNode } from "../board/flow";
-import { useUi } from "../board/uiState";
-import { MINIMAP, minimapColor, minimapStore } from "./minimapState";
+import { MINIMAP, minimapColor } from "./minimapState";
 
 /** The minimap's button, in the bottom-right row before the Finder button. */
-export const MinimapButton = memo(function MinimapButton({ board }: { board: Board }) {
-   const open = useUi(board.ui, (s) => s.minimap);
+export const MinimapButton = memo(function MinimapButton() {
+   const open = useBoardOptions().minimap;
    return (
       <div className={cn(PANEL, "p-1")}>
          <Tooltip content={open ? "Hide minimap" : "Show minimap"}>
@@ -23,7 +22,7 @@ export const MinimapButton = memo(function MinimapButton({ board }: { board: Boa
                   "size-8 rounded-md px-0 text-muted-foreground [&_svg]:size-4",
                   open && "bg-accent text-foreground",
                )}
-               onClick={() => board.ui.set({ minimap: !open })}
+               onClick={() => setBoardOptions({ minimap: !open })}
             >
                <MapIcon />
             </Button>
@@ -34,22 +33,11 @@ export const MinimapButton = memo(function MinimapButton({ board }: { board: Boa
 
 /**
  * The minimap: the whole board small, the view as a frame. A drag pans the board, a wheel zooms it.
- * Pins are not React Flow nodes, so they are not on it; nor are arrows. Open is kept per Session.
+ * Pins are not React Flow nodes, so they are not on it; nor are arrows. Open is a board option.
  * Must render inside `BoardView`'s React Flow provider.
  */
-export const Minimap = memo(function Minimap({
-   board,
-   sessionId,
-}: {
-   board: Board;
-   sessionId: string;
-}) {
-   const open = useUi(board.ui, (s) => s.minimap);
-   const store = useMemo(() => minimapStore(sessionId), [sessionId]);
-   // Kept per Session (`BoardView` starts the board with it).
-   useEffect(() => {
-      if (store.get() !== open) store.set(open);
-   }, [open, store]);
+export const Minimap = memo(function Minimap() {
+   const open = useBoardOptions().minimap;
    if (!open) return null;
    return (
       <MiniMap<FlowNode>

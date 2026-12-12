@@ -1,7 +1,7 @@
 import type { SessionApi } from "@harness/api";
 import { useStoredValue } from "@harness/api";
 import { type ThreadState, threadState } from "@harness/frontend-kit/state";
-import { Button, cn, useDragDelta } from "@harness/ui";
+import { cn, useDragDelta } from "@harness/ui";
 import { useViewportStore } from "@xyflow/react";
 import {
    memo,
@@ -15,6 +15,7 @@ import {
    useSyncExternalStore,
 } from "react";
 import { type Board, useBoard } from "../board/board";
+import { useBoardOptions } from "../board/boardOptions";
 import { SUBCANVAS_INSET } from "../board/chrome";
 import { type SideOpen, useUi } from "../board/uiState";
 import { sameItems, useDocSelect } from "../board/useDocSelect";
@@ -127,7 +128,7 @@ export const SideChats = memo(function SideChats({
 }) {
    const board = useBoard();
    const side = useUi(board.ui, (s) => s.side);
-   const showResolved = useUi(board.ui, (s) => s.showResolved);
+   const { showResolved, zoomedOut } = useBoardOptions();
    // Re-measured sizes move pins on texts.
    const measureTick = useUi(board.ui, (s) => s.measureTick);
    const [tx, ty, zoom] = useViewportStore((s) => s.transform);
@@ -251,7 +252,7 @@ export const SideChats = memo(function SideChats({
    );
    /** How far down a pin of rank `r` sits in its stack, screen px, at zoom `z`. */
    const stackDown = (r: number, z: number) =>
-      r * (z < DOT_ZOOM ? 10 + STACK_GAP : pinSize(z) + STACK_GAP);
+      r * (zoomedOut === "dot" && z < DOT_ZOOM ? 10 + STACK_GAP : pinSize(z) + STACK_GAP);
    const down = (p: Pt, r: number, z: number): Pt => ({ x: p.x, y: p.y + stackDown(r, z) });
 
    /**
@@ -276,13 +277,15 @@ export const SideChats = memo(function SideChats({
             if (inside[i] !== inLayer || !shown[i]) return null;
             const info = infos.get(p.threadId);
             const open = openPin?.id === p.id;
+            // "Zoomed out: Hide": no pins far out, but the open one.
+            if (zoomedOut === "hide" && z < DOT_ZOOM && !open) return null;
             return (
                <PinMarker
                   key={p.id}
                   id={p.id}
                   tip={down(at(tips[i]!), ranks[i]!, z)}
                   zoom={z}
-                  dotOnly={z < DOT_ZOOM}
+                  dotOnly={zoomedOut === "dot" && z < DOT_ZOOM}
                   title={info?.title ?? p.title}
                   status={
                      state.mainThreadId ? pinStatus(threadState(state, p.threadId), info) : "idle"
@@ -588,25 +591,3 @@ function PinMarker({
       </div>
    );
 }
-
-/**
- * "Show resolved" / "Hide resolved", while some side chats are resolved. Hidden while the Finder is
- * open (it lists them). `BoardView` puts it in the column above the zoom bar, over the minimap.
- */
-export const ResolvedToggle = memo(function ResolvedToggle({ board }: { board: Board }) {
-   const has = useUi(board.ui, (s) => s.resolved.length > 0);
-   const finderOpen = useUi(board.ui, (s) => s.finder);
-   const showResolved = useUi(board.ui, (s) => s.showResolved);
-   if (!has || finderOpen) return null;
-   return (
-      <Button
-         variant="outline"
-         size="sm"
-         aria-pressed={showResolved}
-         className="pointer-events-auto h-7 shrink-0 rounded-full bg-card px-3 text-xs shadow-overlay"
-         onClick={() => board.ui.set({ showResolved: !showResolved })}
-      >
-         {showResolved ? "Hide resolved" : "Show resolved"}
-      </Button>
-   );
-});

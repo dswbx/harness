@@ -83,16 +83,12 @@ export type UiState = {
    /** Elements an Agent just changed (or a receipt's Show): outlined in violet for a moment. */
    flash: readonly string[];
    side: SideOpen | null;
-   /** Resolved side chats show their pins (faded). */
-   showResolved: boolean;
    /** Files are dragged over the board. */
    fileOver: boolean;
    /** A short message over the board (a refused drop), cleared after a moment. */
    notice: string | null;
    /** The Finder panel is open. */
    finder: boolean;
-   /** The minimap is open (kept per Session: `minimapStore`). */
-   minimap: boolean;
    /** Side chats with replies the user has not seen: pin id to count (from `SideChats`). */
    unread: Readonly<Record<string, number>>;
    /** Pins whose side chat is resolved (from `SideChats`). */
@@ -128,11 +124,9 @@ export class UiStore {
       gesture: null,
       flash: [],
       side: null,
-      showResolved: false,
       fileOver: false,
       notice: null,
       finder: false,
-      minimap: false,
       unread: {},
       resolved: [],
       reloads: {},

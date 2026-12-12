@@ -1,4 +1,5 @@
 import { codec, type Stored, storedValue } from "@harness/api";
+import { boardOptionsStore, setBoardOptions } from "../board/boardOptions";
 import { strokeColor, styleOf } from "../doc/look";
 import type { CanvasElement } from "../doc/schema";
 
@@ -42,4 +43,14 @@ export function minimapStore(sessionId: string): Stored<boolean> {
       stores.set(sessionId, s);
    }
    return s;
+}
+
+/**
+ * The minimap is a board option for all boards now. Until the options were written once, the open
+ * state this Session had under its old key seeds it (the old key stays where it is).
+ */
+export function seedMinimapOption(sessionId: string): void {
+   if (boardOptionsStore.has()) return;
+   const old = minimapStore(sessionId);
+   if (old.has()) setBoardOptions({ minimap: old.get() });
 }

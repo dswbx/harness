@@ -17,6 +17,10 @@
    --cv-orange: #e2791f;
    --cv-red: #e03131;
    --cv-pink: #d6449e;
+   /* The background pattern (a board option): follows the theme's text color. */
+   --cv-grid: color-mix(in oklab, var(--foreground) 8%, transparent);
+   --cv-grid-major: color-mix(in oklab, var(--foreground) 18%, transparent);
+   --cv-grid-dot: color-mix(in oklab, var(--foreground) 22%, transparent);
 }
 
 :root.dark .harness-canvas {

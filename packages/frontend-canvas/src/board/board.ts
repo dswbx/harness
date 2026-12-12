@@ -70,6 +70,7 @@ import {
    type PinAnchor,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
+import { boardOptionsStore } from "./boardOptions";
 import { type CameraTarget, type SubView, Watched } from "./camera";
 import {
    type ClipOrigin,
@@ -177,7 +178,10 @@ export class Board {
 
    /** Outlines what an Agent changes, while the board is on screen; returns the stop. */
    watchAgent(): () => void {
-      return this.store.onAgentChange((g) => this.flash(changedIds(countChanges(g.ops))));
+      return this.store.onAgentChange((g) => {
+         // The "Highlight Agent edits" option; a receipt's Show flashes on its own.
+         if (boardOptionsStore.get().highlightEdits) this.flash(changedIds(countChanges(g.ops)));
+      });
    }
 
    /** Shows the store's messages (a refused dependency change) over the board; returns the stop. */

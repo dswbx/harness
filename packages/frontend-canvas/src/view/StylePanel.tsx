@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode, useCallback, useState } from "react";
 import type { Board, StylePatch } from "../board/board";
+import { useBoardOptions } from "../board/boardOptions";
 import { PANEL } from "../board/chrome";
 import { useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
@@ -302,7 +303,7 @@ const collapsedPref = localPref("harness.canvas.styleCollapsed", false);
 /** Style of the selection; with nothing selected, the style of new elements. Collapsible to its title row. */
 export const StylePanel = memo(function StylePanel({ board }: { board: Board }) {
    const collapsed = collapsedPref.use();
-   const minimap = useUi(board.ui, (s) => s.minimap);
+   const minimap = useBoardOptions().minimap;
    const [low, setLow] = useState(false);
    const clearRef = useCallback(
       (el: HTMLDivElement | null) => {

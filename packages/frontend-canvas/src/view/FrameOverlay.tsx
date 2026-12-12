@@ -19,6 +19,7 @@ import {
    useState,
 } from "react";
 import { type Board, newGestureKey, useDoc } from "../board/board";
+import { activeSnap, useBoardOptions } from "../board/boardOptions";
 import { SUBCANVAS_BAR, SUBCANVAS_INSET } from "../board/chrome";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
@@ -28,6 +29,7 @@ import { useDocSelect } from "../board/useDocSelect";
 import { descendantEls, isContent } from "../doc/frames";
 import { showsAsChip } from "../doc/link";
 import type { CanvasDoc, FrameElement } from "../doc/schema";
+import { BoardBackground } from "./BoardBackground";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
 import { GroupBoxes } from "./GroupBoxes";
 import { LinkToolbar } from "./LinkToolbar";
@@ -127,7 +129,7 @@ function SubcanvasWindow({
             <ZoomBar />
          </Portal>
          <Portal container={slots.minimap}>
-            <Minimap board={board} sessionId={sessionId} />
+            <Minimap />
          </Portal>
       </ReactFlowProvider>
    );
@@ -281,6 +283,7 @@ function SubcanvasFlow({
    );
    useEffect(() => () => board.subView.set(null), [board]);
    const { initial, onInit, onMoveEnd } = useBoardCamera(board, sessionId, frame);
+   const options = useBoardOptions();
    const rect = preview ? wrap.current?.getBoundingClientRect() : undefined;
    const onNodeDoubleClick = (e: ReactMouseEvent, n: FlowNode) => {
       if (e.metaKey || e.ctrlKey) return;
@@ -315,7 +318,7 @@ function SubcanvasFlow({
                      edges={edges}
                      nodeTypes={nodeTypes}
                      edgeTypes={edgeTypes}
-                     onNodesChange={(ch) => applyNodeChanges(board, ch)}
+                     onNodesChange={(ch) => applyNodeChanges(board, ch, activeSnap())}
                      onEdgesChange={(ch) => applyEdgeChanges(board, ch)}
                      onNodeDragStart={gesture}
                      onSelectionDragStart={gesture}
@@ -334,8 +337,8 @@ function SubcanvasFlow({
                      maxZoom={8}
                      defaultViewport={initial ?? ORIGIN}
                      // Navigation like the board: wheel pans, pinch or Cmd+wheel zooms, Space+drag pans.
-                     panOnScroll
-                     zoomOnScroll={false}
+                     panOnScroll={options.wheel === "pan"}
+                     zoomOnScroll={options.wheel === "zoom"}
                      zoomOnPinch
                      zoomActivationKeyCode="Meta"
                      zoomOnDoubleClick={false}
@@ -358,12 +361,16 @@ function SubcanvasFlow({
                      edgesFocusable={false}
                      disableKeyboardA11y
                   >
-                     <Background
-                        variant={BackgroundVariant.Dots}
-                        gap={20}
-                        size={1}
-                        color="color-mix(in oklab, var(--foreground) 14%, transparent)"
-                     />
+                     {options.background === "blank" ? (
+                        <Background
+                           variant={BackgroundVariant.Dots}
+                           gap={20}
+                           size={1}
+                           color="color-mix(in oklab, var(--foreground) 14%, transparent)"
+                        />
+                     ) : (
+                        <BoardBackground />
+                     )}
                      <GroupBoxes board={board} />
                      <LinkToolbar board={board} />
                   </ReactFlow>

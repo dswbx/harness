@@ -104,3 +104,74 @@ describe("drag in a Group", () => {
       ]);
    });
 });
+
+describe("snap to grid", () => {
+   const move = (changes: unknown[], snap: number | null) =>
+      applyNodeChanges(board, changes as unknown as NodeChangeset<FlowNode>, snap);
+   const rect = (x: number, y: number, w = 50, h = 50) => {
+      const r = makeShape("rect", { x, y, w, h }, DEFAULT_STYLE);
+      board.apply([{ op: "create", element: r }]);
+      return r;
+   };
+
+   it("puts a dragged element's corner on the grid", () => {
+      const r = rect(0, 0);
+      board.ui.set({ gesture: "s1" });
+      move([{ type: "position", id: r.id, position: { x: 37, y: 21 }, dragging: true }], 16);
+      expect(els()[0]).toMatchObject({ x: 32, y: 16 });
+   });
+
+   it("moves free when snap is off", () => {
+      const r = rect(0, 0);
+      board.ui.set({ gesture: "s2" });
+      move([{ type: "position", id: r.id, position: { x: 37, y: 21 }, dragging: true }], null);
+      expect(els()[0]).toMatchObject({ x: 37, y: 21 });
+   });
+
+   it("shifts a selection by one offset, keeping its layout", () => {
+      const a = rect(0, 0);
+      const b = rect(103, 5);
+      board.ui.set({ gesture: "s3" });
+      move(
+         [
+            { type: "position", id: a.id, position: { x: 37, y: 21 }, dragging: true },
+            { type: "position", id: b.id, position: { x: 140, y: 26 }, dragging: true },
+         ],
+         16,
+      );
+      expect(els().map((e) => [e.x, e.y])).toEqual([
+         [32, 16],
+         [135, 21],
+      ]);
+   });
+
+   it("puts the edges of a resize on the grid", () => {
+      const r = rect(32, 32, 64, 64);
+      board.ui.set({ gesture: "s4" });
+      // Right and bottom handles: the corner stays, the size lands on the grid.
+      move(
+         [{ type: "dimensions", id: r.id, dimensions: { width: 83, height: 52 }, resizing: true }],
+         16,
+      );
+      expect(els()[0]).toMatchObject({ x: 32, y: 32, w: 80, h: 48 });
+      // Left handle: x moves, the right edge stays near it.
+      move(
+         [
+            { type: "position", id: r.id, position: { x: 21, y: 32 } },
+            { type: "dimensions", id: r.id, dimensions: { width: 91, height: 48 }, resizing: true },
+         ],
+         16,
+      );
+      expect(els()[0]).toMatchObject({ x: 16, y: 32, w: 96, h: 48 });
+   });
+
+   it("keeps a resized element at least one cell big", () => {
+      const r = rect(0, 0, 64, 64);
+      board.ui.set({ gesture: "s5" });
+      move(
+         [{ type: "dimensions", id: r.id, dimensions: { width: 2, height: 3 }, resizing: true }],
+         16,
+      );
+      expect(els()[0]).toMatchObject({ w: 16, h: 16 });
+   });
+});

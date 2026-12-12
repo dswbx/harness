@@ -24,6 +24,7 @@ import {
    useSyncExternalStore,
 } from "react";
 import { Board, BoardContext, newGestureKey } from "../board/board";
+import { activeSnap, useBoardOptions } from "../board/boardOptions";
 import { viewCenter } from "../board/camera";
 import { depEdges, isDepLine } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
@@ -35,15 +36,16 @@ import { showsAsChip } from "../doc/link";
 import { boxOf } from "../doc/schema";
 import { Finder, FinderButton } from "../finder/Finder";
 import { finderStore } from "../finder/search";
-import { ResolvedToggle } from "../side/SideChats";
 import type { CanvasStore } from "../store";
+import { BoardBackground } from "./BoardBackground";
+import { BoardOptionsMenu } from "./BoardOptionsMenu";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
 import { FrameOverlay, type OverlaySlots } from "./FrameOverlay";
 import { GroupBoxes } from "./GroupBoxes";
 import { LinkToolbar } from "./LinkToolbar";
 import { Minimap, MinimapButton } from "./Minimap";
-import { minimapStore } from "./minimapState";
+import { seedMinimapOption } from "./minimapState";
 import { edgeTypes, nodeTypes } from "./nodeTypes";
 import { PlaceGhost } from "./PlaceGhost";
 import { StylePanel } from "./StylePanel";
@@ -72,11 +74,9 @@ export function BoardView({
 }) {
    const board = useMemo(() => {
       const b = new Board(store);
-      // The Finder and the minimap as the user left them in this Session.
-      b.ui.set({
-         finder: finderStore(sessionId).get().open,
-         minimap: minimapStore(sessionId).get(),
-      });
+      // The Finder as the user left it in this Session; the minimap is a board option.
+      seedMinimapOption(sessionId);
+      b.ui.set({ finder: finderStore(sessionId).get().open });
       return b;
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
@@ -136,7 +136,11 @@ const BoardInner = memo(function BoardInner({
    useLayoutEffect(() => {
       board.tasks = boardTasks;
    }, [board, boardTasks]);
-   const depLines = useMemo(() => (tasks ? depEdges(doc, tasks) : []), [doc, tasks]);
+   const options = useBoardOptions();
+   const depLines = useMemo(
+      () => (tasks && options.taskLinks ? depEdges(doc, tasks) : []),
+      [doc, tasks, options.taskLinks],
+   );
    // The selected line is gone (removed, a card deleted, changed elsewhere): nothing is selected.
    useEffect(() => {
       const sel = board.ui.get().depLine;
@@ -226,8 +230,9 @@ const BoardInner = memo(function BoardInner({
                   maxZoom={8}
                   defaultViewport={initial ?? ORIGIN}
                   // Navigation like tldraw: wheel pans, pinch or Cmd+wheel zooms, Space+drag pans.
-                  panOnScroll
-                  zoomOnScroll={false}
+                  // The "Scroll wheel" option swaps the wheel to zoom.
+                  panOnScroll={options.wheel === "pan"}
+                  zoomOnScroll={options.wheel === "zoom"}
                   zoomOnPinch
                   zoomActivationKeyCode="Meta"
                   zoomOnDoubleClick={false}
@@ -250,6 +255,7 @@ const BoardInner = memo(function BoardInner({
                   edgesFocusable={false}
                   disableKeyboardA11y
                >
+                  {!subcanvas && <BoardBackground />}
                   {!subcanvas && <GroupBoxes board={board} />}
                   {!subcanvas && <LinkToolbar board={board} />}
                </ReactFlow>
@@ -267,20 +273,20 @@ const BoardInner = memo(function BoardInner({
                <div ref={slots.window} className="contents" />
                <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
+                  <BoardOptionsMenu />
                   <StylePanel board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
-                     <MinimapButton board={board} />
+                     <MinimapButton />
                      <FinderButton board={board} />
                      {!subcanvas && <ZoomBar />}
                      {/* An open subcanvas's zoom bar. */}
                      <div ref={slots.zoom} className="contents" />
                   </div>
-                  {/* Above that row: the Finder (or "Show resolved") over the minimap. Clear of the style panel: below it,
+                  {/* Above that row: the Finder over the minimap. Clear of the style panel: below it,
                       or left of it (`keepFinderClear` in the style panel sets the two variables). */}
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[var(--cv-finder-max,calc(100%-5rem))] flex-col items-end gap-2">
                      <Finder board={board} sessionId={sessionId} />
-                     <ResolvedToggle board={board} />
-                     {!subcanvas && <Minimap board={board} sessionId={sessionId} />}
+                     {!subcanvas && <Minimap />}
                      {/* An open subcanvas's minimap. */}
                      <div ref={slots.minimap} className="contents" />
                   </div>
@@ -314,7 +320,7 @@ function useFlowHandlers(board: Board, rf: ReactFlowInstance<FlowNode, FlowEdge>
          board.ui.set({ gesture: null });
       };
       return {
-         onNodesChange: (ch: NodeChangeset<FlowNode>) => applyNodeChanges(board, ch),
+         onNodesChange: (ch: NodeChangeset<FlowNode>) => applyNodeChanges(board, ch, activeSnap()),
          onEdgesChange: (ch: EdgeChangeset<FlowEdge>) => applyEdgeChanges(board, ch),
          onDragStart: () => board.ui.set({ gesture: newGestureKey("drag") }),
          onNodeDragStop: (_e: unknown, _n: unknown, ns: FlowNode[]) => endDrag(ns.map((n) => n.id)),
