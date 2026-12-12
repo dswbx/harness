@@ -1,6 +1,6 @@
 import { DiffModeEnum, DiffView, SplitSide } from "@git-diff-view/react";
 import { MessageSquare } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import "@git-diff-view/react/styles/diff-view-pure.css";
 import "./diffView.css";
 import { anchorLine, type LineCommentState, type SessionApi, storedNumber } from "@harness/api";
@@ -58,9 +58,12 @@ function useSplit() {
    const box = useRef<HTMLDivElement>(null);
    const [ratio, setRatio] = useState(readSplit);
    const [width, setWidth] = useState(0);
-   useEffect(() => {
+   // Measure before the first paint: the viewer remounts per file, and painting at width 0 first shows the
+   // library's own split, then jumps to the saved one (a flicker on every file switch).
+   useLayoutEffect(() => {
       const el = box.current;
       if (!el) return;
+      setWidth(el.clientWidth);
       const o = new ResizeObserver(() => setWidth(el.clientWidth));
       o.observe(el);
       return () => o.disconnect();
