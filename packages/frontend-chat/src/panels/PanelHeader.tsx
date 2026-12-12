@@ -261,7 +261,7 @@ export function PanelHeader({
                         disabled={openWindow.disabled}
                         onClick={openWindow.onOpen}
                      >
-                        <Maximize2 />
+                        <AppWindow />
                      </Button>
                   </Tooltip>
                ) : (
