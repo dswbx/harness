@@ -271,7 +271,9 @@ pub struct Layers {
     /// Set by the caller: the check's HOME, an auth method's env.
     pub overrides: Vec<(String, String)>,
     /// Names that hold a JSON object built from catalog options: a later value of the name that
-    /// is a JSON object is merged over it (its keys win), not put in its place.
+    /// is a JSON object is merged over it (its keys win), not put in its place. A secret row of
+    /// the name turns merging off for it, so its value never mixes with plain ones (the sign-in
+    /// script reads a secret from the Keychain by name and writes plain values as they are).
     pub merge_json: BTreeSet<String>,
     /// Names whose final value came from the Keychain -> their Keychain key, so a script can read
     /// them at run time instead of holding the value.
@@ -473,7 +475,10 @@ impl Prefs {
             }
             let key = secret_key(&spec.id, None, &row.name);
             match self.secrets.get(&key) {
-                Ok(Some(v)) => Layers::put(&mut l.agent, &mut l.secrets, &row.name, v, Some(key)),
+                Ok(Some(v)) => {
+                    l.merge_json.remove(&row.name);
+                    Layers::put(&mut l.agent, &mut l.secrets, &row.name, v, Some(key))
+                }
                 Ok(None) => tracing::warn!("agent env {key}: no value in the Keychain; left out"),
                 Err(e) => tracing::warn!("agent env {key}: {e:#}; left out"),
             }
@@ -491,7 +496,10 @@ impl Prefs {
             }
             let key = secret_key(&spec.id, Some(id), &row.name);
             match self.secrets.get(&key) {
-                Ok(Some(v)) => Layers::put(&mut l.account, &mut l.secrets, &row.name, v, Some(key)),
+                Ok(Some(v)) => {
+                    l.merge_json.remove(&row.name);
+                    Layers::put(&mut l.account, &mut l.secrets, &row.name, v, Some(key))
+                }
                 Ok(None) => tracing::warn!("agent env {key}: no value in the Keychain; left out"),
                 Err(e) => tracing::warn!("agent env {key}: {e:#}; left out"),
             }
@@ -1036,18 +1044,22 @@ mod tests {
         let a = spec("a", Some("codex-acp"));
         let set = |id: &str, v: &str| p.set_options(&a, [(id.to_owned(), Some(v.to_owned()))].into());
         set("auto_compact_tokens", "200000").unwrap();
-        set("reasoning_summary", "detailed").unwrap();
-        set("sandbox_network", "true").unwrap();
-        assert!(set("reasoning_summary", "loud").is_err(), "not one of the choices");
+        set("web_search", "live").unwrap();
+        assert!(set("web_search", "loud").is_err(), "not one of the choices");
         assert!(set("auto_compact_tokens", "10").is_err(), "below min");
         let l = p.layers(&a, None).unwrap();
         assert_eq!(l.agent.len(), 1);
         assert_eq!(l.agent[0].0, "CODEX_CONFIG");
         assert_eq!(
             serde_json::from_str::<Value>(&l.agent[0].1).unwrap(),
-            serde_json::json!({ "model_auto_compact_token_limit": 200000, "model_reasoning_summary": "detailed", "sandbox_workspace_write.network_access": true })
+            serde_json::json!({ "model_auto_compact_token_limit": 200000, "web_search": "live" })
         );
         assert!(l.merge_json.contains("CODEX_CONFIG"));
+        // A secret row of the name: no merging, so a secret never mixes with plain values.
+        p.set_env("a", vec![row("CODEX_CONFIG", "", true)], [("*/CODEX_CONFIG".to_owned(), r#"{"k":"s3cret"}"#.to_owned())].into()).unwrap();
+        let l = p.layers(&a, None).unwrap();
+        assert!(!l.merge_json.contains("CODEX_CONFIG"));
+        assert_eq!(crate::acp::launch(&a, "/p", &l).env["CODEX_CONFIG"], r#"{"k":"s3cret"}"#);
         let c = spec("c", Some("claude-acp"));
         assert!(p.set_options(&c, [("auto_compact_percent".to_owned(), Some("101".to_owned()))].into()).is_err(), "above max");
         p.set_options(&c, [("auto_compact_percent".to_owned(), Some("80".to_owned()))].into()).unwrap();

@@ -110,15 +110,7 @@
          "description": "Characters of command output the agent reads back.",
          "group": "Tools",
          "env": "BASH_MAX_OUTPUT_LENGTH",
-         "kind": { "type": "number", "unit": "chars", "min": 1000, "max": 150000 }
-      },
-      {
-         "id": "mcp_startup_timeout",
-         "label": "MCP startup timeout",
-         "description": "How long an MCP server may take to start.",
-         "group": "Tools",
-         "env": "MCP_TIMEOUT",
-         "kind": { "type": "number", "unit": "ms", "min": 1000 }
+         "kind": { "type": "number", "unit": "chars", "min": 1000, "max": 128000 }
       },
       {
          "id": "mcp_output",
@@ -162,23 +154,6 @@
          "kind": { "type": "number", "unit": "tokens", "min": 1000 }
       },
       {
-         "id": "reasoning_summary",
-         "label": "Reasoning summary",
-         "description": "How much of the model's thinking it shows.",
-         "group": "Model and limits",
-         "env": "CODEX_CONFIG",
-         "key": "model_reasoning_summary",
-         "kind": {
-            "type": "select",
-            "options": [
-               { "value": "auto", "label": "Auto" },
-               { "value": "concise", "label": "Concise" },
-               { "value": "detailed", "label": "Detailed" },
-               { "value": "none", "label": "None" }
-            ]
-         }
-      },
-      {
          "id": "web_search",
          "label": "Web search",
          "description": "Cached uses an index of pages; live fetches them now.",
@@ -193,15 +168,6 @@
                { "value": "live", "label": "Live" }
             ]
          }
-      },
-      {
-         "id": "sandbox_network",
-         "label": "Network in the sandbox",
-         "description": "Let commands reach the network when they may write in the workspace.",
-         "group": "Tools",
-         "env": "CODEX_CONFIG",
-         "key": "sandbox_workspace_write.network_access",
-         "kind": { "type": "switch", "on": "true" }
       }
    ]
 }

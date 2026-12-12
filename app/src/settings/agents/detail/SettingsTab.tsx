@@ -168,20 +168,25 @@ function OptionRow({
             </code>
          </label>
          <div className="flex items-center gap-2">
-            {value === null ? (
-               // A number field and a select say "Default" themselves.
-               k.type === "switch" && <span className="text-xs text-muted-foreground">Default</span>
-            ) : (
+            {/* "Default" (switches; fields say it themselves) and Reset share one slot: no shift. */}
+            <span className="grid justify-items-end">
+               <span
+                  className={`text-xs text-muted-foreground [grid-area:1/1] self-center ${value === null && k.type === "switch" ? "" : "invisible"}`}
+               >
+                  Default
+               </span>
                <Button
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2 text-xs"
+                  className={`h-7 px-2 text-xs [grid-area:1/1] ${value === null ? "invisible" : ""}`}
                   aria-label={`Reset ${d.label}`}
+                  aria-hidden={value === null || undefined}
+                  tabIndex={value === null ? -1 : undefined}
                   onClick={() => onChange(null)}
                >
                   Reset
                </Button>
-            )}
+            </span>
             {k.type === "switch" ? (
                <Switch
                   id={id}
