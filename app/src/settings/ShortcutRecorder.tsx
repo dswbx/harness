@@ -193,7 +193,7 @@ export function ShortcutRecorder({
          onKeyUp={onKeyUp}
          onBlur={() => recording && stop()}
          className={cn(
-            "group flex w-full min-w-0 select-none items-center gap-2 rounded-md border border-input bg-transparent text-left text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+            "group/rec flex w-full min-w-0 select-none items-center gap-2 rounded-md border border-input bg-transparent text-left text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
             compact ? "h-8 px-2" : "h-10 px-3",
             recording && "border-ring ring-2 ring-ring/40",
             !recording && error && "border-destructive",
@@ -232,7 +232,7 @@ export function ShortcutRecorder({
             // Hover or focus only: opacity, so the keycaps never shift.
             <span
                aria-hidden
-               className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+               className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/rec:opacity-100 group-focus-visible/rec:opacity-100"
             >
                {keys.length ? <Pencil className="size-3.5" /> : <Plus className="size-3.5" />}
             </span>
