@@ -9,8 +9,10 @@ export type ChatLayout = { spot: Spot; w: number; h: number; minimized: boolean 
 export const DEFAULT_LAYOUT: ChatLayout = { spot: "left", w: 420, h: 520, minimized: false };
 export const MIN_W = 320;
 export const MIN_H = 240;
-/** The most the card takes of the board area, per side. */
+/** The most the card takes of the board's width. */
 const MAX_PART = 0.6;
+/** The most the card takes of the board's height at the bottom (left, center). */
+const MAX_H_PART = 0.8;
 /** Gap to the board's edges. */
 export const MARGIN = 12;
 /**
@@ -79,7 +81,7 @@ export function maxSize(spot: Spot, room: Room): Room {
            : room.w - MARGIN - BOTTOM_RIGHT_RESERVE;
    return {
       w: Math.max(MIN_W, Math.min(w, free)),
-      h: spot === "right" ? room.h - 2 * MARGIN : Math.max(MIN_H, room.h * MAX_PART),
+      h: spot === "right" ? room.h - 2 * MARGIN : Math.max(MIN_H, room.h * MAX_H_PART),
    };
 }
 

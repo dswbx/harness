@@ -50,11 +50,11 @@ describe("frameOf", () => {
       });
    });
 
-   it("keeps the size between the minimum and 60% of the board", () => {
+   it("keeps the size between the minimum and 60% of the board width, 80% of its height", () => {
       const small = frameOf({ spot: "left", w: 10, h: 10 }, room);
       expect([small.width, small.height]).toEqual([MIN_W, MIN_H]);
       const big = frameOf({ spot: "left", w: 5000, h: 5000 }, room);
-      expect([big.width, big.height]).toEqual([room.w * 0.6, room.h * 0.6]);
+      expect([big.width, big.height]).toEqual([room.w * 0.6, room.h * 0.8]);
    });
 
    it("never reaches the zoom bar and Finder at the bottom right", () => {
