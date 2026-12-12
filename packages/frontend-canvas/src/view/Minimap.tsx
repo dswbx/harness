@@ -80,7 +80,9 @@ export const Minimap = memo(function Minimap() {
          style={{ width: size.w, height: size.h }}
       >
          <MiniMap<FlowNode>
-            className={cn(PANEL, "cv-minimap size-full overflow-hidden")}
+            className={cn(PANEL, "cv-minimap overflow-hidden")}
+            // React Flow sizes its drawing from these, not from the box.
+            style={{ width: size.w, height: size.h }}
             // No `<title>`: it showed as a browser tooltip on hover. The group above names it.
             ariaLabel=""
             pannable
