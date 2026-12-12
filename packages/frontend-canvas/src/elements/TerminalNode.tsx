@@ -142,7 +142,10 @@ export function TerminalNode({ id, data, selected }: NodeProps<FlowNode>) {
                         autoFocus={false}
                         scale={zoom}
                         onHandle={onHandle}
-                        className="absolute inset-0 py-1 pl-2"
+                        // Its own stacking context: xterm's layers have a z-index, and at zoom 1 (no
+                        // scale transform) they would rise above the cover. A press would then start a
+                        // text selection whose mouseup React Flow's node drag swallows.
+                        className="absolute inset-0 isolate py-1 pl-2"
                      />
                   </Suspense>
                )
