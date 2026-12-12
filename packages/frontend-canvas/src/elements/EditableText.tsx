@@ -1,5 +1,7 @@
 import { cn } from "@harness/ui";
 import { type CSSProperties, useLayoutEffect, useRef } from "react";
+import type { Run } from "../doc/schema";
+import { RichText } from "./RichText";
 
 // The last double-click, so the caret lands where the user clicked. `caretRangeFromPoint` takes
 // screen coordinates after React Flow's CSS transform, so this works at any zoom.
@@ -18,12 +20,14 @@ function trackDoubleClicks() {
 }
 
 /**
- * Plain text for shape labels, text elements and arrow labels. While editing it is a
- * contentEditable div that React does not re-render (the text is set once when editing starts), so
+ * Text for shape labels, text elements and arrow labels (styled by `runs` when not editing). While editing it is a
+ * plain-text contentEditable div that React does not re-render (the text is set once when editing starts), so
  * the caret does not jump. `nodrag nopan nowheel` keep React Flow out while editing.
  */
 export function EditableText(props: {
    value: string;
+   /** The element's valid runs (`runsOf`), drawn while not editing. */
+   runs?: readonly Run[];
    editing: boolean;
    onChange: (text: string) => void;
    className?: string;
@@ -86,7 +90,7 @@ export function EditableText(props: {
    if (!value) return null;
    return (
       <div className={props.className} style={props.style}>
-         {value}
+         <RichText text={value} runs={props.runs} />
       </div>
    );
 }

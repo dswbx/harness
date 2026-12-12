@@ -6,9 +6,11 @@ import v1Groups from "./fixtures/v1-groups.json?raw";
 import v1Html from "./fixtures/v1-html.json?raw";
 import v1Links from "./fixtures/v1-links.json?raw";
 import v1Nested from "./fixtures/v1-nested-frames.json?raw";
+import v1Runs from "./fixtures/v1-runs.json?raw";
 import v1Shapes from "./fixtures/v1-shapes.json?raw";
 import v1Tasks from "./fixtures/v1-tasks.json?raw";
 import { emptyDoc, parse, serialize } from "./parse";
+import { runsOf } from "./runs";
 import { type CanvasDoc, ELEMENT_SCHEMAS } from "./schema";
 
 const doc = (elements: unknown[], version: unknown = 1) => JSON.stringify({ version, elements });
@@ -56,6 +58,28 @@ describe("parse", () => {
          { type: "diff", scope: "commit", sha: "a1b2c3d4e5f6", title: "a1b2c3d Add a garden bed" },
       ]);
       expect(parse(serialize(r.doc))).toEqual(r);
+   });
+
+   it("loads runs (additive: still version 1), round-trips and keeps runs that do not match", () => {
+      const r = parse(v1Runs);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.doc.version).toBe(1);
+      expect(r.doc.elements.find((e) => e.id === "r1")).toMatchObject({
+         runs: [{ text: "Cart service " }, { text: "v2", bold: true, size: "s" }],
+      });
+      // The older build's edit: its runs no longer match the label, they stay in the document.
+      const e1 = r.doc.elements.find((e) => e.id === "e1")!;
+      expect(runsOf(e1)).toBeUndefined();
+      expect(e1).toHaveProperty("runs");
+      expect(parse(serialize(r.doc))).toEqual(r);
+   });
+
+   it("loads documents written before runs (no field) and rejects a bad run", () => {
+      const r = parse(v1);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.doc.elements.every((e) => !("runs" in e))).toBe(true);
+      expect(parse(doc([{ ...rect, runs: [{ text: "" }] }])).ok).toBe(false);
+      expect(parse(doc([{ ...rect, runs: [{ text: "a", size: "huge" }] }])).ok).toBe(false);
    });
 
    it("the fixtures cover every element type", () => {

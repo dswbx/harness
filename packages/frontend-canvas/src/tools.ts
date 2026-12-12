@@ -29,6 +29,16 @@ const style = s.strictObject({
    size: s.string({ enum: ["s", "m", "l", "xl"] }).optional(),
 });
 /** An arrow end: bound to an element (an id, or a `ref` made earlier in the same call) or at a point. */
+/** A piece of a text or label with its own marks (ADR 0048). */
+const run = () =>
+   s.strictObject({
+      text: s.string({ minLength: 1 }),
+      bold: s.boolean().optional(),
+      italic: s.boolean().optional(),
+      underline: s.boolean().optional(),
+      strike: s.boolean().optional(),
+      size: s.string({ enum: ["s", "m", "l", "xl"] }).optional(),
+   });
 const end = s.anyOf([s.strictObject({ element: id() }), s.strictObject({ x: num(), y: num() })]);
 
 /** Fields an op sets on an element; which ones apply depends on its type. */
@@ -39,6 +49,8 @@ const fields = {
    h: size().optional(),
    label: s.string().optional(),
    text: s.string().optional(),
+   /** Styled pieces of `text` or `label` (text, rect, ellipse, arrow, brace, icon): their texts joined are it. */
+   runs: s.array(run(), { minItems: 1 }).optional(),
    fontSize: s.number({ exclusiveMinimum: 0 }).optional(),
    weight: s.string({ enum: ["normal", "bold"] }).optional(),
    align: s.string({ enum: ["start", "middle", "end"] }).optional(),
@@ -194,6 +206,7 @@ export const frontendTools: {
          "update collapsed: false on a subcanvas turns it back into a frame around its members (they move inside it, like the user's Turn back into frame); collapsed: true turns a frame into a subcanvas (not a frame inside a subcanvas, nor one that holds a subcanvas). " +
          "task: x, y, taskId (an existing Task, e.g. t12; make it first with task_add), w (default 240, 160 to 400), h (default 64, 48 to 64; clamped): a card that shows the live Task. One card per Task: when it has one, no second is made and the answer gives that card in `existing`. Task cards take only x, y, w, h in update. Lines between task cards are drawn from the Tasks' deps: change them with task_update, never with arrows. " +
          "diff: x, y, w (default 560), h (default 480), scope (uncommitted, default: the working tree against HEAD; all: all changes of the Workspace; commit: the commit sha, give sha): the Workspace's changes, live, as the diff panel shows them. Under 80 high it shows only a summary line. Diffs take scope, sha, x, y, w, h in update. " +
+         'runs (text, rect, ellipse, arrow, brace, icon; create and update): styles parts of the text or label, [{"text", bold?, italic?, underline?, strike?, size? (s|m|l|xl)}]; their texts joined are the text (give runs alone and it is set from them; a differing text fails). Setting only the text drops the runs. ' +
          "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
          COLORS.map((c) => `--cv-${c}`).join(", ") +
          "), so it fits light and dark mode. " +

@@ -291,6 +291,22 @@ describe("Board", () => {
       expect(els()[0]).toMatchObject({ label: "" });
    });
 
+   it("setText drops the runs of an element, and undo brings them back", () => {
+      const r = {
+         ...makeShape("rect", box, DEFAULT_STYLE),
+         label: "Map",
+         runs: [{ text: "Map", bold: true }],
+      } as CanvasElement;
+      add(r);
+      board.startEditing(r.id);
+      board.setText(r.id, "label", "Maps");
+      board.stopEditing();
+      expect(els()[0]).toMatchObject({ label: "Maps" });
+      expect(els()[0]).not.toHaveProperty("runs");
+      board.undo();
+      expect(els()[0]).toMatchObject({ label: "Map", runs: [{ text: "Map", bold: true }] });
+   });
+
    it("applies a style to the elements that have it and keeps it as the default", () => {
       const r = makeShape("rect", box, DEFAULT_STYLE);
       const t = makeShape("text", box, DEFAULT_STYLE);

@@ -56,17 +56,36 @@ const base = {
    frameId: s.string({ minLength: 1 }).optional(),
 } as const;
 
+/**
+ * A piece of an element's text with its own marks (ADR 0048). `size`: a `FONT` preset, absent = the
+ * element's own size. Only `true` marks are written.
+ */
+const run = s.object({
+   text: s.string({ minLength: 1 }),
+   bold: s.boolean().optional(),
+   italic: s.boolean().optional(),
+   underline: s.boolean().optional(),
+   strike: s.boolean().optional(),
+   size: s.string({ enum: ["s", "m", "l", "xl"] }).optional(),
+});
+/**
+ * `runs` cut the element's text field (`text` or `label`) into styled pieces. They count only when
+ * their texts joined equal that field (`runsOf`, `doc/runs.ts`).
+ */
+const runs = s.array(run).optional();
+
 /** Where an arrow end or a pin is: bound to an element (follows it) or at a point. */
 const elementRef = s.object({ element: s.string({ minLength: 1 }) });
 const arrowEnd = s.anyOf([elementRef, point]);
 
-const rect = s.object({ ...base, type: s.literal("rect"), label: s.string() });
-const ellipse = s.object({ ...base, type: s.literal("ellipse"), label: s.string() });
+const rect = s.object({ ...base, type: s.literal("rect"), label: s.string(), runs });
+const ellipse = s.object({ ...base, type: s.literal("ellipse"), label: s.string(), runs });
 /** `h` is the last known height: text grows with its content (see `measured`). */
 const text = s.object({
    ...base,
    type: s.literal("text"),
    text: s.string(),
+   runs,
    fontSize: s.number({ exclusiveMinimum: 0 }),
    weight: s.string({ enum: ["normal", "bold"] }),
    align: s.string({ enum: ["start", "middle", "end"] }),
@@ -81,6 +100,7 @@ const arrow = s.object({
    bend: num,
    heads: s.string({ enum: ["none", "start", "end", "both"] }),
    label: s.string(),
+   runs,
 });
 /** How a note or html element is drawn: on a card (default) or with no background of its own. */
 export const FRAMES = ["card", "none"] as const;
@@ -180,6 +200,7 @@ const brace = s.object({
    type: s.literal("brace"),
    facing: s.string({ enum: FACINGS }),
    label: s.string(),
+   runs,
    labelAt,
 });
 /** A Lucide icon by its kebab-case `name`, drawn in its (square) box. `labelAt` absent: `bottom`. */
@@ -188,6 +209,7 @@ const icon = s.object({
    type: s.literal("icon"),
    name: s.string({ minLength: 1 }),
    label: s.string(),
+   runs,
    labelAt,
 });
 /**
@@ -285,6 +307,7 @@ export type TaskElement = Extract<CanvasElement, { type: "task" }>;
 export type DiffElement = Extract<CanvasElement, { type: "diff" }>;
 export type LinkPreviewData = NonNullable<LinkElement["preview"]>;
 export type LinkDisplay = LinkElement["display"];
+export type Run = Known<Static<typeof run>>;
 export type CanvasDoc = { version: 1; elements: CanvasElement[] };
 
 /** The top level, checked before the elements (each by its own type, for clear errors). */

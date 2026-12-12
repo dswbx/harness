@@ -200,6 +200,10 @@ _Avoid_: section, artboard, container, Group
 A collapsed Frame. The board shows it as a small card with a map of its members and hides the members. It opens in a fixed-size window over the board, with its own camera to pan and zoom. Its members keep their board position. The Agent uses local coordinates (0, 0 is the Frame's top-left corner) with `in` on `canvas_get`, `canvas_view` and `canvas_edit`. The user makes one with "Turn into subcanvas" and undoes it with "Turn back into frame", both in the menu. It can hold Frames but not a Subcanvas (ADR 0043, ADR 0044).
 _Avoid_: folded frame, Group
 
+**Run**:
+A piece of an Element's text with its own marks (`bold`, `italic`, `underline`, `strike`, `size` s to xl). An Element's `runs` cut its one text field (`text`, or `label` for shapes, arrows, braces and icons) into Runs. The plain field stays the truth: `runs` count only while their texts joined equal it, else the plain text is drawn (ADR 0048).
+_Avoid_: span, rich text field, style range
+
 **Icon**:
 A canvas Element showing one Lucide icon by its kebab-case `name`, in a square box, with an optional label placed by `labelAt` (default below). The user picks it from the icon picker (I) and the Agent names it in `canvas_edit`, which fails for a name Lucide does not have. An icon this build cannot find draws as a dashed box with its name.
 _Avoid_: emoji, sticker, symbol

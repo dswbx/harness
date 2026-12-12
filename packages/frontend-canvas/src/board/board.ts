@@ -444,10 +444,18 @@ export class Board {
       }
    };
 
-   /** Sets an edited text or label (one undo step per edit). */
+   /**
+    * Sets an edited text or label (one undo step per edit). The plain editor knows no runs: the
+    * element's are removed (they would no longer match anyway).
+    */
    setText(id: string, field: "text" | "label" | "name", value: string) {
       const key = this.ui.get().editing?.key;
-      this.apply([{ op: "update", id, patch: { [field]: value } }], { undoKey: key });
+      const el = this.find(id);
+      const had = el !== undefined && "runs" in el;
+      this.apply(
+         [{ op: "update", id, patch: { [field]: value }, ...(had ? { unset: ["runs"] } : {}) }],
+         { undoKey: key },
+      );
    }
 
    /**

@@ -1,5 +1,6 @@
 import { cn } from "@harness/ui";
 import { FONT, LEADING, strokeColor, styleOf } from "../doc/look";
+import { runsOf } from "../doc/runs";
 import type { CanvasElement, LabelAt } from "../doc/schema";
 import { EditableText } from "./EditableText";
 
@@ -46,6 +47,7 @@ export function BoxLabel({
       >
          <EditableText
             value={el.label}
+            runs={runsOf(el)}
             editing={editing}
             onChange={onChange ?? (() => {})}
             className="font-medium whitespace-pre"

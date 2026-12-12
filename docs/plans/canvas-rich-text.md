@@ -13,8 +13,11 @@ Today every text on the board is a plain string: `text` element (`text`, element
 Every element keeps its plain string (`text` or `label`). New optional field `runs`, the same text cut into styled pieces:
 
 ```json
-{ "type": "rect", "label": "Auth service v2",
-  "runs": [{ "text": "Auth service " }, { "text": "v2", "bold": true, "size": "s" }] }
+{
+   "type": "rect",
+   "label": "Auth service v2",
+   "runs": [{ "text": "Auth service " }, { "text": "v2", "bold": true, "size": "s" }]
+}
 ```
 
 - Run: `text` (non-empty), optional `bold`, `italic`, `underline`, `strike` (true only), `size` (`s|m|l|xl`, the `FONT` presets; absent = the element's size).
