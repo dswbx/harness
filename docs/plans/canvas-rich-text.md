@@ -2,6 +2,8 @@
 
 Working in: `packages/frontend-canvas` (`doc/schema.ts`, new `doc/runs.ts`, `elements/EditableText.tsx` → rich editor, `elements/nodes.tsx`, `BoxLabel.tsx`, `ArrowEdge.tsx`, `agent/StaticBoard.tsx`, `agent/edit.ts`, `agent/get.ts`, `board/clipboard.ts`, `view/StylePanel.tsx`, new `view/FormatBar.tsx`, `instructions.md`, `manifest.json`), `packages/api/src/shortcuts/catalog.ts` (format keys), `docs/adr` (new ADR 0048), `GLOSSARY.md` (Run).
 
+Design: [Canvas rich text](https://claude.ai/artifact/U8kPqQGjasdLVv2pN6tHpj) (private artifact).
+
 ## Context
 
 Today every text on the board is a plain string: `text` element (`text`, element-wide `fontSize`, `weight`, `align`), shape labels (`rect`/`ellipse` `label`, size from `style.size`), arrow, brace and icon labels. All are edited by one component, `EditableText` (`contentEditable="plaintext-only"`). Goal: parts of a text can be bold, italic, underline, strikethrough, and a different size. Same for labels inside shapes. Notes stay Markdown (prose, lists, headings belong there).
@@ -46,7 +48,7 @@ Replace `EditableText` with a rich editor on Lexical (already a dependency of `@
 ## 4. Format controls
 
 - Shortcuts while editing: ⌘B bold, ⌘I italic, ⌘U underline, ⌘⇧X strikethrough. Defined in `packages/api/src/shortcuts/catalog.ts` (new ids `canvas.format.bold` etc., never renamed), matched with `isShortcutEvent`, listed in Settings › Keyboard shortcuts. Size up/down: ⌘⇧. and ⌘⇧, (one preset step).
-- Format bar (`view/FormatBar.tsx`): a small floating bar above the edited element while it has a non-empty text selection: B, I, U, S toggles (pressed = whole selection has it) and a size select (s, m, l, xl, mixed). shadcn `ToggleGroup` + `Select` from `@harness/ui`, tooltips with `shortcut` key chips. Fixed size, no layout shift (ADR 0046). Positioned in screen space, follows camera.
+- Format bar (`view/FormatBar.tsx`): a small floating bar above the edited element while it has a non-empty text selection: B, I, U, S toggles (pressed = whole selection has it) and a size segmented control (S, M, L, XL; none pressed when mixed). shadcn `ToggleGroup` + `Select` from `@harness/ui`, tooltips with `shortcut` key chips. Fixed size, no layout shift (ADR 0046). Positioned in screen space, follows camera.
 - StylePanel, element selected (not editing): new "Text" row with B, I, U, S toggles applying to the whole text of every selected element that has text (sets or clears the mark on all runs). For `text` elements the existing Weight toggle becomes the B toggle (writes `weight`, clears `bold` on runs, so one source). Font size row unchanged (element size; runs with their own size keep it).
 - Default style for new elements (`DEFAULT_STYLE`) unchanged: marks are per text, not a default.
 
