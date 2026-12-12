@@ -60,7 +60,7 @@ import {
 } from "../doc/make";
 import { type Applied, applyOps, moved, type Op, OpError } from "../doc/ops";
 import { htmlRuns } from "../doc/pasteHtml";
-import { linesHeight, type Mark, markPatch, normalizeRuns, textBoldPatch } from "../doc/runs";
+import { linesHeight, type Mark, markPatch, richPatch } from "../doc/runs";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -450,39 +450,31 @@ export class Board {
       }
    };
 
+   /** One undo step per edit: the update of an edited element (`runs` in `unset` when they go). */
+   private updateEdited(id: string, patch: Record<string, unknown>, unset?: string[]) {
+      this.apply([{ op: "update", id, patch, ...(unset?.length ? { unset } : {}) }], {
+         undoKey: this.ui.get().editing?.key,
+      });
+   }
+
    /**
     * Sets an edited text or label (one undo step per edit). The plain editor knows no runs: the
     * element's are removed (they would no longer match anyway).
     */
    setText(id: string, field: "text" | "label" | "name", value: string) {
-      const key = this.ui.get().editing?.key;
       const el = this.find(id);
-      const had = el !== undefined && "runs" in el;
-      this.apply(
-         [{ op: "update", id, patch: { [field]: value }, ...(had ? { unset: ["runs"] } : {}) }],
-         { undoKey: key },
-      );
+      this.updateEdited(id, { [field]: value }, el && "runs" in el ? ["runs"] : undefined);
    }
 
    /**
     * Sets an edited text or label from the rich editor (one undo step per edit): the plain text and
-    * its `runs` (covering all of it) in one update. A `text` element's bold goes to `weight`
-    * (`textBoldPatch`). Runs no longer needed are removed.
+    * its `runs` (covering all of it) in one update (`richPatch`). Runs no longer needed are removed.
     */
    setRich(id: string, field: "text" | "label", text: string, runs: readonly Run[]) {
       const el = this.find(id);
-      const patch: Record<string, unknown> = { [field]: text };
-      let next: Run[] | undefined;
-      if (el?.type === "text") {
-         const b = textBoldPatch(runs, el.weight);
-         patch.weight = b.weight;
-         next = b.runs;
-      } else next = normalizeRuns(runs);
-      if (next) patch.runs = next;
-      const unset = !next && el !== undefined && "runs" in el;
-      this.apply([{ op: "update", id, patch, ...(unset ? { unset: ["runs"] } : {}) }], {
-         undoKey: this.ui.get().editing?.key,
-      });
+      if (!el) return;
+      const { patch, unset } = richPatch(el, runs);
+      this.updateEdited(id, { [field]: text, ...patch }, unset);
    }
 
    /** The rich editor of the element in edit mode (set while it is shown; the format bar drives it). */
@@ -503,10 +495,11 @@ export class Board {
       for (const id of this.selected()) {
          const el = this.find(id);
          const u = el && markPatch(el, mark, on);
-         if (u)
+         // Nothing to change (no text): no op, so no empty undo step.
+         if (u && (Object.keys(u.patch).length || u.unset?.length))
             ops.push({ op: "update", id, patch: u.patch, ...(u.unset ? { unset: u.unset } : {}) });
       }
-      this.apply(ops);
+      if (ops.length) this.apply(ops);
    };
 
    /**
@@ -849,16 +842,11 @@ export class Board {
          CanvasElement,
          { type: "text" }
       >;
-      const b = textBoldPatch(runs, made.weight);
-      const h = Math.round(linesHeight(text, b.runs, made.fontSize) + TEXT_PAD.y * 2);
-      const el = {
-         ...made,
-         y: Math.round(at.y - h / 2),
-         h,
-         text,
-         weight: b.weight,
-         ...(b.runs ? { runs: b.runs } : {}),
-      };
+      const { patch } = richPatch(made, runs);
+      const h = Math.round(
+         linesHeight(text, patch.runs as Run[] | undefined, made.fontSize) + TEXT_PAD.y * 2,
+      );
+      const el = { ...made, ...patch, y: Math.round(at.y - h / 2), h, text };
       if (!this.apply([{ op: "create", element: el }])) return [];
       this.stopEditing();
       this.ui.set({ tool: "select" });

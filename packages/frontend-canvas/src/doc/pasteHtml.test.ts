@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { pasteLines, plainLines } from "./pasteHtml";
+import { hasMarks, pasteLines, plainLines } from "./pasteHtml";
 
 describe("pasteLines", () => {
    it("keeps bold, italic, underline and strikethrough", () => {
@@ -57,7 +57,30 @@ describe("pasteLines", () => {
       ]);
       expect(pasteLines("<div>\n  a\n  b  </div>")).toEqual([[{ text: "a b" }]]);
       expect(pasteLines("<br><br>")).toEqual([]);
-      expect(pasteLines("<pre>x\n  y</pre>")).toEqual([[{ text: "x" }], [{ text: "y" }]]);
+   });
+
+   it("keeps white space in <pre> and white-space: pre, trims nothing there", () => {
+      expect(pasteLines("<pre>x\n  y  </pre>")).toEqual([[{ text: "x" }], [{ text: "  y  " }]]);
+      expect(pasteLines('<div style="white-space:pre">a  b\n c</div>')).toEqual([
+         [{ text: "a  b" }],
+         [{ text: " c" }],
+      ]);
+   });
+
+   it("separates table cells by a tab and rows by lines", () => {
+      expect(
+         pasteLines(
+            "<table><tr><td>a</td><td><b>b</b></td></tr><tr><th>c</th><td>d</td></tr></table>",
+         ),
+      ).toEqual([
+         [{ text: "a" }, { text: "\t" }, { text: "b", bold: true }],
+         [{ text: "c" }, { text: "\t" }, { text: "d" }],
+      ]);
+   });
+
+   it("says whether any run has a mark", () => {
+      expect(hasMarks(pasteLines("<p>a <b>b</b></p>"))).toBe(true);
+      expect(hasMarks(pasteLines("<p>a  b</p>"))).toBe(false);
    });
 });
 

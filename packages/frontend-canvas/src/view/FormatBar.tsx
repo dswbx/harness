@@ -1,39 +1,18 @@
-import type { ShortcutId } from "@harness/api";
-import { useShortcutKeys } from "@harness/api";
+import { type ShortcutId, useShortcutKeys } from "@harness/api";
 import { cn, ToggleGroup, ToggleGroupItem, Tooltip } from "@harness/ui";
-import { Bold, Italic, Strikethrough, Underline } from "lucide-react";
 import { memo, useLayoutEffect, useRef } from "react";
 import type { Board } from "../board/board";
 import { PANEL } from "../board/chrome";
 import { useUi } from "../board/uiState";
-import type { Size } from "../doc/look";
+import { SIZES, type Size } from "../doc/look";
 import type { Mark } from "../doc/runs";
-
-const MARKS: { mark: Mark; label: string; id: ShortcutId; icon: typeof Bold }[] = [
-   { mark: "bold", label: "Bold", id: "canvas.format.bold", icon: Bold },
-   { mark: "italic", label: "Italic", id: "canvas.format.italic", icon: Italic },
-   { mark: "underline", label: "Underline", id: "canvas.format.underline", icon: Underline },
-   { mark: "strike", label: "Strikethrough", id: "canvas.format.strike", icon: Strikethrough },
-];
-
-const SIZES: { size: Size; text: string; label: string }[] = [
-   { size: "s", text: "S", label: "Small" },
-   { size: "m", text: "M", label: "Medium" },
-   { size: "l", text: "L", label: "Large" },
-   { size: "xl", text: "XL", label: "Extra large" },
-];
+import { MARK_BUTTONS, PRESSED, SIZE_LABEL } from "./textFormat";
 
 /** Gap between the bar and the text, px. */
 const GAP = 8;
 /** Least distance from the board's edge, px. */
 const EDGE = 8;
 
-/**
- * The pressed look by ARIA: a tooltip's trigger overwrites `data-state` on its item, so
- * `data-[state=on]` of the item never shows.
- */
-const PRESSED =
-   "aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:aria-pressed:bg-accent";
 const CHECKED =
    "aria-checked:bg-background aria-checked:text-foreground aria-checked:shadow-sm dark:aria-checked:bg-accent";
 
@@ -51,7 +30,7 @@ function MarkButton({
    mark: Mark;
    label: string;
    id: ShortcutId;
-   icon: typeof Bold;
+   icon: (typeof MARK_BUTTONS)[number]["icon"];
 }) {
    const keys = useShortcutKeys(id);
    return (
@@ -110,7 +89,7 @@ export const FormatBar = memo(function FormatBar({ board }: { board: Board }) {
       return () => cancelAnimationFrame(raf);
    }, [on, board]);
    if (!format) return null;
-   const marks = MARKS.filter((m) => format[m.mark] === "on").map((m) => m.mark);
+   const marks = MARK_BUTTONS.filter((m) => format[m.mark] === "on").map((m) => m.mark);
    return (
       <div
          ref={bar}
@@ -130,7 +109,7 @@ export const FormatBar = memo(function FormatBar({ board }: { board: Board }) {
             value={marks}
             className="h-auto gap-0.5 rounded-none border-0 bg-transparent p-0"
          >
-            {MARKS.map((m) => (
+            {MARK_BUTTONS.map((m) => (
                <MarkButton key={m.mark} board={board} {...m} />
             ))}
          </ToggleGroup>
@@ -142,15 +121,15 @@ export const FormatBar = memo(function FormatBar({ board }: { board: Board }) {
             onValueChange={(v) => v && board.richEditor?.size(v as Size)}
             className="rounded-lg"
          >
-            {SIZES.map((s) => (
-               <Tooltip key={s.size} content={s.label} side="top">
+            {SIZES.map((size) => (
+               <Tooltip key={size} content={SIZE_LABEL[size].label} side="top">
                   <ToggleGroupItem
-                     value={s.size}
-                     aria-label={s.label}
+                     value={size}
+                     aria-label={SIZE_LABEL[size].label}
                      className={cn("min-w-7 rounded-md px-1.5", CHECKED)}
                      onMouseDown={keepFocus}
                   >
-                     {s.text}
+                     {SIZE_LABEL[size].text}
                   </ToggleGroupItem>
                </Tooltip>
             ))}

@@ -344,7 +344,7 @@ describe("Board", () => {
       });
    });
 
-   it("setMarks sets a mark on all text of the selection in one undo step", () => {
+   it("setMarks acts on all text of the selection in one undo step, skipping elements without text", () => {
       const r = {
          ...makeShape("rect", box, DEFAULT_STYLE),
          label: "Map",
@@ -364,15 +364,21 @@ describe("Board", () => {
          ],
       });
       expect(els()[1]).toMatchObject({ weight: "bold" });
-      expect(els()[1]).not.toHaveProperty("runs");
+      board.undo();
+      expect(els()[0]).toMatchObject({ runs: [{ text: "M", italic: true }, { text: "ap" }] });
+      expect(els()[1]).toMatchObject({ weight: "normal" });
+   });
+
+   it("setMarks with nothing to change is no undo step", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      add(r);
+      board.select([r.id]);
+      const before = store.getSnapshot().doc;
       board.setMarks("bold", false);
-      expect(els()[0]).toMatchObject({ runs: [{ text: "M", italic: true }, { text: "ap" }] });
-      expect(els()[1]).toMatchObject({ weight: "normal" });
+      board.setMarks("italic", true);
+      expect(store.getSnapshot().doc).toBe(before);
       board.undo();
-      expect(els()[1]).toMatchObject({ weight: "bold" });
-      board.undo();
-      expect(els()[0]).toMatchObject({ runs: [{ text: "M", italic: true }, { text: "ap" }] });
-      expect(els()[1]).toMatchObject({ weight: "normal" });
+      expect(els()).toEqual([]);
    });
 
    it("applies a style to the elements that have it and keeps it as the default", () => {

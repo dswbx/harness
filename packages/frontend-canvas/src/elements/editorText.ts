@@ -15,15 +15,15 @@ import {
    type TextNode,
 } from "lexical";
 import type { TextFormat } from "../board/uiState";
-import { FONT, type Size, sizeOfFont } from "../doc/look";
-import { MARKS, type Mark, type MarkState } from "../doc/runs";
+import { FONT, SIZES, type Size, sizeOfFont } from "../doc/look";
+import { linesOf, MARKS, type Mark, type MarkState } from "../doc/runs";
 import type { Run } from "../doc/schema";
 
 // The Lexical side of the rich text editor (ADR 0048): an element's plain text and runs to editor
 // content and back. Paragraphs are lines; a text node's format bits are the marks and its
 // `font-size` style the size. The pure part (no DOM) so it can be tested on a headless editor.
 
-const FORMAT: Record<Mark, TextFormatType> = {
+export const FORMAT: Record<Mark, TextFormatType> = {
    bold: "bold",
    italic: "italic",
    underline: "underline",
@@ -43,18 +43,6 @@ export const sizeStyle = (size: Size) => `font-size: ${FONT[size]}px;`;
 export function sizeOfStyle(style: string): Size | undefined {
    const m = /font-size:\s*([\d.]+)px/.exec(style);
    return m ? sizeOfFont(Number(m[1])) : undefined;
-}
-
-/** The text as lines of runs: each `\n` starts a new line; empty lines have no runs. */
-export function linesOf(plain: string, runs: readonly Run[] | undefined): Run[][] {
-   const lines: Run[][] = [[]];
-   for (const r of runs?.length ? runs : [{ text: plain }]) {
-      r.text.split("\n").forEach((part, i) => {
-         if (i > 0) lines.push([]);
-         if (part) lines[lines.length - 1]!.push({ ...r, text: part });
-      });
-   }
-   return lines;
 }
 
 /**
@@ -173,16 +161,18 @@ export function toggleMark(editor: LexicalEditor, mark: Mark): void {
    }, DISCRETE);
 }
 
+/** Sets the size of the selection's text (a caret: of what is typed next); the element's own size clears it. */
+function $applySize(sel: RangeSelection, size: Size, base: Size | undefined): void {
+   $patchStyleText(sel, { "font-size": size === base ? null : `${FONT[size]}px` });
+}
+
 /** Sets the size of the selection (a caret: for what is typed next); the element's own size clears it. */
 export function setSize(editor: LexicalEditor, size: Size, base: Size | undefined): void {
    editor.update(() => {
       const sel = $getSelection();
-      if (!$isRangeSelection(sel)) return;
-      $patchStyleText(sel, { "font-size": size === base ? null : `${FONT[size]}px` });
+      if ($isRangeSelection(sel)) $applySize(sel, size, base);
    }, DISCRETE);
 }
-
-const ORDER: Size[] = ["s", "m", "l", "xl"];
 
 /** One preset up or down, from the first selected text (a caret: its style). */
 export function stepSize(editor: LexicalEditor, dir: 1 | -1, base: Size | undefined): void {
@@ -194,7 +184,7 @@ export function stepSize(editor: LexicalEditor, dir: 1 | -1, base: Size | undefi
          parseFloat($getSelectionStyleValueForProperty(sel, "font-size", "")),
       );
       const now = (first ? sizeOfStyle(first.getStyle()) : caret) ?? base ?? "m";
-      const next = ORDER[Math.min(ORDER.length - 1, Math.max(0, ORDER.indexOf(now) + dir))]!;
-      $patchStyleText(sel, { "font-size": next === base ? null : `${FONT[next]}px` });
+      const next = SIZES[Math.min(SIZES.length - 1, Math.max(0, SIZES.indexOf(now) + dir))]!;
+      $applySize(sel, next, base);
    }, DISCRETE);
 }

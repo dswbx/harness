@@ -1,5 +1,5 @@
 import { FONT } from "./look";
-import { runsOf, textFieldOf } from "./runs";
+import { coveredRuns } from "./runs";
 import type { CanvasElement, Run } from "./schema";
 
 // The text of copied elements as HTML for other apps (ADR 0040): one <p> per text-bearing element,
@@ -21,19 +21,8 @@ function runHtml(r: Run): string {
    return r.size ? `<span style="font-size:${FONT[r.size]}px">${html}</span>` : html;
 }
 
-/** The text of an element as runs (a `text` element's bold weight counts on every run). */
-function runsFor(el: CanvasElement): Run[] {
-   const field = textFieldOf(el);
-   const plain = field ? (el as unknown as Record<string, unknown>)[field] : undefined;
-   if (typeof plain !== "string" || !plain) return [];
-   const runs = runsOf(el) ?? [{ text: plain }];
-   return el.type === "text" && el.weight === "bold"
-      ? runs.map((r) => ({ ...r, bold: true }))
-      : runs;
-}
-
 /** The HTML of the text of `elements` in their order; null when none has text. */
 export function elementsHtml(elements: readonly CanvasElement[]): string | null {
-   const ps = elements.map(runsFor).filter((r) => r.length);
+   const ps = elements.map(coveredRuns).filter((r) => r.length);
    return ps.length ? ps.map((r) => `<p>${r.map(runHtml).join("")}</p>`).join("") : null;
 }

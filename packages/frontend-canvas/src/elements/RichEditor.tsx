@@ -19,7 +19,7 @@ import {
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useBoard } from "../board/board";
 import type { TextFormat } from "../board/uiState";
-import { type PasteLines, pasteLines, plainLines } from "../doc/pasteHtml";
+import { hasMarks, pasteLines, plainLines } from "../doc/pasteHtml";
 import { MARKS } from "../doc/runs";
 import type { Run } from "../doc/schema";
 import { caretStart, retryEachFrame } from "./caret";
@@ -29,6 +29,7 @@ import {
    $formatOf,
    $readRuns,
    editorStateToRuns,
+   FORMAT,
    setSize,
    stepSize,
    toggleMark,
@@ -53,21 +54,18 @@ const KEYS = [
 ] as const satisfies readonly [ShortcutId, string][];
 
 /** Inserts pasted lines at the selection: the marks of the HTML, no other style. */
-function $insertLines(lines: PasteLines) {
+function $insertLines(lines: readonly (readonly Run[])[]) {
    const sel = $getSelection();
    if (!$isRangeSelection(sel)) return;
    lines.forEach((line, i) => {
       if (i > 0) sel.insertParagraph();
-      for (const seg of line) {
-         if (!MARKS.some((m) => seg[m])) {
-            sel.insertText(seg.text);
+      for (const r of line) {
+         if (!MARKS.some((m) => r[m])) {
+            sel.insertText(r.text);
             continue;
          }
-         const node = $createTextNode(seg.text);
-         if (seg.bold) node.toggleFormat("bold");
-         if (seg.italic) node.toggleFormat("italic");
-         if (seg.underline) node.toggleFormat("underline");
-         if (seg.strike) node.toggleFormat("strikethrough");
+         const node = $createTextNode(r.text);
+         for (const m of MARKS) if (r[m]) node.toggleFormat(FORMAT[m]);
          sel.insertNodes([node]);
       }
    });
@@ -202,7 +200,9 @@ function EditorPlugin({ rich, style }: { rich: RichEdit; style?: CSSProperties }
                if (!dt) return false;
                const html = dt.getData("text/html");
                const text = dt.getData("text/plain");
-               const lines = (html && pasteLines(html)) || (text ? plainLines(text) : []);
+               // The HTML only for its marks (it loses white space); else the plain text as it is.
+               const fromHtml = html ? pasteLines(html) : [];
+               const lines = hasMarks(fromHtml) || !text ? fromHtml : plainLines(text);
                if (!lines.length) return false;
                e.preventDefault();
                editor.update(() => $insertLines(lines));

@@ -72,21 +72,28 @@ export function textBoldPatch(
    return { weight: "normal", runs: normalizeRuns(runs) };
 }
 
+/** The text as lines of runs: each `\n` starts a new line; empty lines have no runs. */
+export function linesOf(plain: string, runs: readonly Run[] | undefined): Run[][] {
+   const lines: Run[][] = [[]];
+   for (const r of runs?.length ? runs : [{ text: plain }]) {
+      r.text.split("\n").forEach((part, i) => {
+         if (i > 0) lines.push([]);
+         if (part) lines[lines.length - 1]!.push({ ...r, text: part });
+      });
+   }
+   return lines;
+}
+
 /**
  * The height of `text` in px, without padding: each line as tall as its largest run (`base` px
  * where a run has no size), at `LEADING`. `runs` are the element's valid runs (`runsOf`).
  */
 export function linesHeight(text: string, runs: readonly Run[] | undefined, base: number): number {
-   const sizes = text.split("\n").map(() => base);
-   let line = 0;
-   for (const r of runs ?? []) {
-      const px = r.size ? FONT[r.size] : base;
-      r.text.split("\n").forEach((part, i) => {
-         if (i > 0) line++;
-         if (part && sizes[line] !== undefined) sizes[line] = Math.max(sizes[line]!, px);
-      });
-   }
-   return sizes.reduce((sum, px) => sum + px * LEADING, 0);
+   return linesOf(text, runs).reduce(
+      (sum, line) =>
+         sum + Math.max(base, ...line.map((r) => (r.size ? FONT[r.size] : base))) * LEADING,
+      0,
+   );
 }
 
 /** The largest font size in px of the text: a floor for one line's height. */
@@ -100,7 +107,7 @@ export type MarkState = "on" | "mixed" | "off";
  * The element's text as runs covering all of it, with an element-wide bold weight counted on every
  * run (what the editor shows). Empty for no text.
  */
-function coveredRuns(el: CanvasElement): Run[] {
+export function coveredRuns(el: CanvasElement): Run[] {
    const field = textFieldOf(el);
    if (!field) return [];
    const plain = (el as unknown as Record<string, unknown>)[field];
@@ -124,6 +131,26 @@ export function markState(els: readonly CanvasElement[], mark: Mark): MarkState 
 }
 
 /**
+ * What an element stores for `runs` covering its text (as the editor shows them), besides the plain
+ * field: the `runs` normalized (a `text` element's bold goes to `weight`, see `textBoldPatch`), and
+ * `runs` in `unset` when none are needed any more.
+ */
+export function richPatch(
+   el: CanvasElement,
+   runs: readonly Run[],
+): { patch: Record<string, unknown>; unset?: string[] } {
+   const patch: Record<string, unknown> = {};
+   let next: Run[] | undefined;
+   if (el.type === "text") {
+      const b = textBoldPatch(runs, el.weight);
+      patch.weight = b.weight;
+      next = b.runs;
+   } else next = normalizeRuns(runs);
+   if (next) patch.runs = next;
+   return { patch, ...(!next && "runs" in el ? { unset: ["runs"] } : {}) };
+}
+
+/**
  * The update that sets (`on`) or clears `mark` on all of the element's text: `patch` and the
  * fields to `unset`; undefined when the element has no text field. A `text` element's bold goes
  * through `weight` (no run carries it).
@@ -134,16 +161,12 @@ export function markPatch(
    on: boolean,
 ): { patch: Record<string, unknown>; unset?: string[] } | undefined {
    if (!textFieldOf(el)) return undefined;
-   const field = textFieldOf(el)!;
-   const plain = (el as unknown as Record<string, unknown>)[field];
-   const hadRuns = "runs" in el;
-   const runs = (runsOf(el) ?? (plain ? [{ text: plain as string }] : [])).map((r) => {
-      const { [mark]: _, ...rest } = r;
-      return mark === "bold" && el.type === "text" ? rest : on ? { ...rest, [mark]: true } : rest;
-   });
-   const next = normalizeRuns(runs);
-   const patch: Record<string, unknown> = {};
-   if (next) patch.runs = next;
-   if (mark === "bold" && el.type === "text") patch.weight = on ? "bold" : "normal";
-   return { patch, ...(!next && hadRuns ? { unset: ["runs"] } : {}) };
+   const runs = coveredRuns(el).map(({ [mark]: _, ...rest }) =>
+      on ? { ...rest, [mark]: true } : rest,
+   );
+   const u = richPatch(el, runs);
+   // Without text, the weight is what the next typing gets.
+   if (mark === "bold" && el.type === "text" && !runs.length)
+      u.patch.weight = on ? "bold" : "normal";
+   return u;
 }
