@@ -342,7 +342,9 @@ export type AppSettingKey = "appearance" | "themes" |
 /**  `VoiceSettings`: voice input (ADR 0047). */
 "voice" | 
 /**  `LinearSettings`: issue prefixes, issue context and the Agent tools (`linear.json`). */
-"linear";
+"linear" | 
+/**  `{ bindings: { <shortcut id>: hotkey | null } }`: the keyboard shortcuts the user changed (`shortcuts.json`). */
+"shortcuts";
 
 export type AppState = { type: "stopped" } | 
 /**  The process runs; nothing listens on its port yet. */

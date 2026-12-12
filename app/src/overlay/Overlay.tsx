@@ -1,5 +1,5 @@
 import type { OverlayFrame, Transport } from "@harness/api";
-import { HarnessClient as Client } from "@harness/api";
+import { HarnessClient as Client, isShortcutEvent, useShortcutKeys } from "@harness/api";
 import { Badge, cn } from "@harness/ui";
 import { Maximize2, Minus, X, Zap } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -22,6 +22,7 @@ import { useWindowContextChip } from "./useWindowContextChip";
 export function Overlay({ transport }: { transport: Transport }) {
    const [client] = useState(() => new Client(transport));
    const report = useReportError();
+   const minimizeKeys = useShortcutKeys("minimizeOverlay").join("");
    const [s, dispatch] = useReducer(overlayReducer, INITIAL_OVERLAY);
    const modeRef = useRef(s.mode);
    modeRef.current = s.mode;
@@ -51,11 +52,11 @@ export function Overlay({ transport }: { transport: Transport }) {
       },
    });
 
-   // Cmd+M switches chat and mini; Esc minimizes (on the prompt: hides). Open menus keep their Esc.
+   // The Minimize key (⌘M unless changed) switches chat and mini; Esc minimizes (on the prompt: hides). Open menus keep their Esc.
    useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
          if (e.defaultPrevented) return;
-         if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "m") {
+         if (isShortcutEvent(e, "minimizeOverlay")) {
             e.preventDefault();
             dispatch({ type: modeRef.current === "mini" ? "expand" : "minimize" });
          } else if (
@@ -93,7 +94,10 @@ export function Overlay({ transport }: { transport: Transport }) {
             <span data-tauri-drag-region className="min-w-0 flex-1 truncate text-sm font-medium">
                {title}
             </span>
-            <IconButton label="Minimize (⌘M)" onClick={() => dispatch({ type: "minimize" })}>
+            <IconButton
+               label={minimizeKeys ? `Minimize (${minimizeKeys})` : "Minimize"}
+               onClick={() => dispatch({ type: "minimize" })}
+            >
                <Minus />
             </IconButton>
             <IconButton label="Open in main window" onClick={merge}>

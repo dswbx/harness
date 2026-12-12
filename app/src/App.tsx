@@ -1,4 +1,5 @@
-import { folderDiffWindow } from "@harness/api";
+import { folderDiffWindow, HarnessClient, watchShortcuts } from "@harness/api";
+import { useEffect } from "react";
 import { Overlay } from "./overlay/Overlay";
 import { FrontendRequests } from "./platform/FrontendRequests";
 import { StartupNotices } from "./platform/StartupNotices";
@@ -14,6 +15,11 @@ const diffFolder = folderDiffWindow(window.location.search);
 
 export function App() {
    const transport = useTransport();
+   // Every window reads the user's shortcut bindings (Settings › Keyboard shortcuts).
+   useEffect(
+      () => (transport ? watchShortcuts(new HarnessClient(transport)) : undefined),
+      [transport],
+   );
    if (!transport) return null;
    if (diffFolder)
       return (

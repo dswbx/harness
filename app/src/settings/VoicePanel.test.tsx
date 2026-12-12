@@ -76,18 +76,55 @@ describe("VoicePanel", () => {
       expect(await screen.findByText("Downloads removed.")).toBeTruthy();
    });
 
-   it("saves the hold key, and refuses one it does not know", async () => {
+   it("records the hold key, and refuses one Harness cannot use", async () => {
       const { save } = await setup({ enabled: true });
-      const field = screen.getByRole("textbox", { name: "Hold-to-talk key" });
-      fireEvent.change(field, { target: { value: "Hyper+K" } });
-      expect(screen.getByRole("alert").textContent).toMatch(/does not know this key/);
-      expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
-      fireEvent.change(field, { target: { value: "Alt+Space" } });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      const field = screen.getByRole("button", { name: /^Hold-to-talk key:/ });
+      expect(field.getAttribute("aria-label")).toBe("Hold-to-talk key: not set. Press to record.");
+      fireEvent.click(field);
+      fireEvent.keyDown(field, { code: "NumpadAdd", altKey: true });
+      expect(screen.getByRole("status").textContent).toMatch(/cannot use this key/);
+      expect(save).not.toHaveBeenCalled();
+      fireEvent.keyDown(field, { code: "Space", altKey: true });
       await waitFor(() =>
          expect(save).toHaveBeenCalledWith(
             "voice",
             expect.objectContaining({ enabled: true, hold_key: "Alt+Space" }),
+         ),
+      );
+   });
+
+   it("a modifier alone and an F key work; Clear empties; stored values show", async () => {
+      const { save } = await setup({ enabled: true, hold_key: "AltRight" });
+      const field = screen.getByRole("button", { name: /^Hold-to-talk key:/ });
+      expect(field.textContent).toMatch(/Right ⌥/);
+      fireEvent.click(field);
+      fireEvent.keyDown(field, { code: "F5" });
+      fireEvent.keyUp(field, { code: "F5" });
+      await waitFor(() =>
+         expect(save).toHaveBeenLastCalledWith(
+            "voice",
+            expect.objectContaining({ hold_key: "F5" }),
+         ),
+      );
+      expect(screen.getByRole("button", { name: /^Hold-to-talk key:/ }).textContent).toMatch(/F5/);
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      await waitFor(() =>
+         expect(save).toHaveBeenLastCalledWith(
+            "voice",
+            expect.objectContaining({ hold_key: null }),
+         ),
+      );
+      const again = await screen.findByRole("button", {
+         name: "Hold-to-talk key: not set. Press to record.",
+      });
+      await waitFor(() => expect(again.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(again);
+      fireEvent.keyDown(again, { code: "ShiftRight", key: "Shift", shiftKey: true });
+      fireEvent.keyUp(again, { code: "ShiftRight", key: "Shift" });
+      await waitFor(() =>
+         expect(save).toHaveBeenLastCalledWith(
+            "voice",
+            expect.objectContaining({ hold_key: "ShiftRight" }),
          ),
       );
    });

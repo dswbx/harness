@@ -1,6 +1,6 @@
+import { useShortcutKeys } from "@harness/api";
 import { Badge, Button, Tooltip } from "@harness/ui";
 import { ChevronLeft, ChevronRight, PanelLeft, Plus } from "lucide-react";
-import { SHORTCUTS } from "./shortcuts";
 
 /** Marks a window served by the Vite dev server, to tell it from the installed app. */
 export const DevBadge = () =>
@@ -26,9 +26,15 @@ export function WindowControls({
    onNew: () => void;
 }) {
    const btn = "size-7 text-muted-foreground hover:text-foreground";
+   const keys = {
+      back: useShortcutKeys("back"),
+      forward: useShortcutKeys("forward"),
+      toggleSidebar: useShortcutKeys("toggleSidebar"),
+      newSession: useShortcutKeys("newSession"),
+   };
    return (
       <div className="flex items-center gap-0.5">
-         <Tooltip content="Back" shortcut={SHORTCUTS.back} side="bottom">
+         <Tooltip content="Back" shortcut={keys.back} side="bottom">
             <Button
                size="icon"
                variant="ghost"
@@ -40,7 +46,7 @@ export function WindowControls({
                <ChevronLeft />
             </Button>
          </Tooltip>
-         <Tooltip content="Forward" shortcut={SHORTCUTS.forward} side="bottom">
+         <Tooltip content="Forward" shortcut={keys.forward} side="bottom">
             <Button
                size="icon"
                variant="ghost"
@@ -54,7 +60,7 @@ export function WindowControls({
          </Tooltip>
          <Tooltip
             content={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-            shortcut={SHORTCUTS.toggleSidebar}
+            shortcut={keys.toggleSidebar}
             side="left"
          >
             <Button
@@ -67,7 +73,7 @@ export function WindowControls({
                <PanelLeft />
             </Button>
          </Tooltip>
-         <Tooltip content="New Session" shortcut={SHORTCUTS.newSession} side="right">
+         <Tooltip content="New Session" shortcut={keys.newSession} side="right">
             <Button
                size="icon"
                variant="ghost"

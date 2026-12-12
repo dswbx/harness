@@ -180,7 +180,9 @@ export function OverlayPanel({ client }: { client: HarnessClient }) {
                value={settings.shortcut}
                defaultValue={DEFAULT_SHORTCUT}
                error={error}
-               onChange={(shortcut) => saveOrThrow({ ...settings, shortcut })}
+               onChange={(shortcut) =>
+                  saveOrThrow({ ...settings, shortcut: shortcut ?? DEFAULT_SHORTCUT })
+               }
             />
          </div>
          <div

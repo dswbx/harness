@@ -99,7 +99,35 @@ const MODIFIER_CODES = new Set([
 /** Key codes `global-hotkey` does not parse (it fails with UnsupportedKey). */
 const UNSUPPORTED = /^(Intl|Lang|ContextMenu|Help|Fn|Unidentified|Convert|NonConvert|KanaMode)/;
 
-type KeyState = Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">;
+type KeyState = Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"> &
+   Partial<Pick<KeyboardEvent, "key">>;
+
+/** Characters `key` gives, by the name a hotkey string uses for them. */
+const CHAR_NAMES: Record<string, string> = {
+   ",": "Comma",
+   ".": "Period",
+   "/": "Slash",
+   ";": "Semicolon",
+   "'": "Quote",
+   "[": "BracketLeft",
+   "]": "BracketRight",
+   "\\": "Backslash",
+   "`": "Backquote",
+   "-": "Minus",
+   "=": "Equal",
+};
+
+/**
+ * The key's name by the keyboard layout (`key`): the key labelled B is "B" on any layout. Null when `key` says
+ * nothing usable (⌥ changes it on macOS, a shifted symbol, a named key): then the physical `code` counts.
+ */
+function layoutKey(e: KeyState): string | null {
+   const k = e.key;
+   if (e.altKey || !k || k.length !== 1) return null;
+   if (/^[a-z]$/i.test(k)) return k.toUpperCase();
+   if (/^\d$/.test(k)) return k;
+   return CHAR_NAMES[k] ?? null;
+}
 
 export type HotkeyRead =
    /** Only modifiers are down: `keys` are their symbols. */
@@ -113,8 +141,12 @@ export type HotkeyRead =
    /** A full hotkey string for `global-hotkey`. */
    | { kind: "hotkey"; value: string };
 
-/** Reads one key event while recording. Uses `code`, not `key`: ⌥ changes `key` on macOS. */
-export function readHotkey(e: KeyState): HotkeyRead {
+/**
+ * Reads one key event. Uses `code` (the physical key, as `global-hotkey` does): ⌥ changes `key` on macOS.
+ * `byLayout` (the app's own shortcuts): letters, digits and punctuation by `key`, so ⌘B is the key labelled B
+ * on AZERTY or Dvorak too.
+ */
+export function readHotkey(e: KeyState, byLayout = false): HotkeyRead {
    const mods: [boolean, string, string][] = [
       [e.ctrlKey, "Ctrl", "⌃"],
       [e.altKey, "Alt", "⌥"],
@@ -130,6 +162,6 @@ export function readHotkey(e: KeyState): HotkeyRead {
    const strong = e.ctrlKey || e.altKey || e.metaKey;
    if (!strong && !/^F([1-9]|1\d|2[0-4])$/.test(e.code)) return { kind: "needs-modifier" };
    const m = /^(?:Key([A-Z])|Digit(\d))$/.exec(e.code);
-   const key = m ? (m[1] ?? m[2] ?? "") : e.code;
+   const key = (byLayout ? layoutKey(e) : null) ?? (m ? (m[1] ?? m[2] ?? "") : e.code);
    return { kind: "hotkey", value: [...down.map(([, name]) => name), key].join("+") };
 }

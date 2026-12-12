@@ -39,4 +39,7 @@ export * from "./platform/storageKeys";
 export * from "./platform/window";
 export * from "./react/hooks";
 export * from "./react/useStoredValue";
+export * from "./shortcuts/catalog";
+export * from "./shortcuts/hotkey";
+export * from "./shortcuts/store";
 export * from "./transport/transport";
