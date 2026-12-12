@@ -141,10 +141,12 @@ describe("canvas text keys", () => {
       expect(shortcutKeys("canvas.format.italic")).toEqual(["⌘", "I"]);
    });
 
-   it("conflict only with each other, not with the app's keys", () => {
+   it("share only ⌘B, ⌘I, ⌘U with the app's keys; any other key conflicts both ways", () => {
       expect(shortcutUsing("CmdOrCtrl+B", "canvas.format.italic")).toBe("canvas.format.bold");
       expect(shortcutUsing("CmdOrCtrl+B", "canvas.format.underline")).toBe("canvas.format.bold");
       expect(shortcutUsing("CmdOrCtrl+B", "toggleSidebar")).toBeNull();
-      expect(shortcutUsing("CmdOrCtrl+J", "canvas.format.bold")).toBeNull();
+      expect(shortcutUsing("CmdOrCtrl+J", "canvas.format.bold")).toBe("toggleTerminal");
+      expect(shortcutUsing("CmdOrCtrl+Shift+X", "toggleSidebar")).toBe("canvas.format.strike");
+      expect(shortcutUsing(shortcutBinding("settings")!, "canvas.format.bold")).toBe("settings");
    });
 });

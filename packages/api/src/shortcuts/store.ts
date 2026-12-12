@@ -91,7 +91,8 @@ export function canon(hotkey: string | null): string {
 
 /**
  * The id that has `hotkey` now, other than `except`: its binding, or a fixed entry's key (`takes`).
- * Canvas text keys only meet each other (they count only inside the canvas text editor).
+ * A canvas text key and an app key may share only ⌘B, ⌘I, ⌘U (inside the canvas text editor the
+ * canvas key runs, elsewhere the app's); any other shared key breaks one of them.
  */
 export function shortcutUsing(hotkey: string, except?: ShortcutId): ShortcutId | null {
    const c = canon(hotkey);
@@ -100,7 +101,9 @@ export function shortcutUsing(hotkey: string, except?: ShortcutId): ShortcutId |
       SHORTCUT_IDS.find(
          (id) =>
             id !== except &&
-            (scope === null || (shortcutDef(id).group === "canvas") === scope) &&
+            (scope === null ||
+               !RICH_TEXT_KEYS.has(c) ||
+               (shortcutDef(id).group === "canvas") === scope) &&
             (canon(shortcutBinding(id)) === c ||
                (shortcutDef(id).takes ?? []).some((t) => canon(t) === c)),
       ) ?? null
