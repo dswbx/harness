@@ -250,7 +250,19 @@ pub struct AgentOptionDef {
     pub group: String,
     /// The env var the value is set in.
     pub env: String,
+    /// A key in the JSON object `env` holds (codex-acp's `CODEX_CONFIG`): options with the same
+    /// `env` build one object, merged under a user's own row of that name. `None`: the value is
+    /// the whole env var.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     pub kind: AgentOptionKind,
+}
+
+/// One choice of a select option.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AgentOptionChoice {
+    pub value: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -258,11 +270,17 @@ pub struct AgentOptionDef {
 pub enum AgentOptionKind {
     /// On sets the env var to `on`; off leaves it unset (the Agent's default).
     Switch { on: String },
-    /// A whole number; `unit` labels it (e.g. `ms`).
+    /// A whole number; `unit` labels it (e.g. `ms`). `min`/`max` bound it, both included.
     Number {
         #[serde(default)]
         unit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<u32>,
     },
+    /// One of `options`; unset is the Agent's default.
+    Select { options: Vec<AgentOptionChoice> },
 }
 
 /// An env var the user set for an Agent.

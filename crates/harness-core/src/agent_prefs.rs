@@ -270,6 +270,11 @@ pub struct Layers {
     pub account: Vec<(String, String)>,
     /// Set by the caller: the check's HOME, an auth method's env.
     pub overrides: Vec<(String, String)>,
+    /// Names that hold a JSON object built from catalog options: a later value of the name that
+    /// is a JSON object is merged over it (its keys win), not put in its place. A secret row of
+    /// the name turns merging off for it, so its value never mixes with plain ones (the sign-in
+    /// script reads a secret from the Keychain by name and writes plain values as they are).
+    pub merge_json: BTreeSet<String>,
     /// Names whose final value came from the Keychain -> their Keychain key, so a script can read
     /// them at run time instead of holding the value.
     pub secrets: BTreeMap<String, String>,
@@ -282,6 +287,16 @@ impl Layers {
             Some(k) => secrets.insert(name.to_owned(), k),
             None => secrets.remove(name),
         };
+    }
+}
+
+/// The JSON value a catalog option with a `key` puts in its object: a number for numbers, `on`
+/// as JSON for switches (`"false"` is `false`), else the string.
+fn json_value(kind: &AgentOptionKind, v: &str) -> Value {
+    match kind {
+        AgentOptionKind::Number { .. } => v.parse::<u64>().map(Value::from).unwrap_or_else(|_| Value::from(v)),
+        AgentOptionKind::Switch { .. } => serde_json::from_str(v).unwrap_or_else(|_| Value::from(v)),
+        AgentOptionKind::Select { .. } => Value::from(v),
     }
 }
 
@@ -432,10 +447,26 @@ impl Prefs {
     pub fn layers(&self, spec: &AgentInfo, account: Option<&str>) -> anyhow::Result<Layers> {
         let p = self.agent(&spec.id);
         let mut l = Layers::default();
+        // Options with a `key` build one JSON object per env var, put where its first option is.
+        let mut objects: Vec<(String, serde_json::Map<String, Value>)> = Vec::new();
         for def in catalog_of(spec) {
-            if let Some(v) = p.options.get(&def.id) {
+            let Some(v) = p.options.get(&def.id) else { continue };
+            let Some(key) = &def.key else {
                 Layers::put(&mut l.agent, &mut l.secrets, &def.env, v.clone(), None);
-            }
+                continue;
+            };
+            let i = match objects.iter().position(|(env, _)| env == &def.env) {
+                Some(i) => i,
+                None => {
+                    objects.push((def.env.clone(), serde_json::Map::new()));
+                    objects.len() - 1
+                }
+            };
+            objects[i].1.insert(key.clone(), json_value(&def.kind, v));
+        }
+        for (env, obj) in objects {
+            l.merge_json.insert(env.clone());
+            Layers::put(&mut l.agent, &mut l.secrets, &env, Value::Object(obj).to_string(), None);
         }
         for row in p.env.iter().filter(|r| r.account.is_none()) {
             if !row.secret {
@@ -444,7 +475,10 @@ impl Prefs {
             }
             let key = secret_key(&spec.id, None, &row.name);
             match self.secrets.get(&key) {
-                Ok(Some(v)) => Layers::put(&mut l.agent, &mut l.secrets, &row.name, v, Some(key)),
+                Ok(Some(v)) => {
+                    l.merge_json.remove(&row.name);
+                    Layers::put(&mut l.agent, &mut l.secrets, &row.name, v, Some(key))
+                }
                 Ok(None) => tracing::warn!("agent env {key}: no value in the Keychain; left out"),
                 Err(e) => tracing::warn!("agent env {key}: {e:#}; left out"),
             }
@@ -462,7 +496,10 @@ impl Prefs {
             }
             let key = secret_key(&spec.id, Some(id), &row.name);
             match self.secrets.get(&key) {
-                Ok(Some(v)) => Layers::put(&mut l.account, &mut l.secrets, &row.name, v, Some(key)),
+                Ok(Some(v)) => {
+                    l.merge_json.remove(&row.name);
+                    Layers::put(&mut l.account, &mut l.secrets, &row.name, v, Some(key))
+                }
                 Ok(None) => tracing::warn!("agent env {key}: no value in the Keychain; left out"),
                 Err(e) => tracing::warn!("agent env {key}: {e:#}; left out"),
             }
@@ -725,7 +762,12 @@ impl Prefs {
             let Some(v) = value else { continue };
             let ok = match &def.kind {
                 AgentOptionKind::Switch { on } => v == on,
-                AgentOptionKind::Number { .. } => !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()),
+                AgentOptionKind::Number { min, max, .. } => {
+                    !v.is_empty()
+                        && v.bytes().all(|b| b.is_ascii_digit())
+                        && v.parse::<u64>().is_ok_and(|n| min.is_none_or(|m| n >= u64::from(m)) && max.is_none_or(|m| n <= u64::from(m)))
+                }
+                AgentOptionKind::Select { options } => options.iter().any(|c| &c.value == v),
             };
             if !ok {
                 return Err(crate::error::invalid(format!("{}: {v:?} is not a valid value", def.label)));
@@ -993,6 +1035,34 @@ mod tests {
         assert_eq!(l.secrets, BTreeMap::from([("TOKEN".to_owned(), "a/*/TOKEN".to_owned())]));
         // A Custom Agent has no catalog: its options are ignored, its rows apply.
         assert_eq!(p.layers(&spec("a", None), None).unwrap().agent.len(), 2);
+    }
+
+    #[test]
+    fn options_with_a_key_build_one_json_var_and_values_are_checked() {
+        let d = tempfile::tempdir().unwrap();
+        let p = open(d.path());
+        let a = spec("a", Some("codex-acp"));
+        let set = |id: &str, v: &str| p.set_options(&a, [(id.to_owned(), Some(v.to_owned()))].into());
+        set("auto_compact_tokens", "200000").unwrap();
+        set("web_search", "live").unwrap();
+        assert!(set("web_search", "loud").is_err(), "not one of the choices");
+        assert!(set("auto_compact_tokens", "10").is_err(), "below min");
+        let l = p.layers(&a, None).unwrap();
+        assert_eq!(l.agent.len(), 1);
+        assert_eq!(l.agent[0].0, "CODEX_CONFIG");
+        assert_eq!(
+            serde_json::from_str::<Value>(&l.agent[0].1).unwrap(),
+            serde_json::json!({ "model_auto_compact_token_limit": 200000, "web_search": "live" })
+        );
+        assert!(l.merge_json.contains("CODEX_CONFIG"));
+        // A secret row of the name: no merging, so a secret never mixes with plain values.
+        p.set_env("a", vec![row("CODEX_CONFIG", "", true)], [("*/CODEX_CONFIG".to_owned(), r#"{"k":"s3cret"}"#.to_owned())].into()).unwrap();
+        let l = p.layers(&a, None).unwrap();
+        assert!(!l.merge_json.contains("CODEX_CONFIG"));
+        assert_eq!(crate::acp::launch(&a, "/p", &l).env["CODEX_CONFIG"], r#"{"k":"s3cret"}"#);
+        let c = spec("c", Some("claude-acp"));
+        assert!(p.set_options(&c, [("auto_compact_percent".to_owned(), Some("101".to_owned()))].into()).is_err(), "above max");
+        p.set_options(&c, [("auto_compact_percent".to_owned(), Some("80".to_owned()))].into()).unwrap();
     }
 
     #[test]

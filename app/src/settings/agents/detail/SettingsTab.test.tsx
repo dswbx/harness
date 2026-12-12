@@ -58,6 +58,18 @@ describe("SettingsTab", () => {
       expect((await screen.findByRole("alert")).textContent).toContain("not a valid value");
    });
 
+   it("a number outside its bounds is refused; a select and a JSON key show their parts", async () => {
+      await setup();
+      const input = screen.getByRole("textbox", { name: /Auto-compact at/ });
+      expect(input.getAttribute("title")).toBe("1 – 100");
+      fireEvent.change(input, { target: { value: "120" } });
+      fireEvent.blur(input);
+      expect((await screen.findByRole("alert")).textContent).toContain("not a valid value");
+      const select = screen.getByRole("combobox", { name: /Helper model/ });
+      expect(select.textContent).toContain("Default");
+      expect(screen.getByText("EXAMPLE_CONFIG › web.lookup = true")).toBeTruthy();
+   });
+
    it("a secret shows only that it is set; a new value goes to the Keychain, not the row", async () => {
       const { setEnv } = await setup();
       const value = within(rowOf("EXAMPLE_API_TOKEN")).getByLabelText("EXAMPLE_API_TOKEN value");

@@ -8,13 +8,24 @@ import {
    errText,
    type HarnessClient,
 } from "@harness/api";
-import { Button, Input, Spinner, Switch } from "@harness/ui";
+import {
+   Button,
+   Input,
+   Select,
+   SelectContent,
+   SelectItem,
+   SelectTrigger,
+   SelectValue,
+   Spinner,
+   Switch,
+} from "@harness/ui";
 import { RotateCw } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { EnvTable } from "./EnvTable";
 
 /**
- * An Agent's settings: catalog options by group (switches and numbers, each one env var), its env
+ * An Agent's settings: catalog options by group (switches, numbers and selects, each one env var
+ * or one key of a JSON env var), its env
  * rows, and a note with "Restart them" while running Sessions keep older values.
  */
 export function SettingsTab({
@@ -152,30 +163,49 @@ function OptionRow({
             {d.description && <p className="text-xs text-muted-foreground">{d.description}</p>}
             <code className="text-xs text-muted-foreground">
                {d.env}
-               {k.type === "switch" && `=${k.on}`}
+               {d.key && ` › ${d.key}`}
+               {k.type === "switch" && `${d.key ? " = " : "="}${k.on}`}
             </code>
          </label>
          <div className="flex items-center gap-2">
-            {value === null ? (
-               // A number field says "Default" itself.
-               k.type === "switch" && <span className="text-xs text-muted-foreground">Default</span>
-            ) : (
+            {/* "Default" (switches; fields say it themselves) and Reset share one slot: no shift. */}
+            <span className="grid justify-items-end">
+               <span
+                  className={`text-xs text-muted-foreground [grid-area:1/1] self-center ${value === null && k.type === "switch" ? "" : "invisible"}`}
+               >
+                  Default
+               </span>
                <Button
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2 text-xs"
+                  className={`h-7 px-2 text-xs [grid-area:1/1] ${value === null ? "invisible" : ""}`}
                   aria-label={`Reset ${d.label}`}
+                  aria-hidden={value === null || undefined}
+                  tabIndex={value === null ? -1 : undefined}
                   onClick={() => onChange(null)}
                >
                   Reset
                </Button>
-            )}
+            </span>
             {k.type === "switch" ? (
                <Switch
                   id={id}
                   checked={value === k.on}
                   onCheckedChange={(on) => onChange(on ? k.on : null)}
                />
+            ) : k.type === "select" ? (
+               <Select value={value ?? ""} onValueChange={(v) => onChange(v || null)}>
+                  <SelectTrigger id={id} className="h-8 w-[10.5rem]">
+                     <SelectValue placeholder="Default" />
+                  </SelectTrigger>
+                  <SelectContent>
+                     {k.options.map((c) => (
+                        <SelectItem key={c.value} value={c.value}>
+                           {c.label}
+                        </SelectItem>
+                     ))}
+                  </SelectContent>
+               </Select>
             ) : (
                <>
                   <Input
@@ -184,6 +214,7 @@ function OptionRow({
                      inputMode="numeric"
                      className="h-8 w-28 text-right"
                      placeholder="Default"
+                     title={range(k.min, k.max)}
                      defaultValue={value ?? ""}
                      onBlur={(e) => {
                         const v = e.target.value.trim();
@@ -197,6 +228,14 @@ function OptionRow({
          </div>
       </div>
    );
+}
+
+/** "1 – 100" for a number's bounds; undefined without any. */
+function range(min?: number | null, max?: number | null): string | undefined {
+   if (min == null && max == null) return undefined;
+   if (max == null) return `At least ${min}`;
+   if (min == null) return `At most ${max}`;
+   return `${min} – ${max}`;
 }
 
 /** "N running sessions keep the old values" with "Restart them"; working ones are skipped and named. */
