@@ -1,4 +1,12 @@
 import type { AddedFile } from "@harness/api";
+import {
+   type AlignTo,
+   type Arrange,
+   type Axis,
+   arrangeOps,
+   canArrange,
+   movedIds,
+} from "../doc/arrange";
 import { countChanges, receiptLabel } from "../doc/changes";
 import { defaultSize, fileElement, isImage } from "../doc/files";
 import {
@@ -733,6 +741,24 @@ export function planEdit(
             // Moved elements join the frame they land in; a moved frame's descendants go with it.
             const moving = new Set(ids);
             const loose = ids.filter((x) => !ancestors(cur, x).some((a) => moving.has(a)));
+            after.push((d) => refit(d, loose));
+            break;
+         }
+         case "align":
+         case "distribute": {
+            const ids = op.ids.map(reach);
+            const how: Arrange =
+               op.op === "align" ? { align: op.to as AlignTo } : { distribute: op.axis as Axis };
+            if (!canArrange(cur, ids, op.op))
+               fail(
+                  op.op === "align"
+                     ? "align needs 2 or more elements, or one in a frame"
+                     : "distribute needs 3 or more elements",
+               );
+            const moves = arrangeOps(cur, ids, how);
+            step.push(...moves);
+            const moving = new Set(movedIds(moves));
+            const loose = [...moving].filter((x) => !ancestors(cur, x).some((a) => moving.has(a)));
             after.push((d) => refit(d, loose));
             break;
          }

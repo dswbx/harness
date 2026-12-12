@@ -1,4 +1,5 @@
 import {
+   AlignStartVertical,
    ArrowDownToLine,
    ArrowUpToLine,
    Code,
@@ -28,6 +29,7 @@ import {
 import type { Board } from "../board/board";
 import { canCollapse } from "../doc/frames";
 import { showsAsChip } from "../doc/link";
+import { ALIGN_ACTIONS, type ArrangeAction, DISTRIBUTE_ACTIONS } from "./arrange";
 
 /**
  * One entry of the element menu. Entries with the same `group` sit together, groups are split by a
@@ -45,7 +47,18 @@ export type MenuEntry = {
    /** Shown only when this is true for the selection (default: always). */
    when?: (board: Board) => boolean;
    run: (board: Board) => void;
+   /** A submenu: these entries (grouped like the menu's), shown on hover; `run` is not used. */
+   children?: MenuEntry[];
 };
+
+const arrangeEntry = (group: string, a: ArrangeAction): MenuEntry => ({
+   id: a.id,
+   group,
+   label: a.label,
+   icon: a.icon,
+   when: (b) => b.canArrange("align" in a.how ? "align" : "distribute"),
+   run: (b) => b.arrange(a.how),
+});
 
 /** Runs `fn` with the link selected alone. */
 const onLink = (fn: (b: Board, id: string) => void) => (b: Board) => {
@@ -255,6 +268,18 @@ export const ELEMENT_MENU: MenuEntry[] = [
       icon: SquareX,
       when: (b) => !!b.selectedFrame(),
       run: onFrame((b, id) => b.removeFrame(id)),
+   },
+   {
+      id: "align",
+      group: "arrange",
+      label: "Align",
+      icon: AlignStartVertical,
+      when: (b) => b.canArrange("align"),
+      run: () => {},
+      children: [
+         ...ALIGN_ACTIONS.map((a) => arrangeEntry("align", a)),
+         ...DISTRIBUTE_ACTIONS.map((a) => arrangeEntry("distribute", a)),
+      ],
    },
    {
       id: "wrap-frame",

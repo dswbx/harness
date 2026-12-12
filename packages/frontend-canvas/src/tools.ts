@@ -1,4 +1,5 @@
 import { type Static, s } from "jsonv-ts";
+import { ALIGN_TO, AXES } from "./doc/arrange";
 import { COLORS, DIFF_SCOPES, FACINGS, FRAMES, LABEL_AT } from "./doc/schema";
 
 // Frontend Tools of the canvas Frontend, serialized into manifest.json by `bun run gen-manifests`. All
@@ -117,6 +118,16 @@ export const EDIT_OPS = {
       ids: ids(),
       to: s.anyOf([s.string({ enum: ["front", "back"] }), s.integer({ minimum: 0 })]),
    }),
+   align: s.strictObject({
+      op: s.literal("align"),
+      ids: ids(),
+      to: s.string({ enum: ALIGN_TO }),
+   }),
+   distribute: s.strictObject({
+      op: s.literal("distribute"),
+      ids: ids(),
+      axis: s.string({ enum: AXES }),
+   }),
    group: s.strictObject({ op: s.literal("group"), ids: ids(), ref: id().optional() }),
    ungroup: s.strictObject({ op: s.literal("ungroup"), group: id() }),
 };
@@ -201,6 +212,7 @@ export const frontendTools: {
          'An arrow end is {"element": id or ref} (follows that element) or {"x", "y"}. ' +
          'update: {"op": "update", "id", "set": {fields}} (style merges; to move an arrow use move). move: {"op": "move", "ids", "dx", "dy"} (by an offset; a frame carries its members, frames in it too). ' +
          'connect: {"op": "connect", "id": arrow, "from"?, "to"?}. delete: {"op": "delete", "ids"} (deleting a frame keeps its members: they go to its parent frame, or to none). reorder: {"op": "reorder", "ids", "to": "front"|"back"|index}. ' +
+         'align: {"op": "align", "ids", "to": left|center|right|top|middle|bottom}: lines up their edges or centers on the box around them (one element in a frame: on the frame, inside its padding). distribute: {"op": "distribute", "ids" (3 or more), "axis": x|y}: the first and last stay, the gaps between the others become equal. Both move a Group as one when it is fully in ids, skip arrows bound to an element (they follow it) and pins. ' +
          'group: {"op": "group", "ids" (2 or more), "ref"?}: makes them one Group (the user selects, moves, resizes and copies it as one; nests inside other Groups); the answer gives its id in `groups`. ungroup: {"op": "ungroup", "group": id or ref} dissolves it (nested Groups stay). Elements have `groups` (ids, innermost first). ' +
          'style: {"color": ' +
          COLORS.join("|") +
