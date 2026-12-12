@@ -573,10 +573,17 @@ mod tests {
             let defs = catalog(&agent);
             assert_eq!(defs.len(), entries.len(), "every entry of {agent} parses");
             let ids: std::collections::BTreeSet<_> = defs.iter().map(|d| d.id.as_str()).collect();
-            let envs: std::collections::BTreeSet<_> = defs.iter().map(|d| d.env.as_str()).collect();
-            assert_eq!((ids.len(), envs.len()), (defs.len(), defs.len()), "{agent}: ids and env names are unique");
+            let targets: std::collections::BTreeSet<_> = defs.iter().map(|d| (d.env.as_str(), d.key.as_deref())).collect();
+            assert_eq!((ids.len(), targets.len()), (defs.len(), defs.len()), "{agent}: ids and env names (with keys) are unique");
             for d in &defs {
                 assert!(crate::agent_prefs::valid_env_name(&d.env) && d.env != "PATH", "{}", d.env);
+                // An env var holds either one value or a JSON object of keys, never both.
+                assert!(defs.iter().filter(|o| o.env == d.env).all(|o| o.key.is_some() == d.key.is_some()), "{}", d.env);
+                match &d.kind {
+                    crate::api::AgentOptionKind::Select { options } => assert!(!options.is_empty() && options.iter().all(|c| !c.value.is_empty()), "{}", d.id),
+                    crate::api::AgentOptionKind::Number { min: Some(a), max: Some(b), .. } => assert!(a <= b, "{}", d.id),
+                    _ => {}
+                }
             }
         }
         assert!(catalog("custom-x").is_empty());

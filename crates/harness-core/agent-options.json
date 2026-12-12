@@ -9,6 +9,38 @@
          "kind": { "type": "switch", "on": "1" }
       },
       {
+         "id": "no_auto_compact",
+         "label": "Turn off auto-compact",
+         "description": "Never summarize the conversation on its own. /compact still works.",
+         "group": "Context",
+         "env": "DISABLE_AUTO_COMPACT",
+         "kind": { "type": "switch", "on": "1" }
+      },
+      {
+         "id": "auto_compact_percent",
+         "label": "Auto-compact at",
+         "description": "Summarize the conversation when the context is this full. Also uses the 1M context by default on models that have it.",
+         "group": "Context",
+         "env": "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+         "kind": { "type": "number", "unit": "%", "min": 1, "max": 100 }
+      },
+      {
+         "id": "auto_compact_window",
+         "label": "Compact window",
+         "description": "Context size that counts as full for auto-compact.",
+         "group": "Context",
+         "env": "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+         "kind": { "type": "number", "unit": "tokens", "min": 100000 }
+      },
+      {
+         "id": "no_1m_context",
+         "label": "Turn off 1M context",
+         "description": "Stay at 200K tokens. Long sessions cost less.",
+         "group": "Context",
+         "env": "CLAUDE_CODE_DISABLE_1M_CONTEXT",
+         "kind": { "type": "switch", "on": "1" }
+      },
+      {
          "id": "max_output_tokens",
          "label": "Max output tokens",
          "description": "Upper limit for one reply.",
@@ -25,12 +57,76 @@
          "kind": { "type": "number", "unit": "tokens" }
       },
       {
+         "id": "subagent_model",
+         "label": "Subagent model",
+         "description": "Model for helper agents. Default: the session's model.",
+         "group": "Subagents",
+         "env": "CLAUDE_CODE_SUBAGENT_MODEL",
+         "kind": {
+            "type": "select",
+            "options": [
+               { "value": "haiku", "label": "Haiku" },
+               { "value": "sonnet", "label": "Sonnet" },
+               { "value": "opus", "label": "Opus" }
+            ]
+         }
+      },
+      {
+         "id": "subagent_effort",
+         "label": "Subagent effort",
+         "description": "Effort for helper agents.",
+         "group": "Subagents",
+         "env": "CLAUDE_CODE_SUBAGENT_EFFORT",
+         "kind": {
+            "type": "select",
+            "options": [
+               { "value": "low", "label": "Low" },
+               { "value": "medium", "label": "Medium" },
+               { "value": "high", "label": "High" },
+               { "value": "xhigh", "label": "Extra high" },
+               { "value": "max", "label": "Max" }
+            ]
+         }
+      },
+      {
          "id": "shell_timeout",
          "label": "Shell command timeout",
          "description": "Stop a shell command after this time.",
-         "group": "Model and limits",
+         "group": "Tools",
          "env": "BASH_DEFAULT_TIMEOUT_MS",
          "kind": { "type": "number", "unit": "ms" }
+      },
+      {
+         "id": "shell_max_timeout",
+         "label": "Max shell command timeout",
+         "description": "Longest time the agent may ask for one command.",
+         "group": "Tools",
+         "env": "BASH_MAX_TIMEOUT_MS",
+         "kind": { "type": "number", "unit": "ms", "min": 1000 }
+      },
+      {
+         "id": "shell_output",
+         "label": "Shell output limit",
+         "description": "Characters of command output the agent reads back.",
+         "group": "Tools",
+         "env": "BASH_MAX_OUTPUT_LENGTH",
+         "kind": { "type": "number", "unit": "chars", "min": 1000, "max": 150000 }
+      },
+      {
+         "id": "mcp_startup_timeout",
+         "label": "MCP startup timeout",
+         "description": "How long an MCP server may take to start.",
+         "group": "Tools",
+         "env": "MCP_TIMEOUT",
+         "kind": { "type": "number", "unit": "ms", "min": 1000 }
+      },
+      {
+         "id": "mcp_output",
+         "label": "MCP output limit",
+         "description": "Largest MCP tool result the agent reads.",
+         "group": "Tools",
+         "env": "MAX_MCP_OUTPUT_TOKENS",
+         "kind": { "type": "number", "unit": "tokens", "min": 1000 }
       },
       {
          "id": "no_telemetry",
@@ -40,12 +136,72 @@
          "kind": { "type": "switch", "on": "1" }
       },
       {
+         "id": "no_error_reports",
+         "label": "Turn off error reports",
+         "group": "Privacy",
+         "env": "DISABLE_ERROR_REPORTING",
+         "kind": { "type": "switch", "on": "1" }
+      },
+      {
          "id": "no_nonessential_traffic",
          "label": "Turn off non-essential traffic",
          "description": "No auto-updates, telemetry or error reports.",
          "group": "Privacy",
          "env": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
          "kind": { "type": "switch", "on": "1" }
+      }
+   ],
+   "codex-acp": [
+      {
+         "id": "auto_compact_tokens",
+         "label": "Auto-compact at",
+         "description": "Summarize the conversation when it reaches this many tokens.",
+         "group": "Context",
+         "env": "CODEX_CONFIG",
+         "key": "model_auto_compact_token_limit",
+         "kind": { "type": "number", "unit": "tokens", "min": 1000 }
+      },
+      {
+         "id": "reasoning_summary",
+         "label": "Reasoning summary",
+         "description": "How much of the model's thinking it shows.",
+         "group": "Model and limits",
+         "env": "CODEX_CONFIG",
+         "key": "model_reasoning_summary",
+         "kind": {
+            "type": "select",
+            "options": [
+               { "value": "auto", "label": "Auto" },
+               { "value": "concise", "label": "Concise" },
+               { "value": "detailed", "label": "Detailed" },
+               { "value": "none", "label": "None" }
+            ]
+         }
+      },
+      {
+         "id": "web_search",
+         "label": "Web search",
+         "description": "Cached uses an index of pages; live fetches them now.",
+         "group": "Tools",
+         "env": "CODEX_CONFIG",
+         "key": "web_search",
+         "kind": {
+            "type": "select",
+            "options": [
+               { "value": "disabled", "label": "Off" },
+               { "value": "cached", "label": "Cached" },
+               { "value": "live", "label": "Live" }
+            ]
+         }
+      },
+      {
+         "id": "sandbox_network",
+         "label": "Network in the sandbox",
+         "description": "Let commands reach the network when they may write in the workspace.",
+         "group": "Tools",
+         "env": "CODEX_CONFIG",
+         "key": "sandbox_workspace_write.network_access",
+         "kind": { "type": "switch", "on": "true" }
       }
    ]
 }

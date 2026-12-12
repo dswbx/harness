@@ -103,6 +103,12 @@ export type AgentInfo = {
 	install?: InstallInfo,
 };
 
+/**  One choice of a select option. */
+export type AgentOptionChoice = {
+	value: string,
+	label: string,
+};
+
 /**  A setting from an Agent's option catalog (`agent-options.json`): one env var with a known meaning. */
 export type AgentOptionDef = {
 	id: string,
@@ -112,14 +118,22 @@ export type AgentOptionDef = {
 	group: string,
 	/**  The env var the value is set in. */
 	env: string,
+	/**
+	 *  A key in the JSON object `env` holds (codex-acp's `CODEX_CONFIG`): options with the same
+	 *  `env` build one object, merged under a user's own row of that name. `None`: the value is
+	 *  the whole env var.
+	 */
+	key?: string | null,
 	kind: AgentOptionKind,
 };
 
 export type AgentOptionKind = 
 /**  On sets the env var to `on`; off leaves it unset (the Agent's default). */
 { type: "switch"; on: string } | 
-/**  A whole number; `unit` labels it (e.g. `ms`). */
-{ type: "number"; unit?: string | null };
+/**  A whole number; `unit` labels it (e.g. `ms`). `min`/`max` bound it, both included. */
+{ type: "number"; unit?: string | null; min?: number | null; max?: number | null } | 
+/**  One of `options`; unset is the Agent's default. */
+{ type: "select"; options: AgentOptionChoice[] };
 
 /**  A running Agent process. */
 export type AgentProcessInfo = {

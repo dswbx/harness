@@ -37,6 +37,37 @@ export const MOCK_CATALOG: Record<string, AgentOptionDef[]> = {
          kind: { type: "number", unit: "ms" },
       },
       {
+         id: "compact_percent",
+         label: "Auto-compact at",
+         description: "Summarize the conversation when the context is this full.",
+         group: "Context",
+         env: "EXAMPLE_COMPACT_PCT",
+         kind: { type: "number", unit: "%", min: 1, max: 100 },
+      },
+      {
+         id: "helper_model",
+         label: "Helper model",
+         description: "Model for helper agents. Default: the session's model.",
+         group: "Model and limits",
+         env: "EXAMPLE_HELPER_MODEL",
+         kind: {
+            type: "select",
+            options: [
+               { value: "small", label: "Small" },
+               { value: "large", label: "Large" },
+            ],
+         },
+      },
+      {
+         id: "web_lookup",
+         label: "Web lookup",
+         description: "Let the agent look things up on the web.",
+         group: "Tools",
+         env: "EXAMPLE_CONFIG",
+         key: "web.lookup",
+         kind: { type: "switch", on: "true" },
+      },
+      {
          id: "no_telemetry",
          label: "Turn off telemetry",
          group: "Privacy",
@@ -123,6 +154,12 @@ function saved(mock: MockTransport, agentId: string) {
    mock.emitApp({ type: "AgentsChanged" });
 }
 
+function numberOk(v: string, min?: number | null, max?: number | null): boolean {
+   if (!/^\d+$/.test(v)) return false;
+   const n = Number(v);
+   return (min == null || n >= min) && (max == null || n <= max);
+}
+
 export function setOptions(
    mock: MockTransport,
    agentId: string,
@@ -136,7 +173,9 @@ export function setOptions(
       if (v === null || v === undefined) delete cur[id];
       else if (def.kind.type === "switch" && v !== def.kind.on)
          throw new CommandError("invalid", `${def.label}: ${v} is not a valid value`);
-      else if (def.kind.type === "number" && !/^\d+$/.test(v))
+      else if (def.kind.type === "number" && !numberOk(v, def.kind.min, def.kind.max))
+         throw new CommandError("invalid", `${def.label}: ${v} is not a valid value`);
+      else if (def.kind.type === "select" && !def.kind.options.some((c) => c.value === v))
          throw new CommandError("invalid", `${def.label}: ${v} is not a valid value`);
       else cur[id] = v;
    }

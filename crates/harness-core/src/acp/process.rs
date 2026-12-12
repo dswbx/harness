@@ -544,10 +544,20 @@ fn launch_stripping(spec: &crate::api::AgentInfo, path: &str, layers: &crate::ag
     }
     let user = layers.agent.iter().chain(&layers.account).chain(&layers.overrides);
     for (k, v) in spec.env.iter().chain(user.map(|(k, v)| (k, v))) {
-        env.insert(k.clone(), v.clone());
+        let merged = layers.merge_json.contains(k).then(|| env.get(k).and_then(|old| merge_json(old, v))).flatten();
+        env.insert(k.clone(), merged.unwrap_or_else(|| v.clone()));
     }
     let unset = stripped.into_iter().filter(|k| !env.contains_key(k)).collect();
     Launch { unset, env, program: spec.command.clone(), args: spec.args.clone() }
+}
+
+/// `new` merged over `old` when both are JSON objects (keys of `new` win); `None` otherwise.
+fn merge_json(old: &str, new: &str) -> Option<String> {
+    let (Ok(serde_json::Value::Object(mut a)), Ok(serde_json::Value::Object(b))) = (serde_json::from_str(old), serde_json::from_str(new)) else {
+        return None;
+    };
+    a.extend(b);
+    Some(serde_json::Value::Object(a).to_string())
 }
 
 /// The launch a new process of `spec` on `account` would get now, with the user's settings (reads
@@ -784,6 +794,20 @@ mod tests {
         assert_eq!(&argv[argv.len() - 2..], ["/bin/agent", "--acp"]);
         let config = l.acp_config();
         assert_eq!(config.environment().get("SECRET").map(String::as_str), Some("s3cret"));
+    }
+
+    #[test]
+    fn a_user_row_merges_into_a_json_var_built_from_options() {
+        let mut layers =
+            crate::agent_prefs::Layers { agent: pairs(&[("CFG", r#"{"a":1,"b":"x"}"#), ("CFG", r#"{"b":"mine","c":true}"#)]), ..Default::default() };
+        let other = launch(&spec(&[]), "/p", &layers);
+        assert_eq!(other.env["CFG"], r#"{"b":"mine","c":true}"#, "without merge_json the row replaces it");
+        layers.merge_json.insert("CFG".into());
+        let l = launch(&spec(&[]), "/p", &layers);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&l.env["CFG"]).unwrap(), serde_json::json!({ "a": 1, "b": "mine", "c": true }));
+        // A row that is not a JSON object replaces it.
+        layers.account = pairs(&[("CFG", "oops")]);
+        assert_eq!(launch(&spec(&[]), "/p", &layers).env["CFG"], "oops");
     }
 
     #[test]
