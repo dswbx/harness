@@ -11,7 +11,7 @@ import {
    Tooltip,
 } from "@harness/ui";
 import { SlidersHorizontal } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
    type BoardBackground,
    type BoardOptions,
@@ -146,12 +146,36 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  */
 export function BoardOptionsMenu() {
    const o = useBoardOptions();
+   const [open, setOpen] = useState(false);
+   const trigger = useRef<HTMLButtonElement>(null);
+   // A press on the button is under way (pointerdown until just after its pointerup). Seen on the
+   // window first: the board focuses itself on pointerdown before the button's own handlers run.
+   const pressing = useRef(false);
+   useEffect(() => {
+      const down = (e: PointerEvent) => {
+         if (!trigger.current?.contains(e.target as Node)) return;
+         pressing.current = true;
+      };
+      const up = () =>
+         setTimeout(() => {
+            pressing.current = false;
+         });
+      window.addEventListener("pointerdown", down, true);
+      window.addEventListener("pointerup", up, true);
+      window.addEventListener("pointercancel", up, true);
+      return () => {
+         window.removeEventListener("pointerdown", down, true);
+         window.removeEventListener("pointerup", up, true);
+         window.removeEventListener("pointercancel", up, true);
+      };
+   }, []);
    return (
       <div className={cn(PANEL, "absolute top-3 left-3 z-[12] p-1")}>
-         <Popover>
-            <Tooltip content="Board options">
+         <Popover open={open} onOpenChange={setOpen}>
+            <Tooltip content="Board options" side="right">
                <PopoverTrigger asChild>
                   <Button
+                     ref={trigger}
                      variant="ghost"
                      size="sm"
                      aria-label="Board options"
@@ -161,7 +185,18 @@ export function BoardOptionsMenu() {
                   </Button>
                </PopoverTrigger>
             </Tooltip>
-            <PopoverContent align="start" className="w-72 p-0 select-none">
+            <PopoverContent
+               align="start"
+               className="w-72 p-0 select-none"
+               // A press on the button is its own toggle, not a press outside that closes and reopens.
+               // A press on the button is its own toggle. The board takes focus on that press (a focus
+               // outside, often after it): no reason to close either. Presses on the board close it
+               // through that focus (React Flow keeps their pointerdown from the document).
+               onInteractOutside={(e) => {
+                  if (pressing.current || trigger.current?.contains(e.target as Node))
+                     e.preventDefault();
+               }}
+            >
                <ScrollArea
                   className="max-h-[calc(var(--radix-popover-content-available-height)-2.75rem)]"
                   viewportClassName="max-h-[inherit]"
@@ -196,29 +231,31 @@ export function BoardOptionsMenu() {
                         </ToggleGroup>
                      </Section>
                      <Section title="Grid">
-                        <Row label="Grid size">
-                           <ToggleGroup
-                              type="single"
-                              aria-label="Grid size"
-                              value={String(o.gridSize)}
-                              onValueChange={(v) => {
-                                 const n = GRID_SIZES.find((g) => String(g) === v);
-                                 if (n) setBoardOptions({ gridSize: n });
-                              }}
-                           >
-                              {GRID_SIZES.map((g) => (
-                                 <ToggleGroupItem key={g} value={String(g)} className="px-2.5">
-                                    {g}
-                                 </ToggleGroupItem>
-                              ))}
-                           </ToggleGroup>
-                        </Row>
                         <Toggle
                            label="Snap to grid"
                            hint="⌘ held: off"
                            name="snap"
                            checked={o.snap}
                         />
+                        {(o.snap || o.background !== "blank") && (
+                           <Row label="Grid size">
+                              <ToggleGroup
+                                 type="single"
+                                 aria-label="Grid size"
+                                 value={String(o.gridSize)}
+                                 onValueChange={(v) => {
+                                    const n = GRID_SIZES.find((g) => String(g) === v);
+                                    if (n) setBoardOptions({ gridSize: n });
+                                 }}
+                              >
+                                 {GRID_SIZES.map((g) => (
+                                    <ToggleGroupItem key={g} value={String(g)} className="px-2.5">
+                                       {g}
+                                    </ToggleGroupItem>
+                                 ))}
+                              </ToggleGroup>
+                           </Row>
+                        )}
                      </Section>
                      <Section title="Side chats">
                         <Toggle
