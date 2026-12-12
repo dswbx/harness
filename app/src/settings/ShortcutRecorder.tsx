@@ -18,6 +18,9 @@ export function recorderKeys(value: string | null): string[] {
 
 export type RecorderStatus = { recording: boolean; problem: string | null; saved: boolean };
 
+/** Keycaps inside the recorder: no border of their own, the recorder's box is the one frame. */
+const FLAT_KEYS = "[&>kbd]:border-0 [&>kbd]:shadow-none";
+
 /**
  * A shortcut as keycaps. Click it, press the new keys, and it saves at once. Escape (or leaving the field)
  * cancels. Two shapes: the full field with its own hint line (Quick overlay, Voice), and a compact one for
@@ -208,13 +211,13 @@ export function ShortcutRecorder({
          <span className="flex min-w-0 flex-1 items-center gap-1">
             {!recording ? (
                keys.length ? (
-                  <KbdGroup keys={keys} />
+                  <KbdGroup keys={keys} className={FLAT_KEYS} />
                ) : (
                   <span className="text-muted-foreground">Not set</span>
                )
             ) : held.length > 0 ? (
                <>
-                  <KbdGroup keys={held} />
+                  <KbdGroup keys={held} className={FLAT_KEYS} />
                   <Kbd aria-hidden className="border-dashed bg-transparent" />
                </>
             ) : compact ? (
