@@ -1,5 +1,6 @@
 import { cn, ResizeHandle, useDragDelta, useIslandGap } from "@harness/ui";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { PanelContext } from "../../panels/PanelHeader";
 import {
    clampSize,
@@ -167,7 +168,9 @@ export function DockLayout({
                : { w: el.clientWidth, h: el.clientHeight },
          );
       measure();
-      const ro = new ResizeObserver(measure);
+      // Render the new size before the next paint: a later render paints one frame with the old
+      // rects (panels flash when the sidebar toggles).
+      const ro = new ResizeObserver(() => flushSync(measure));
       ro.observe(el);
       return () => ro.disconnect();
    }, []);
