@@ -354,10 +354,13 @@ export class Board {
          case "icon":
             if (armed && "icon" in armed) this.pickIcon(armed.icon, at, box);
             return;
-         case "task":
-            if (armed && "taskId" in armed) this.addTaskCard(armed.taskId, at);
-            else if (armed && "title" in armed) void this.createTaskCard(armed.title, at);
+         case "task": {
+            // A card has a fixed size: a drag centers it in the dragged box.
+            const c = box ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : at;
+            if (armed && "taskId" in armed) this.addTaskCard(armed.taskId, c);
+            else if (armed && "title" in armed) void this.createTaskCard(armed.title, c);
             return;
+         }
       }
    };
 

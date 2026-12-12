@@ -590,6 +590,13 @@ describe("Board groups", () => {
       board.placeAt("task", { x: 500, y: 300 });
       const card = els().find((e) => e.type === "task");
       expect(card).toMatchObject({ taskId: "t4", x: 380, y: 268 });
+      // A drag centers the card in the dragged box.
+      board.armTask("t5");
+      board.placeAt("task", { x: 100, y: 100 }, { x: 100, y: 100, w: 300, h: 200 });
+      expect(els().find((e) => e.type === "task" && e.taskId === "t5")).toMatchObject({
+         x: 130,
+         y: 168,
+      });
       // A task with a card: no tool, its card is selected.
       board.armTask("t4");
       expect(board.ui.get()).toMatchObject({ tool: "select", armed: null, selection: [card!.id] });

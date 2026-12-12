@@ -67,7 +67,8 @@ export function DiffNode({ id, data, selected }: NodeProps<FlowNode>) {
    const el = data.el as DiffElement;
    const api = board.store.api;
    const scope = useMemo(() => scopeOf(el), [el]);
-   const d = useDiff(api, scope, "");
+   // A commit's diff does not change: no polling, no reload on every change of the Workspace.
+   const d = useDiff(api, scope, "", { live: el.scope !== "commit" });
    const vStore = viewedStore(api.sessionId);
    const viewed = useStoredValue(vStore);
    // Paths whose fold differs from the default (open when the element was tall enough at mount).
