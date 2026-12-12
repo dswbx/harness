@@ -74,12 +74,13 @@ export function BoardView({
 }) {
    const board = useMemo(() => {
       const b = new Board(store);
-      // The Finder as the user left it in this Session; the minimap is a board option.
-      seedMinimapOption(sessionId);
+      // The Finder as the user left it in this Session.
       b.ui.set({ finder: finderStore(sessionId).get().open });
       return b;
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
+   // The minimap is a board option: seeded from this Session's old key before the first paint.
+   useLayoutEffect(() => seedMinimapOption(sessionId), [sessionId]);
    // Where an open subcanvas (`FrameOverlay`) draws its window, zoom bar and minimap: in the board.
    const [windowSlot, setWindowSlot] = useState<HTMLElement | null>(null);
    const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);

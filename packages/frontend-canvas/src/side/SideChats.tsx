@@ -128,7 +128,9 @@ export const SideChats = memo(function SideChats({
 }) {
    const board = useBoard();
    const side = useUi(board.ui, (s) => s.side);
-   const { showResolved, zoomedOut } = useBoardOptions();
+   const { showResolved: shownByOption, zoomedOut } = useBoardOptions();
+   const reveal = useUi(board.ui, (s) => s.revealResolved);
+   const showResolved = shownByOption || reveal;
    // Re-measured sizes move pins on texts.
    const measureTick = useUi(board.ui, (s) => s.measureTick);
    const [tx, ty, zoom] = useViewportStore((s) => s.transform);

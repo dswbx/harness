@@ -83,6 +83,8 @@ export type UiState = {
    /** Elements an Agent just changed (or a receipt's Show): outlined in violet for a moment. */
    flash: readonly string[];
    side: SideOpen | null;
+   /** Resolved side chats show their pins for now (the Finder opened one), as "Show resolved". */
+   revealResolved: boolean;
    /** Files are dragged over the board. */
    fileOver: boolean;
    /** A short message over the board (a refused drop), cleared after a moment. */
@@ -124,6 +126,7 @@ export class UiStore {
       gesture: null,
       flash: [],
       side: null,
+      revealResolved: false,
       fileOver: false,
       notice: null,
       finder: false,

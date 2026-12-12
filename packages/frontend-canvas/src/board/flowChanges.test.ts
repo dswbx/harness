@@ -174,4 +174,76 @@ describe("snap to grid", () => {
       );
       expect(els()[0]).toMatchObject({ w: 16, h: 16 });
    });
+
+   it("keeps a drag on the grid on release (dragging: false)", () => {
+      const r = rect(0, 0);
+      board.ui.set({ gesture: "s6" });
+      move([{ type: "position", id: r.id, position: { x: 37, y: 21 }, dragging: true }], 16);
+      move([{ type: "position", id: r.id, position: { x: 41, y: 27 }, dragging: false }], 16);
+      expect(els()[0]).toMatchObject({ x: 48, y: 32 });
+   });
+
+   it("keeps the Shift axis lock and the grid on release", () => {
+      const r = rect(16, 16);
+      board.ui.set({ gesture: "s7", shift: true });
+      move([{ type: "position", id: r.id, position: { x: 70, y: 20 }, dragging: true }], 16);
+      move([{ type: "position", id: r.id, position: { x: 75, y: 22 }, dragging: false }], 16);
+      expect(els()[0]).toMatchObject({ x: 80, y: 16 });
+   });
+
+   it("snaps only the moving edge of a resize, the fixed edge stays", () => {
+      const r = rect(35, 35, 70, 70);
+      board.ui.set({ gesture: "s8" });
+      // Left handle only: the right edge (105) stays, the height is untouched.
+      move(
+         [
+            { type: "position", id: r.id, position: { x: 21, y: 35 } },
+            { type: "dimensions", id: r.id, dimensions: { width: 84, height: 70 }, resizing: true },
+         ],
+         16,
+      );
+      expect(els()[0]).toMatchObject({ x: 16, y: 35, w: 89, h: 70 });
+      // Bottom handle only: x, y and w stay.
+      move(
+         [{ type: "dimensions", id: r.id, dimensions: { width: 89, height: 52 }, resizing: true }],
+         16,
+      );
+      expect(els()[0]).toMatchObject({ x: 16, y: 35, w: 89, h: 45 });
+   });
+
+   it("snaps one dimension and derives the other when the ratio is kept", () => {
+      const r = rect(32, 32, 100, 50);
+      board.ui.set({ gesture: "s9", shift: true });
+      // Shift: right-bottom corner, ratio 2:1; the width lands on the grid.
+      move(
+         [{ type: "dimensions", id: r.id, dimensions: { width: 150, height: 75 }, resizing: true }],
+         16,
+      );
+      expect(els()[0]).toMatchObject({ x: 32, y: 32, w: 144, h: 72 });
+      // Without Shift the rect is free: both snap on their own.
+      board.ui.set({ gesture: "s10", shift: false });
+      move(
+         [{ type: "dimensions", id: r.id, dimensions: { width: 150, height: 75 }, resizing: true }],
+         16,
+      );
+      expect(els()[0]).toMatchObject({ w: 144, h: 80 });
+   });
+
+   it("keeps the ratio from the top left corner, the bottom right corner stays", () => {
+      const r = rect(100, 100, 100, 50);
+      board.ui.set({ gesture: "s11", shift: true });
+      move(
+         [
+            { type: "position", id: r.id, position: { x: 61, y: 80.5 } },
+            {
+               type: "dimensions",
+               id: r.id,
+               dimensions: { width: 139, height: 69.5 },
+               resizing: true,
+            },
+         ],
+         16,
+      );
+      expect(els()[0]).toMatchObject({ x: 64, w: 136, h: 68, y: 82 });
+   });
 });

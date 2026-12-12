@@ -12,7 +12,7 @@ import { boardTasks } from "../board/tasks";
 import { DEFAULT_STYLE } from "../doc/look";
 import { makeTaskCard } from "../doc/make";
 import { CanvasStore } from "../store";
-import { constrainGesture, depTargetAt, dropDep, finishArrow } from "./useBoardGestures";
+import { constrainGesture, depTargetAt, dropDep, finishArrow, snapEnd } from "./useBoardGestures";
 
 const g = (tool: "brace" | "rect", cx: number, cy: number) => ({
    tool,
@@ -27,6 +27,27 @@ describe("constrainGesture for a brace", () => {
       expect(constrainGesture(g("brace", 130, 300), true)).toEqual({ x: 100, y: 300 });
       expect(constrainGesture(g("brace", 400, 120), true)).toEqual({ x: 400, y: 100 });
       expect(constrainGesture(g("brace", 130, 300), false)).toEqual({ x: 130, y: 300 });
+   });
+});
+
+describe("snapEnd with Shift", () => {
+   const a = { x: 32, y: 32 };
+   it("keeps a square square, its side on the grid", () => {
+      expect(snapEnd("rect", a, { x: 100, y: 90 }, true, 16)).toEqual({ x: 96, y: 96 });
+      expect(snapEnd("ellipse", a, { x: 0, y: 40 }, true, 16)).toEqual({ x: 0, y: 64 });
+   });
+   it("keeps a brace on its axis", () => {
+      expect(snapEnd("brace", a, { x: 100, y: 40 }, true, 16)).toEqual({ x: 96, y: 32 });
+   });
+   it("keeps an arrow on its 15 degree step or leaves the end loose", () => {
+      // 45 degrees: a grid point is on it.
+      expect(snapEnd("arrow", a, { x: 100, y: 101 }, true, 16)).toEqual({ x: 96, y: 96 });
+      // 30 degrees: no grid point near it.
+      const e = snapEnd("arrow", a, { x: 32 + 100, y: 32 + 57.7 }, true, 16);
+      expect(Math.atan2(e.y - a.y, e.x - a.x) * (180 / Math.PI)).toBeCloseTo(30, 0);
+   });
+   it("snaps both freely without Shift", () => {
+      expect(snapEnd("rect", a, { x: 100, y: 90 }, false, 16)).toEqual({ x: 96, y: 96 });
    });
 });
 

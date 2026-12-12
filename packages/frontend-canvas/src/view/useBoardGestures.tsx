@@ -97,7 +97,15 @@ export function finishArrow(
    board: Board,
    a: Pt,
    b: Pt,
-   opts: { line: boolean; alt: boolean; style: StyleDefaults; key: string; fold?: Fold },
+   opts: {
+      line: boolean;
+      alt: boolean;
+      style: StyleDefaults;
+      key: string;
+      fold?: Fold;
+      /** Where the ends stay when loose (on the grid): hit tests and bindings use `a` and `b`. */
+      snapped?: { a: Pt; b: Pt };
+   },
 ) {
    const doc = board.doc();
    const fold = opts.fold ?? BOARD_FOLD;
@@ -113,7 +121,11 @@ export function finishArrow(
    }
    const endOf = (hit: string | null, p: Pt): ArrowEnd =>
       hit ? { element: hit } : { x: round(p.x), y: round(p.y) };
-   const arrow = makeArrow(endOf(fromHit, a), endOf(toHit, b), opts.style);
+   const arrow = makeArrow(
+      endOf(fromHit, opts.snapped?.a ?? a),
+      endOf(toHit, opts.snapped?.b ?? b),
+      opts.style,
+   );
    if (opts.line) arrow.heads = "none";
    Object.assign(
       arrow,
@@ -128,13 +140,40 @@ export function finishArrow(
  * Screen scale is uniform, so this equals the canvas.
  */
 export function constrainGesture(g: Omit<Gesture, "from">, shift: boolean): Pt {
-   const a = { x: g.sx, y: g.sy };
-   const b = { x: g.cx, y: g.cy };
+   return constrainEnd(g.tool, { x: g.sx, y: g.sy }, { x: g.cx, y: g.cy }, shift);
+}
+
+/** `constrainGesture` on points (`a` the start, `b` the end), in any uniform scale. */
+export function constrainEnd(tool: Gesture["tool"], a: Pt, b: Pt, shift: boolean): Pt {
    if (!shift) return b;
-   if (g.tool === "brace") return lockAxis(a, b);
-   if (g.tool === "rect" || g.tool === "ellipse") return constrainSquare(a, b);
-   if (g.tool === "arrow" || g.tool === "line") return snapAngle(a, b);
+   if (tool === "brace") return lockAxis(a, b);
+   if (tool === "rect" || tool === "ellipse") return constrainSquare(a, b);
+   if (tool === "arrow" || tool === "line") return snapAngle(a, b);
    return b;
+}
+
+/**
+ * The end `b` of a drawing gesture put on the grid `grid` (null: free), from the start `a` that is
+ * already on it, keeping what Shift constrains: a square stays square (its side on the grid), a
+ * brace stays on its axis, an arrow stays on its 15° step (an end that cannot be snapped without
+ * leaving it stays where it is).
+ */
+export function snapEnd(tool: Gesture["tool"], a: Pt, b: Pt, shift: boolean, grid: number | null) {
+   const c = constrainEnd(tool, a, b, shift);
+   if (!grid) return c;
+   if (!shift) return snapPoint(c, grid);
+   if (tool === "rect" || tool === "ellipse") {
+      const dx = c.x - a.x;
+      const dy = c.y - a.y;
+      const side = snapV(Math.abs(dx), grid);
+      return { x: a.x + (dx < 0 ? -side : side), y: a.y + (dy < 0 ? -side : side) };
+   }
+   if (tool === "arrow" || tool === "line") {
+      const on = snapPoint(c, grid);
+      const kept = snapAngle(a, on);
+      return Math.abs(kept.x - on.x) < 1e-6 && Math.abs(kept.y - on.y) < 1e-6 ? on : c;
+   }
+   return snapPoint(c, grid);
 }
 
 /**
@@ -163,13 +202,15 @@ export function useBoardGestures(
       const key = newGestureKey("create");
       const dragged = Math.hypot(g.cx - g.sx, g.cy - g.sy) > DRAG_MIN;
       const a = toFlowPt(g.sx, g.sy);
-      const end = constrainGesture(g, board.ui.get().shift);
+      const shift = board.ui.get().shift;
+      const end = constrainGesture(g, shift);
       const b = toFlowPt(end.x, end.y);
       // The "Snap to grid" option: a dragged box or arrow has its corners on the grid, a click
-      // puts the element's corner (or center) on it.
+      // puts the element's corner (or center) on it. Shift constraints hold from the snapped
+      // start, and hit tests use the raw points.
       const grid = activeSnap();
       const pa = dragged ? snapPoint(a, grid) : a;
-      const pb = dragged ? snapPoint(b, grid) : b;
+      const pb = dragged ? snapEnd(g.tool, pa, toFlowPt(g.cx, g.cy), shift, grid) : b;
       const box = {
          x: round(Math.min(pa.x, pb.x)),
          y: round(Math.min(pa.y, pb.y)),
@@ -190,7 +231,14 @@ export function useBoardGestures(
       if (g.tool === "arrow" || g.tool === "line") {
          board.ui.set({ hoverTarget: null });
          if (!dragged) return;
-         return finishArrow(board, pa, pb, { line: g.tool === "line", alt, style, key, fold });
+         return finishArrow(board, a, b, {
+            line: g.tool === "line",
+            alt,
+            style,
+            key,
+            fold,
+            snapped: { a: pa, b: pb },
+         });
       }
       if (g.tool === "frame") {
          const [fw, fh] = FRAME_SIZE;
@@ -228,12 +276,12 @@ export function useBoardGestures(
          const flatX = box.w === 0;
          const flatY = box.h === 0;
          const spot = {
-            x: flatX ? round(a.x - BRACE_THIN / 2) : box.x,
-            y: flatY ? round(a.y - BRACE_THIN / 2) : box.y,
+            x: flatX ? round(pa.x - BRACE_THIN / 2) : box.x,
+            y: flatY ? round(pa.y - BRACE_THIN / 2) : box.y,
             w: flatX ? BRACE_THIN : Math.max(box.w, 8),
             h: flatY ? BRACE_THIN : Math.max(box.h, 8),
          };
-         return create(board, makeBrace(spot, style, { facing: facingOfDrag(a, b) }), key);
+         return create(board, makeBrace(spot, style, { facing: facingOfDrag(pa, pb) }), key);
       }
       const type = g.tool as ShapeType;
       if (type === "text") {

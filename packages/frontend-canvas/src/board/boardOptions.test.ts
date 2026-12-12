@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BOARD_OPTIONS, parseBoardOptions } from "./boardOptions";
-import { snapPoint, snapSpan, snapV } from "./snap";
+import { snapPoint, snapV } from "./snap";
 
 describe("parseBoardOptions", () => {
    it("nothing stored: the defaults", () => {
@@ -62,7 +62,5 @@ describe("snap helpers", () => {
       expect(snapV(25, 16)).toBe(32);
       expect(snapV(23, null)).toBe(23);
       expect(snapPoint({ x: 9, y: 7 }, 8)).toEqual({ x: 8, y: 8 });
-      expect(snapSpan(5, 20, 16)).toEqual({ x: 0, w: 32 });
-      expect(snapSpan(5, 2, 16)).toEqual({ x: 0, w: 16 });
    });
 });

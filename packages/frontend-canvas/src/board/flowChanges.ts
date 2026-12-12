@@ -5,7 +5,7 @@ import { type CanvasDoc, type CanvasElement, isArrow } from "../doc/schema";
 import { type Board, newGestureKey, round } from "./board";
 import { isDepLine } from "./deps";
 import { type FlowEdge, type FlowNode, ownerOf, pointEnd } from "./flow";
-import { snapPoint, snapSpan, snapV } from "./snap";
+import { snapPoint, snapV } from "./snap";
 
 // React Flow -> document
 
@@ -53,8 +53,8 @@ export function applyNodeChanges(
    }
    // Shift while dragging: moved loose ends snap to 15° around the other end (alone), else the
    // move locks to its dominant axis, measured from where the drag began.
-   constrainDrag(board, cur, [...changes], positions, resized);
-   if (snap) snapChanges(board, byId, [...changes], positions, resized, snap);
+   const active = constrainDrag(board, cur, [...changes], positions, resized);
+   if (snap) snapChanges(board, byId, positions, resized, active, snap);
    const ops: Op[] = [];
    // Resizes: position (left or top handle) and size in one update.
    for (const [id, size] of resized) {
@@ -72,9 +72,7 @@ export function applyNodeChanges(
    }
    // Moves: one op per shared delta; a moved loose arrow end moves its arrow.
    const delta = new Map<string, { dx: number; dy: number }>();
-   const dragged = new Set(
-      [...changes].flatMap((c) => (c.type === "position" && c.dragging ? [c.id] : [])),
-   );
+   const dragged = active;
    for (const [nodeId, p] of positions) {
       if (resized.has(nodeId)) continue;
       const end = pointEnd(nodeId);
@@ -132,14 +130,18 @@ function changeSelection(board: Board, on: Set<string>, off: Set<string>) {
    board.select([...new Set([...cur.filter((id) => !offAll.has(id) || onAll.has(id)), ...onAll])]);
 }
 
-/** Records drag starts and, with Shift held, rewrites `positions` in place. */
+/**
+ * Records drag starts and, with Shift held, rewrites `positions` in place. Returns the ids being
+ * dragged: those with a `dragging` change and those whose drag began earlier in this gesture (the
+ * final change of a drag has `dragging: false` and must be constrained and snapped like the rest).
+ */
 function constrainDrag(
    board: Board,
    doc: CanvasDoc,
    changes: NodeChange<FlowNode>[],
    positions: Map<string, { x: number; y: number }>,
    resized: Map<string, { w: number; h: number }>,
-) {
+): Set<string> {
    const gesture = board.ui.get().gesture;
    let rec = dragStarts.get(board);
    if (!rec || rec.key !== gesture) {
@@ -154,8 +156,10 @@ function constrainDrag(
       const at = nodeAt(doc, id);
       if (at) rec.at.set(id, at);
    }
-   if (!board.ui.get().shift) return;
-   const moved = [...positions.keys()].filter((id) => dragging.has(id) && !resized.has(id));
+   const active = new Set(dragging);
+   for (const id of positions.keys()) if (rec.at.has(id) && !resized.has(id)) active.add(id);
+   if (!board.ui.get().shift) return active;
+   const moved = [...positions.keys()].filter((id) => active.has(id) && !resized.has(id));
    const only = moved.length === 1 ? moved[0]! : null;
    const end = only ? pointEnd(only) : null;
    const arrow = only && end ? doc.elements.find((e) => e.id === ownerOf(only)) : null;
@@ -169,34 +173,61 @@ function constrainDrag(
       const start = rec.at.get(id);
       if (start) positions.set(id, lockAxis(start, p));
    }
+   return active;
+}
+
+/**
+ * Whether a resize of `el` keeps its aspect ratio (as the node's `NodeResizer` does): icons
+ * always, images unless Shift, texts never (their height follows the content), the rest with Shift.
+ */
+function keepsRatio(el: CanvasElement, shift: boolean): boolean {
+   if (el.type === "text") return false;
+   if (el.type === "icon") return true;
+   if (el.type === "image") return !shift;
+   return shift;
 }
 
 /**
  * Puts the moves and resizes on the grid, in place. A move shifts every dragged node by one offset
- * (that of the first), so a selection keeps its layout; a resize puts its edges on the grid. Loose
- * arrow ends snap alone, unless Shift holds them to an angle.
+ * (that of the first), so a selection keeps its layout; a resize puts its moving edges on the grid
+ * (the fixed ones stay). Loose arrow ends snap alone, unless Shift holds them to an angle.
  */
 function snapChanges(
    board: Board,
    byId: Map<string, CanvasElement>,
-   changes: NodeChange<FlowNode>[],
    positions: Map<string, { x: number; y: number }>,
    resized: Map<string, { w: number; h: number }>,
+   dragging: Set<string>,
    g: number,
 ) {
+   const shift = board.ui.get().shift;
    for (const [id, size] of resized) {
       const el = byId.get(id);
       if (!el || isArrow(el)) continue;
       const p = positions.get(id);
-      const x = snapEdge(p?.x ?? el.x, el.x, size.w, g);
-      // A text's height follows its content.
-      const y = el.type === "text" ? null : snapEdge(p?.y ?? el.y, el.y, size.h, g);
-      if (p) positions.set(id, { x: x.x, y: y ? y.x : p.y });
-      resized.set(id, { w: x.w, h: y ? y.w : size.h });
+      const px = p?.x ?? el.x;
+      const py = p?.y ?? el.y;
+      let x: Span;
+      let y: Span;
+      if (keepsRatio(el, shift) && size.w > 0 && size.h > 0) {
+         // Snap one dimension, derive the other from the ratio this resize keeps.
+         const ratio = size.h / size.w;
+         const byWidth = px !== el.x || size.w !== el.w || (py === el.y && size.h === el.h);
+         if (byWidth) {
+            x = snapEdge(px, el.x, size.w, el.w, g);
+            y = followEdge(py, el.y, el.h, x.w * ratio);
+         } else {
+            y = snapEdge(py, el.y, size.h, el.h, g);
+            x = followEdge(px, el.x, el.w, y.w / ratio);
+         }
+      } else {
+         x = snapEdge(px, el.x, size.w, el.w, g);
+         // A text's height follows its content.
+         y = el.type === "text" ? { x: py, w: size.h } : snapEdge(py, el.y, size.h, el.h, g);
+      }
+      if (p) positions.set(id, { x: x.x, y: y.x });
+      resized.set(id, { w: x.w, h: y.w });
    }
-   const dragging = new Set(
-      changes.flatMap((c) => (c.type === "position" && c.dragging ? [c.id] : [])),
-   );
    let offset: { x: number; y: number } | null = null;
    for (const [id, p] of positions) {
       if (resized.has(id) || !dragging.has(id)) continue;
@@ -209,8 +240,27 @@ function snapChanges(
    }
 }
 
-/** A resized span from `start` (`from`: where it began): its moving edges on the grid. */
-function snapEdge(start: number, from: number, len: number, g: number) {
-   if (start !== from) return snapSpan(start, len, g);
-   return { x: from, w: Math.max(g, snapV(from + len, g) - from) };
+type Span = { x: number; w: number };
+
+/**
+ * A resized span along one axis: `start`/`len` as React Flow gives them, `from`/`fromLen` where it
+ * is now. Only the moving edge lands on the grid (at least one cell from the fixed one); the fixed
+ * edge stays, and a span React Flow did not change is left alone.
+ */
+function snapEdge(start: number, from: number, len: number, fromLen: number, g: number): Span {
+   if (start !== from) {
+      const end = from + fromLen;
+      const x = Math.min(snapV(start, g), end - g);
+      return { x, w: end - x };
+   }
+   if (len !== fromLen) return { x: from, w: Math.max(g, snapV(from + len, g) - from) };
+   return { x: from, w: len };
+}
+
+/** The other axis of a ratio-keeping resize: length `len`, the edge React Flow moved (if any) follows. */
+function followEdge(start: number, from: number, fromLen: number, len: number): Span {
+   const w = Math.max(1, Math.round(len));
+   // The start edge moved: the end edge stays where it was.
+   if (start !== from) return { x: from + fromLen - w, w };
+   return { x: from, w };
 }

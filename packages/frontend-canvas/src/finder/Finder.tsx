@@ -41,7 +41,6 @@ import {
    useSyncExternalStore,
 } from "react";
 import type { Board } from "../board/board";
-import { setBoardOptions } from "../board/boardOptions";
 import { cameraFor } from "../board/camera";
 import { PANEL } from "../board/chrome";
 import { isFinderKey } from "../board/keys";
@@ -257,7 +256,7 @@ function FinderPanel({
          if (board.ui.get().openFrame === space) board.reveal(focus);
          else board.openFrame(space, focus);
          board.select([]);
-         if (resolved.has(el.id)) setBoardOptions({ showResolved: true });
+         if (resolved.has(el.id)) board.ui.set({ revealResolved: true });
          return board.openPin(el.id);
       }
       // On the board: an open subcanvas closes first.
@@ -274,7 +273,7 @@ function FinderPanel({
       if (el.type !== "pin") return board.select([el.id]);
       board.select([]);
       // A resolved chat shows only with "Show resolved".
-      if (resolved.has(el.id)) setBoardOptions({ showResolved: true });
+      if (resolved.has(el.id)) board.ui.set({ revealResolved: true });
       board.openPin(el.id);
    };
 
