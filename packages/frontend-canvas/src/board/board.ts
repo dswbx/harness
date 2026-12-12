@@ -11,6 +11,7 @@ import {
 } from "@harness/api";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
+import { elementsHtml } from "../doc/clipHtml";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
 import {
    canCollapse,
@@ -47,6 +48,7 @@ import {
    makeDiff,
    makeIcon,
    makeNote,
+   makeShape,
    makeTaskCard,
    makeTerminal,
    NOTE_SIZE,
@@ -54,8 +56,11 @@ import {
    placedBox,
    TASK_CARD_SIZE,
    TERMINAL_SIZE,
+   TEXT_PAD,
 } from "../doc/make";
 import { type Applied, applyOps, moved, type Op, OpError } from "../doc/ops";
+import { htmlRuns } from "../doc/pasteHtml";
+import { linesHeight, type Mark, markPatch, richPatch } from "../doc/runs";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -68,6 +73,7 @@ import {
    type LinkElement,
    NO_TERMINAL,
    type PinAnchor,
+   type Run,
 } from "../doc/schema";
 import { CanvasNotReady, type CanvasStore } from "../store";
 import { boardOptionsStore } from "./boardOptions";
@@ -81,7 +87,7 @@ import {
 } from "./clipboard";
 import { depLineTasks, placeLeftOf } from "./deps";
 import type { BoardTasks } from "./tasks";
-import { type PlaceTool, type Tool, UiStore } from "./uiState";
+import { type PlaceTool, type RichHandle, type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
 const EDITABLE = new Set<CanvasElement["type"]>([
@@ -448,11 +454,57 @@ export class Board {
       }
    };
 
-   /** Sets an edited text or label (one undo step per edit). */
-   setText(id: string, field: "text" | "label" | "name", value: string) {
-      const key = this.ui.get().editing?.key;
-      this.apply([{ op: "update", id, patch: { [field]: value } }], { undoKey: key });
+   /** One undo step per edit: the update of an edited element (`runs` in `unset` when they go). */
+   private updateEdited(id: string, patch: Record<string, unknown>, unset?: string[]) {
+      this.apply([{ op: "update", id, patch, ...(unset?.length ? { unset } : {}) }], {
+         undoKey: this.ui.get().editing?.key,
+      });
    }
+
+   /**
+    * Sets an edited text or label (one undo step per edit). The plain editor knows no runs: the
+    * element's are removed (they would no longer match anyway).
+    */
+   setText(id: string, field: "text" | "label" | "name", value: string) {
+      const el = this.find(id);
+      this.updateEdited(id, { [field]: value }, el && "runs" in el ? ["runs"] : undefined);
+   }
+
+   /**
+    * Sets an edited text or label from the rich editor (one undo step per edit): the plain text and
+    * its `runs` (covering all of it) in one update (`richPatch`). Runs no longer needed are removed.
+    */
+   setRich(id: string, field: "text" | "label", text: string, runs: readonly Run[]) {
+      const el = this.find(id);
+      if (!el) return;
+      const { patch, unset } = richPatch(el, runs);
+      this.updateEdited(id, { [field]: text, ...patch }, unset);
+   }
+
+   /** The rich editor of the element in edit mode (set while it is shown; the format bar drives it). */
+   richEditor: RichHandle | null = null;
+   registerRichEditor(handle: RichHandle): () => void {
+      this.richEditor = handle;
+      return () => {
+         if (this.richEditor === handle) this.richEditor = null;
+      };
+   }
+
+   /**
+    * Sets (`on`) or clears a mark on all the text of the selected elements, one undo step (the style
+    * panel's Text row). A `text` element's bold is its `weight`.
+    */
+   setMarks = (mark: Mark, on: boolean) => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         const u = el && markPatch(el, mark, on);
+         // Nothing to change (no text): no op, so no empty undo step.
+         if (u && (Object.keys(u.patch).length || u.unset?.length))
+            ops.push({ op: "update", id, patch: u.patch, ...(u.unset ? { unset: u.unset } : {}) });
+      }
+      if (ops.length) this.apply(ops);
+   };
 
    /**
     * Create ops with `frameId` by place (`placeCreates`). While a subcanvas is open, new elements (a
@@ -596,6 +648,10 @@ export class Board {
       if (text) this.clip = text;
       return text;
    };
+
+   /** The text of the selection as HTML for other apps (null: none has text). */
+   copyHtml = (): string | null =>
+      elementsHtml(this.doc().elements.filter((e) => this.selectedWithMembers().includes(e.id)));
 
    /**
     * How many `PASTE_STEP`s to move a paste of `key`: one more than the last paste when that was the same `key` and its
@@ -763,17 +819,43 @@ export class Board {
       text: string | undefined,
       files: readonly File[],
       center: Point,
+      html?: string,
    ): Promise<void> | null {
       if (text && this.paste(text)) return Promise.resolve();
       const urls = files.length ? [] : webUrls(undefined, text);
-      if (!files.length && !urls.length) return null;
+      // HTML with marks is a text element; without marks it is a plain paste (nothing for us).
+      const rich = !files.length && !urls.length && html ? htmlRuns(html) : null;
+      if (!files.length && !urls.length && !rich) return null;
       const key = `at:${center.x},${center.y}`;
       const step = this.pasteStep(key, 0);
       const at = { x: center.x + PASTE_STEP * step, y: center.y + PASTE_STEP * step };
       if (files.length)
          return this.addFileList(files, at).then((els) => this.pasted(key, step, els));
+      if (rich) {
+         this.pasted(key, step, this.addRichText(rich.text, rich.runs, at));
+         return Promise.resolve();
+      }
       this.pasted(key, step, this.addLinks(urls, at));
       return Promise.resolve();
+   }
+
+   /** A text element of pasted rich text, left of `at` and centered on it vertically, selected (one undo step). */
+   private addRichText(text: string, runs: readonly Run[], at: Point): CanvasElement[] {
+      const st = this.ui.get().style;
+      const made = makeShape("text", { x: at.x, y: at.y, w: 0, h: 0 }, st) as Extract<
+         CanvasElement,
+         { type: "text" }
+      >;
+      const { patch } = richPatch(made, runs);
+      const h = Math.round(
+         linesHeight(text, patch.runs as Run[] | undefined, made.fontSize) + TEXT_PAD.y * 2,
+      );
+      const el = { ...made, ...patch, y: Math.round(at.y - h / 2), h, text };
+      if (!this.apply([{ op: "create", element: el }])) return [];
+      this.stopEditing();
+      this.ui.set({ tool: "select" });
+      this.select([el.id]);
+      return [el];
    }
 
    // Links: web pages, shown as a card with the page's preview or as a chip (ADR 0036)

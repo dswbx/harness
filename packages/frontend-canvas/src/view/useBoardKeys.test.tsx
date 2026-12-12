@@ -118,7 +118,7 @@ describe("useBoardKeys and the camera", () => {
       const { board } = setupCamera();
       const e = new Event("paste") as ClipboardEvent;
       document.dispatchEvent(e);
-      expect(board.pasteFrom).toHaveBeenCalledWith(undefined, [], { x: 7, y: 9 });
+      expect(board.pasteFrom).toHaveBeenCalledWith(undefined, [], { x: 7, y: 9 }, undefined);
    });
 });
 

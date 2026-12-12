@@ -42,7 +42,7 @@ export function IconNode({ id, data, selected }: NodeProps<FlowNode>) {
             el={el}
             at={labelAtOf(el)}
             editing={editing}
-            onChange={(label) => board.setText(id, "label", label)}
+            onChange={(label, runs) => board.setRich(id, "label", label, runs)}
          />
          {/* Icons are square: a resize always keeps the ratio. */}
          <NodeResizer

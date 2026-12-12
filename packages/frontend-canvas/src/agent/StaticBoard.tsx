@@ -21,6 +21,7 @@ import {
 import { arrowGeo, arrowGeometry, type Fold, resolveEnd } from "../doc/geometry";
 import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
+import { runsOf } from "../doc/runs";
 import {
    type ArrowElement,
    boxOf,
@@ -37,6 +38,7 @@ import { FileCard } from "../elements/FileCard";
 import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
 import { IconBody } from "../elements/IconNode";
 import { LinkCard } from "../elements/LinkCard";
+import { RichText } from "../elements/RichText";
 import { DETAIL_HEIGHT, TaskCard } from "../elements/TaskCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
@@ -87,7 +89,7 @@ function Shape({ el }: { el: Extract<CanvasElement, { type: "rect" | "ellipse" }
                      color: strokeColor(st.color),
                   }}
                >
-                  {el.label}
+                  <RichText text={el.label} runs={runsOf(el)} />
                </div>
             </div>
          )}
@@ -111,7 +113,7 @@ function Text({ el }: { el: Extract<CanvasElement, { type: "text" }> }) {
             color: strokeColor(styleOf(el).color),
          }}
       >
-         {el.text}
+         <RichText text={el.text} runs={runsOf(el)} />
       </div>
    );
 }
@@ -148,7 +150,7 @@ function Arrow({ doc, el }: { doc: CanvasDoc; el: ArrowElement }) {
                   fontSize: Math.round(FONT[st.strokeWidth === "s" ? "s" : "m"] * 0.9),
                }}
             >
-               {el.label}
+               <RichText text={el.label} runs={runsOf(el)} />
             </div>
          )}
       </>

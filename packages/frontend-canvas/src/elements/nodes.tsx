@@ -5,8 +5,18 @@ import { useEffect, useState } from "react";
 import { type Board, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
-import { FONT, fillColor, LEADING, STROKE, strokeColor, styleOf, unknownLabel } from "../doc/look";
+import {
+   FONT,
+   fillColor,
+   LEADING,
+   STROKE,
+   sizeOfFont,
+   strokeColor,
+   styleOf,
+   unknownLabel,
+} from "../doc/look";
 import { TEXT_PAD } from "../doc/make";
+import { largestSize, runsOf } from "../doc/runs";
 import type { CanvasElement } from "../doc/schema";
 import { EditableText } from "./EditableText";
 import { FileCard } from "./FileCard";
@@ -62,8 +72,12 @@ export function GeoNode({ id, data, selected }: NodeProps<FlowNode>) {
          <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-3">
             <EditableText
                value={el.label}
+               runs={runsOf(el)}
                editing={editing}
-               onChange={(label) => board.setText(id, "label", label)}
+               rich={{
+                  base: st.size,
+                  onChange: (label, runs) => board.setRich(id, "label", label, runs),
+               }}
                className="max-w-full text-center font-medium break-words whitespace-pre-wrap"
                style={{
                   fontSize: FONT[st.size],
@@ -108,13 +122,18 @@ export function TextNode({ id, data, selected }: NodeProps<FlowNode>) {
             ))}
          <EditableText
             value={el.text}
+            runs={runsOf(el)}
             editing={editing}
-            onChange={(text) => board.setText(id, "text", text)}
+            rich={{
+               base: sizeOfFont(el.fontSize),
+               bold: el.weight === "bold",
+               onChange: (text, runs) => board.setRich(id, "text", text, runs),
+            }}
             style={{
                padding: `${TEXT_PAD.y}px ${TEXT_PAD.x}px`,
                width: auto ? "max-content" : el.w,
                minWidth: 16,
-               minHeight: el.fontSize * LEADING + TEXT_PAD.y * 2,
+               minHeight: largestSize(runsOf(el), el.fontSize) * LEADING + TEXT_PAD.y * 2,
                whiteSpace: auto ? "pre" : "pre-wrap",
                overflowWrap: "break-word",
                fontSize: el.fontSize,

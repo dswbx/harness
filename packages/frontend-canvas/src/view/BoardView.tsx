@@ -41,6 +41,7 @@ import { BoardBackground } from "./BoardBackground";
 import { BoardOptionsMenu } from "./BoardOptionsMenu";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { FormatBar } from "./FormatBar";
 import { FrameOverlay, type OverlaySlots } from "./FrameOverlay";
 import { GroupBoxes } from "./GroupBoxes";
 import { LinkToolbar } from "./LinkToolbar";
@@ -276,6 +277,7 @@ const BoardInner = memo(function BoardInner({
                   <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
                   <BoardOptionsMenu />
                   <StylePanel board={board} />
+                  <FormatBar board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
                      <MinimapButton />
                      <FinderButton board={board} />

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { DEFAULT_STYLE, type StyleDefaults } from "../doc/look";
+import { DEFAULT_STYLE, type Size, type StyleDefaults } from "../doc/look";
+import type { Mark, MarkState } from "../doc/runs";
 import type { PinAnchor } from "../doc/schema";
 
 export type Tool =
@@ -36,6 +37,20 @@ export type Armed = { icon: string } | { taskId: string } | { title: string };
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
 
+/** What the selected text in the rich editor has (the format bar shows it): each mark and the size. */
+export type TextFormat = Record<Mark, MarkState> & {
+   /** The size all selected text has; "mixed" when it differs; null: the element's own (unknown). */
+   size: Size | "mixed" | null;
+};
+
+/** The rich editor of the element in edit mode, as the format bar uses it. */
+export type RichHandle = {
+   mark(mark: Mark): void;
+   size(size: Size): void;
+   /** Where the selection is on screen (else the text's box): the bar floats above it. */
+   anchor(): DOMRect;
+};
+
 /**
  * What the side area shows: a new side chat not started yet (its composer, at `anchor`; `in`: the
  * subcanvas it is started in), the chat of a pin, or the task panel of task `id` (ADR 0041). One at
@@ -53,6 +68,8 @@ export type UiState = {
    /** The Group the user drilled into (double-click): its members select one level down. */
    drill: string | null;
    editing: Editing | null;
+   /** The selected text of the rich editor while the element is edited; null for a caret or no edit. */
+   format: TextFormat | null;
    /** The element shown as a drop target while an arrow end is dragged. */
    hoverTarget: string | null;
    /**
@@ -113,6 +130,7 @@ export class UiStore {
       selection: [],
       drill: null,
       editing: null,
+      format: null,
       hoverTarget: null,
       depTarget: null,
       depLine: null,

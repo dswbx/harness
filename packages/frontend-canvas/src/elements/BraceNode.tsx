@@ -51,7 +51,7 @@ export function BraceNode({ id, data, selected }: NodeProps<FlowNode>) {
             el={el}
             at={labelAtOf(el)}
             editing={editing}
-            onChange={(label) => board.setText(id, "label", label)}
+            onChange={(label, runs) => board.setRich(id, "label", label, runs)}
          />
          <NodeResizer
             isVisible={selected && single && !editing}

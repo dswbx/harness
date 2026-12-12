@@ -531,3 +531,27 @@ describe("canvas_get on Linear links", () => {
       expect(r.elements[0].linear).toEqual({ key: "ACM-7" });
    });
 });
+
+describe("canvas_get runs", () => {
+   const runs = [{ text: "Lis" }, { text: "bon", bold: true }];
+   const read = (els: CanvasElement[]) =>
+      JSON.parse(canvasGet({ version: 1, elements: els }, {})).elements as Record<
+         string,
+         unknown
+      >[];
+
+   it("gives runs only while they match the text", () => {
+      const good = { ...rect("a", 0, 0, "Lisbon"), runs } as CanvasElement;
+      const stale = { ...rect("b", 0, 0, "Lisbon, Portugal"), runs } as CanvasElement;
+      const [a, b] = read([good, stale]);
+      expect(a).toMatchObject({ label: "Lisbon", runs });
+      expect(b).toMatchObject({ label: "Lisbon, Portugal" });
+      expect(b).not.toHaveProperty("runs");
+   });
+
+   it("keeps every field of an element of an unknown type", () => {
+      const unknown = { ...base, id: "u", type: "hologram", x: 0, y: 0, w: 1, h: 1, runs };
+      const [u] = read([unknown as unknown as CanvasElement]);
+      expect(u).toMatchObject({ runs });
+   });
+});
