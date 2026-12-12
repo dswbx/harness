@@ -147,7 +147,8 @@ export function DiffNode({ id, data, selected }: NodeProps<FlowNode>) {
          version={0}
          header={header}
          // The clip goes on the body, not the card: the resize handles sit on the card's edge.
-         bodyClassName={cn("overflow-hidden rounded-b-2xl", chip && "hidden")}
+         // `isolate`: the sticky file rows (z-10) stay under the resize lines.
+         bodyClassName={cn("isolate overflow-hidden rounded-b-2xl", chip && "hidden")}
          minWidth={minW}
          minHeight={minH}
       >
