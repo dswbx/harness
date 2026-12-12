@@ -1,4 +1,4 @@
-import type { SessionApi } from "@harness/api";
+import type { AgentSwitch, SessionApi } from "@harness/api";
 import { FileRefProvider } from "@harness/frontend-kit/files";
 import { PrRefProvider } from "@harness/frontend-kit/prRefs";
 import { SelectionComment } from "@harness/frontend-kit/review";
@@ -13,7 +13,13 @@ import { SideChats } from "../side/SideChats";
  * The chats over the board: the side chats' pins and popover, and the Master Chat. One fold of the
  * Session Log feeds both. Must render inside `BoardView`.
  */
-export function Chats(props: { api: SessionApi; onRightInset: (px: number) => void }) {
+type ChatsProps = {
+   api: SessionApi;
+   onRightInset: (px: number) => void;
+   agentSwitch?: AgentSwitch;
+};
+
+export function Chats(props: ChatsProps) {
    return (
       <PrRefProvider api={props.api}>
          <FileRefProvider api={props.api}>
@@ -23,7 +29,7 @@ export function Chats(props: { api: SessionApi; onRightInset: (px: number) => vo
    );
 }
 
-function ChatsBody({ api, onRightInset }: { api: SessionApi; onRightInset: (px: number) => void }) {
+function ChatsBody({ api, onRightInset, agentSwitch }: ChatsProps) {
    // `inert`: a cached fold not confirmed whole yet can be behind the log (`useSessionLog`).
    const { state, inert } = useSessionLog(api, canvasReducer);
    // Html elements' frames show the Session State: the same fold gives it.
@@ -32,7 +38,13 @@ function ChatsBody({ api, onRightInset }: { api: SessionApi; onRightInset: (px: 
    return (
       <>
          <SideChats api={api} state={state} inert={inert} />
-         <MasterChat api={api} state={state} inert={inert} onRightInset={onRightInset} />
+         <MasterChat
+            api={api}
+            state={state}
+            inert={inert}
+            onRightInset={onRightInset}
+            agentSwitch={agentSwitch}
+         />
          {/* Select text in a message, then "Add comment": the quote goes to that chat's prompt box. */}
          <SelectionComment sessionId={api.sessionId} />
       </>

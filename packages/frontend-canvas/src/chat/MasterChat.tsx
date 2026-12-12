@@ -1,4 +1,9 @@
-import { type PromptContext, type SessionApi, useStoredValue } from "@harness/api";
+import {
+   type AgentSwitch,
+   type PromptContext,
+   type SessionApi,
+   useStoredValue,
+} from "@harness/api";
 import {
    ArchivedNotice,
    ScrollUnder,
@@ -88,18 +93,20 @@ const MOVE_MIN = 4;
  * The board's selection goes with each message as a chip; a Turn that changed the board gets a receipt.
  * Must render inside `BoardView` (it uses the board and React Flow). `state`, `inert`: the Session's
  * chat log (`useSessionLog`). `onRightInset`: the width it takes at the right side (0 elsewhere), so the
- * board's own panels move aside.
+ * board's own panels move aside. `agentSwitch`: the prompt box's Agent > model menu (an unused Quick Session).
  */
 export function MasterChat({
    api,
    state,
    inert,
    onRightInset,
+   agentSwitch,
 }: {
    api: SessionApi;
    state: ThreadState;
    inert: boolean;
    onRightInset: (px: number) => void;
+   agentSwitch?: AgentSwitch;
 }) {
    const { rows, subagents } = useThreadRows(state.items);
    const layoutStore = useMemo(() => chatLayoutStore(api.sessionId), [api.sessionId]);
@@ -327,6 +334,7 @@ export function MasterChat({
                                  state={state}
                                  context={context}
                                  voice={CANVAS_MAIN_VOICE}
+                                 agentSwitch={agentSwitch}
                                  tray
                               />
                            )
