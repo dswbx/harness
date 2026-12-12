@@ -246,13 +246,11 @@ export function ShortcutRecorder({
                cancel
             </span>
          ) : compact ? (
-            // Hover or keyboard focus only (tracked in state: CSS :hover can stick in WebKit); opacity, so the keycaps never shift.
+            // Hover or keyboard focus only, tracked in state. `invisible`, not an opacity transition: WebKit
+            // (the app's webview) left the faded icon painted after the transition back to 0.
             <span
                aria-hidden
-               className={cn(
-                  "shrink-0 text-muted-foreground transition-opacity",
-                  hot || keyFocus ? "opacity-100" : "opacity-0",
-               )}
+               className={cn("shrink-0 text-muted-foreground", !(hot || keyFocus) && "invisible")}
             >
                {keys.length ? <Pencil className="size-3.5" /> : <Plus className="size-3.5" />}
             </span>
