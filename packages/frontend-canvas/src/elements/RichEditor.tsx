@@ -19,6 +19,7 @@ import {
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useBoard } from "../board/board";
 import type { TextFormat } from "../board/uiState";
+import { type PasteLines, pasteLines, plainLines } from "../doc/pasteHtml";
 import { MARKS } from "../doc/runs";
 import type { Run } from "../doc/schema";
 import { caretStart, retryEachFrame } from "./caret";
@@ -32,7 +33,6 @@ import {
    stepSize,
    toggleMark,
 } from "./editorText";
-import { type PasteLines, pasteLines, plainLines } from "./paste";
 
 const THEME = {
    text: {

@@ -11,6 +11,7 @@ import {
 } from "@harness/api";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { changedIds, countChanges } from "../doc/changes";
+import { elementsHtml } from "../doc/clipHtml";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
 import {
    canCollapse,
@@ -47,6 +48,7 @@ import {
    makeDiff,
    makeIcon,
    makeNote,
+   makeShape,
    makeTaskCard,
    makeTerminal,
    NOTE_SIZE,
@@ -54,9 +56,11 @@ import {
    placedBox,
    TASK_CARD_SIZE,
    TERMINAL_SIZE,
+   TEXT_PAD,
 } from "../doc/make";
 import { type Applied, applyOps, moved, type Op, OpError } from "../doc/ops";
-import { type Mark, markPatch, normalizeRuns, textBoldPatch } from "../doc/runs";
+import { htmlRuns } from "../doc/pasteHtml";
+import { linesHeight, type Mark, markPatch, normalizeRuns, textBoldPatch } from "../doc/runs";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -648,6 +652,10 @@ export class Board {
       return text;
    };
 
+   /** The text of the selection as HTML for other apps (null: none has text). */
+   copyHtml = (): string | null =>
+      elementsHtml(this.doc().elements.filter((e) => this.selectedWithMembers().includes(e.id)));
+
    /**
     * How many `PASTE_STEP`s to move a paste of `key`: one more than the last paste when that was the same `key` and its
     * elements all still sit where they were placed (so repeated pastes cascade, not stack), else `first`.
@@ -814,17 +822,48 @@ export class Board {
       text: string | undefined,
       files: readonly File[],
       center: Point,
+      html?: string,
    ): Promise<void> | null {
       if (text && this.paste(text)) return Promise.resolve();
       const urls = files.length ? [] : webUrls(undefined, text);
-      if (!files.length && !urls.length) return null;
+      // HTML with marks is a text element; without marks it is a plain paste (nothing for us).
+      const rich = !files.length && !urls.length && html ? htmlRuns(html) : null;
+      if (!files.length && !urls.length && !rich) return null;
       const key = `at:${center.x},${center.y}`;
       const step = this.pasteStep(key, 0);
       const at = { x: center.x + PASTE_STEP * step, y: center.y + PASTE_STEP * step };
       if (files.length)
          return this.addFileList(files, at).then((els) => this.pasted(key, step, els));
+      if (rich) {
+         this.pasted(key, step, this.addRichText(rich.text, rich.runs, at));
+         return Promise.resolve();
+      }
       this.pasted(key, step, this.addLinks(urls, at));
       return Promise.resolve();
+   }
+
+   /** A text element of pasted rich text, left of `at` and centered on it vertically, selected (one undo step). */
+   private addRichText(text: string, runs: readonly Run[], at: Point): CanvasElement[] {
+      const st = this.ui.get().style;
+      const made = makeShape("text", { x: at.x, y: at.y, w: 0, h: 0 }, st) as Extract<
+         CanvasElement,
+         { type: "text" }
+      >;
+      const b = textBoldPatch(runs, made.weight);
+      const h = Math.round(linesHeight(text, b.runs, made.fontSize) + TEXT_PAD.y * 2);
+      const el = {
+         ...made,
+         y: Math.round(at.y - h / 2),
+         h,
+         text,
+         weight: b.weight,
+         ...(b.runs ? { runs: b.runs } : {}),
+      };
+      if (!this.apply([{ op: "create", element: el }])) return [];
+      this.stopEditing();
+      this.ui.set({ tool: "select" });
+      this.select([el.id]);
+      return [el];
    }
 
    // Links: web pages, shown as a card with the page's preview or as a chip (ADR 0036)

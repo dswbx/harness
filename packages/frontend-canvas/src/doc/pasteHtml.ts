@@ -1,6 +1,7 @@
-import { MARKS, type Mark } from "../doc/runs";
+import { MARKS, type Mark, normalizeRuns, plainOf } from "./runs";
+import type { Run } from "./schema";
 
-// Pasting into the canvas text editor keeps bold, italic, underline and strikethrough from
+// Pasted HTML (into the canvas text editor, or onto the board) keeps bold, italic, underline and strikethrough from
 // pasted HTML and nothing else: no fonts, colors, links, images or block structure beyond lines.
 
 export type PasteSegment = { text: string } & Partial<Record<Mark, true>>;
@@ -128,4 +129,20 @@ export function pasteLines(html: string): PasteLines {
 /** Pasted plain text as lines (no marks). */
 export function plainLines(text: string): PasteLines {
    return text.split(/\r\n|\r|\n/).map((t) => (t ? [{ text: t }] : []));
+}
+
+/**
+ * Pasted HTML onto the board as one text with runs covering all of it (lines joined by "\n"); null
+ * when it has no text or no mark (then it is a plain paste).
+ */
+export function htmlRuns(html: string): { text: string; runs: Run[] } | null {
+   const lines = pasteLines(html);
+   if (!lines.some((l) => l.some((s) => MARKS.some((k) => s[k])))) return null;
+   const runs: Run[] = [];
+   lines.forEach((line, i) => {
+      if (i > 0) runs.push({ text: "\n" });
+      for (const s of line) runs.push(s);
+   });
+   const normal = normalizeRuns(runs);
+   return normal ? { text: plainOf(runs), runs: normal } : null;
 }

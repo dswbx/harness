@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { pasteLines, plainLines } from "./paste";
+import { pasteLines, plainLines } from "./pasteHtml";
 
 describe("pasteLines", () => {
    it("keeps bold, italic, underline and strikethrough", () => {
