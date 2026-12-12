@@ -222,7 +222,7 @@ export function ShortcutsPanel({ client }: { client: HarnessClient }) {
             if (list.length === 0) return null;
             return (
                <section key={g.id} className="mb-5" aria-label={g.title}>
-                  <h3 className="mb-1.5 select-none text-xs font-medium text-muted-foreground">
+                  <h3 className="select-none border-b pb-1.5 text-xs font-medium text-muted-foreground">
                      {g.title}
                   </h3>
                   <div className="flex flex-col divide-y">
