@@ -63,6 +63,10 @@ export function ShortcutRecorder({
 }) {
    const ref = useRef<HTMLButtonElement>(null);
    const [recording, setRecording] = useState(false);
+   /** The pointer is over it, or it has keyboard focus: the edit icon shows. */
+   const [hot, setHot] = useState(false);
+   const [keyFocus, setKeyFocus] = useState(false);
+   const byPointer = useRef(false);
    const [held, setHeld] = useState<string[]>([]);
    /** Why the last key press was not taken, shown while recording. */
    const [problem, setProblem] = useState<string | null>(null);
@@ -81,6 +85,8 @@ export function ShortcutRecorder({
    }, [recording, problem, saved]);
 
    const start = () => {
+      // Our own focus below is not keyboard focus.
+      byPointer.current = true;
       setRecording(true);
       setHeld([]);
       setProblem(null);
@@ -191,9 +197,20 @@ export function ShortcutRecorder({
          }}
          onKeyDown={onKeyDown}
          onKeyUp={onKeyUp}
-         onBlur={() => recording && stop()}
+         onPointerEnter={() => setHot(true)}
+         onPointerLeave={() => setHot(false)}
+         onPointerDown={() => {
+            byPointer.current = true;
+         }}
+         // Focus that came by Tab (not a click, not our own focus() when recording starts).
+         onFocus={() => setKeyFocus(!byPointer.current)}
+         onBlur={() => {
+            setKeyFocus(false);
+            byPointer.current = false;
+            if (recording) stop();
+         }}
          className={cn(
-            "group/rec flex w-full min-w-0 select-none items-center gap-2 rounded-md border border-input bg-transparent text-left text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+            "flex w-full min-w-0 select-none items-center gap-2 rounded-md border border-input bg-transparent text-left text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
             compact ? "h-8 px-2" : "h-10 px-3",
             recording && "border-ring ring-2 ring-ring/40",
             !recording && error && "border-destructive",
@@ -229,10 +246,13 @@ export function ShortcutRecorder({
                cancel
             </span>
          ) : compact ? (
-            // Hover or focus only: opacity, so the keycaps never shift.
+            // Hover or keyboard focus only (tracked in state: CSS :hover can stick in WebKit); opacity, so the keycaps never shift.
             <span
                aria-hidden
-               className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/rec:opacity-100 group-focus-visible/rec:opacity-100"
+               className={cn(
+                  "shrink-0 text-muted-foreground transition-opacity",
+                  hot || keyFocus ? "opacity-100" : "opacity-0",
+               )}
             >
                {keys.length ? <Pencil className="size-3.5" /> : <Plus className="size-3.5" />}
             </span>
