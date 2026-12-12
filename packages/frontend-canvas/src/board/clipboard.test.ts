@@ -13,6 +13,34 @@ const fixture = (): CanvasDoc => {
 };
 
 describe("clipboard", () => {
+   it("runs survive copy and paste", () => {
+      const doc = fixture();
+      const rect = doc.elements.find((e) => e.id === "r1")!;
+      const withRuns: CanvasDoc = {
+         ...doc,
+         elements: doc.elements.map((e) =>
+            e.id === rect.id
+               ? {
+                    ...e,
+                    label: "Big plan",
+                    runs: [
+                       { text: "Big ", size: "xl" },
+                       { text: "plan", bold: true },
+                    ],
+                 }
+               : e,
+         ),
+      } as CanvasDoc;
+      const [copy] = fromClipboard(toClipboard(withRuns, ["r1"])!, 24)!;
+      expect(copy).toMatchObject({
+         label: "Big plan",
+         runs: [
+            { text: "Big ", size: "xl" },
+            { text: "plan", bold: true },
+         ],
+      });
+   });
+
    it("round trip: new ids, moved by the offset, arrows bound to the copies", () => {
       const doc = fixture();
       const text = toClipboard(doc, ["a1", "e1", "r1"])!;

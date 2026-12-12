@@ -15,6 +15,7 @@ import {
    snapAngle,
 } from "../doc/geometry";
 import { FONT, STROKE, strokeColor, styleOf } from "../doc/look";
+import { runsOf } from "../doc/runs";
 import { type ArrowElement, isArrow, isBound } from "../doc/schema";
 import { EditableText } from "./EditableText";
 
@@ -181,8 +182,9 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
                >
                   <EditableText
                      value={arrow.label}
+                     runs={runsOf(arrow)}
                      editing={editing}
-                     onChange={(label) => board.setText(id, "label", label)}
+                     rich={{ onChange: (label, runs) => board.setRich(id, "label", label, runs) }}
                      className="text-center font-medium whitespace-pre"
                   />
                </div>

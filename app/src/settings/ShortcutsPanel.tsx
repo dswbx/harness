@@ -35,6 +35,7 @@ const GROUPS: { id: RowGroup; title: string }[] = [
    { id: "voice", title: "Voice" },
    { id: "app", title: "App" },
    { id: "session", title: "Session" },
+   { id: "canvas", title: "Canvas text" },
 ];
 
 type Row = {

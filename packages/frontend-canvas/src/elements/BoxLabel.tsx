@@ -1,6 +1,7 @@
 import { cn } from "@harness/ui";
 import { FONT, LEADING, strokeColor, styleOf } from "../doc/look";
-import type { CanvasElement, LabelAt } from "../doc/schema";
+import { runsOf } from "../doc/runs";
+import type { CanvasElement, LabelAt, Run } from "../doc/schema";
 import { EditableText } from "./EditableText";
 
 /** Gap between an element's box and a label outside it, px. */
@@ -36,7 +37,7 @@ export function BoxLabel({
    el: Extract<CanvasElement, { type: "brace" | "icon" }>;
    at: LabelAt;
    editing: boolean;
-   onChange?: (label: string) => void;
+   onChange?: (label: string, runs: readonly Run[]) => void;
 }) {
    if (!editing && !el.label) return null;
    return (
@@ -46,8 +47,9 @@ export function BoxLabel({
       >
          <EditableText
             value={el.label}
+            runs={runsOf(el)}
             editing={editing}
-            onChange={onChange ?? (() => {})}
+            rich={{ base: styleOf(el).size, onChange: onChange ?? (() => {}) }}
             className="font-medium whitespace-pre"
             style={{
                fontSize: FONT[styleOf(el).size],

@@ -291,6 +291,96 @@ describe("Board", () => {
       expect(els()[0]).toMatchObject({ label: "" });
    });
 
+   it("setText drops the runs of an element, and undo brings them back", () => {
+      const r = {
+         ...makeShape("rect", box, DEFAULT_STYLE),
+         label: "Map",
+         runs: [{ text: "Map", bold: true }],
+      } as CanvasElement;
+      add(r);
+      board.startEditing(r.id);
+      board.setText(r.id, "label", "Maps");
+      board.stopEditing();
+      expect(els()[0]).toMatchObject({ label: "Maps" });
+      expect(els()[0]).not.toHaveProperty("runs");
+      board.undo();
+      expect(els()[0]).toMatchObject({ label: "Map", runs: [{ text: "Map", bold: true }] });
+   });
+
+   it("setRich writes the text and runs in one step; no marks removes the runs", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      add(r);
+      board.startEditing(r.id);
+      board.setRich(r.id, "label", "Map", [{ text: "Ma" }, { text: "p", bold: true }]);
+      board.setRich(r.id, "label", "Map!", [
+         { text: "Ma" },
+         { text: "p", bold: true },
+         { text: "!" },
+      ]);
+      expect(els()[0]).toMatchObject({
+         label: "Map!",
+         runs: [{ text: "Ma" }, { text: "p", bold: true }, { text: "!" }],
+      });
+      board.setRich(r.id, "label", "Map!", [{ text: "Map!" }]);
+      expect(els()[0]).not.toHaveProperty("runs");
+      board.stopEditing();
+      board.undo();
+      expect(els()[0]).toMatchObject({ label: "" });
+      expect(els()[0]).not.toHaveProperty("runs");
+   });
+
+   it("setRich keeps a text's bold in weight when all of it is bold", () => {
+      const t = { ...makeShape("text", box, DEFAULT_STYLE), text: "ab" } as CanvasElement;
+      add(t);
+      board.startEditing(t.id);
+      board.setRich(t.id, "text", "ab", [{ text: "ab", bold: true }]);
+      expect(els()[0]).toMatchObject({ weight: "bold" });
+      expect(els()[0]).not.toHaveProperty("runs");
+      // Unbolding a word: weight normal, the rest carries bold.
+      board.setRich(t.id, "text", "ab", [{ text: "a", bold: true }, { text: "b" }]);
+      expect(els()[0]).toMatchObject({
+         weight: "normal",
+         runs: [{ text: "a", bold: true }, { text: "b" }],
+      });
+   });
+
+   it("setMarks acts on all text of the selection in one undo step, skipping elements without text", () => {
+      const r = {
+         ...makeShape("rect", box, DEFAULT_STYLE),
+         label: "Map",
+         runs: [{ text: "M", italic: true }, { text: "ap" }],
+      } as CanvasElement;
+      const t = { ...makeShape("text", box, DEFAULT_STYLE), text: "Tent" } as CanvasElement;
+      const note = makeNote("n.md", { x: 0, y: 0 });
+      add(r);
+      add(t);
+      add(note);
+      board.select([r.id, t.id, note.id]);
+      board.setMarks("bold", true);
+      expect(els()[0]).toMatchObject({
+         runs: [
+            { text: "M", italic: true, bold: true },
+            { text: "ap", bold: true },
+         ],
+      });
+      expect(els()[1]).toMatchObject({ weight: "bold" });
+      board.undo();
+      expect(els()[0]).toMatchObject({ runs: [{ text: "M", italic: true }, { text: "ap" }] });
+      expect(els()[1]).toMatchObject({ weight: "normal" });
+   });
+
+   it("setMarks with nothing to change is no undo step", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      add(r);
+      board.select([r.id]);
+      const before = store.getSnapshot().doc;
+      board.setMarks("bold", false);
+      board.setMarks("italic", true);
+      expect(store.getSnapshot().doc).toBe(before);
+      board.undo();
+      expect(els()).toEqual([]);
+   });
+
    it("applies a style to the elements that have it and keeps it as the default", () => {
       const r = makeShape("rect", box, DEFAULT_STYLE);
       const t = makeShape("text", box, DEFAULT_STYLE);

@@ -1018,3 +1018,113 @@ describe("canvas_edit align and distribute", () => {
       expect(() => plan([{ op: "align", ids: ["a"], to: "left" }], d)).toThrow(/2 or more/);
    });
 });
+
+describe("canvas_edit runs", () => {
+   const bold = { text: "v2", bold: true };
+   const runs = [{ text: "Cart " }, bold];
+
+   it("create with only runs sets the text from them, normalized", () => {
+      const p = plan([
+         {
+            op: "create",
+            type: "rect",
+            ref: "r",
+            x: 0,
+            y: 0,
+            runs: [{ text: "Cart " }, bold],
+         },
+         { op: "create", type: "text", ref: "t", x: 0, y: 100, runs: [{ text: "plain" }] },
+         {
+            op: "create",
+            type: "arrow",
+            ref: "ar",
+            from: { x: 0, y: 0 },
+            to: { x: 50, y: 50 },
+            runs,
+         },
+      ]);
+      const d = applyOps(doc, p.ops).doc;
+      expect(find(d, p.created[0]!.id)).toMatchObject({
+         label: "Cart v2",
+         runs: [{ text: "Cart " }, bold],
+      });
+      // No mark: plain text stays plain.
+      const t = find(d, p.created[1]!.id);
+      expect(t).toMatchObject({ text: "plain" });
+      expect(t).not.toHaveProperty("runs");
+      expect(find(d, p.created[2]!.id)).toMatchObject({ label: "Cart v2" });
+   });
+
+   it("create with a text that differs from the runs fails; an equal one passes", () => {
+      expect(() =>
+         plan([{ op: "create", type: "rect", x: 0, y: 0, label: "Cart v3", runs }]),
+      ).toThrow(/runs texts joined must equal label/);
+      const d = run([{ op: "create", type: "rect", ref: "r", x: 0, y: 0, label: "Cart v2", runs }]);
+      expect(d.elements.at(-1)).toMatchObject({ label: "Cart v2", runs });
+   });
+
+   it("a taller run makes a taller text", () => {
+      const h = (runs: unknown[]) =>
+         run([{ op: "create", type: "text", x: 0, y: 0, runs }]).elements.at(-1)!.h;
+      expect(h([{ text: "a" }, { text: "b", size: "xl" }])).toBeGreaterThan(
+         h([{ text: "a" }, { text: "b", bold: true }]),
+      );
+   });
+
+   it("runs are for text, rect, ellipse, arrow, brace and icon", () => {
+      expect(() => plan([{ op: "create", type: "frame", x: 0, y: 0, runs }])).toThrow(
+         /runs cannot be set on a frame/,
+      );
+   });
+
+   it("rejects bad runs by the schema", () => {
+      expect(() =>
+         plan([{ op: "create", type: "rect", x: 0, y: 0, runs: [{ text: "" }] }]),
+      ).toThrow(/Nothing was changed/);
+      expect(() => plan([{ op: "create", type: "rect", x: 0, y: 0, runs: [] }])).toThrow(
+         /Nothing was changed/,
+      );
+      expect(() =>
+         plan([{ op: "create", type: "rect", x: 0, y: 0, runs: [{ text: "a", size: "huge" }] }]),
+      ).toThrow(/Nothing was changed/);
+   });
+
+   it("update with runs sets the text; unmarked runs remove them", () => {
+      const d1 = run([{ op: "update", id: "a", set: { runs } }]);
+      expect(find(d1, "a")).toMatchObject({ label: "Cart v2", runs });
+      const d2 = run(
+         [{ op: "update", id: "a", set: { runs: [{ text: "x" }, { text: "y" }] } }],
+         d1,
+      );
+      expect(find(d2, "a")).toMatchObject({ label: "xy" });
+      expect(find(d2, "a")).not.toHaveProperty("runs");
+      expect(() => plan([{ op: "update", id: "a", set: { label: "no", runs } }], d1)).toThrow(
+         /must equal label/,
+      );
+      expect(
+         find(run([{ op: "update", id: "a", set: { label: "Cart v2", runs } }]), "a"),
+      ).toMatchObject({ runs });
+   });
+
+   it("update of only the text drops the runs", () => {
+      const d1 = run([{ op: "update", id: "a", set: { runs } }]);
+      const d2 = run([{ op: "update", id: "a", set: { label: "Rewritten" } }], d1);
+      expect(find(d2, "a")).toMatchObject({ label: "Rewritten" });
+      expect(find(d2, "a")).not.toHaveProperty("runs");
+      // Undo brings them back.
+      const p = plan([{ op: "update", id: "a", set: { label: "Rewritten" } }], d1);
+      const back = applyOps(d1, p.ops);
+      expect(find(applyOps(back.doc, back.inverse).doc, "a")).toMatchObject({ runs });
+   });
+
+   it("update of a text element with runs resets its height and unsets measured", () => {
+      const d0 = run([{ op: "create", type: "text", x: 0, y: 0, text: "ab" }]);
+      const id = d0.elements.at(-1)!.id;
+      const h0 = find(d0, id).h as number;
+      const d1 = run(
+         [{ op: "update", id, set: { runs: [{ text: "a" }, { text: "b", size: "xl" }] } }],
+         d0,
+      );
+      expect(find(d1, id).h as number).toBeGreaterThan(h0);
+   });
+});

@@ -30,7 +30,7 @@ import {
 import { arrowBounds, arrowGeo } from "../doc/geometry";
 import { groupOps, membersOf, ungroupOps } from "../doc/groups";
 import { linkSize, makeLink, webUrl } from "../doc/link";
-import { DEFAULT_STYLE, FONT, LEADING, STROKE, styleOf } from "../doc/look";
+import { DEFAULT_STYLE, FONT, STROKE, styleOf } from "../doc/look";
 import {
    BRACE_SIZE,
    DEFAULT_SIZE,
@@ -45,6 +45,7 @@ import {
    TEXT_PAD,
 } from "../doc/make";
 import { applyOp, moved, type Op, OpError } from "../doc/ops";
+import { linesHeight, normalizeRuns, plainOf, runsOf, textFieldOf } from "../doc/runs";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -53,6 +54,7 @@ import {
    isUnknownElement,
    LINK_ICON_FAVICON,
    LINK_ICON_NONE,
+   type Run,
 } from "../doc/schema";
 import { similarNames } from "../elements/iconLib";
 import { newNotePath } from "../notes";
@@ -86,16 +88,16 @@ export type EditPlan = {
 
 /** Fields an op may set, per element type (all types: x, y, w, h, style). */
 const TYPE_FIELDS: Record<string, string[]> = {
-   rect: ["label"],
-   ellipse: ["label"],
-   text: ["text", "fontSize", "weight", "align"],
-   arrow: ["label", "bend", "heads"],
+   rect: ["label", "runs"],
+   ellipse: ["label", "runs"],
+   text: ["text", "runs", "fontSize", "weight", "align"],
+   arrow: ["label", "runs", "bend", "heads"],
    // A note's or html element's text is its file: `markdown`, `html` write it. A terminal is the user's shell.
    note: ["frame", "markdown"],
    html: ["frame", "fit", "html"],
    terminal: [],
-   brace: ["label", "facing", "labelAt"],
-   icon: ["label", "name", "labelAt"],
+   brace: ["label", "runs", "facing", "labelAt"],
+   icon: ["label", "runs", "name", "labelAt"],
    // A link's page is its url (the user edits it); the agent sets its chip's text and icon.
    link: ["label", "icon"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
@@ -133,9 +135,9 @@ function schemaError(op: unknown): string | null {
    return `${e?.instanceLocation || "/"}: ${e?.error ?? "invalid"}`;
 }
 
-/** The height of a text: its lines at its font size, plus padding. */
-const textHeight = (text: string, fontSize: number) =>
-   Math.round(fontSize * LEADING * Math.max(1, text.split("\n").length) + TEXT_PAD.y * 2);
+/** The height of a text: its lines at its font size (the largest run's on a line), plus padding. */
+const textHeight = (text: string, fontSize: number, runs?: readonly Run[]) =>
+   Math.round(linesHeight(text, runs, fontSize) + TEXT_PAD.y * 2);
 
 const pick = (o: Record<string, unknown>, keys: string[]) =>
    Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
@@ -388,6 +390,13 @@ export function planEdit(
                   break;
                }
             }
+            // Runs style the text field; their texts joined are that text (ADR 0048).
+            const runInput = op.runs as Run[] | undefined;
+            const runField = textFieldOf(op);
+            const joined = runInput ? plainOf(runInput) : undefined;
+            if (runInput && runField && op[runField] !== undefined && op[runField] !== joined)
+               fail(`runs texts joined must equal ${runField} (or leave ${runField} out)`);
+            const runsNow = normalizeRuns(runInput);
             const newIdOf = newId(op.type);
             const base = {
                id: newIdOf,
@@ -563,7 +572,7 @@ export function planEdit(
                      taskId: op.taskId!,
                   };
                } else if (op.type === "text") {
-                  const text = op.text ?? "";
+                  const text = joined ?? op.text ?? "";
                   const fontSize = op.fontSize ?? FONT.m;
                   el = {
                      ...base,
@@ -571,7 +580,7 @@ export function planEdit(
                      x: op.x!,
                      y: op.y!,
                      w: op.w ?? 0,
-                     h: op.h ?? textHeight(text, fontSize),
+                     h: op.h ?? textHeight(text, fontSize, runsNow),
                      text,
                      fontSize,
                      weight: op.weight ?? "normal",
@@ -591,6 +600,12 @@ export function planEdit(
                   };
                }
             }
+            if (runInput && runField)
+               el = {
+                  ...el,
+                  [runField]: joined,
+                  ...(runsNow ? { runs: runsNow } : {}),
+               } as CanvasElement;
             // In the frame it names, else in the open frame its center is in; with `in`, in the
             // deepest frame in the subcanvas there, else in the subcanvas.
             const inFrame =
@@ -716,13 +731,33 @@ export function planEdit(
                   patch.w = patch.h = set.w ?? set.h;
                }
             }
+            // Runs (ADR 0048): given, they set the text; the text alone (changed) drops them.
+            const field = textFieldOf(el!);
+            let runsNow = runsOf(el!);
+            if (field && set.runs !== undefined) {
+               const given = set.runs as Run[];
+               const joined = plainOf(given);
+               if (set[field] !== undefined && set[field] !== joined)
+                  fail(`runs texts joined must equal ${field} (or leave ${field} out)`);
+               patch[field] = joined;
+               runsNow = normalizeRuns(given);
+               if (runsNow) patch.runs = runsNow;
+               else {
+                  delete patch.runs;
+                  if ("runs" in el!) unset.push("runs");
+               }
+            } else if (field && set[field] !== undefined) {
+               if (set[field] !== (el as Record<string, unknown>)[field]) runsNow = undefined;
+               if (!runsNow && "runs" in el!) unset.push("runs");
+            }
             // A text's size comes from its content: the View measures it again.
             const resized =
-               el!.type === "text" && keys.some((k) => ["text", "fontSize", "w"].includes(k));
+               el!.type === "text" &&
+               keys.some((k) => ["text", "runs", "fontSize", "w"].includes(k));
             if (resized && el!.type === "text") {
-               const text = (set.text as string | undefined) ?? el!.text;
+               const text = (patch.text as string | undefined) ?? el!.text;
                const fontSize = (set.fontSize as number | undefined) ?? el!.fontSize;
-               if (set.h === undefined) patch.h = textHeight(text, fontSize);
+               if (set.h === undefined) patch.h = textHeight(text, fontSize, runsNow);
             }
             if (resized && el!.measured) unset.push("measured");
             // Only the file's text: no change to the element.
