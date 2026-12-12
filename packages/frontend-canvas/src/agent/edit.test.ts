@@ -51,6 +51,39 @@ describe("canvas_edit task card size", () => {
    });
 });
 
+describe("canvas_edit diff", () => {
+   it("creates a diff (uncommitted by default, or a commit), changes its scope, drops the commit with it", () => {
+      const p = plan([
+         { op: "create", type: "diff", ref: "d", x: 0, y: 0 },
+         {
+            op: "create",
+            type: "diff",
+            ref: "c",
+            x: 600,
+            y: 0,
+            h: 44,
+            scope: "commit",
+            sha: "a1b2c3d",
+         },
+      ]);
+      const d = applyOps(doc, p.ops).doc;
+      const [dId, cId] = p.created.map((c) => c.id);
+      expect(find(d, dId!)).toMatchObject({ type: "diff", scope: "uncommitted", w: 560, h: 480 });
+      expect(find(d, cId!)).toMatchObject({ scope: "commit", sha: "a1b2c3d", h: 44 });
+      const back = run([{ op: "update", id: cId, set: { scope: "all" } }], d);
+      expect(find(back, cId!).scope).toBe("all");
+      expect(find(back, cId!)).not.toHaveProperty("sha");
+   });
+
+   it("refuses a commit scope without sha and a sha on another scope", () => {
+      for (const ops of [
+         [{ op: "create", type: "diff", x: 0, y: 0, scope: "commit" }],
+         [{ op: "create", type: "diff", x: 0, y: 0, sha: "a1b2c3d" }],
+      ])
+         expect(() => plan(ops), JSON.stringify(ops)).toThrow(EditError);
+   });
+});
+
 describe("canvas_edit", () => {
    it("creates elements with defaults, the Thread as author, and refs later ops can use", () => {
       const p = plan([

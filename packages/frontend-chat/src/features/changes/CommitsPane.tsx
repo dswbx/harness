@@ -1,24 +1,8 @@
-import { type Commit, type GitSource, storedNumber } from "@harness/api";
+import { type Commit, storedNumber } from "@harness/api";
+import { ALL, toggleSelection, WIP } from "@harness/frontend-kit/changes";
 import { formatRelativeTime, fullMessageTime } from "@harness/frontend-kit/lib";
 import { cn, ScrollArea, Tooltip } from "@harness/ui";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { ALL, toggleSelection, WIP } from "./scope";
-
-/** The commits (newest first) of a Session or folder; reloads when `refreshKey` changes. Empty on error. */
-export function useCommits(api: Pick<GitSource, "gitLog">, refreshKey?: string | number): Commit[] {
-   const [commits, setCommits] = useState<Commit[]>([]);
-   useEffect(() => {
-      let off = false;
-      api.gitLog().then(
-         (c) => !off && setCommits(c),
-         () => !off && setCommits([]),
-      );
-      return () => {
-         off = true;
-      };
-   }, [api, refreshKey]);
-   return commits;
-}
+import { type KeyboardEvent, useRef, useState } from "react";
 
 /** Names from `Co-authored-by:` trailers. */
 export const coAuthors = (body: string) =>

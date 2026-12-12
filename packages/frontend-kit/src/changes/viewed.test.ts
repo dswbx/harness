@@ -1,5 +1,5 @@
-import type { FilePatch } from "@harness/frontend-kit/changes";
 import { describe, expect, it } from "vitest";
+import type { FilePatch } from "./diff";
 import { fingerprint, isViewed, parseViewed, setViewed } from "./viewed";
 
 const file = (path: string, text: string): FilePatch => ({

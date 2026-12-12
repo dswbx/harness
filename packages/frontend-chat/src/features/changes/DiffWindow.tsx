@@ -12,11 +12,14 @@ import {
 } from "@harness/api";
 import {
    CommentCount,
+   type DiffScope,
    DiffViewer,
    type FileContents,
    type FilePatch,
    LineCounts,
+   selectionScope,
    splitPatch,
+   useCommits,
 } from "@harness/frontend-kit/changes";
 import { activeCommentsOn } from "@harness/frontend-kit/review";
 import { Button, cn, ResizeHandle, Tooltip, useResizableWidth } from "@harness/ui";
@@ -39,9 +42,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileTreeList, fileRowKey, type NavRow, navRow } from "../fileTree/FileTreeList";
 import { ancestorKeys, fileTree } from "../fileTree/fileTree";
 import { useLineComments } from "../review/useLineComments";
-import { CommitInfo, CommitsPane, useCommits } from "./CommitsPane";
+import { CommitInfo, CommitsPane } from "./CommitsPane";
 import { type FileView, viewStore, wrapStore } from "./diffPrefs";
-import { type DiffScope, selectionScope } from "./scope";
 
 const STATUS = {
    A: { Icon: FilePlus, className: "text-emerald-600", label: "added" },

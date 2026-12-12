@@ -1,4 +1,5 @@
 import { type AttachmentInput, baseName } from "@harness/api";
+import { diffLabel } from "./diff";
 import { isFrame, subcanvasDoc } from "./frames";
 import { linkName } from "./link";
 import {
@@ -50,6 +51,8 @@ export function elementText(el: CanvasElement): string {
          return el.title;
       case "terminal":
          return `Terminal ${el.terminalId}`;
+      case "diff":
+         return diffLabel(el);
       case "link":
          return linkName(el);
       default:

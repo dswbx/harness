@@ -12,7 +12,26 @@ export type Tool =
    | "line"
    | "area"
    | "brace"
-   | "frame";
+   | "frame"
+   | PlaceTool;
+
+/**
+ * Tools that place one element: a click puts it at its default size centered on the point, a drag
+ * puts it in the dragged box (at least its least size). Icon and Task place what their picker picked
+ * (`UiState.armed`).
+ */
+export type PlaceTool = "note" | "terminal" | "diff" | "icon" | "task";
+export const PLACE_TOOLS: ReadonlySet<Tool> = new Set<PlaceTool>([
+   "note",
+   "terminal",
+   "diff",
+   "icon",
+   "task",
+]);
+export const isPlaceTool = (t: Tool): t is PlaceTool => PLACE_TOOLS.has(t);
+
+/** What the Icon or Task tool places: an icon by name, a card for a task, or a new task's title. */
+export type Armed = { icon: string } | { taskId: string } | { title: string };
 
 /** An element in edit mode (label or text). `key`: its undo step; `created`: made for this edit. */
 export type Editing = { id: string; key: string; created: boolean };
@@ -51,6 +70,8 @@ export type UiState = {
    iconPicker: boolean;
    /** The task picker in the toolbar is open (the Task tool, ADR 0041). */
    taskPicker: boolean;
+   /** What the Icon or Task tool places (picked in its picker); null for every other tool. */
+   armed: Armed | null;
    /** Space is held: drag pans. */
    space: boolean;
    /** Shift is held: gestures constrain (square, 15° steps, one axis, aspect ratio). */
@@ -100,6 +121,7 @@ export class UiStore {
       style: DEFAULT_STYLE,
       iconPicker: false,
       taskPicker: false,
+      armed: null,
       space: false,
       shift: false,
       measureTick: 0,

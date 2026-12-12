@@ -71,8 +71,9 @@ describe("shortcutFor", () => {
          kind: "zoom100",
       });
       expect(shortcutFor(key("Escape"), false)).toEqual({ kind: "escape" });
-      expect(shortcutFor(key("m"), false)).toEqual({ kind: "insert", what: "note" });
-      expect(shortcutFor(key("k"), false)).toEqual({ kind: "insert", what: "terminal" });
+      expect(shortcutFor(key("m"), false)).toEqual({ kind: "tool", tool: "note" });
+      expect(shortcutFor(key("k"), false)).toEqual({ kind: "tool", tool: "terminal" });
+      expect(shortcutFor(key("d"), false)).toEqual({ kind: "tool", tool: "diff" });
    });
 
    it("takes no key while the user types", () => {

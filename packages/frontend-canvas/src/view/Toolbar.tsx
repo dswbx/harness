@@ -2,8 +2,8 @@ import {
    Button,
    cn,
    Popover,
+   PopoverAnchor,
    PopoverContent,
-   PopoverTrigger,
    ToggleGroup,
    ToggleGroupItem,
    Tooltip,
@@ -12,6 +12,7 @@ import {
    ArrowUpRight,
    Braces,
    Circle,
+   FileDiff,
    Frame,
    Hand,
    MessageSquarePlus,
@@ -29,7 +30,6 @@ import {
 import { memo, useMemo } from "react";
 import type { Board } from "../board/board";
 import { PANEL, TASK_SIDE_W } from "../board/chrome";
-import type { Insertable } from "../board/keys";
 import { useBoardTasks } from "../board/tasks";
 import { type Tool, useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
@@ -50,9 +50,13 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["area", "Side chat", "C", MessageSquarePlus],
 ];
 
-const INSERTS: [Insertable, string, string, typeof Hand][] = [
+/** Place tools: a click or drag on the board places one. Icon and Task open their picker first. */
+const PLACES: [Tool, string, string, typeof Hand][] = [
    ["note", "Note", "M", StickyNote],
+   ["task", "Task", "X", SquareCheck],
+   ["icon", "Icon", "I", Shapes],
    ["terminal", "Terminal", "K", SquareTerminal],
+   ["diff", "Diff", "D", FileDiff],
 ];
 
 // The tooltip sets `data-state` on its trigger: the selected look keys on `aria-checked`.
@@ -63,22 +67,10 @@ export const Toolbar = memo(function Toolbar({
    board,
    canUndo,
    canRedo,
-   onInsert,
-   onPickIcon,
-   onAddTask,
-   onNewTask,
 }: {
    board: Board;
    canUndo: boolean;
    canRedo: boolean;
-   /** Puts a note or a terminal in the middle of the view. */
-   onInsert: (what: Insertable) => void;
-   /** Puts the picked icon in the middle of the view. */
-   onPickIcon: (name: string) => void;
-   /** Puts a card for an existing task in the middle of the view (or selects its card). */
-   onAddTask: (taskId: string) => void;
-   /** Makes a task and puts its card in the middle of the view. */
-   onNewTask: (title: string) => void;
 }) {
    const tool = useUi(board.ui, (s) => s.tool);
    const picker = useUi(board.ui, (s) => s.iconPicker);
@@ -86,6 +78,33 @@ export const Toolbar = memo(function Toolbar({
    const taskOpen = useUi(board.ui, (s) => s.side?.kind === "task");
    // Centered in the part of the board the Master Chat (docked right) and the task panel leave free.
    const right = `var(--cv-chat-right, 0px)${taskOpen ? ` + ${TASK_SIDE_W}px + 0.75rem` : ""}`;
+   // An open picker shows its tool as selected, before anything is picked.
+   const value = picker ? "icon" : taskPicker ? "task" : tool;
+   const pick = (t: Tool) => {
+      if (t === "icon") return board.ui.set({ iconPicker: true, taskPicker: false });
+      if (t === "task") return board.ui.set({ taskPicker: true, iconPicker: false });
+      board.setTool(t);
+   };
+   const item = ([t, label, key, Icon]: (typeof TOOLS)[number]) => {
+      const picks = t === "icon" || t === "task";
+      const button = (
+         <ToggleGroupItem
+            value={t}
+            aria-label={label}
+            className={ITEM}
+            // A click on the selected Icon or Task opens its picker again (the group sends no change).
+            onClick={() => picks && tool === t && pick(t)}
+         >
+            <Icon />
+         </ToggleGroupItem>
+      );
+      return (
+         <Tooltip key={t} content={label} shortcut={[key]} side="bottom">
+            {/* Icon and Task: their picker opens under the button. */}
+            {picks ? <PopoverAnchor asChild>{button}</PopoverAnchor> : button}
+         </Tooltip>
+      );
+   };
    return (
       <div
          data-cv-toolbar
@@ -98,70 +117,48 @@ export const Toolbar = memo(function Toolbar({
          <ToggleGroup
             type="single"
             aria-label="Tool"
-            value={tool}
+            value={value}
             onValueChange={(v) => {
-               if (v) board.setTool(v as Tool);
+               if (v) pick(v as Tool);
             }}
             className="h-auto gap-0.5 rounded-none border-0 bg-transparent p-0"
          >
-            {TOOLS.map(([t, label, key, Icon]) => (
-               <Tooltip key={t} content={label} shortcut={[key]} side="bottom">
-                  <ToggleGroupItem value={t} aria-label={label} className={ITEM}>
-                     <Icon />
-                  </ToggleGroupItem>
-               </Tooltip>
-            ))}
+            {TOOLS.map(item)}
+            <span className="mx-1 h-6 w-px bg-border" />
+            {PLACES.map(([t, ...rest]) =>
+               t === "icon" ? (
+                  <Popover
+                     key={t}
+                     open={picker}
+                     onOpenChange={(iconPicker) => board.ui.set({ iconPicker })}
+                  >
+                     {item([t, ...rest])}
+                     <PopoverContent side="bottom" align="center" className="w-auto p-2">
+                        <IconPicker onPick={board.armIcon} />
+                     </PopoverContent>
+                  </Popover>
+               ) : t === "task" ? (
+                  <Popover
+                     key={t}
+                     open={taskPicker}
+                     onOpenChange={(open) => board.ui.set({ taskPicker: open })}
+                  >
+                     {item([t, ...rest])}
+                     <PopoverContent side="bottom" align="center" className="w-auto p-0">
+                        {taskPicker && (
+                           <Picker
+                              board={board}
+                              onAdd={board.armTask}
+                              onCreate={board.armNewTask}
+                           />
+                        )}
+                     </PopoverContent>
+                  </Popover>
+               ) : (
+                  item([t, ...rest])
+               ),
+            )}
          </ToggleGroup>
-         <span className="mx-1 h-6 w-px bg-border" />
-         {INSERTS.map(([what, label, key, Icon]) => (
-            <Tooltip key={what} content={label} shortcut={[key]} side="bottom">
-               <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={label}
-                  className="size-8 rounded-lg text-muted-foreground [&_svg]:size-[18px]"
-                  onClick={() => onInsert(what)}
-               >
-                  <Icon />
-               </Button>
-            </Tooltip>
-         ))}
-         <Popover open={picker} onOpenChange={(iconPicker) => board.ui.set({ iconPicker })}>
-            <Tooltip content="Icon" shortcut={["I"]} side="bottom">
-               <PopoverTrigger asChild>
-                  <Button
-                     variant="ghost"
-                     size="icon"
-                     aria-label="Icon"
-                     data-active={picker}
-                     className="size-8 rounded-lg text-muted-foreground data-[active=true]:bg-[var(--cv-sel)] data-[active=true]:text-white [&_svg]:size-[18px]"
-                  >
-                     <Shapes />
-                  </Button>
-               </PopoverTrigger>
-            </Tooltip>
-            <PopoverContent side="bottom" align="center" className="w-auto p-2">
-               <IconPicker onPick={onPickIcon} />
-            </PopoverContent>
-         </Popover>
-         <Popover open={taskPicker} onOpenChange={(open) => board.ui.set({ taskPicker: open })}>
-            <Tooltip content="Task" shortcut={["X"]} side="bottom">
-               <PopoverTrigger asChild>
-                  <Button
-                     variant="ghost"
-                     size="icon"
-                     aria-label="Task"
-                     data-active={taskPicker}
-                     className="size-8 rounded-lg text-muted-foreground data-[active=true]:bg-[var(--cv-sel)] data-[active=true]:text-white [&_svg]:size-[18px]"
-                  >
-                     <SquareCheck />
-                  </Button>
-               </PopoverTrigger>
-            </Tooltip>
-            <PopoverContent side="bottom" align="center" className="w-auto p-0">
-               {taskPicker && <Picker board={board} onAdd={onAddTask} onCreate={onNewTask} />}
-            </PopoverContent>
-         </Popover>
          <span className="mx-1 h-6 w-px bg-border" />
          <Tooltip content="Undo" shortcut={["⌘", "Z"]} side="bottom">
             <Button

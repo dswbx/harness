@@ -1,4 +1,5 @@
 import type { AttachmentInput, SessionApi, SlashCommand } from "@harness/api";
+import type { DiffScope } from "@harness/frontend-kit/changes";
 import { ScrollUnder } from "@harness/frontend-kit/conversation";
 import type { PendingMessage } from "@harness/frontend-kit/prompt";
 import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
@@ -7,7 +8,6 @@ import { ScrollArea, ToggleGroup, ToggleGroupItem } from "@harness/ui";
 import { MessagesSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CHAT_VOICE } from "../../lib/voice";
-import type { DiffScope } from "../changes/DiffPanel";
 import { MessageList, useRows } from "../conversation/MessageList";
 import type { UiEnv } from "../renderUi/RenderUi";
 

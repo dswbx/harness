@@ -1,6 +1,7 @@
 import { type RefObject, useEffect } from "react";
 import type { Board } from "../board/board";
-import { hasTextSelection, type Insertable, isTyping, shortcutFor } from "../board/keys";
+import { hasTextSelection, isTyping, shortcutFor } from "../board/keys";
+import { isPlaceTool, type PlaceTool } from "../board/uiState";
 
 /**
  * Keyboard and clipboard for the board `wrap`: shortcuts, Space to pan, and the copy and paste
@@ -11,7 +12,8 @@ import { hasTextSelection, type Insertable, isTyping, shortcutFor } from "../boa
 export function useBoardKeys(
    board: Board,
    wrap: RefObject<HTMLDivElement | null>,
-   insert: (what: Insertable) => void,
+   /** Puts what place tool `tool` makes in the middle of the view. */
+   placeAtCenter: (tool: PlaceTool) => void,
 ) {
    useEffect(() => {
       /**
@@ -62,6 +64,11 @@ export function useBoardKeys(
                else board.select([]);
                return;
             case "tool":
+               // A place tool's key again: its element goes in the middle of the view.
+               if (ui.tool === sc.tool && isPlaceTool(sc.tool)) {
+                  prevent();
+                  return placeAtCenter(sc.tool);
+               }
                return board.setTool(sc.tool);
             case "iconPicker":
                prevent();
@@ -69,9 +76,6 @@ export function useBoardKeys(
             case "taskPicker":
                prevent();
                return board.ui.set({ taskPicker: true });
-            case "insert":
-               prevent();
-               return insert(sc.what);
             case "delete":
                prevent();
                // A selected Dependency Line: its dependency goes (ADR 0041).
@@ -119,6 +123,12 @@ export function useBoardKeys(
             case "back":
                return board.reorder("back");
             case "edit": {
+               // Enter with a place tool (Icon and Task once picked): in the middle of the view.
+               if (isPlaceTool(ui.tool)) {
+                  prevent();
+                  if ((ui.tool === "icon" || ui.tool === "task") && !ui.armed) return;
+                  return placeAtCenter(ui.tool);
+               }
                const sel = ui.selection;
                if (sel.length !== 1) return;
                prevent();
@@ -180,5 +190,5 @@ export function useBoardKeys(
          document.removeEventListener("copy", copy);
          document.removeEventListener("paste", paste);
       };
-   }, [board, insert, wrap]);
+   }, [board, placeAtCenter, wrap]);
 }

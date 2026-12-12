@@ -1,5 +1,5 @@
 import { onSessionForgotten, type Stored, storedValue } from "@harness/api";
-import type { FilePatch } from "@harness/frontend-kit/changes";
+import type { FilePatch } from "./diff";
 
 /** Path → fingerprint of the diff the user marked viewed. A new diff of that file is not viewed. */
 export type Viewed = Readonly<Record<string, string>>;

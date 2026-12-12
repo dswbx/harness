@@ -42,12 +42,18 @@ import {
 import { labelOp, linkSize, makeLink, showsAsChip, urlOp, webUrls } from "../doc/link";
 import { FONT, STROKE, type StyleDefaults, styleOf } from "../doc/look";
 import {
+   DIFF_SIZE,
    ICON_SIZE,
+   makeDiff,
    makeIcon,
    makeNote,
    makeTaskCard,
    makeTerminal,
+   NOTE_SIZE,
+   PLACE_MIN,
+   placedBox,
    TASK_CARD_SIZE,
+   TERMINAL_SIZE,
 } from "../doc/make";
 import { type Applied, applyOps, moved, type Op, OpError } from "../doc/ops";
 import {
@@ -55,6 +61,7 @@ import {
    type CanvasDoc,
    type CanvasElement,
    centerOf,
+   type DiffScopeKind,
    isArrow,
    isBound,
    type LinkDisplay,
@@ -73,7 +80,7 @@ import {
 } from "./clipboard";
 import { depLineTasks, placeLeftOf } from "./deps";
 import type { BoardTasks } from "./tasks";
-import { type Tool, UiStore } from "./uiState";
+import { type PlaceTool, type Tool, UiStore } from "./uiState";
 
 /** Element types with an edit (or interact) mode. */
 const EDITABLE = new Set<CanvasElement["type"]>([
@@ -83,6 +90,7 @@ const EDITABLE = new Set<CanvasElement["type"]>([
    "note",
    "html",
    "terminal",
+   "diff",
    "brace",
    "icon",
    "frame",
@@ -104,6 +112,7 @@ const PLACE_MARGIN = 0.1;
 const NEW_TASK_MS = 3000;
 
 type Point = { x: number; y: number };
+type Box = { x: number; y: number; w: number; h: number };
 
 /** A style patch from the style panel: element style fields and arrow and text fields. */
 export type StylePatch = Partial<StyleDefaults> & { bend?: number };
@@ -292,18 +301,80 @@ export class Board {
       this.stopEditing();
       this.ui.set({
          tool,
+         armed: null,
          ...(tool === "select" ? {} : { selection: [], drill: null }),
       });
    };
 
-   /** Places icon `name` centered on `at` (canvas px, the middle of the view) and selects it. */
-   pickIcon = (name: string, at: Point) => {
+   /** The Icon tool, placing icon `name` (picked in the icon picker). */
+   armIcon = (name: string) => {
+      this.setTool("icon");
+      this.ui.set({ iconPicker: false, armed: { icon: name } });
+   };
+
+   /**
+    * The Task tool, placing a card for task `taskId` (picked in the task picker). A task that has a
+    * card already gets that card selected and shown instead (one card per task).
+    */
+   armTask = (taskId: string) => {
+      const had = this.doc().elements.find((e) => e.type === "task" && e.taskId === taskId);
+      if (had) {
+         this.ui.set({ taskPicker: false, tool: "select", armed: null });
+         return this.showCard(had.id);
+      }
+      this.setTool("task");
+      this.ui.set({ taskPicker: false, armed: { taskId } });
+   };
+
+   /** The Task tool, placing a new task `title`: the task is made when its card is placed. */
+   armNewTask = (title: string) => {
+      this.setTool("task");
+      this.ui.set({ taskPicker: false, armed: { title } });
+   };
+
+   /**
+    * Places what place tool `tool` makes: centered on `at` at its default size (a click), or in the
+    * dragged `box` (canvas px, at least its least size). Back to the select tool, with the new
+    * element selected (a note in interact mode). Icon and Task place what they are armed with:
+    * nothing when they are not.
+    */
+   placeAt = (tool: PlaceTool, at: Point, box?: Box): void => {
+      const armed = this.ui.get().armed;
+      this.ui.set({ tool: "select", armed: null });
+      switch (tool) {
+         case "note":
+            void this.insertNote(at, box);
+            return;
+         case "terminal":
+            void this.insertTerminal(at, box);
+            return;
+         case "diff":
+            this.insertDiff(at, box);
+            return;
+         case "icon":
+            if (armed && "icon" in armed) this.pickIcon(armed.icon, at, box);
+            return;
+         case "task":
+            if (armed && "taskId" in armed) this.addTaskCard(armed.taskId, at);
+            else if (armed && "title" in armed) void this.createTaskCard(armed.title, at);
+            return;
+      }
+   };
+
+   /**
+    * Places icon `name` centered on `at` (canvas px), or in the square that fits the dragged `box`,
+    * and selects it.
+    */
+   pickIcon = (name: string, at: Point, box?: Box) => {
       this.ui.set({ iconPicker: false });
       const half = ICON_SIZE / 2;
-      const at0 = { x: Math.round(at.x - half), y: Math.round(at.y - half), size: ICON_SIZE };
+      const size = box ? Math.round(Math.max(box.w, box.h, PLACE_MIN.icon[0])) : ICON_SIZE;
+      const at0 = box
+         ? { x: Math.round(box.x), y: Math.round(box.y), size }
+         : { x: Math.round(at.x - half), y: Math.round(at.y - half), size };
       const el = makeIcon(name, at0, this.ui.get().style);
       if (!this.apply([{ op: "create", element: el }])) return;
-      this.ui.set({ tool: "select" });
+      this.ui.set({ tool: "select", armed: null });
       this.select([el.id]);
    };
 
@@ -835,14 +906,14 @@ export class Board {
     * A new note at `at` (canvas px): its Markdown file is made in `panels/` first, then the element
     * (one undo step; undo keeps the file), in interact mode.
     */
-   insertNote = async (at: Point): Promise<void> => {
+   insertNote = async (at: Point, box?: Box): Promise<void> => {
       let path: string;
       try {
          path = await this.store.notes.create("");
       } catch (e) {
          return this.notify(`The note could not be made: ${errText(e)}`);
       }
-      const el = makeNote(path, at);
+      const el = { ...makeNote(path, at), ...placedBox(at, NOTE_SIZE, PLACE_MIN.note, box) };
       if (!this.apply([{ op: "create", element: el }])) return;
       this.ui.set({ tool: "select" });
       this.startEditing(el.id);
@@ -1039,6 +1110,25 @@ export class Board {
       if (line) void this.changeDep(line.to, line.from, kind);
    };
 
+   /** A new diff element of the Workspace's uncommitted changes at `at` (or in `box`), selected. */
+   insertDiff = (at: Point, box?: Box) => {
+      const el = { ...makeDiff(at), ...placedBox(at, DIFF_SIZE, PLACE_MIN.diff, box) };
+      if (!this.apply([{ op: "create", element: el }])) return;
+      this.stopEditing();
+      this.ui.set({ tool: "select", armed: null });
+      this.select([el.id]);
+   };
+
+   /**
+    * Diff element `id` shows `scope` (`commit`: the commit's sha and its short sha and subject):
+    * one undo step.
+    */
+   setDiffScope = (id: string, scope: DiffScopeKind, commit?: { sha: string; title: string }) => {
+      if (scope === "commit" && commit)
+         this.apply([{ op: "update", id, patch: { scope, sha: commit.sha, title: commit.title } }]);
+      else this.apply([{ op: "update", id, patch: { scope }, unset: ["sha", "title"] }]);
+   };
+
    /** Removes the selected Dependency Line's dependency from the task store (one undo step). */
    removeDepLine = () => {
       const line = depLineTasks(this.ui.get().depLine ?? "");
@@ -1048,14 +1138,17 @@ export class Board {
    };
 
    /** A new terminal at `at` (canvas px): a new Terminal tab of the Session, shown on the board. */
-   insertTerminal = async (at: Point): Promise<void> => {
+   insertTerminal = async (at: Point, box?: Box): Promise<void> => {
       let id: number;
       try {
          id = await this.store.api.terminalOpen();
       } catch (e) {
          return this.notify(`The terminal could not be opened: ${errText(e)}`);
       }
-      const el = makeTerminal(id, at);
+      const el = {
+         ...makeTerminal(id, at),
+         ...placedBox(at, TERMINAL_SIZE, PLACE_MIN.terminal, box),
+      };
       if (!this.apply([{ op: "create", element: el }])) return;
       this.stopEditing();
       this.ui.set({ tool: "select" });

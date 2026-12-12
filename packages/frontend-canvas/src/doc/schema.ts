@@ -211,6 +211,21 @@ const task = s.object({
    type: s.literal("task"),
    taskId: s.string({ pattern: "^t[0-9]+$" }),
 });
+/** What a diff element shows (`DIFF_SCOPES`). */
+export const DIFF_SCOPES = ["uncommitted", "all", "commit"] as const;
+export type DiffScopeKind = (typeof DIFF_SCOPES)[number];
+/**
+ * The Workspace's changes, as the chat's diff panel shows them, live: `uncommitted` (the working
+ * tree against HEAD), `all` (all changes of the Workspace) or `commit` (the commit `sha`; `title`:
+ * its short sha and subject when picked, shown while the commit list loads or once it is gone).
+ */
+const diff = s.object({
+   ...base,
+   type: s.literal("diff"),
+   scope: s.string({ enum: DIFF_SCOPES }),
+   sha: s.string({ pattern: "^[0-9a-f]{4,64}$" }).optional(),
+   title: s.string().optional(),
+});
 /** A side chat's place on the board. */
 const pin = s.object({
    ...base,
@@ -237,6 +252,7 @@ export const ELEMENT_SCHEMAS = {
    frame: frameElement,
    task,
    pin,
+   diff,
 };
 
 /** A schema's static type without the `[x: string]: unknown` of open objects, so unions narrow. */
@@ -266,6 +282,7 @@ export type ArrowElement = Extract<CanvasElement, { type: "arrow" }>;
 export type LinkElement = Extract<CanvasElement, { type: "link" }>;
 export type FrameElement = Extract<CanvasElement, { type: "frame" }>;
 export type TaskElement = Extract<CanvasElement, { type: "task" }>;
+export type DiffElement = Extract<CanvasElement, { type: "diff" }>;
 export type LinkPreviewData = NonNullable<LinkElement["preview"]>;
 export type LinkDisplay = LinkElement["display"];
 export type CanvasDoc = { version: 1; elements: CanvasElement[] };

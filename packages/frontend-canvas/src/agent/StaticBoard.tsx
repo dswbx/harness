@@ -3,10 +3,11 @@ import { FillFrame, HtmlFrame } from "@harness/frontend-kit/htmlFrame";
 import { Markdown } from "@harness/frontend-kit/markdown";
 import { lineTone, toneStyle } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
-import { File, FileCode, Frame, Image, StickyNote, Terminal } from "lucide-react";
+import { File, FileCode, FileDiff, Frame, Image, StickyNote, Terminal } from "lucide-react";
 import { depEdges, depLineTasks } from "../board/deps";
 import { externalSession } from "../board/tasks";
 import { labelAtOf } from "../doc/brace";
+import { diffLabel } from "../doc/diff";
 import {
    clipBox,
    clipInset,
@@ -244,6 +245,18 @@ function TerminalShot({ el }: { el: Extract<CanvasElement, { type: "terminal" }>
          <div className="flex h-7 shrink-0 items-center gap-1.5 border-b px-3 text-xs text-muted-foreground">
             <Terminal className="size-3.5" />
             Terminal {el.terminalId}
+         </div>
+      </div>
+   );
+}
+
+/** A diff: its header with what it shows (its files are not drawn). */
+function DiffShot({ el }: { el: Extract<CanvasElement, { type: "diff" }> }) {
+   return (
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
+         <div className="flex h-7 shrink-0 items-center gap-1.5 border-b px-3 text-xs text-muted-foreground">
+            <FileDiff className="size-3.5" />
+            {diffLabel(el)}
          </div>
       </div>
    );
@@ -522,6 +535,8 @@ export function StaticBoard({
                         <HtmlShot el={el} text={notes.get(el.path)} state={state} report={report} />
                      ) : el.type === "terminal" ? (
                         <TerminalShot el={el} />
+                     ) : el.type === "diff" ? (
+                        <DiffShot el={el} />
                      ) : el.type === "task" ? (
                         <TaskShot el={el} tasks={tasks} sessionId={sessionId} />
                      ) : el.type === "link" ? (

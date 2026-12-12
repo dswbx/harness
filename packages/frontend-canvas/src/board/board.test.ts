@@ -559,6 +559,58 @@ describe("Board groups", () => {
       expect(board.ui.get().selection).toEqual([icon!.id]);
    });
 
+   it("place tools: a click centers the default size on the point, a drag takes the box (at least the least size)", () => {
+      board.setTool("diff");
+      board.placeAt("diff", { x: 300, y: 300 });
+      const click = els().find((e) => e.type === "diff");
+      expect(click).toMatchObject({ scope: "uncommitted", x: 20, y: 60, w: 560, h: 480 });
+      expect(board.ui.get()).toMatchObject({ tool: "select", selection: [click!.id] });
+      board.setTool("diff");
+      board.placeAt("diff", { x: 0, y: 0 }, { x: 10, y: 20, w: 400, h: 10 });
+      const drag = els().filter((e) => e.type === "diff")[1];
+      expect(drag).toMatchObject({ x: 10, y: 20, w: 400, h: 44 });
+   });
+
+   it("Icon and Task place what their picker armed; nothing when not armed", () => {
+      board.ui.set({ iconPicker: true });
+      board.armIcon("server");
+      expect(board.ui.get()).toMatchObject({
+         tool: "icon",
+         armed: { icon: "server" },
+         iconPicker: false,
+      });
+      board.placeAt("icon", { x: 0, y: 0 }, { x: 10, y: 10, w: 80, h: 30 });
+      expect(els().find((e) => e.type === "icon")).toMatchObject({ x: 10, y: 10, w: 80, h: 80 });
+      expect(board.ui.get()).toMatchObject({ tool: "select", armed: null });
+      board.setTool("task");
+      board.placeAt("task", { x: 0, y: 0 });
+      expect(els().filter((e) => e.type === "task")).toHaveLength(0);
+      board.armTask("t4");
+      expect(board.ui.get()).toMatchObject({ tool: "task", armed: { taskId: "t4" } });
+      board.placeAt("task", { x: 500, y: 300 });
+      const card = els().find((e) => e.type === "task");
+      expect(card).toMatchObject({ taskId: "t4", x: 380, y: 268 });
+      // A task with a card: no tool, its card is selected.
+      board.armTask("t4");
+      expect(board.ui.get()).toMatchObject({ tool: "select", armed: null, selection: [card!.id] });
+   });
+
+   it("a diff's scope changes in one undo step; another scope drops the commit", () => {
+      board.placeAt("diff", { x: 0, y: 0 });
+      const id = els()[0]!.id;
+      board.setDiffScope(id, "commit", { sha: "a1b2c3d", title: "a1b2c3d Plant beans" });
+      expect(els()[0]).toMatchObject({
+         scope: "commit",
+         sha: "a1b2c3d",
+         title: "a1b2c3d Plant beans",
+      });
+      board.setDiffScope(id, "all");
+      expect(els()[0]).toMatchObject({ scope: "all" });
+      expect(els()[0]).not.toHaveProperty("sha");
+      board.undo();
+      expect(els()[0]).toMatchObject({ scope: "commit", sha: "a1b2c3d" });
+   });
+
    it("a brace and an icon can be edited (label)", () => {
       const icon = makeIcon("server", { x: 0, y: 0, size: 48 }, DEFAULT_STYLE);
       add(icon);
