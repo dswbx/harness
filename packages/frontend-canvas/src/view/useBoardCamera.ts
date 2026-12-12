@@ -1,6 +1,7 @@
 import { useReactFlow, useViewportStore, type Viewport } from "@xyflow/react";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { type Board, round } from "../board/board";
+import { boardOptionsStore } from "../board/boardOptions";
 import { type Camera, cameraStore, fromFrameCamera, toFrameCamera } from "../board/camera";
 import { FIT_PADDING } from "../board/chrome";
 import type { FlowEdge, FlowNode } from "../board/flow";
@@ -51,7 +52,9 @@ export function useBoardCamera(board: Board, sessionId: string, frame: Origin | 
             w: width / v.zoom,
             h: height / v.zoom,
          });
-      const fit = lost || (!saved && (frameId ? !!members : doc.elements.length > 0));
+      const hasElements = frameId ? !!members : doc.elements.length > 0;
+      // "On open: Fit all" fits every time; else the saved view comes back.
+      const fit = lost || (hasElements && (!saved || boardOptionsStore.get().onOpen === "fit"));
       // Elements to show when a subcanvas opens (the Finder).
       const focus = frameId ? board.takeOpenFocus(frameId) : [];
       // A frame later: the subcanvas's camera is registered (`useCameraTarget`) by then.

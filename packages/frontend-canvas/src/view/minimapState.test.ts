@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { boardOptionsStore, setBoardOptions } from "../board/boardOptions";
 import type { CanvasElement } from "../doc/schema";
-import { minimapColor, parseMinimapOpen } from "./minimapState";
+import { minimapColor, minimapStore, parseMinimapOpen, seedMinimapOption } from "./minimapState";
 
 describe("parseMinimapOpen", () => {
    it("reads its own format; missing or bad data is closed", () => {
@@ -20,5 +21,40 @@ describe("minimapColor", () => {
       expect(minimapColor(el("text"))).toContain("var(--cv-white)");
       expect(minimapColor(el("note"))).toContain("var(--muted-foreground)");
       expect(minimapColor(undefined)).toBe("transparent");
+   });
+});
+
+describe("seedMinimapOption", () => {
+   beforeEach(() => {
+      const m = new Map<string, string>();
+      vi.stubGlobal("localStorage", {
+         get length() {
+            return m.size;
+         },
+         key: (i: number) => [...m.keys()][i] ?? null,
+         getItem: (k: string) => m.get(k) ?? null,
+         setItem: (k: string, v: string) => void m.set(k, v),
+         removeItem: (k: string) => void m.delete(k),
+      });
+   });
+
+   it("takes the open state of the Session's old key while the options were never written", () => {
+      minimapStore("s-old").set(true);
+      seedMinimapOption("s-old");
+      expect(boardOptionsStore.get().minimap).toBe(true);
+      // The old key stays.
+      expect(minimapStore("s-old").has()).toBe(true);
+   });
+
+   it("leaves written options alone", () => {
+      minimapStore("s-old2").set(true);
+      setBoardOptions({ minimap: false });
+      seedMinimapOption("s-old2");
+      expect(boardOptionsStore.get().minimap).toBe(false);
+   });
+
+   it("does nothing without an old value", () => {
+      seedMinimapOption("s-none");
+      expect(boardOptionsStore.has()).toBe(false);
    });
 });
