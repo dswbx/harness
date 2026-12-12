@@ -52,6 +52,7 @@ export function EmbedShell({
    className,
    bodyRef,
    bodyClassName,
+   header,
    footer,
    minWidth,
    minHeight,
@@ -64,6 +65,8 @@ export function EmbedShell({
    className?: string;
    bodyRef?: Ref<HTMLDivElement>;
    bodyClassName?: string;
+   /** Above the body, outside its cover: its controls work outside interact mode too. */
+   header?: ReactNode;
    footer?: ReactNode;
    minWidth: number;
    minHeight: number;
@@ -93,6 +96,7 @@ export function EmbedShell({
          )}
       >
          <HiddenHandle />
+         {header}
          <div
             ref={bodyRef}
             className={cn(

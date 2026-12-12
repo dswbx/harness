@@ -1,175 +1,24 @@
+import { diffWindowUrl, openWindow, type SessionApi, useStoredValue } from "@harness/api";
 import {
-   type Diff,
-   diffWindowUrl,
-   errText,
-   type LineCommentState,
-   openWindow,
-   type SessionApi,
-   useGitStatus,
-   useStoredValue,
-   type WorkspaceInfo,
-} from "@harness/api";
-import {
-   CommentCount,
-   DiffViewer,
+   type DiffScope,
    type FilePatch,
+   FileRow,
+   isViewed,
    LineCounts,
-   splitPatch,
+   selectionScope,
+   setViewed,
+   useCommits,
+   useDiff,
+   viewedStore,
 } from "@harness/frontend-kit/changes";
-import { activeCommentsOn } from "@harness/frontend-kit/review";
 import { shortText, useHotwords } from "@harness/frontend-kit/voice";
-import {
-   Button,
-   cn,
-   DropdownMenu,
-   DropdownMenuContent,
-   DropdownMenuItem,
-   DropdownMenuSub,
-   DropdownMenuSubContent,
-   DropdownMenuSubTrigger,
-   DropdownMenuTrigger,
-   ScrollArea,
-   Tooltip,
-} from "@harness/ui";
-import {
-   AppWindow,
-   ChevronRight,
-   Circle,
-   CircleCheck,
-   Copy,
-   MoreHorizontal,
-   RefreshCw,
-} from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Button, DropdownMenuItem, ScrollArea, Tooltip } from "@harness/ui";
+import { AppWindow, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { fileTarget, recordChat, rowAction } from "../../lib/voice";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { useLineComments } from "../review/useLineComments";
-import { CommitsPane, useCommits } from "./CommitsPane";
-import { type DiffScope, selectionScope } from "./scope";
-import { isViewed, setViewed, viewedStore } from "./viewed";
-
-export { ALL_CHANGES, type DiffScope } from "./scope";
-
-const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
-
-/** Per-file actions. Copy is a submenu so more top-level entries fit later. */
-function FileMenu({ path, root }: { path: string; root: string | null | undefined }) {
-   const name = path.slice(path.lastIndexOf("/") + 1);
-   return (
-      <DropdownMenu>
-         <DropdownMenuTrigger
-            aria-label={`Actions for ${path}`}
-            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-accent-foreground data-[state=open]:bg-accent"
-            onClick={(e) => e.stopPropagation()}
-         >
-            <MoreHorizontal className="size-4" />
-         </DropdownMenuTrigger>
-         <DropdownMenuContent align="end" className="min-w-40">
-            <DropdownMenuSub>
-               <DropdownMenuSubTrigger>
-                  <Copy /> Copy
-               </DropdownMenuSubTrigger>
-               <DropdownMenuSubContent>
-                  {root && (
-                     <DropdownMenuItem onSelect={() => copy(`${root.replace(/\/$/, "")}/${path}`)}>
-                        Absolute path
-                     </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem onSelect={() => copy(path)}>Relative path</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => copy(name)}>Filename</DropdownMenuItem>
-               </DropdownMenuSubContent>
-            </DropdownMenuSub>
-         </DropdownMenuContent>
-      </DropdownMenu>
-   );
-}
-
-/** One collapsible file: name, folder, +/−, viewed and actions; the condensed unified diff when open. */
-function FileRow({
-   api,
-   file,
-   comments,
-   root,
-   open,
-   onToggle,
-   viewed,
-   onViewed,
-}: {
-   api: SessionApi;
-   file: FilePatch;
-   comments: readonly LineCommentState[];
-   root: string | null | undefined;
-   open: boolean;
-   onToggle: () => void;
-   viewed: boolean;
-   onViewed: (on: boolean) => void;
-}) {
-   const slash = file.path.lastIndexOf("/");
-   return (
-      <div>
-         {/* Sticky while its diff scrolls by, so the file in view stays named. Opaque bg under the hover tint.
-             Opening changes nothing that moves the row (ADR 0046): it is always sticky (a closed row has no room to
-             stick, and the same layer keeps pixel snapping the same), and the line under it is an inset shadow, not a
-             border that would take 1px from the height. */}
-         <div
-            className={cn(
-               "group sticky top-0 z-10 flex h-8 items-center gap-1.5 bg-background pr-2 pl-2 text-sm hover:bg-[color-mix(in_oklab,var(--accent)_50%,var(--background))]",
-               open && "shadow-[inset_0_-1px_0_var(--border)]",
-            )}
-         >
-            <button
-               className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch text-left"
-               aria-expanded={open}
-               onClick={onToggle}
-            >
-               <ChevronRight
-                  className={cn(
-                     "size-3.5 shrink-0 text-muted-foreground transition-transform",
-                     open && "rotate-90",
-                  )}
-               />
-               {/* Baseline: the mono counts and the small folder name line up with the file name's text. */}
-               <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                  <span className={cn("shrink-0 truncate", viewed && "text-muted-foreground")}>
-                     {file.path.slice(slash + 1)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                     {slash > 0 ? file.path.slice(0, slash) : ""}
-                  </span>
-                  <CommentCount n={activeCommentsOn(comments, file.path)} />
-                  <LineCounts
-                     additions={file.additions}
-                     deletions={file.deletions}
-                     className={cn(viewed && "opacity-50")}
-                  />
-               </span>
-            </button>
-            <Tooltip content={viewed ? "Mark as not viewed" : "Mark as viewed"}>
-               <button
-                  aria-label={
-                     viewed ? `Mark ${file.path} as not viewed` : `Mark ${file.path} as viewed`
-                  }
-                  aria-pressed={viewed}
-                  className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                  onClick={() => onViewed(!viewed)}
-               >
-                  {viewed ? (
-                     <CircleCheck className="size-4 text-emerald-500" />
-                  ) : (
-                     <Circle className="size-4" />
-                  )}
-               </button>
-            </Tooltip>
-            <FileMenu path={file.path} root={root} />
-         </div>
-         {open && (
-            <div className="mb-2 border-b">
-               <DiffViewer api={api} file={file} comments={comments} mode="unified" wrap />
-            </div>
-         )}
-      </div>
-   );
-}
+import { CommitsPane } from "./CommitsPane";
 
 export function DiffPanel({
    api,
@@ -186,52 +35,15 @@ export function DiffPanel({
    /** Also called by Refresh, for what the host shows of the same Workspace. */
    onRefresh?: () => void;
 }) {
-   const [workspace, setWorkspace] = useState<WorkspaceInfo | null | undefined>(undefined);
-   const [diff, setDiff] = useState<Diff | null>(null);
-   const [error, setError] = useState<string | null>(null);
    const [open, setOpen] = useState<Set<string>>(new Set());
    const comments = useLineComments(api);
-   /** Bumped by Refresh and by a status change seen while polling: commits reload too. */
-   const [tick, setTick] = useState(0);
+   const { workspace, noRepo, diff, files, error, status, tick, refresh } = useDiff(
+      api,
+      scope,
+      refreshKey,
+   );
    const commits = useCommits(api, `${refreshKey}:${tick}`);
 
-   useEffect(() => {
-      let off = false;
-      api.workspace()
-         .then((w) => !off && setWorkspace(w))
-         .catch(() => !off && setWorkspace(null));
-      return () => {
-         off = true;
-      };
-   }, [api]);
-
-   const noRepo = workspace !== undefined && !workspace?.repo_root;
-
-   // A change seen by polling reloads the diff and the commits.
-   const { status, changes } = useGitStatus(api, {
-      enabled: !!workspace?.repo_root,
-      refreshKey: `${refreshKey}:${tick}`,
-   });
-   useEffect(() => {
-      if (changes) setTick((t) => t + 1);
-   }, [changes]);
-
-   // `off` drops a slower earlier response that lands after a later one.
-   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey and tick only retrigger
-   useEffect(() => {
-      if (!workspace?.repo_root) return;
-      let off = false;
-      setError(null);
-      api.gitDiff(scope.from, scope.to).then(
-         (d) => !off && setDiff(d),
-         (e) => !off && setError(errText(e)),
-      );
-      return () => {
-         off = true;
-      };
-   }, [api, workspace, scope.from, scope.to, refreshKey, tick]);
-
-   const files = useMemo(() => (diff ? splitPatch(diff.patch) : []), [diff]);
    // Voice actions (ADR 0047): the files the user opens and the range picked; changed files' names as hotwords.
    useHotwords("chat", () => ({
       labels: files.map((f) => ({ id: f.path, label: fileTarget(f.path).label })),
@@ -294,7 +106,7 @@ export function DiffPanel({
                   aria-label="Refresh diff"
                   disabled={noRepo}
                   onClick={() => {
-                     setTick((t) => t + 1);
+                     refresh();
                      onRefresh?.();
                   }}
                >

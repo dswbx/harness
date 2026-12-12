@@ -16,16 +16,14 @@ export const TOOL_KEYS: Record<string, Tool> = {
    c: "area",
    b: "brace",
    f: "frame",
+   // Place tools: a click or drag places one; the same key again (or Enter) puts it in the middle of the view.
+   m: "note",
+   k: "terminal",
+   d: "diff",
 };
-
-/** What the toolbar inserts (not tools: one press puts one in the middle of the view). */
-export type Insertable = "note" | "terminal";
-
-export const INSERT_KEYS: Record<string, Insertable> = { m: "note", k: "terminal" };
 
 export type Shortcut =
    | { kind: "tool"; tool: Tool }
-   | { kind: "insert"; what: Insertable }
    | { kind: "iconPicker" }
    | { kind: "taskPicker" }
    | {
@@ -106,14 +104,12 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
    if (e.key === "Enter") return { kind: "edit" };
    if (e.key === "]") return { kind: "front" };
    if (e.key === "[") return { kind: "back" };
-   // I opens the icon picker; picking an icon puts it in the middle of the view.
+   // I opens the icon picker; picking an icon arms the Icon tool.
    if (k === "i") return { kind: "iconPicker" };
-   // X (a checked box) opens the task picker: a new or existing task in the middle of the view.
+   // X (a checked box) opens the task picker: picking a new or existing task arms the Task tool.
    if (k === "x") return { kind: "taskPicker" };
    const tool = TOOL_KEYS[k];
-   if (tool) return { kind: "tool", tool };
-   const what = INSERT_KEYS[k];
-   return what ? { kind: "insert", what } : null;
+   return tool ? { kind: "tool", tool } : null;
 }
 
 /** ⌘F (Ctrl+F): opens the Finder, also while the user types (as ⌘J opens the Master Chat). */

@@ -36,6 +36,7 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
    note: "note",
    html: "html",
    terminal: "terminal",
+   diff: "diff",
    link: "link",
    brace: "brace",
    icon: "icon",

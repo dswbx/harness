@@ -1,4 +1,5 @@
 import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
+import { diffLabel } from "../doc/diff";
 import { foldedInto } from "../doc/frames";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
 import { linkName } from "../doc/link";
@@ -24,6 +25,7 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    note: "Note",
    html: "HTML",
    terminal: "Terminal",
+   diff: "Diff",
    image: "Image",
    file: "File",
    link: "Link",
@@ -124,6 +126,9 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
          break;
       case "terminal":
          text = `Terminal ${el.terminalId}`;
+         break;
+      case "diff":
+         text = diffLabel(el);
          break;
       case "link":
          text = linkName(el);

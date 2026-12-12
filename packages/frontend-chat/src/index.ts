@@ -11,7 +11,7 @@ import manifest from "../manifest.json";
 import { ArtifactRequest } from "./features/artifacts/ArtifactRequest";
 import { RenderUiGallery } from "./features/artifacts/Gallery";
 import { SharedArtifactView } from "./features/artifacts/SharedArtifactView";
-import { FolderDiff } from "./features/changes/DiffWindow";
+import { FolderDiff, SessionDiff } from "./features/changes/DiffWindow";
 import { PanelPreview } from "./features/renderUi/PanelPreview";
 import { LentTaskDetail } from "./features/tasks/LentTaskDetail";
 import { TasksView } from "./features/tasks/TasksView";
@@ -24,6 +24,7 @@ export const frontend: Frontend = {
    Request: ArtifactRequest,
    SharedView: SharedArtifactView,
    FolderDiff,
+   SessionDiff,
    TasksView,
    Gallery: RenderUiGallery,
    MarkdownEditor,

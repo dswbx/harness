@@ -73,6 +73,9 @@ export type ViewVariant = "full" | "overlay";
 /** A Folder Diff window: `folder` (absolute) at `scope`, read through `git`. */
 export type FolderDiffProps = { folder: string; git: GitSource; scope: DiffScope };
 
+/** A Session's pop-out diff window (`diffWindowUrl`): its Workspace at `scope`. */
+export type SessionDiffProps = { api: SessionApi; scope: DiffScope };
+
 /**
  * A Shared Artifact in the host's main pane, without a Session (ADR 0024). Everything the host owns
  * (picking a Session, creating one, the window controls) comes in as a callback or a node.
@@ -261,6 +264,11 @@ export interface Frontend {
    SharedView?: ComponentType<SharedViewProps>;
    /** Renders a Folder Diff window: the diff of a folder's repository, with no Session (no comments). Absent: the host shows a notice. */
    FolderDiff?: ComponentType<FolderDiffProps>;
+   /**
+    * Renders a Session's pop-out diff window, whatever the Session's own Frontend: a Frontend without a diff
+    * window of its own (the canvas) opens this one. Absent: the host shows a notice.
+    */
+   SessionDiff?: ComponentType<SessionDiffProps>;
    /** Renders the All tasks view in the host's main pane. Absent: the host has no such view. */
    TasksView?: ComponentType<TasksViewProps>;
    /** Its preferences, as rows in Settings > Appearance. Absent: none. */

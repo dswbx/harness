@@ -1,5 +1,6 @@
 import type { AttachmentInput, SessionApi, ThreadInfo } from "@harness/api";
 import { formatAge } from "@harness/api";
+import type { DiffScope } from "@harness/frontend-kit/changes";
 import type { PendingMessage } from "@harness/frontend-kit/prompt";
 import { initialState, type ThreadState } from "@harness/frontend-kit/state";
 import {
@@ -15,7 +16,6 @@ import {
 import { History, Plus } from "lucide-react";
 import { PanelHeader } from "../../panels/PanelHeader";
 import { type PanelTab, PanelTabs } from "../../panels/PanelTabs";
-import type { DiffScope } from "../changes/DiffPanel";
 import { InlineList } from "../inlineThreads/InlineList";
 import type { InlineModel } from "../inlineThreads/model";
 import type { UiEnv } from "../renderUi/RenderUi";

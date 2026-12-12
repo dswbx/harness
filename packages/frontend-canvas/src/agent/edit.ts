@@ -26,6 +26,7 @@ import { DEFAULT_STYLE, FONT, LEADING, STROKE, styleOf } from "../doc/look";
 import {
    BRACE_SIZE,
    DEFAULT_SIZE,
+   DIFF_SIZE,
    HTML_SIZE,
    ICON_SIZE,
    makeBrace,
@@ -95,6 +96,8 @@ const TYPE_FIELDS: Record<string, string[]> = {
    frame: ["name", "collapsed"],
    // Shows a live Task (ADR 0041): only its box changes; the Task changes with task_update.
    task: [],
+   // The Workspace's changes, live: what it shows.
+   diff: ["scope", "sha"],
 };
 /** Box fields: a change of one moves an element's center, so its frame may change. */
 const PLACE = ["x", "y", "w", "h"];
@@ -528,6 +531,20 @@ export function planEdit(
                   };
                   el = { ...makeFrame(box, { name: op.name, collapsed: op.collapsed }), ...base };
                   after.push((d) => captureOps(d, newIdOf));
+               } else if (op.type === "diff") {
+                  const scope = op.scope ?? "uncommitted";
+                  if (scope === "commit" && !op.sha) fail("a diff of a commit needs sha");
+                  if (scope !== "commit" && op.sha) fail("sha is for the commit scope");
+                  el = {
+                     ...base,
+                     type: "diff",
+                     x: op.x!,
+                     y: op.y!,
+                     w: op.w ?? DIFF_SIZE[0],
+                     h: op.h ?? DIFF_SIZE[1],
+                     scope,
+                     ...(op.sha ? { sha: op.sha } : {}),
+                  };
                } else if (op.type === "task") {
                   el = {
                      ...base,
@@ -670,6 +687,17 @@ export function planEdit(
                      if (el!.label !== undefined) unset.push("label");
                   }
                }
+            }
+            // A diff of a commit names it; another scope drops the commit (and its title).
+            if (el!.type === "diff" && (set.scope !== undefined || set.sha !== undefined)) {
+               const scope = (set.scope as string | undefined) ?? el!.scope;
+               if (scope === "commit" && !(set.sha ?? el!.sha))
+                  fail("a diff of a commit needs sha");
+               if (scope !== "commit" && set.sha !== undefined) fail("sha is for the commit scope");
+               if (scope !== "commit")
+                  unset.push(...(["sha", "title"] as const).filter((k) => k in el!));
+               else if (set.sha !== undefined && set.sha !== el!.sha && "title" in el!)
+                  unset.push("title");
             }
             if (el!.type === "icon") {
                if (typeof set.name === "string") iconName(set.name);

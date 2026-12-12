@@ -1,5 +1,5 @@
 import { type Static, s } from "jsonv-ts";
-import { COLORS, FACINGS, FRAMES, LABEL_AT } from "./doc/schema";
+import { COLORS, DIFF_SCOPES, FACINGS, FRAMES, LABEL_AT } from "./doc/schema";
 
 // Frontend Tools of the canvas Frontend, serialized into manifest.json by `bun run gen-manifests`. All
 // reply: the `Request` component answers them through the Session's `CanvasStore` (`agent/`).
@@ -59,6 +59,9 @@ const fields = {
    frameId: s.anyOf([s.string(), s.literal(null)]).optional(),
    /** A link chip's icon: favicon (the page's icon), none, or a Lucide name. */
    icon: s.string({ minLength: 1 }).optional(),
+   /** A diff: what it shows; `sha`: the commit of the `commit` scope. */
+   scope: s.string({ enum: DIFF_SCOPES }).optional(),
+   sha: s.string({ pattern: "^[0-9a-f]{4,64}$" }).optional(),
    /** A note's Markdown or an html element's HTML: written to its file. */
    markdown: s.string().optional(),
    html: s.string().optional(),
@@ -83,6 +86,7 @@ export const EDIT_OPS = {
             "file",
             "frame",
             "task",
+            "diff",
          ],
       }),
       ref: id().optional(),
@@ -176,7 +180,7 @@ export const frontendTools: {
       name: CANVAS_EDIT,
       description:
          "Change the board: a list of ops, applied in order as one change (all or none). The user can undo it. " +
-         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html"|"brace"|"icon"|"link"|"image"|"file"|"frame"|"task", "ref"?: a name for later ops in this call, ...fields}. ' +
+         'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html"|"brace"|"icon"|"link"|"image"|"file"|"frame"|"task"|"diff", "ref"?: a name for later ops in this call, ...fields}. ' +
          "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, bend (px off the straight line), heads (default end). " +
          "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path in `files`). " +
          "html: x, y, w (default 400), h (default 300), html (a new .html file, as for a note), fit (none: fixed size, default, the page is the element's size, so height: 100vh fills it; height: h follows the content). It runs in a sandboxed frame like render_ui Html: inline scripts and styles only, no network; window.harness reads and patches the Session State and sends messages. " +
@@ -189,6 +193,7 @@ export const frontendTools: {
          'A collapsed frame is a subcanvas: a space of its own, its members hidden from the board. To change them, give `in`: the subcanvas\'s id ({"in": id, "ops": [...]}). Then x, y and arrow points are local canvas px (0, 0 is the frame\'s top-left corner), new elements go in it, or in the deepest frame in it at their center (frames too: a subcanvas holds frames, but not a subcanvas), and ops reach only its members (frames in it and their members too) and the refs of this call. Without `in`, ops cannot reach its members. ' +
          "update collapsed: false on a subcanvas turns it back into a frame around its members (they move inside it, like the user's Turn back into frame); collapsed: true turns a frame into a subcanvas (not a frame inside a subcanvas, nor one that holds a subcanvas). " +
          "task: x, y, taskId (an existing Task, e.g. t12; make it first with task_add), w (default 240, 160 to 400), h (default 64, 48 to 64; clamped): a card that shows the live Task. One card per Task: when it has one, no second is made and the answer gives that card in `existing`. Task cards take only x, y, w, h in update. Lines between task cards are drawn from the Tasks' deps: change them with task_update, never with arrows. " +
+         "diff: x, y, w (default 560), h (default 480), scope (uncommitted, default: the working tree against HEAD; all: all changes of the Workspace; commit: the commit sha, give sha): the Workspace's changes, live, as the diff panel shows them. Under 80 high it shows only a summary line. Diffs take scope, sha, x, y, w, h in update. " +
          "Pick the simplest: a shape, text or arrow for plain diagrams and labels; a note for prose and lists; html only for what those cannot draw (charts, tables, rich layout, interactive parts). In html use the theme variables (var(--foreground), var(--muted-foreground), var(--border)) and the board's colors var(--cv-blue) and the like (" +
          COLORS.map((c) => `--cv-${c}`).join(", ") +
          "), so it fits light and dark mode. " +

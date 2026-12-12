@@ -71,6 +71,10 @@ type CanvasApi = Pick<
    | "createTask"
    | "listTasks"
    | "taskStore"
+   | "workspace"
+   | "gitStatus"
+   | "gitDiff"
+   | "gitLog"
 >;
 
 /**

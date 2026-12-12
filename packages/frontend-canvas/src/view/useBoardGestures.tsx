@@ -9,7 +9,7 @@ import {
 import { type Board, newGestureKey, round, swallowNextClick } from "../board/board";
 import type { FlowEdge, FlowNode } from "../board/flow";
 import { isTyping } from "../board/keys";
-import type { Tool } from "../board/uiState";
+import { isPlaceTool, PLACE_TOOLS, type Tool } from "../board/uiState";
 import { facingOfDrag } from "../doc/brace";
 import { captureOps, FRAME_SIZE, makeFrame } from "../doc/frames";
 import {
@@ -45,6 +45,7 @@ const GESTURE_TOOLS = new Set<Tool>([
    "area",
    "brace",
    "frame",
+   ...PLACE_TOOLS,
 ]);
 /** The board's fold: arrows drawn here never bind to members of collapsed frames. */
 const BOARD_FOLD: Fold = { open: null };
@@ -168,6 +169,8 @@ export function useBoardGestures(
          w: Math.round(Math.abs(b.x - a.x)),
          h: Math.round(Math.abs(b.y - a.y)),
       };
+      if (g.tool !== "dep" && isPlaceTool(g.tool))
+         return board.placeAt(g.tool, a, dragged ? box : undefined);
       if (g.tool === "area") {
          board.ui.set({ tool: "select" });
          if (dragged && box.w >= AREA_MIN && box.h >= AREA_MIN)

@@ -28,9 +28,8 @@ import { viewCenter } from "../board/camera";
 import { depEdges, isDepLine } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
-import type { Insertable } from "../board/keys";
 import { useBoardTasks } from "../board/tasks";
-import { useUi } from "../board/uiState";
+import { isPlaceTool, type PlaceTool, useUi } from "../board/uiState";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
 import { showsAsChip } from "../doc/link";
 import { boxOf } from "../doc/schema";
@@ -46,6 +45,7 @@ import { LinkToolbar } from "./LinkToolbar";
 import { Minimap, MinimapButton } from "./Minimap";
 import { minimapStore } from "./minimapState";
 import { edgeTypes, nodeTypes } from "./nodeTypes";
+import { PlaceGhost } from "./PlaceGhost";
 import { StylePanel } from "./StylePanel";
 import { Toolbar } from "./Toolbar";
 import { useBoardCamera } from "./useBoardCamera";
@@ -154,27 +154,15 @@ const BoardInner = memo(function BoardInner({
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs on document change
    useEffect(() => board.dropGone(), [board, doc]);
 
-   // Notes, terminals, icons and task cards go in the middle of the view on screen: the open
-   // subcanvas's, else the board's (`Board.camera`).
+   // A place tool's key pressed again (or Enter) puts its element in the middle of the view on
+   // screen: the open subcanvas's, else the board's (`Board.camera`).
    const center = useCallback(
       () => board.camera()?.center() ?? viewCenter(rf, wrap.current),
       [board, rf],
    );
-   const insertRef = useRef<(what: Insertable) => void>(() => {});
-   insertRef.current = (what) => {
-      const at = center();
-      void (what === "note" ? board.insertNote(at) : board.insertTerminal(at));
-   };
-   const insert = useMemo(() => (what: Insertable) => insertRef.current(what), []);
-   const pickIcon = useCallback((name: string) => board.pickIcon(name, center()), [board, center]);
-   const addTask = useCallback(
-      (taskId: string) => board.addTaskCard(taskId, center()),
-      [board, center],
-   );
-   const newTask = useCallback(
-      (title: string) => void board.createTaskCard(title, center()),
-      [board, center],
-   );
+   const placeRef = useRef<(tool: PlaceTool) => void>(() => {});
+   placeRef.current = (tool) => board.placeAt(tool, center());
+   const placeAtCenter = useMemo(() => (tool: PlaceTool) => placeRef.current(tool), []);
 
    // The board's camera. Cards placed off screen ("+N not on board", the task panel's Add to board,
    // a task already on the board) are revealed in the part of the board the Master Chat leaves free.
@@ -189,7 +177,7 @@ const BoardInner = memo(function BoardInner({
 
    const { onPointerDownCapture, onMouseDownCapture, onDoubleClick, cursor, preview } =
       useBoardGestures(board, wrap, tool, space);
-   useBoardKeys(board, wrap, insert);
+   useBoardKeys(board, wrap, placeAtCenter);
    const { onDragOver, onDragLeave, onDrop } = useBoardDrop(board, wrap);
    const { initial, onInit, onMoveEnd } = useBoardCamera(board, sessionId);
 
@@ -268,6 +256,9 @@ const BoardInner = memo(function BoardInner({
                {preview && rect && (
                   <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
                )}
+               {isPlaceTool(tool) && !space && !preview && (
+                  <PlaceGhost board={board} wrap={wrap} tool={tool} />
+               )}
                <FlashStyle board={board} />
                <FileDropLayer board={board} />
                {/* An open subcanvas's window (`FrameOverlay`), drawn here. Layers: side chat pins
@@ -275,15 +266,7 @@ const BoardInner = memo(function BoardInner({
                    Chat z-20, side chat cards and the Finder z-30. */}
                <div ref={slots.window} className="contents" />
                <div className="cv-ui pointer-events-none absolute inset-0">
-                  <Toolbar
-                     board={board}
-                     canUndo={snap.canUndo}
-                     canRedo={snap.canRedo}
-                     onInsert={insert}
-                     onPickIcon={pickIcon}
-                     onAddTask={addTask}
-                     onNewTask={newTask}
-                  />
+                  <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
                   <StylePanel board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
                      <MinimapButton board={board} />

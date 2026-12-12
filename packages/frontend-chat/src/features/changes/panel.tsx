@@ -5,11 +5,12 @@ import {
    useGitStatus,
    useStoredValue,
 } from "@harness/api";
+import { ALL_CHANGES, type DiffScope } from "@harness/frontend-kit/changes";
 import { GitCompare } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { definePanel, type PanelBodyProps } from "../../panels/contract";
 import { usePanelTarget } from "../../panels/usePanelTarget";
-import { ALL_CHANGES, DiffPanel, type DiffScope } from "./DiffPanel";
+import { DiffPanel } from "./DiffPanel";
 
 export type ChangesModel = {
    /** The Workspace is a git repository. */

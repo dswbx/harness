@@ -1,6 +1,14 @@
 import { facingOfBox } from "./brace";
 import { FONT, LEADING, type StyleDefaults } from "./look";
-import type { ArrowElement, ArrowEnd, CanvasElement, Facing, TaskElement } from "./schema";
+import type {
+   ArrowElement,
+   ArrowEnd,
+   CanvasElement,
+   DiffElement,
+   DiffScopeKind,
+   Facing,
+   TaskElement,
+} from "./schema";
 
 /** Types the user can draw from the toolbar. */
 export type ShapeType = "rect" | "ellipse" | "text";
@@ -103,6 +111,56 @@ export function makeTerminal(terminalId: number, at: { x: number; y: number }): 
       style: {},
       terminalId,
    };
+}
+
+/** Size of a new diff element, and the least a drag makes one. */
+export const DIFF_SIZE: [number, number] = [560, 480];
+
+/** A new diff element centered on `at`, showing `scope` (`sha`: the commit of a `commit` scope). */
+export function makeDiff(
+   at: { x: number; y: number },
+   scope: DiffScopeKind = "uncommitted",
+   commit?: { sha: string; title?: string },
+   createdBy = "user",
+): DiffElement {
+   const [w, h] = DIFF_SIZE;
+   return {
+      ...base("diff", Math.round(at.x - w / 2), Math.round(at.y - h / 2), w, h),
+      createdBy,
+      type: "diff",
+      style: {},
+      scope,
+      ...(scope === "commit" && commit ? { sha: commit.sha, title: commit.title } : {}),
+   };
+}
+
+/** The least size of a note, terminal, diff and icon placed by a drag (smaller drags grow to it). */
+export const PLACE_MIN: Record<"note" | "terminal" | "diff" | "icon", [number, number]> = {
+   note: [160, 100],
+   terminal: [320, 200],
+   diff: [280, 44],
+   icon: [16, 16],
+};
+
+/**
+ * Where a placed element goes: centered on `at` at `size` for a click, the dragged `box` (at least
+ * `min`) for a drag. Canvas px, rounded.
+ */
+export function placedBox(
+   at: { x: number; y: number },
+   size: readonly [number, number],
+   min: readonly [number, number],
+   box?: { x: number; y: number; w: number; h: number },
+): { x: number; y: number; w: number; h: number } {
+   if (box)
+      return {
+         x: Math.round(box.x),
+         y: Math.round(box.y),
+         w: Math.round(Math.max(box.w, min[0])),
+         h: Math.round(Math.max(box.h, min[1])),
+      };
+   const [w, h] = size;
+   return { x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2), w, h };
 }
 
 /** Size of a new task card: the Graph view's detail card (cards made before keep their size). */

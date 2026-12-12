@@ -1,4 +1,5 @@
 import type { SessionApi } from "@harness/api";
+import type { DiffScope } from "@harness/frontend-kit/changes";
 import { PromptBox, type PromptBoxHandle } from "@harness/frontend-kit/prompt";
 import { groupConfigOptions, initialState, type ThreadState } from "@harness/frontend-kit/state";
 import { COMPACT_STEPS_CLASS, CompactSteps } from "@harness/frontend-kit/toolDisplay";
@@ -27,7 +28,6 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CHAT_VOICE } from "../../lib/voice";
-import type { DiffScope } from "../changes/DiffPanel";
 import type { UiEnv } from "../renderUi/RenderUi";
 import { type AnchorRegistry, isDraftAnchor } from "./anchors";
 import { InlineMessages } from "./InlineMessages";

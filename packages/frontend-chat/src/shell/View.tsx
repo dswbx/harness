@@ -13,6 +13,7 @@ import {
    usePanelWindows,
    type ViewVariant,
 } from "@harness/api";
+import type { DiffScope } from "@harness/frontend-kit/changes";
 import { ArchivedNotice, ScrollUnder } from "@harness/frontend-kit/conversation";
 import { FileRefProvider, FileViewProvider } from "@harness/frontend-kit/files";
 import { IssueRefProvider } from "@harness/frontend-kit/issueRefs";
@@ -35,7 +36,6 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { blockMarkdown } from "../features/artifacts/artifacts";
 import type { ArtifactsModel } from "../features/artifacts/panel";
 import { useSharedMetas } from "../features/artifacts/useSharedMetas";
-import type { DiffScope } from "../features/changes/DiffPanel";
 import { changesPanel } from "../features/changes/panel";
 import { MessageList, useRows } from "../features/conversation/MessageList";
 import type { FileTarget } from "../features/files/FilesPanel";

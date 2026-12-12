@@ -2,6 +2,7 @@ import type { EdgeTypes, NodeTypes } from "@xyflow/react";
 import { ArrowEdge } from "../elements/ArrowEdge";
 import { BraceNode } from "../elements/BraceNode";
 import { DepEdge } from "../elements/DepEdge";
+import { DiffNode } from "../elements/DiffNode";
 import { FrameNode } from "../elements/FrameNode";
 import { HtmlNode } from "../elements/HtmlNode";
 import { IconNode } from "../elements/IconNode";
@@ -28,6 +29,7 @@ export const nodeTypes: NodeTypes = {
    note: NoteNode,
    html: HtmlNode,
    terminal: TerminalNode,
+   diff: DiffNode,
    link: LinkNode,
    brace: BraceNode,
    icon: IconNode,
