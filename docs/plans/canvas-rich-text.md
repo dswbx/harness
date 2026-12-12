@@ -48,8 +48,9 @@ Replace `EditableText` with a rich editor on Lexical (already a dependency of `@
 ## 4. Format controls
 
 - Shortcuts while editing: ⌘B bold, ⌘I italic, ⌘U underline, ⌘⇧X strikethrough. Defined in `packages/api/src/shortcuts/catalog.ts` (new ids `canvas.format.bold` etc., never renamed), matched with `isShortcutEvent`, listed in Settings › Keyboard shortcuts. Size up/down: ⌘⇧. and ⌘⇧, (one preset step).
-- Format bar (`view/FormatBar.tsx`): a small floating bar above the edited element while it has a non-empty text selection: B, I, U, S toggles (pressed = whole selection has it) and a size segmented control (S, M, L, XL; none pressed when mixed). shadcn `ToggleGroup` + `Select` from `@harness/ui`, tooltips with `shortcut` key chips. Fixed size, no layout shift (ADR 0046). Positioned in screen space, follows camera.
-- StylePanel, element selected (not editing): new "Text" row with B, I, U, S toggles applying to the whole text of every selected element that has text (sets or clears the mark on all runs). For `text` elements the existing Weight toggle becomes the B toggle (writes `weight`, clears `bold` on runs, so one source). Font size row unchanged (element size; runs with their own size keep it).
+- Format bar (`view/FormatBar.tsx`): a small floating bar above the edited element while it has a non-empty text selection: B, I, U, S toggles (pressed = whole selection has it) and a size segmented control (S, M, L, XL; none pressed when mixed). shadcn `ToggleGroup` from `@harness/ui`, tooltips with `shortcut` key chips. Fixed size, no layout shift (ADR 0046). Positioned in screen space, follows camera.
+- StylePanel, element selected (not editing): new "Text" row with B, I, U, S toggles applying to the whole text of every selected element that has text (sets or clears the mark on all runs). For `text` elements the existing Weight toggle becomes the B toggle (writes `weight`, clears `bold` on runs, so one source).
+- Bold on a `text` element has one source at a time: the editor shows `weight: "bold"` as bold on every run. On save, all text bold → `weight: "bold"` and no run `bold`; else `weight: "normal"` and runs carry `bold`. So unbolding a word in a bold text works without an "unbold" mark, and older builds still see a fully bold text as bold. Font size row unchanged (element size; runs with their own size keep it).
 - Default style for new elements (`DEFAULT_STYLE`) unchanged: marks are per text, not a default.
 
 ## 5. Agent (ADR 0039)
@@ -79,11 +80,12 @@ Each step its own PR; 1 first, 2 and 3 after it, 4 and 5 independent once 1 is i
 - Preview (`app-alt-port`): text element and rect label with mixed marks and sizes; double-click lands caret right; ⌘B/I/U/⇧X; format bar on selection; StylePanel whole-element toggles; undo/redo; zoom in/out (caret, bar position); copy/paste between elements and into another app; `canvas_view` image shows marks.
 - Manual old-build check: open a board with runs in the current release, edit a label, reopen in new build: new text, no formatting, no error.
 
-## Unresolved questions
+## Decisions (2026-12-12)
 
-1. Run sizes: presets `s|m|l|xl` (suggest) or free px like `text.fontSize`?
-2. Text color per run too? Suggest later, same model (`color` from `COLORS`).
-3. Need "unbold" inside a bold-weight text? Suggest no: B toggle on whole element clears `weight` and moves bold to runs instead.
-4. Format bar floating near text (suggest) or only StylePanel while editing?
-5. Inline code / links in runs? Suggest no (note element covers it).
-6. Lexical (suggest: robust selection, IME, undo) or hand-rolled contentEditable with `execCommand`?
+- Run sizes: presets `s|m|l|xl`.
+- No color per run yet (later, same model).
+- No unbold mark: bold on a `text` element is `weight` when all of it is bold, else runs (section 4).
+- Floating format bar near the text, plus the StylePanel Text row.
+- No inline code or links in runs.
+- Lexical editor.
+- All steps land on one branch, one commit per step.
