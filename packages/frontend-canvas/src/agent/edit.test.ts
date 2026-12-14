@@ -1128,3 +1128,85 @@ describe("canvas_edit runs", () => {
       expect(find(d1, id).h as number).toBeGreaterThan(h0);
    });
 });
+
+describe("rect and ellipse label place and icon through canvas_edit", () => {
+   const icons = new Set(["database", "server"]);
+   const planWith = (ops: unknown[], d = doc) => planEdit(d, { ops }, "thread-1", 42, icons);
+   const runWith = (ops: unknown[], d = doc) => applyOps(d, planWith(ops, d).ops).doc;
+   const made = (d: CanvasDoc) => d.elements.at(-1) as Record<string, unknown>;
+
+   it("creates a shape with its label place and icon", () => {
+      const el = made(
+         runWith([
+            {
+               op: "create",
+               type: "ellipse",
+               x: 0,
+               y: 0,
+               label: "DB",
+               align: "start",
+               valign: "top",
+               icon: "database",
+               iconAt: "top-right",
+               iconPlace: "edge",
+               iconShape: "circle",
+               iconFill: "solid",
+            },
+         ]),
+      );
+      expect(el).toMatchObject({
+         type: "ellipse",
+         align: "start",
+         valign: "top",
+         icon: "database",
+         iconAt: "top-right",
+         iconPlace: "edge",
+         iconShape: "circle",
+         iconFill: "solid",
+      });
+      // No icon asked for: no icon field.
+      expect(
+         made(runWith([{ op: "create", type: "rect", x: 0, y: 0, icon: null }])),
+      ).not.toHaveProperty("icon");
+   });
+
+   it("checks the icon name and the values", () => {
+      expect(() => planWith([{ op: "create", type: "rect", x: 0, y: 0, icon: "databse" }])).toThrow(
+         /unknown icon "databse"/,
+      );
+      expect(() => planWith([{ op: "update", id: "a", set: { icon: "databse" } }])).toThrow(
+         /unknown icon/,
+      );
+      expect(() => planWith([{ op: "update", id: "a", set: { iconAt: "corner" } }])).toThrow();
+      expect(() => planWith([{ op: "update", id: "a", set: { shape: "circle" } }])).toThrow(
+         /shape cannot be set on a rect/,
+      );
+   });
+
+   it("updates the icon, and null or none removes it with its place and look", () => {
+      const withIcon = runWith([
+         { op: "update", id: "a", set: { icon: "server", iconAt: "left", iconShape: "square" } },
+      ]);
+      expect(find(withIcon, "a")).toMatchObject({
+         icon: "server",
+         iconAt: "left",
+         iconShape: "square",
+      });
+      for (const none of [null, "none"]) {
+         const gone = find(
+            runWith([{ op: "update", id: "a", set: { icon: none } }], withIcon),
+            "a",
+         );
+         for (const k of ["icon", "iconAt", "iconShape"]) expect(gone).not.toHaveProperty(k);
+         expect(gone.label).toBe("a");
+      }
+   });
+
+   it("gives an icon element a shape, filled by its style", () => {
+      const d = runWith([
+         { op: "create", type: "icon", ref: "ic", x: 0, y: 0, name: "server" },
+         { op: "update", id: "ic", set: { shape: "circle", style: { fill: "semi" } } },
+      ]);
+      expect(made(d)).toMatchObject({ shape: "circle", style: { fill: "semi" } });
+   });
+});

@@ -86,10 +86,16 @@ export type EditPlan = {
    writes: { path: string; content: string }[];
 };
 
+/** A rect's or ellipse's label place and icon (schema `shapeFields`). */
+const SHAPE_ICON = ["icon", "iconAt", "iconPlace", "iconShape", "iconFill"];
+const SHAPE_FIELDS = ["align", "valign", ...SHAPE_ICON];
+/** `icon` values that mean no icon on a rect or ellipse. */
+const noIcon = (v: unknown) => v === null || v === LINK_ICON_NONE;
+
 /** Fields an op may set, per element type (all types: x, y, w, h, style). */
 const TYPE_FIELDS: Record<string, string[]> = {
-   rect: ["label", "runs"],
-   ellipse: ["label", "runs"],
+   rect: ["label", "runs", ...SHAPE_FIELDS],
+   ellipse: ["label", "runs", ...SHAPE_FIELDS],
    text: ["text", "runs", "fontSize", "weight", "align"],
    arrow: ["label", "runs", "bend", "heads"],
    // A note's or html element's text is its file: `markdown`, `html` write it. A terminal is the user's shell.
@@ -97,7 +103,7 @@ const TYPE_FIELDS: Record<string, string[]> = {
    html: ["frame", "fit", "html"],
    terminal: [],
    brace: ["label", "runs", "facing", "labelAt"],
-   icon: ["label", "runs", "name", "labelAt"],
+   icon: ["label", "runs", "name", "labelAt", "shape"],
    // A link's page is its url (the user edits it); the agent sets its chip's text and icon.
    link: ["label", "icon"],
    // Dropped by the user; only its box changes. A file is a fixed-size card: move only.
@@ -465,7 +471,7 @@ export function planEdit(
                   const size = linkSize(display, undefined, issue);
                   const w = op.w ?? size.w;
                   const h = op.h ?? size.h;
-                  if (op.icon !== undefined) linkIcon(op.icon);
+                  if (typeof op.icon === "string") linkIcon(op.icon);
                   const label = op.label?.trim();
                   el = {
                      ...makeLink(url!, { x: 0, y: 0 }, display, origin, issue),
@@ -475,7 +481,7 @@ export function planEdit(
                      w,
                      h,
                      ...(label ? { label } : {}),
-                     ...(op.icon !== undefined ? { icon: op.icon } : {}),
+                     ...(typeof op.icon === "string" ? { icon: op.icon } : {}),
                   };
                } else if (op.type === "image" || op.type === "file") {
                   if (op.source === undefined)
@@ -589,6 +595,7 @@ export function planEdit(
                } else {
                   const type = op.type as "rect" | "ellipse";
                   const [w, h] = DEFAULT_SIZE[type];
+                  if (typeof op.icon === "string" && !noIcon(op.icon)) iconName(op.icon);
                   el = {
                      ...base,
                      type,
@@ -597,7 +604,13 @@ export function planEdit(
                      w: op.w ?? w,
                      h: op.h ?? h,
                      label: op.label ?? "",
-                  };
+                     ...pick(
+                        o,
+                        SHAPE_FIELDS.filter(
+                           (k) => o[k] !== undefined && !(k === "icon" && noIcon(o[k])),
+                        ),
+                     ),
+                  } as CanvasElement;
                }
             }
             if (runInput && runField)
@@ -721,6 +734,17 @@ export function planEdit(
                   unset.push(...(["sha", "title"] as const).filter((k) => k in el!));
                else if (set.sha !== undefined && set.sha !== el!.sha && "title" in el!)
                   unset.push("title");
+            }
+            // A rect's or ellipse's icon: a Lucide name, or null (or "none") to remove it.
+            if ((el!.type === "rect" || el!.type === "ellipse") && set.icon !== undefined) {
+               if (noIcon(set.icon)) {
+                  for (const k of SHAPE_ICON) delete patch[k];
+                  unset.push(...SHAPE_ICON.filter((k) => k in el!));
+               } else iconName(set.icon as string);
+            }
+            if (el!.type === "link" && set.icon === null) {
+               delete patch.icon;
+               if (el!.icon !== undefined) unset.push("icon");
             }
             if (el!.type === "icon") {
                if (typeof set.name === "string") iconName(set.name);
