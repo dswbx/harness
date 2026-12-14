@@ -27,6 +27,7 @@ import {
 } from "react";
 import { useBoard } from "../board/board";
 import { useUi } from "../board/uiState";
+import { wheelThrough } from "../board/wheelThrough";
 import {
    type Area,
    elementName,
@@ -36,7 +37,6 @@ import {
    selectionLabel,
    subcanvasAttachment,
 } from "../doc/selection";
-import { wheelThrough } from "../view/wheelThrough";
 import {
    type ChatLayout,
    chatLayoutStore,
