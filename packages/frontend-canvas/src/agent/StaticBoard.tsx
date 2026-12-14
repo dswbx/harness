@@ -32,6 +32,7 @@ import {
    isBound,
    isUnknownElement,
 } from "../doc/schema";
+import { iconInline, labelLayout } from "../doc/shapeIcon";
 import { BoxLabel } from "../elements/BoxLabel";
 import { BraceSvg } from "../elements/BraceNode";
 import { FileCard } from "../elements/FileCard";
@@ -39,6 +40,7 @@ import { CV_VARS, NO_ACTIONS } from "../elements/HtmlNode";
 import { IconBody } from "../elements/IconNode";
 import { LinkCard } from "../elements/LinkCard";
 import { RichText } from "../elements/RichText";
+import { InlineShapeIcon, PlacedShapeIcon } from "../elements/ShapeIcon";
 import { DETAIL_HEIGHT, TaskCard } from "../elements/TaskCard";
 import type { Area } from "../tools";
 import { boundsOf, touches } from "./area";
@@ -79,20 +81,28 @@ function Shape({ el }: { el: Extract<CanvasElement, { type: "rect" | "ellipse" }
                />
             )}
          </svg>
-         {el.label && (
-            <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-3">
-               <div
-                  className="max-w-full text-center font-medium break-words whitespace-pre-wrap"
-                  style={{
-                     fontSize: FONT[st.size],
-                     lineHeight: LEADING,
-                     color: strokeColor(st.color),
-                  }}
-               >
-                  <RichText text={el.label} runs={runsOf(el)} />
-               </div>
+         {(el.label || iconInline(el)) && (
+            <div
+               className="absolute inset-0 flex overflow-hidden p-3"
+               style={labelLayout(el, iconInline(el))}
+            >
+               <InlineShapeIcon el={el} />
+               {el.label && (
+                  <div
+                     className="max-w-full min-w-0 font-medium break-words whitespace-pre-wrap"
+                     style={{
+                        fontSize: FONT[st.size],
+                        lineHeight: LEADING,
+                        color: strokeColor(st.color),
+                        textAlign: labelLayout(el, false).textAlign,
+                     }}
+                  >
+                     <RichText text={el.label} runs={runsOf(el)} />
+                  </div>
+               )}
             </div>
          )}
+         <PlacedShapeIcon el={el} />
       </>
    );
 }

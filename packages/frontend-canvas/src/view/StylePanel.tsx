@@ -22,7 +22,7 @@ import {
    Focus,
    Shapes,
 } from "lucide-react";
-import { memo, type ReactNode, useCallback, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import type { Board, StylePatch } from "../board/board";
 import { useBoardOptions } from "../board/boardOptions";
 import { PANEL } from "../board/chrome";
@@ -50,44 +50,9 @@ import {
 } from "../doc/schema";
 import { ALIGN_ACTIONS, type ArrangeAction, DISTRIBUTE_ACTIONS } from "./arrange";
 import { IconPicker } from "./IconPicker";
+import { Row, Seg } from "./panelParts";
+import { IconShapeRows, ShapeIconRows, ShapeLabelRow, shapeIconLook } from "./ShapeIconRows";
 import { MARK_BUTTONS, PRESSED, SIZE_LABEL } from "./textFormat";
-
-const Row = ({ label, children }: { label: string; children: ReactNode }) => (
-   <div className="flex flex-col gap-1">
-      <div className="px-0.5 text-[11px] font-medium text-muted-foreground">{label}</div>
-      {children}
-   </div>
-);
-
-function Seg<T extends string>({
-   label,
-   value,
-   options,
-   onPick,
-}: {
-   label: string;
-   value: string | undefined;
-   options: [T, ReactNode][];
-   onPick: (v: T) => void;
-}) {
-   return (
-      <ToggleGroup
-         type="single"
-         aria-label={label}
-         value={value ?? ""}
-         onValueChange={(v) => {
-            if (v) onPick(v as T);
-         }}
-         className="flex w-full rounded-lg"
-      >
-         {options.map(([v, text]) => (
-            <ToggleGroupItem key={v} value={v} className="flex-1 rounded-md px-1.5">
-               {text}
-            </ToggleGroupItem>
-         ))}
-      </ToggleGroup>
-   );
-}
 
 /** A style value of an element, in the panel's terms (a text's font size as a size key). */
 function styleValue(e: CanvasElement, key: keyof StyleDefaults | "bend"): string | undefined {
@@ -144,6 +109,7 @@ function lookOf(e: CanvasElement): string {
       e.type === "brace" ? e.facing : "",
       e.type === "brace" || e.type === "icon" ? labelAtOf(e) : "",
       e.type === "icon" ? e.name : "",
+      shapeIconLook(e),
       ...MARKS.map((m) => markState([e], m)),
    ].join("\u0000");
 }
@@ -461,7 +427,8 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
             />
          </button>
          {!collapsed && (
-            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+            // Scrolls when the board is short; its scrollbar sits in the panel's padding, off the rows.
+            <div className="-mx-3 flex min-h-0 flex-col gap-3 overflow-y-auto px-3">
                {arrange.align && (
                   <>
                      <Row label="Align">
@@ -559,12 +526,15 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
                      />
                   </Row>
                )}
+               {!none && <ShapeLabelRow board={board} els={els} />}
                {!none && has("icon") && <IconButton board={board} els={els} />}
+               {!none && <IconShapeRows board={board} els={els} />}
                {!none && els.some((e) => textFieldOf(e)) && (
                   <Row label="Text">
                      <TextMarks board={board} els={els} disabled={editing} />
                   </Row>
                )}
+               {!none && <ShapeIconRows board={board} els={els} />}
                {has("text") && (
                   <>
                      {/* New elements: the default weight. A selected text's bold is the Text row's. */}

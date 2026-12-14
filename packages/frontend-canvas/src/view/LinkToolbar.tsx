@@ -1,5 +1,5 @@
-import { isLinearUrl, issueKeyOfUrl, taskForIssue } from "@harness/api";
-import { type IssueRefs, useIssue, useIssueRefs } from "@harness/frontend-kit/issueRefs";
+import { isLinearUrl } from "@harness/api";
+import { useIssueRefs } from "@harness/frontend-kit/issueRefs";
 import {
    Button,
    Checkbox,
@@ -13,21 +13,10 @@ import {
    Tooltip,
 } from "@harness/ui";
 import { NodeToolbar, Position } from "@xyflow/react";
-import {
-   ChevronDown,
-   ExternalLink,
-   Link2,
-   ListPlus,
-   PanelTop,
-   Pencil,
-   RefreshCw,
-   SquareCheck,
-   Type,
-} from "lucide-react";
+import { ChevronDown, ExternalLink, Link2, PanelTop, Pencil, RefreshCw, Type } from "lucide-react";
 import { type FormEvent, memo, useCallback, useEffect, useRef, useState } from "react";
 import type { Board } from "../board/board";
 import { PANEL } from "../board/chrome";
-import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
 import { iconChoice, showsAsChip } from "../doc/link";
@@ -208,41 +197,6 @@ function Action({
 }
 
 /**
- * "Import as task" for a Linear link whose issue is known: makes the Task and puts its card right
- * of the link (one undo step). "Show task" when a Task already links the issue: selects its card
- * (made right of the link when it has none). Nothing while the issue or the task list is not
- * loaded, or the api has no Tasks.
- */
-function ImportTask({ board, el, refs }: { board: Board; el: LinkElement; refs: IssueRefs }) {
-   const entry = useIssue(refs, issueKeyOfUrl(el.url)!);
-   const { list, byId } = useBoardTasks();
-   const [busy, setBusy] = useState(false);
-   // `byId` null: the task list is loading, so a Task that links the issue may not be known yet.
-   if (!refs.tasks || entry.status !== "found" || !byId) return null;
-   const issue = entry.issue;
-   const linked = taskForIssue(list, issue.url);
-   if (linked)
-      return (
-         <Action
-            label="Show task"
-            icon={SquareCheck}
-            onClick={() => board.showTaskOf(el.id, linked.id)}
-         />
-      );
-   return (
-      <Action
-         label={busy ? "Importing…" : "Import as task"}
-         icon={ListPlus}
-         onClick={() => {
-            if (busy) return;
-            setBusy(true);
-            void board.importIssueTask(el.id, issue).finally(() => setBusy(false));
-         }}
-      />
-   );
-}
-
-/**
  * The toolbar over the link selected alone (not while it is dragged, resized or edited). A chip:
  * Icon, Text, Edit link, Show as card, Open link. A card: Edit link, Refresh preview, Show as link,
  * Open link. In screen size at any zoom (React Flow's `NodeToolbar`).
@@ -304,7 +258,6 @@ export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }
                   onClick={() => board.setLinkDisplay(link.id, "link")}
                />
             )}
-            {linear && refs && <ImportTask board={board} el={link} refs={refs} />}
             <Action
                label="Open link"
                icon={ExternalLink}

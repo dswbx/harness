@@ -95,6 +95,14 @@ fn compact(i: &LinearIssue, description_max: Option<usize>) -> Value {
     if let Some(d) = &i.description {
         o.insert("description".into(), json!(description_max.map_or_else(|| d.clone(), |max| cap_description(d, max))));
     }
+    if let Some(p) = &i.parent {
+        o.insert("parent".into(), json!(p.identifier));
+    }
+    for (name, refs) in [("children", &i.children), ("blocks", &i.blocks), ("blocked_by", &i.blocked_by)] {
+        if !refs.is_empty() {
+            o.insert(name.into(), json!(refs.iter().map(|r| &r.identifier).collect::<Vec<_>>()));
+        }
+    }
     v
 }
 
@@ -130,6 +138,19 @@ mod tests {
         assert_eq!(v["key"], "HAR-1");
         assert_eq!(v["state_type"], "started");
         assert!(v.get("priority").is_none() && v.get("assignee").is_none() && v.get("labels").is_none());
+        assert!(["parent", "children", "blocks", "blocked_by"].iter().all(|f| v.get(f).is_none()));
+    }
+
+    #[test]
+    fn compact_gives_relations_as_keys() {
+        let r = |k: &str| crate::api::LinearIssueRef { identifier: k.into(), url: format!("https://linear.app/h/issue/{k}"), title: k.into() };
+        let mut i = crate::linear::tests::issue("HAR-1");
+        (i.parent, i.children, i.blocks, i.blocked_by) = (Some(r("HAR-9")), vec![r("HAR-2"), r("HAR-3")], vec![r("HAR-5")], vec![r("OPS-7")]);
+        let v = compact(&i, None);
+        assert_eq!(
+            (&v["parent"], &v["children"], &v["blocks"], &v["blocked_by"]),
+            (&json!("HAR-9"), &json!(["HAR-2", "HAR-3"]), &json!(["HAR-5"]), &json!(["OPS-7"]))
+        );
     }
 
     #[test]

@@ -1679,12 +1679,28 @@ export type LinearIssue = {
 	description: string | null,
 	/**  ISO 8601. */
 	updated_at: string,
+	/**  The parent issue. */
+	parent?: LinearIssueRef | null,
+	/**  Sub-issues, at most 50. */
+	children?: LinearIssueRef[],
+	/**  Issues this one blocks, at most 50. */
+	blocks?: LinearIssueRef[],
+	/**  Issues that block this one, at most 50. */
+	blocked_by?: LinearIssueRef[],
 };
 
 /**  One looked-up issue key. */
 export type LinearIssueEntry = { status: "found"; issue: LinearIssue } | 
 /**  No such issue, an invalid key, or an issue the key cannot see (Linear answers "not found" for both). */
 { status: "missing" } | { status: "no_access" };
+
+/**  Another issue a `LinearIssue` points to (parent, sub-issue, blocking or blocked). */
+export type LinearIssueRef = {
+	/**  The issue key, e.g. `HAR-12`. */
+	identifier: string,
+	url: string,
+	title: string,
+};
 
 /**  Where the API key comes from. */
 export type LinearKeySource = 
@@ -2578,6 +2594,11 @@ export type VoiceSettings = {
 	vad_silence_ms?: number,
 	/**  Hold-to-talk key in the `global-hotkey` format; `None`: no key. */
 	hold_key?: string | null,
+	/**
+	 *  The user's word list (names like "Turso"): each recording prefers them, and a word heard
+	 *  close to one becomes it in the text. Older files: none.
+	 */
+	words?: string[],
 };
 
 /**

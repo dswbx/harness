@@ -38,12 +38,21 @@ pub struct Output {
     pub timeline_md: String,
 }
 
+/// The words a run knows: hotwords for the speech model, labels on screen (label fixes) and the
+/// user's word list (word fixes).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Vocab<'a> {
+    pub hotwords: &'a [String],
+    pub labels: &'a [LabelRef],
+    pub words: &'a [String],
+}
+
 /// Runs the whole pipeline on `audio`: segmenter, speech model, timeline.
-pub fn run<V: Vad, A: Asr>(vad: V, asr: A, audio: &[f32], cfg: &PipelineConfig, hotwords: &[String], actions: &[VoiceAction], labels: &[LabelRef]) -> Output {
-    let mut r = Recorder::new(cfg.clone(), vad, asr, hotwords);
+pub fn run<V: Vad, A: Asr>(vad: V, asr: A, audio: &[f32], cfg: &PipelineConfig, vocab: Vocab, actions: &[VoiceAction]) -> Output {
+    let mut r = Recorder::new(cfg.clone(), vad, asr, vocab.hotwords);
     let mut decisions = r.push(audio);
     decisions.extend(r.finish());
-    let t = timeline::build(&decisions, actions, labels);
+    let t = timeline::build(&decisions, actions, vocab.labels, vocab.words);
     decisions.extend(t.decisions);
     Output { decisions, timeline_md: t.markdown }
 }
@@ -55,7 +64,8 @@ pub fn run_bundle<V: Vad, A: Asr>(vad: V, asr: A, bundle: &Bundle, settings: Set
         Settings::Recorded => bundle.meta.settings.clone(),
         Settings::Current => PipelineConfig::default(),
     };
-    Ok(run(vad, asr, audio, &cfg, &bundle.meta.hotwords, &bundle.actions, &bundle.meta.labels))
+    let m = &bundle.meta;
+    Ok(run(vad, asr, audio, &cfg, Vocab { hotwords: &m.hotwords, labels: &m.labels, words: &m.words }, &bundle.actions))
 }
 
 /// One line of a diff. Numbers are 1-based line numbers in the old and new text.

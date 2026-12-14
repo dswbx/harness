@@ -27,6 +27,7 @@ import {
 } from "react";
 import { useBoard } from "../board/board";
 import { useUi } from "../board/uiState";
+import { wheelThrough } from "../board/wheelThrough";
 import {
    type Area,
    elementName,
@@ -260,6 +261,7 @@ export function MasterChat({
          {frame && minimized && (
             <Tooltip content="Show chat" shortcut={["⌘", "J"]} side="top">
                <button
+                  ref={wheelThrough}
                   type="button"
                   aria-label={`Main Thread: ${STATUS[status].text}${unread ? `, ${unread} unread` : ""}`}
                   className={cn(

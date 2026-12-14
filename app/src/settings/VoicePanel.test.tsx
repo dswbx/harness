@@ -2,7 +2,7 @@ import { HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VoicePanel, voiceSettings } from "./VoicePanel";
+import { parseWords, VoicePanel, voiceSettings } from "./VoicePanel";
 
 afterEach(cleanup);
 
@@ -24,17 +24,43 @@ describe("voiceSettings", () => {
          keep_audio_days: 30,
          vad_silence_ms: 700,
          hold_key: null,
+         words: [],
       });
       expect(voiceSettings({ enabled: true, keep_audio_days: null, hold_key: "F5" })).toEqual({
          enabled: true,
          keep_audio_days: null,
          vad_silence_ms: 700,
          hold_key: "F5",
+         words: [],
       });
    });
 });
 
+describe("parseWords", () => {
+   it("one per line or comma, trimmed, without empty ones and repeats", () => {
+      expect(parseWords(" Turso\n\nSupabase, turso ,Postgres\n")).toEqual([
+         "Turso",
+         "Supabase",
+         "Postgres",
+      ]);
+   });
+});
+
 describe("VoicePanel", () => {
+   it("saves the word list when the field loses focus; stored words show", async () => {
+      const { save } = await setup({ enabled: true, words: ["Turso"] });
+      const field = screen.getByRole("textbox", { name: "Your words" }) as HTMLTextAreaElement;
+      expect(field.value).toBe("Turso");
+      fireEvent.change(field, { target: { value: "Turso\nSupabase" } });
+      fireEvent.blur(field);
+      await waitFor(() =>
+         expect(save).toHaveBeenLastCalledWith(
+            "voice",
+            expect.objectContaining({ words: ["Turso", "Supabase"] }),
+         ),
+      );
+   });
+
    it("off: the switch with the download size in its consent text", async () => {
       const { toggle } = await setup();
       expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -51,6 +77,7 @@ describe("VoicePanel", () => {
             keep_audio_days: 30,
             vad_silence_ms: 700,
             hold_key: null,
+            words: [],
          }),
       );
       expect(

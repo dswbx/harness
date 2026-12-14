@@ -96,6 +96,8 @@ mod tests {
         assert!(dir.path().join("voice.json").exists());
         let v: VoiceSettings = serde_json::from_value(load(dir.path(), AppSettingKey::Voice).unwrap()).unwrap();
         assert_eq!(v, VoiceSettings { enabled: true, ..Default::default() });
+        // A file from before the word list has none.
+        assert!(v.words.is_empty());
         let forever: VoiceSettings = serde_json::from_value(serde_json::json!({ "keep_audio_days": null, "later": 1 })).unwrap();
         assert_eq!(forever.keep_audio_days, None);
     }

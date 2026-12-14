@@ -3,6 +3,7 @@ import {
    formatVoiceDuration,
    initialVoice,
    liveItems,
+   MIC_WAIT_MS,
    SILENCE_HINT_MS,
    type VoiceEvent,
    type VoiceModel,
@@ -254,6 +255,32 @@ describe("silence detection", () => {
       expect(run(quiet(15), words).silent).toBe(true);
       // A speech start takes it away at once.
       expect(voiceReducer(run(quiet(15), words), vad(true, 6000)).silent).toBe(false);
+   });
+
+   it("waits for the mic: zeros first (a headset switching), then live on the first sound", () => {
+      const zeros = Array.from({ length: 20 }, () => chunk(0));
+      const switching = run(zeros, recording);
+      // 2 s of exact zeros: still starting, no "no sound" hint.
+      expect(switching).toMatchObject({ micLive: false, silent: false, quietMs: 0, audioMs: 2000 });
+      const live = voiceReducer(switching, chunk(0.0005));
+      expect(live).toMatchObject({ micLive: true, silent: false, quietMs: 100 });
+      // Speech heard counts as live too.
+      expect(
+         voiceReducer(switching, {
+            type: "live",
+            live: { type: "Vad", speaking: true, t_ms: 2000 },
+         }),
+      ).toMatchObject({ micLive: true });
+   });
+
+   it("a mic that stays at zero is live after MIC_WAIT_MS, with the hint", () => {
+      const zeros = (n: number) => Array.from({ length: n }, () => chunk(0));
+      expect(run(zeros(MIC_WAIT_MS / 100 - 1), recording).micLive).toBe(false);
+      expect(run(zeros(MIC_WAIT_MS / 100), recording)).toMatchObject({
+         micLive: true,
+         silent: true,
+         quietMs: MIC_WAIT_MS,
+      });
    });
 
    it("one loud chunk resets the quiet time", () => {
