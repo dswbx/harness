@@ -4,7 +4,7 @@ import { Markdown } from "@harness/frontend-kit/markdown";
 import { lineTone, toneStyle } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
 import { File, FileCode, FileDiff, Frame, Image, StickyNote, Terminal } from "lucide-react";
-import { depEdges, depLineTasks } from "../board/deps";
+import { DEP_ROUTE, depEdges, depLineTasks } from "../board/deps";
 import { externalSession } from "../board/tasks";
 import { labelAtOf } from "../doc/brace";
 import { diffLabel } from "../doc/diff";
@@ -368,7 +368,7 @@ function DepLines({
             const geo = arrowGeometry(
                resolveEnd(doc, { element: l.from }),
                resolveEnd(doc, { element: l.to }),
-               { bend: 0, heads: "end" },
+               DEP_ROUTE,
                DEP_WIDTH,
             );
             const from = depLineTasks(l.id)?.from;

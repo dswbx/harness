@@ -12,6 +12,9 @@ type DepTask = Pick<TaskSummary, "id" | "deps">;
 type Tasks = ReadonlyMap<string, DepTask>;
 
 /** A line between two task cards (`from`, `to`: card ids). `id` never clashes with an element id. */
+/** How a Dependency Line runs: a step line (round corners) from card edge to card edge, one head. */
+export const DEP_ROUTE = { route: "step", bend: 0, heads: "end" } as const;
+
 export type DepLine = { id: string; from: string; to: string; kind: TaskDepKind };
 
 const PREFIX = "dep:";
