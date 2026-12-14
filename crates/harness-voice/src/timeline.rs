@@ -165,8 +165,10 @@ fn fix_words(words: Vec<TimelineWord>, from: &str, to: &str) -> Vec<TimelineWord
         let run = &words[i..(i + n).min(words.len())];
         if run.len() == n && run.iter().map(|w| clean(&w.w)).collect::<Vec<_>>().join(" ") == from {
             let (first, last) = (&run[0], &run[n - 1]);
-            let lead = &first.w[..first.w.len() - first.w.trim_start_matches(|c: char| !c.is_alphanumeric()).len()];
-            let trail = &last.w[last.w.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
+            // `to` with punctuation of its own at an end ("Yahoo!") keeps it in place of the heard one.
+            let own = |c: Option<char>| c.is_some_and(|c| !c.is_alphanumeric());
+            let lead = if own(to.chars().next()) { "" } else { &first.w[..first.w.len() - first.w.trim_start_matches(|c: char| !c.is_alphanumeric()).len()] };
+            let trail = if own(to.chars().next_back()) { "" } else { &last.w[last.w.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..] };
             out.push(TimelineWord { utt: first.utt, w: format!("{lead}{to}{trail}"), start_ms: first.start_ms, end_ms: last.end_ms });
             i += n;
         } else {
@@ -199,14 +201,16 @@ pub const WORD_FIX_THRESHOLD: f64 = 0.25;
 /// three words (as many as the list word has, at least two) within [`WORD_FIX_THRESHOLD`], or the
 /// same word in other case. Example: "Tirso" and "turso" → "Turso".
 pub fn word_fixes(words: &[TimelineWord], dict: &[String]) -> Vec<LabelFix> {
-    let dict: Vec<(&str, String)> = dict.iter().map(|d| d.trim()).filter(|d| norm(d).chars().count() >= 4).map(|d| (d, norm(d))).collect();
+    // Each list word with its letters only (`norm`) and without punctuation at its ends (`clean`).
+    let dict: Vec<(&str, &str, String)> = dict.iter().map(|d| d.trim()).filter(|d| norm(d).chars().count() >= 4).map(|d| (d, clean(d), norm(d))).collect();
     let mut out = Vec::new();
     let mut i = 0;
     while i < words.len() {
         let mut best: Option<(usize, LabelFix)> = None;
-        for (d, nd) in &dict {
+        for (d, dc, nd) in &dict {
             for n in 1..=token_count(d).clamp(2, 3) {
-                if i + n > words.len() {
+                // Never across utterances: the editor text fixes each one apart (`heard`).
+                if i + n > words.len() || words[i + 1..i + n].iter().any(|w| w.utt != words[i].utt) {
                     break;
                 }
                 let parts: Vec<&str> = words[i..i + n].iter().map(|w| clean(&w.w)).collect();
@@ -216,12 +220,15 @@ pub fn word_fixes(words: &[TimelineWord], dict: &[String]) -> Vec<LabelFix> {
                     continue;
                 }
                 let from = parts.join(" ");
-                if from == *d {
+                // Already the list word (its punctuation aside): nothing to fix, so a second run fixes nothing.
+                if from == *dc {
                     continue;
                 }
                 let nf = norm(&from);
                 let score = if nf == *nd { 0.0 } else { norm_levenshtein(&nf, nd) };
-                if nf.chars().count() < 3 || score > WORD_FIX_THRESHOLD || !sounds_alike(&nf, nd) {
+                // A list word of 4 letters is one vowel from many common words ("Nate", "note"): case only.
+                let max = if nd.chars().count() < 5 { 0.0 } else { WORD_FIX_THRESHOLD };
+                if nf.chars().count() < 3 || score > max || !sounds_alike(&nf, nd) {
                     continue;
                 }
                 if best.as_ref().is_none_or(|(_, b)| score < b.score) {
@@ -921,5 +928,44 @@ mod tests {
         assert!(f.is_empty(), "{f:?}");
         // A list word shorter than 4 letters is never used.
         assert!(word_fixes(&[tw("ape")], &["API".to_string()]).is_empty());
+    }
+
+    fn fixed(d: &[Decision], dict: &[&str]) -> (String, String, String) {
+        let dict: Vec<String> = dict.iter().map(|s| s.to_string()).collect();
+        let t = build(d, &[], &[], &dict);
+        let all = [d, t.decisions.as_slice()].concat();
+        // The prompt step builds the timeline again over the stored decisions.
+        (t.markdown, text_from(&all), build(&all, &[], &[], &dict).markdown)
+    }
+
+    fn final_of(utt: u32, start: u64, ws: &[&str]) -> Decision {
+        let words = ws
+            .iter()
+            .enumerate()
+            .map(|(i, w)| FinalWord { w: (*w).into(), s: start + i as u64 * 200, e: start + i as u64 * 200 + 100, clamped: false })
+            .collect();
+        Decision::Final { utt, t: 0, start, end: start + 900, decode_ms: 0, text: ws.join(" "), words }
+    }
+
+    #[test]
+    fn short_list_words_fix_only_case() {
+        let (md, text, _) = fixed(&[final_of(1, 0, &["make", "a", "note,", "take", "a", "rest", "in", "rust."])], &["Mike", "Nate", "Rust"]);
+        assert_eq!(md, "[00:00.0] \"make a note, take a rest in Rust.\"");
+        assert_eq!(text, "make a note, take a rest in Rust.");
+    }
+
+    #[test]
+    fn list_words_with_punctuation_are_not_doubled() {
+        let (md, text, again) = fixed(&[final_of(1, 0, &["yahoo!", "and", "supabase/lite", "and", "yahoo."])], &["Yahoo!", "@supabase/lite"]);
+        assert_eq!(md, "[00:00.0] \"Yahoo! and supabase/lite and Yahoo!\"");
+        assert_eq!(text, "Yahoo! and supabase/lite and Yahoo!");
+        assert_eq!(again, md);
+    }
+
+    #[test]
+    fn word_fixes_stay_inside_an_utterance() {
+        let (md, text, _) = fixed(&[final_of(1, 0, &["use", "Super"]), final_of(2, 5000, &["base", "now."])], &["Supabase"]);
+        assert_eq!(md, "[00:00.0] \"use Super base now.\"");
+        assert_eq!(text, "use Super base now.");
     }
 }

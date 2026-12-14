@@ -169,6 +169,8 @@ impl<V: Vad, A: Asr> Recorder<V, A> {
         let utts: Vec<u32> = piece.iter().map(|p| p.utt).collect();
         let started = Instant::now();
         match self.asr.transcribe(self.seg.audio(first.start, last.end)) {
+            // No text: the finals stay (a pass must not drop what they heard).
+            Ok(tr) if tr.text.trim().is_empty() => {}
             Ok(tr) => {
                 let words = words_at(&tr, first.start, first.onset);
                 out.push(Decision::Pass { t, utts, from: ms(first.start), to: ms(last.end), decode_ms: elapsed_ms(started), text: tr.text, words });

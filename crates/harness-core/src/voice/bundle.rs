@@ -359,10 +359,11 @@ impl Recording {
         s.meta.duration_ms = Some(duration_ms);
         update(&mut s.meta);
         files::write_meta(&self.dir, &s.meta).map_err(|e| io(e, "recording.json"))?;
-        let words = timeline::words_from(&s.decisions);
+        // With the word fixes the timeline made.
+        let all = [s.decisions.as_slice(), &t.decisions].concat();
+        let words = timeline::words_from(&all);
         Ok(Stopped {
-            // With the word fixes the timeline made.
-            text: text_of(&[s.decisions.as_slice(), &t.decisions].concat()),
+            text: text_of(&all),
             items: to_items(&t.lines),
             duration_ms,
             utterances: s.decisions.iter().filter(|d| matches!(d, Decision::Final { .. })).count() as u32,

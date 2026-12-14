@@ -41,6 +41,8 @@ struct FakeAsr {
     /// Put the first word at 0 ms, like TDT after a pause.
     early_first: bool,
     calls: Vec<usize>,
+    /// Hear nothing in input longer than this many samples (the final pass's pieces).
+    empty_over: Option<usize>,
     hotwords: Vec<String>,
     alpha: f32,
 }
@@ -48,6 +50,9 @@ struct FakeAsr {
 impl Asr for FakeAsr {
     fn transcribe(&mut self, s: &[f32]) -> Result<Transcript, AsrError> {
         self.calls.push(s.len());
+        if self.empty_over.is_some_and(|n| s.len() > n) {
+            return Ok(Transcript::default());
+        }
         let win = 10 * SR;
         let mut words: Vec<Word> = Vec::new();
         let mut cur: Option<(usize, usize)> = None;
@@ -357,4 +362,14 @@ fn final_pass_keeps_the_audio_it_needs_in_a_long_recording() {
     let covered: Vec<u32> = p.iter().flat_map(|(u, ..)| u.clone()).collect();
     assert_eq!(covered, (1..=120).collect::<Vec<_>>());
     assert!(p.iter().all(|(_, from, to, _)| to - from <= 25_000));
+}
+
+#[test]
+fn an_empty_pass_keeps_the_finals() {
+    let a = Audio::default().silence(1500).tone(500, 0.2).silence(1000).tone(300, 0.2).silence(1000).0;
+    // Each utterance alone is under 3 s; the piece over both is longer.
+    let asr = FakeAsr { empty_over: Some(3000 * SR), ..Default::default() };
+    let (d, _) = run_with(&PipelineConfig::default(), &a, 320, asr);
+    assert!(passes(&d).is_empty());
+    assert_eq!(harness_voice::timeline::text_from(&d), "w1 w1");
 }
