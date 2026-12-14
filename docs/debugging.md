@@ -132,11 +132,11 @@ How voice links to the log:
 | `partial`   | Live text of the open utterance, decoded from `from` to `to` in `decode_ms`.                                                                                                                               |
 | `close`     | Utterance closed. `why`: `vad` (silence of `vad_silence_ms`), `stop` (the user stopped) or `max` (reached `max_utt_ms`, cut at the quietest spot in `cut_window`). Also `speech_end`, `silence_ms`, `cut`. |
 | `final`     | Final text of an utterance, decoded from `start` to `end`. `words` with start `s` and end `e`; `clamped` means the start was moved to the speech onset.                                                    |
-| `pass`      | The final pass: utterances `utts` decoded again as one piece, `from` to `to`. Its `text` and `words` replace their finals in the editor text and `timeline.md`. |
+| `pass`      | The final pass: utterances `utts` decoded again as one piece, `from` to `to`. Its `text` and `words` replace their finals in the editor text and `timeline.md`.                                            |
 | `lang`      | Language per sentence: ISO 639-3 `code`, `conf`, `reliable` and `why`.                                                                                                                                     |
 | `merge`     | Where the timeline put action number `action` (line in `actions.jsonl`, from 0): `after` a word, by `rule`.                                                                                                |
 | `label_fix` | Words `from` sound like the label `to` on screen; the timeline uses the label.                                                                                                                             |
-| `word_fix`  | Words `from` became `to`, a word of the user's word list (`recording.json` `words`), in the editor text and `timeline.md`. `dist` is the spelling distance. |
+| `word_fix`  | Words `from` became `to`, a word of the user's word list (`recording.json` `words`), in the editor text and `timeline.md`. `dist` is the spelling distance.                                                |
 | `filler`    | A filler word (for example "um") left out of the Agent's text.                                                                                                                                             |
 | `error`     | Something failed. `msg` names the step. A `msg` that starts with `host: ` came from the app, not the pipeline: the helper refused a request or exited.                                                     |
 
