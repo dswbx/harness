@@ -21,7 +21,11 @@ export const ElementMenu = memo(function ElementMenu({ board }: { board: Board }
          // took the focus, and the menu must not take it back.
          onCloseAutoFocus={(e) => {
             const s = board.ui.get();
-            if (s.side || s.editing || s.linkUrlOpen) e.preventDefault();
+            if (!(s.side || s.editing || s.linkUrlOpen)) return;
+            e.preventDefault();
+            // "Comment" mounted its field while the menu trapped the focus: give it the focus now.
+            if (s.side?.kind !== "commentDraft" && s.side?.kind !== "comment") return;
+            document.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true });
          }}
       >
          <Entries board={board} />

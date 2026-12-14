@@ -137,6 +137,8 @@ function Composer({
       <div className="flex shrink-0 items-end gap-2 border-t p-2">
          <Textarea
             ref={field}
+            // The board's context menu gives the focus here when it closes (it traps it until then).
+            data-autofocus=""
             aria-label={placeholder}
             placeholder={placeholder}
             rows={1}
