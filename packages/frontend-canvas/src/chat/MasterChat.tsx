@@ -36,6 +36,7 @@ import {
    selectionLabel,
    subcanvasAttachment,
 } from "../doc/selection";
+import { wheelThrough } from "../view/wheelThrough";
 import {
    type ChatLayout,
    chatLayoutStore,
@@ -260,6 +261,7 @@ export function MasterChat({
          {frame && minimized && (
             <Tooltip content="Show chat" shortcut={["⌘", "J"]} side="top">
                <button
+                  ref={wheelThrough}
                   type="button"
                   aria-label={`Main Thread: ${STATUS[status].text}${unread ? `, ${unread} unread` : ""}`}
                   className={cn(

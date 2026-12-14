@@ -24,6 +24,7 @@ import type { Pt } from "../doc/geometry";
 import type { Op } from "../doc/ops";
 import { anchorSpace, anchorSpot, isPin, type PinElement, pinSpace, pinSpot } from "../doc/pin";
 import type { CanvasDoc, PinAnchor } from "../doc/schema";
+import { wheelThrough } from "../view/wheelThrough";
 import { chatSizeStore, fitChatSize, type Size } from "./chatSize";
 import { nearbyOf } from "./nearby";
 import { PinChat } from "./PinChat";
@@ -314,15 +315,20 @@ export const SideChats = memo(function SideChats({
    );
 
    // Three layers: pins under the Master Chat; the open subcanvas's pins over its window (clipped to
-   // it); the open card above the Master Chat (and above the Finder).
+   // it); the open card above the Master Chat (and above the Finder). The pins (closed chats) let
+   // the wheel through to the board; the open card keeps it.
    return (
       <>
-         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+         <div
+            ref={wheelThrough}
+            className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+         >
             <NearbyStyle ids={nearIds} />
             {pinLayer(false, screen, zoom)}
          </div>
          {sub && (
             <div
+               ref={wheelThrough}
                className="pointer-events-none absolute z-[11] overflow-hidden"
                style={{
                   left: SUBCANVAS_INSET.x,
