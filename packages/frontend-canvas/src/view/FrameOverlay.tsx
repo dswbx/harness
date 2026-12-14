@@ -33,6 +33,7 @@ import { showsAsChip } from "../doc/link";
 import type { CanvasDoc, FrameElement } from "../doc/schema";
 import { BoardBackground } from "./BoardBackground";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { editsOnDoubleClick, onEdgeClick } from "./edgeClicks";
 import { GroupBoxes } from "./GroupBoxes";
 import { LinkToolbar } from "./LinkToolbar";
 import { Minimap } from "./Minimap";
@@ -335,8 +336,11 @@ function SubcanvasFlow({
                      onNodeDragStop={(_e, _n, ns) => endDrag(ns)}
                      onSelectionDragStop={(_e, ns) => endDrag(ns)}
                      onNodeDoubleClick={onNodeDoubleClick}
+                     onEdgeClick={(_e, edge) => onEdgeClick(board, edge)}
+                     onPaneClick={() => board.selectDepLine(null)}
                      onEdgeDoubleClick={(e, edge) => {
-                        if (e.metaKey || e.ctrlKey || board.drillIn(edge.id)) return;
+                        if (e.metaKey || e.ctrlKey || !editsOnDoubleClick(edge)) return;
+                        if (board.drillIn(edge.id)) return;
                         board.startEditing(edge.id);
                      }}
                      onInit={onInit}

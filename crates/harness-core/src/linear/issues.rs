@@ -22,18 +22,20 @@ const DESCRIPTION_MAX: usize = 20_000;
 const SEARCH_LIMIT: usize = 25;
 
 /// The most sub-issues and relations (each way) read per issue; `FIELDS` asks for as many. Search
-/// shares the fields, so its results fill the cache the same as lookups.
-const RELATIONS_MAX: usize = 50;
+/// shares the fields, so its results fill the cache the same as lookups. 20, not more: Linear
+/// limits a query to 10 000 points and a lookup batches up to 25 issues, so each connection
+/// multiplies the cost (50 each was about 9 300 points).
+const RELATIONS_MAX: usize = 20;
 
 /// The issue fields the Harness reads, on `Issue` and `IssueSearchResult`. Relations of the type
 /// `blocks` are kept: `relations` are the issues this one blocks, `inverseRelations` those that
 /// block it.
 const FIELDS: &str = concat!(
     "identifier title url priority priorityLabel updatedAt description state { name type color } assignee { name } ",
-    "project { name } team { key name } labels { nodes { name color } } parent { identifier url title } ",
-    "children(first: 50) { nodes { identifier url title } } ",
-    "relations(first: 50) { nodes { type relatedIssue { identifier url title } } } ",
-    "inverseRelations(first: 50) { nodes { type issue { identifier url title } } }"
+    "project { name } team { key name } labels(first: 10) { nodes { name color } } parent { identifier url title } ",
+    "children(first: 20) { nodes { identifier url title } } ",
+    "relations(first: 20) { nodes { type relatedIssue { identifier url title } } } ",
+    "inverseRelations(first: 20) { nodes { type issue { identifier url title } } }"
 );
 
 /// One looked-up key: an `Err` is a failure for that key alone (not cached).

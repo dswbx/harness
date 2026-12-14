@@ -18,16 +18,26 @@ export type IssueOf = (key: string) => LinearIssue | undefined;
 /** Edge id prefix: never an element id, and never a Dependency Line's (`dep:`). */
 const PREFIX = "lin:";
 
+/** Whether an edge id is a Linear relation line's. */
+export const isLinearLine = (id: string) => id.startsWith(PREFIX);
+
 const keyOf = (ref: Pick<LinearIssueRef, "identifier">) => ref.identifier.toUpperCase();
+
+// Docs are immutable snapshots (the store makes a new one per change), so the result is kept per doc.
+// Callers must not change the returned map.
+const cache = new WeakMap<CanvasDoc, Map<string, string>>();
 
 /** The first Linear link element of each issue on the board, by upper-case issue key. */
 export function linksByIssue(doc: CanvasDoc): Map<string, string> {
+   const hit = cache.get(doc);
+   if (hit) return hit;
    const links = new Map<string, string>();
    for (const e of doc.elements) {
       if (e.type !== "link" || !isLinearUrl(e.url)) continue;
       const key = issueKeyOfUrl(e.url)?.toUpperCase();
       if (key && !links.has(key)) links.set(key, e.id);
    }
+   cache.set(doc, links);
    return links;
 }
 

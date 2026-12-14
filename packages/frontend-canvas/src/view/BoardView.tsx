@@ -26,7 +26,7 @@ import {
 import { Board, BoardContext, newGestureKey } from "../board/board";
 import { activeSnap, useBoardOptions } from "../board/boardOptions";
 import { viewCenter } from "../board/camera";
-import { depEdges, isDepLine } from "../board/deps";
+import { depEdges } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import { useBoardTasks } from "../board/tasks";
@@ -41,6 +41,7 @@ import { BoardBackground } from "./BoardBackground";
 import { BoardOptionsMenu } from "./BoardOptionsMenu";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { editsOnDoubleClick, onEdgeClick } from "./edgeClicks";
 import { FormatBar } from "./FormatBar";
 import { FrameOverlay, type OverlaySlots } from "./FrameOverlay";
 import { GroupBoxes } from "./GroupBoxes";
@@ -309,12 +310,6 @@ const ORIGIN = { x: 0, y: 0, zoom: 1 };
 /** Pan with the middle button (the hand tool pans with any). */
 const MIDDLE_BUTTON = [1];
 
-/** Whether the board picks and drags elements (the select tool, Space not held). */
-const selecting = (board: Board) => {
-   const { tool, space } = board.ui.get();
-   return tool === "select" && !space;
-};
-
 /** React Flow's handlers for `board`: stable, they read what they need when called. */
 function useFlowHandlers(board: Board, rf: ReactFlowInstance<FlowNode, FlowEdge>) {
    // Where the marquee began (canvas px): frames it holds whole are picked when it ends.
@@ -372,16 +367,15 @@ function useFlowHandlers(board: Board, rf: ReactFlowInstance<FlowNode, FlowEdge>
             } else if (el.type === "task") board.openTaskCard(n.id);
             else board.startEditing(ownerOf(n.id));
          },
-         onEdgeClick: (_: unknown, edge: FlowEdge) => {
-            if (selecting(board) && isDepLine(edge.id)) board.selectDepLine(edge.id);
-         },
+         onEdgeClick: (_: unknown, edge: FlowEdge) => onEdgeClick(board, edge),
          onPaneClick: () => {
             board.selectDepLine(null);
             // A click on the empty board closes the task panel (side chats close on any press outside).
             if (board.ui.get().side?.kind === "task") board.closeSide();
          },
          onEdgeDoubleClick: (e: ReactMouseEvent, edge: FlowEdge) => {
-            if (e.metaKey || e.ctrlKey || isDepLine(edge.id) || board.drillIn(edge.id)) return;
+            if (e.metaKey || e.ctrlKey || !editsOnDoubleClick(edge) || board.drillIn(edge.id))
+               return;
             board.startEditing(edge.id);
          },
       };
