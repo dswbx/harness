@@ -41,6 +41,28 @@ export function fillColor(c: ColorName, fill: Fill): string {
    return `color-mix(in oklab, var(--cv-${c}) 38%, var(--background))`;
 }
 
+/**
+ * How an icon on a shape (`shape` not `none`) is painted: `none` a ring, `semi` a tint, `solid` the
+ * full color with the glyph in the board's ground. Mixed with the ground, never see-through, so an
+ * icon on a shape's edge hides the line under it. The bare glyph (no shape) is the color alone.
+ */
+export function iconPaint(
+   c: ColorName,
+   shape: "none" | "circle" | "square",
+   fill: Fill,
+): { glyph: string; background?: string; ring: boolean } {
+   const color = strokeColor(c);
+   if (shape === "none") return { glyph: color, ring: false };
+   if (fill === "semi")
+      return {
+         glyph: color,
+         background: `color-mix(in oklab, ${color} 16%, var(--background))`,
+         ring: false,
+      };
+   if (fill === "solid") return { glyph: "var(--background)", background: color, ring: false };
+   return { glyph: color, background: "var(--background)", ring: true };
+}
+
 /** The font size key for a text's `fontSize`, when it is one of the presets. */
 export const sizeOfFont = (px: number): Size | undefined => SIZES.find((k) => FONT[k] === px);
 

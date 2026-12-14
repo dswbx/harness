@@ -18,9 +18,11 @@ import {
 import { TEXT_PAD } from "../doc/make";
 import { largestSize, runsOf } from "../doc/runs";
 import type { CanvasElement } from "../doc/schema";
+import { iconInline, labelLayout } from "../doc/shapeIcon";
 import { EditableText } from "./EditableText";
 import { FileCard } from "./FileCard";
 import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
+import { InlineShapeIcon, PlacedShapeIcon } from "./ShapeIcon";
 
 function useNodeUi(board: Board, id: string) {
    const editing = useUi(board.ui, (s) => s.editing?.id === id);
@@ -69,7 +71,11 @@ export function GeoNode({ id, data, selected }: NodeProps<FlowNode>) {
                />
             )}
          </svg>
-         <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-3">
+         <div
+            className="absolute inset-0 flex overflow-hidden p-3"
+            style={labelLayout(el, iconInline(el))}
+         >
+            <InlineShapeIcon el={el} />
             <EditableText
                value={el.label}
                runs={runsOf(el)}
@@ -78,14 +84,16 @@ export function GeoNode({ id, data, selected }: NodeProps<FlowNode>) {
                   base: st.size,
                   onChange: (label, runs) => board.setRich(id, "label", label, runs),
                }}
-               className="max-w-full text-center font-medium break-words whitespace-pre-wrap"
+               className="max-w-full min-w-0 font-medium break-words whitespace-pre-wrap"
                style={{
                   fontSize: FONT[st.size],
                   lineHeight: LEADING,
                   color: strokeColor(st.color),
+                  textAlign: labelLayout(el, false).textAlign,
                }}
             />
          </div>
+         <PlacedShapeIcon el={el} />
          {/* Last, so the handles are above the label. */}
          <NodeResizer
             isVisible={selected && single && !editing}
