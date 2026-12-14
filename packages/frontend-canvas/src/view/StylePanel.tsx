@@ -120,7 +120,8 @@ function styleValue(e: CanvasElement, key: keyof StyleDefaults | "bend"): string
       case "heads":
          return e.type === "arrow" ? e.heads : undefined;
       case "bend":
-         return e.type === "arrow" ? (e.bend === 0 ? "straight" : "curved") : undefined;
+         if (e.type !== "arrow") return undefined;
+         return e.route === "step" ? "step" : e.bend === 0 ? "straight" : "curved";
    }
 }
 
@@ -605,8 +606,15 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
                               options={[
                                  ["straight", "Straight"],
                                  ["curved", "Curved"],
+                                 ["step", "Step"],
                               ]}
-                              onPick={(v) => apply({ bend: v === "straight" ? 0 : 60 })}
+                              onPick={(v) =>
+                                 apply(
+                                    v === "step"
+                                       ? { route: "step", bend: 0 }
+                                       : { route: "line", bend: v === "straight" ? 0 : 60 },
+                                 )
+                              }
                            />
                         </Row>
                      )}

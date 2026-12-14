@@ -91,7 +91,7 @@ const TYPE_FIELDS: Record<string, string[]> = {
    rect: ["label", "runs"],
    ellipse: ["label", "runs"],
    text: ["text", "runs", "fontSize", "weight", "align"],
-   arrow: ["label", "runs", "bend", "heads"],
+   arrow: ["label", "runs", "bend", "route", "heads"],
    // A note's or html element's text is its file: `markdown`, `html` write it. A terminal is the user's shell.
    note: ["frame", "markdown"],
    html: ["frame", "fit", "html"],
@@ -417,6 +417,7 @@ export function planEdit(
                   from: target(op.from!),
                   to: target(op.to!),
                   bend: op.bend ?? 0,
+                  ...(op.route ? { route: op.route } : {}),
                   heads: op.heads ?? "end",
                   label: op.label ?? "",
                };

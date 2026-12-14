@@ -4,6 +4,7 @@ import {
    arrowBounds,
    arrowGeo,
    arrowGeometry,
+   bendFromHandle,
    bendFromPoint,
    constrainSquare,
    hitTest,
@@ -156,6 +157,83 @@ describe("bendFromPoint", () => {
       expect(bendFromPoint(a, b, { x: 50, y: 30 })).toBe(30);
       expect(bendFromPoint(a, b, { x: 50, y: -30 })).toBe(-30);
       expect(bendFromPoint(a, b, { x: 50, y: 4 })).toBe(0);
+   });
+});
+
+describe("step route", () => {
+   const step = (from: ArrowElement["from"], to: ArrowElement["to"], bend = 0): ArrowElement => ({
+      ...arrow(from, to, bend),
+      route: "step",
+   });
+   // A rect at 0..100 x 0..100 and one at 300..400 x 200..300: wider apart than tall.
+   const zdoc: CanvasDoc = {
+      version: 1,
+      elements: [shape("r", "rect", 0, 0, 100, 100), shape("s", "rect", 300, 200, 100, 100)],
+   };
+
+   it("leaves the right side, crosses at halfway, enters the left side", () => {
+      const g = arrowGeo(zdoc, step({ element: "r" }, { element: "s" }), 2);
+      close(g.a, 106, 50);
+      close(g.b, 294, 250);
+      expect(g.step?.axis).toBe("x");
+      expect(g.step?.pts).toEqual([
+         { x: 106, y: 50 },
+         { x: 200, y: 50 },
+         { x: 200, y: 250 },
+         { x: 294, y: 250 },
+      ]);
+      close(g.mid, 200, 150);
+      expect(g.path).toContain(" Q 200 50 200 62");
+      // The head points along the last segment: its tip at b, its back to the left.
+      expect(g.heads).toContain("L 294 250");
+      expect(arrowBounds(g)).toEqual({ x: 106, y: 50, w: 188, h: 200 });
+   });
+
+   it("uses top and bottom when the ends are further apart vertically", () => {
+      const tall: CanvasDoc = {
+         version: 1,
+         elements: [shape("r", "rect", 0, 0, 100, 100), shape("s", "rect", 60, 300, 100, 100)],
+      };
+      const g = arrowGeo(tall, step({ element: "r" }, { element: "s" }), 2);
+      expect(g.step?.axis).toBe("y");
+      close(g.a, 50, 106);
+      close(g.b, 110, 294);
+   });
+
+   it("is one straight segment when the ends line up", () => {
+      const g = arrowGeo(doc, step({ element: "r" }, { element: "e" }), 2);
+      expect(g.step?.pts).toHaveLength(2);
+      expect(g.path).not.toContain("Q");
+   });
+
+   it("moves the middle segment by bend, held between the ends", () => {
+      const g = arrowGeo(zdoc, step({ element: "r" }, { element: "s" }, -40), 2);
+      expect(g.step?.pts[1]).toEqual({ x: 160, y: 50 });
+      const far = arrowGeo(zdoc, step({ element: "r" }, { element: "s" }, 500), 2);
+      expect(far.step?.pts).toEqual([
+         { x: 106, y: 50 },
+         { x: 294, y: 50 },
+         { x: 294, y: 250 },
+      ]);
+      expect(bendFromHandle(g, { x: 160, y: 999 })).toBe(-40);
+      expect(bendFromHandle(g, { x: 203, y: 0 })).toBe(0);
+      expect(bendFromHandle(g, { x: 900, y: 0 })).toBe(94);
+   });
+
+   it("draws a straight line when the boxes overlap on both axes", () => {
+      const over: CanvasDoc = {
+         version: 1,
+         elements: [shape("r", "rect", 0, 0, 100, 100), shape("s", "rect", 50, 40, 100, 100)],
+      };
+      const g = arrowGeo(over, step({ element: "r" }, { element: "s" }), 2);
+      expect(g.step).toBeUndefined();
+      expect(g.path).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/);
+   });
+
+   it("loads a board without route as before", () => {
+      const g = arrowGeo(zdoc, arrow({ element: "r" }, { element: "s" }), 2);
+      expect(g.step).toBeUndefined();
+      expect(g.path).toMatch(/^M [\d.]+ [\d.]+ L/);
    });
 });
 

@@ -64,6 +64,7 @@ import { htmlRuns } from "../doc/pasteHtml";
 import { linesHeight, type Mark, markPatch, richPatch } from "../doc/runs";
 import {
    type ArrowEnd,
+   type ArrowRoute,
    type CanvasDoc,
    type CanvasElement,
    centerOf,
@@ -123,7 +124,7 @@ type Point = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
 
 /** A style patch from the style panel: element style fields and arrow and text fields. */
-export type StylePatch = Partial<StyleDefaults> & { bend?: number };
+export type StylePatch = Partial<StyleDefaults> & { bend?: number; route?: ArrowRoute };
 
 let gestures = 0;
 /** A new undo key: everything recorded under it is one undo step. */
@@ -1599,7 +1600,7 @@ export class Board {
 
    /** Applies a style to the selection (to the elements that have it) and keeps it as the default. */
    applyStyle = (patch: StylePatch) => {
-      const { bend, ...defaults } = patch;
+      const { bend, route, ...defaults } = patch;
       this.ui.set({ style: { ...this.ui.get().style, ...defaults } });
       const ops: Op[] = [];
       for (const id of this.selected()) {
@@ -1714,6 +1715,7 @@ function elementStylePatch(el: CanvasElement, patch: StylePatch): Record<string,
          setStyle("strokeWidth", patch.strokeWidth);
          if (patch.heads && patch.heads !== el.heads) out.heads = patch.heads;
          if (patch.bend !== undefined && patch.bend !== el.bend) out.bend = patch.bend;
+         if (patch.route && patch.route !== (el.route ?? "line")) out.route = patch.route;
          break;
    }
    if (styleChanged) out.style = style;

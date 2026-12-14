@@ -1,6 +1,6 @@
 import { type Static, s } from "jsonv-ts";
 import { ALIGN_TO, AXES } from "./doc/arrange";
-import { COLORS, DIFF_SCOPES, FACINGS, FRAMES, LABEL_AT } from "./doc/schema";
+import { ARROW_ROUTES, COLORS, DIFF_SCOPES, FACINGS, FRAMES, LABEL_AT } from "./doc/schema";
 
 // Frontend Tools of the canvas Frontend, serialized into manifest.json by `bun run gen-manifests`. All
 // reply: the `Request` component answers them through the Session's `CanvasStore` (`agent/`).
@@ -56,6 +56,7 @@ const fields = {
    weight: s.string({ enum: ["normal", "bold"] }).optional(),
    align: s.string({ enum: ["start", "middle", "end"] }).optional(),
    bend: num().optional(),
+   route: s.string({ enum: ARROW_ROUTES }).optional(),
    heads: s.string({ enum: ["none", "start", "end", "both"] }).optional(),
    style: style.optional(),
    frame: s.string({ enum: FRAMES }).optional(),
@@ -204,7 +205,7 @@ export const frontendTools: {
       description:
          "Change the board: a list of ops, applied in order as one change (all or none). The user can undo it. " +
          'create: {"op": "create", "type": "rect"|"ellipse"|"text"|"arrow"|"note"|"html"|"brace"|"icon"|"link"|"image"|"file"|"frame"|"task"|"diff", "ref"?: a name for later ops in this call, ...fields}. ' +
-         "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, bend (px off the straight line), heads (default end). " +
+         "rect and ellipse: x, y, w (default 160), h (default 110), label. text: x, y, text, fontSize (default 22), weight, align, w (0 or none: auto width; else it wraps). arrow: from, to, label, route (line, default: straight, or curved by bend; step: horizontal and vertical segments with round corners, for flows and trees), bend (line: px off the straight line; step: px the middle segment sits off halfway), heads (default end). " +
          "note: x, y, w (default 320), h (default 220), markdown (its first text; a new file in panels_dir is made for it, the answer gives its path in `files`). " +
          "html: x, y, w (default 400), h (default 300), html (a new .html file, as for a note), fit (none: fixed size, default, the page is the element's size, so height: 100vh fills it; height: h follows the content). It runs in a sandboxed frame like render_ui Html: inline scripts and styles only, no network; window.harness reads and patches the Session State and sends messages. " +
          "Note and html: frame card (default) or none (no background: the board shows through; for a label, badge or diagram that should look drawn on the board). " +

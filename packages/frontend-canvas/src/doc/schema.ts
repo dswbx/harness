@@ -90,13 +90,24 @@ const text = s.object({
    weight: s.string({ enum: ["normal", "bold"] }),
    align: s.string({ enum: ["start", "middle", "end"] }),
 });
+/** How an arrow's line runs between its ends. */
+export const ARROW_ROUTES = ["line", "step"] as const;
+export type ArrowRoute = (typeof ARROW_ROUTES)[number];
 /** `x`, `y`, `w`, `h`: the bounds the View last drew; the ends say where the arrow is. */
 const arrow = s.object({
    ...base,
    type: s.literal("arrow"),
    from: arrowEnd,
    to: arrowEnd,
-   /** Offset of the curve's middle from the straight line, in px. 0 = straight. */
+   /**
+    * `line` (default, absent in older boards): straight, or curved when `bend` is set. `step`:
+    * horizontal and vertical segments with round corners (see `geometry.ts`).
+    */
+   route: s.string({ enum: ARROW_ROUTES }).optional(),
+   /**
+    * Line: offset of the curve's middle from the straight line, in px (0 = straight). Step: offset of
+    * the middle segment from halfway between the ends, in px (0 = halfway).
+    */
    bend: num,
    heads: s.string({ enum: ["none", "start", "end", "both"] }),
    label: s.string(),
