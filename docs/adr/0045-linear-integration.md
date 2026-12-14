@@ -16,7 +16,13 @@ Users plan work in Linear. Today a Linear issue in a prompt is plain text. The A
 
 **Issue context.** When a prompt has an Issue Chip and `issue_context` is on, the turn gets an attachment `linear-issues.md` with each issue's key, title, state and a short description (at most 600 characters). It is cut at 4 KB. It works like Window Context.
 
-**The canvas.** The existing `link` element (ADR 0036) shows a live issue card or chip for a Linear URL. It skips the Open Graph fetch while Linear is connected. There is no new element type and no version bump. "Import as task" on the link toolbar makes a Task (ADR 0028) from the issue. The issue URL is the upstream of the Task. A lookup by key finds the Task of an issue, whatever slug or workspace the URL has. Status maps as triage and backlog to backlog, unstarted to todo, started to in progress (in review when the state name has "review"), completed to done, canceled to cancelled. Priority maps as 1 urgent, 2 high, 3 medium, 4 low, 0 none. `canvas_get` gives a Linear link its `key`, `title` and `state`.
+**The canvas.** The existing `link` element (ADR 0036) shows a live issue card or chip for a Linear URL. It skips the Open Graph fetch while Linear is connected. There is no new element type and no version bump. `canvas_get` gives a Linear link its `key`, `title` and `state`.
+
+**Relations on the canvas.** Lines between Linear links are drawn from the cached issues, not saved in the board (as Dependency Lines, ADR 0041): parent to sub-issue (solid blue), and blocker to blocked (solid, the look of a task `blocks` line). `linearEdges` (`board/linearLinks.ts`, pure) reads both sides of each relation and draws each line once, only when both issues have a link. An issue with two links gets its lines at the first one. The lines show behind the board option Task links, also in subcanvases and to collapsed frames. They are read only: no click, no toolbar, no delete. They change when the issue cache changes; the board never looks issues up for them. `canvas_get` gives `linearLinks: [{ from, to, kind }]` (element ids, kind `sub_issue` or `blocks`) between the returned links.
+
+**"+N not on board".** A Linear link (card or chip) whose issue is cached shows "+N not on board" when its parent, blockers or sub-issues have no Linear link on the board. The issues it blocks do not count (as task cards: only what it waits on, and the hierarchy). The hover text lists them. A click adds them as issue cards in one undo step: parent and blockers in a column left of the link, sub-issues right of it. The new links are selected and shown, and load as a pasted link does.
+
+**No import as task.** An earlier build had "Import as task" on the link toolbar and in the issue popover, and "Show task". They are removed: a Linear issue stays a link. Tasks that an older build imported keep their issue URL as upstream and show it as before.
 
 **Agent tools.** The MCP tools `linear_get` (keys or URLs, up to 25) and `linear_search` (kind `read`) are always listed. This keeps the tool list the same for every Session. `linear_get` gives the whole description; `linear_search` cuts each one to 300 characters to keep the answer short. Without a key, or with `agent_tools` off, they answer "Linear is not connected or turned off" and point to Settings › Integrations.
 
@@ -34,4 +40,4 @@ Users plan work in Linear. Today a Linear issue in a prompt is plain text. The A
 - Bare keys depend on the user's prefix list. A new user sees chips for URLs first.
 - Each chip costs a request at most once per TTL, batched.
 
-**Not in v1.** Sync of Linear state into Tasks. Writes of any kind (comments, state changes, new issues). OAuth. Project and cycle URLs as a Frame of cards. See the plan for v2 and v3.
+**Not in v1.** Sync of Linear state into Tasks. Relation lines in `canvas_view`. Writes of any kind (comments, state changes, new issues). OAuth. Project and cycle URLs as a Frame of cards. See the plan for v2 and v3.

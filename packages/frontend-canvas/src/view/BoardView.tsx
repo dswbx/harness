@@ -56,6 +56,7 @@ import { useBoardDrop } from "./useBoardDrop";
 import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 import { useBoardKeys } from "./useBoardKeys";
 import { useCameraTarget } from "./useCameraTarget";
+import { useLinearLines } from "./useLinearLines";
 import { useBoardVoice } from "./voice";
 import { ZoomBar } from "./ZoomBar";
 
@@ -143,14 +144,16 @@ const BoardInner = memo(function BoardInner({
       () => (tasks && options.taskLinks ? depEdges(doc, tasks) : []),
       [doc, tasks, options.taskLinks],
    );
+   // Linear relation lines between Linear links, from the issue cache (ADR 0045).
+   const linearLines = useLinearLines(doc, options.taskLinks);
    // The selected line is gone (removed, a card deleted, changed elsewhere): nothing is selected.
    useEffect(() => {
       const sel = board.ui.get().depLine;
       if (sel && !depLines.some((l) => l.id === sel)) board.selectDepLine(null);
    }, [board, depLines]);
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId, { marquee, depLines }),
-      [toFlow, doc, selection, editingId, marquee, depLines],
+      () => toFlow(doc, selection, editingId, { marquee, depLines, linearLines }),
+      [toFlow, doc, selection, editingId, marquee, depLines, linearLines],
    );
    // React Flow's handlers, made once per board: a new function is an option update for React Flow,
    // and BoardInner renders on every document change (each step of a drag).

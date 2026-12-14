@@ -318,6 +318,27 @@ describe("Dependency Lines with frames", () => {
       expect(edges).toEqual([]);
    });
 
+   it("Linear lines are read-only edges of type linear, mapped like Dependency Lines", () => {
+      const linear = [
+         { id: "lin:sub_issue:A>B", from: "a", to: "out", kind: "sub_issue" as const },
+         { id: "lin:blocks:A>B", from: "a", to: "b", kind: "blocks" as const },
+      ];
+      const board = createFlowMapper()(mk(true), [], null, { linearLines: linear });
+      expect(board.edges.map((e) => [e.id, e.type, e.source, e.target, e.selectable])).toEqual([
+         ["lin:sub_issue:A>B", "linear", "f", "out", false],
+      ]);
+      const overlay = createFlowMapper()(mk(true), [], null, { only: "f", linearLines: linear });
+      expect(overlay.edges.map((e) => [e.id, e.source, e.target])).toEqual([
+         ["lin:blocks:A>B", "a", "b"],
+      ]);
+      // A task line and a Linear line between the same nodes are both drawn.
+      const both = createFlowMapper()(mk(false), [], null, {
+         depLines: [line("a>b", "a", "b")],
+         linearLines: [{ ...linear[1]! }],
+      });
+      expect(both.edges.map((e) => e.type)).toEqual(["dep", "linear"]);
+   });
+
    it("an open frame leaves the board's lines as they are", () => {
       const { edges } = createFlowMapper()(mk(false), [], null, { depLines: lines });
       expect(edges.map((e) => [e.source, e.target])).toEqual([

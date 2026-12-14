@@ -16,7 +16,7 @@ pub(super) const OPEN_TTL: Duration = Duration::from_secs(60);
 pub(super) const DONE_TTL: Duration = Duration::from_secs(24 * 3600);
 pub(super) const MISSING_TTL: Duration = Duration::from_secs(10 * 60);
 /// The most characters of a description that are kept: in practice the whole description (for
-/// "Import as task" and `linear_get`), only a safety cap. Frontends show a few lines of it.
+/// `linear_get`), only a safety cap. Frontends show a few lines of it.
 const DESCRIPTION_MAX: usize = 20_000;
 /// The most issues a search returns.
 const SEARCH_LIMIT: usize = 25;
@@ -529,7 +529,7 @@ pub(super) mod tests {
         assert_eq!(cap_description(&"a".repeat(300), 300), "a".repeat(300));
         let v = json!({ "identifier": "HAR-1", "url": "u", "description": "   " });
         assert_eq!(issue_of(&v).unwrap().description, None);
-        // A long description is kept whole (Import as task gets all of it).
+        // A long description is kept whole (`linear_get` gives all of it).
         let body = "word ".repeat(1000);
         let v = json!({ "identifier": "HAR-1", "url": "u", "description": body });
         assert_eq!(issue_of(&v).unwrap().description.as_deref(), Some(body.trim()));

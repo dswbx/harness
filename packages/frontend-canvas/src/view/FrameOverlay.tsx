@@ -41,6 +41,7 @@ import { useBoardCamera } from "./useBoardCamera";
 import { useBoardDrop } from "./useBoardDrop";
 import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 import { useCameraTarget } from "./useCameraTarget";
+import { useLinearLines } from "./useLinearLines";
 import { ZoomBar } from "./ZoomBar";
 
 /**
@@ -245,16 +246,17 @@ function SubcanvasFlow({
    const selection = useUi(board.ui, (s) => s.selection);
    const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
    const toFlow = useMemo(createFlowMapper, []);
-   // Dependency Lines between the subcanvas's task cards, as on the board.
+   // Dependency Lines between the subcanvas's task cards, and Linear lines, as on the board.
    const tasks = useBoardTasks().byId;
    const options = useBoardOptions();
    const depLines = useMemo(
       () => (tasks && options.taskLinks ? depEdges(doc, tasks) : []),
       [doc, tasks, options.taskLinks],
    );
+   const linearLines = useLinearLines(doc, options.taskLinks);
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId, { only: frame.id, depLines }),
-      [toFlow, doc, selection, editingId, frame.id, depLines],
+      () => toFlow(doc, selection, editingId, { only: frame.id, depLines, linearLines }),
+      [toFlow, doc, selection, editingId, frame.id, depLines, linearLines],
    );
    const fold = useMemo(() => ({ open: frame.id }), [frame.id]);
    const gesture = () => board.ui.set({ gesture: newGestureKey("drag") });
