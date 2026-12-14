@@ -10,7 +10,7 @@ use futures_util::future::{BoxFuture, FutureExt, Shared};
 use serde_json::{Value, json};
 
 use super::client::{graphql, graphql_data, graphql_raw};
-use crate::api::{HarnessError, LinearIssue, LinearIssueEntry, LinearLabel, LinearState, LinearStateType, LinearTeam};
+use crate::api::{HarnessError, LinearIssue, LinearIssueEntry, LinearIssueRef, LinearLabel, LinearState, LinearStateType, LinearTeam};
 
 pub(super) const OPEN_TTL: Duration = Duration::from_secs(60);
 pub(super) const DONE_TTL: Duration = Duration::from_secs(24 * 3600);
@@ -21,9 +21,20 @@ const DESCRIPTION_MAX: usize = 20_000;
 /// The most issues a search returns.
 const SEARCH_LIMIT: usize = 25;
 
-/// The issue fields the Harness reads, on `Issue` and `IssueSearchResult`.
-const FIELDS: &str = "identifier title url priority priorityLabel updatedAt description state { name type color } assignee { name } \
-                      project { name } team { key name } labels { nodes { name color } }";
+/// The most sub-issues and relations (each way) read per issue; `FIELDS` asks for as many. Search
+/// shares the fields, so its results fill the cache the same as lookups.
+const RELATIONS_MAX: usize = 50;
+
+/// The issue fields the Harness reads, on `Issue` and `IssueSearchResult`. Relations of the type
+/// `blocks` are kept: `relations` are the issues this one blocks, `inverseRelations` those that
+/// block it.
+const FIELDS: &str = concat!(
+    "identifier title url priority priorityLabel updatedAt description state { name type color } assignee { name } ",
+    "project { name } team { key name } labels { nodes { name color } } parent { identifier url title } ",
+    "children(first: 50) { nodes { identifier url title } } ",
+    "relations(first: 50) { nodes { type relatedIssue { identifier url title } } } ",
+    "inverseRelations(first: 50) { nodes { type issue { identifier url title } } }"
+);
 
 /// One looked-up key: an `Err` is a failure for that key alone (not cached).
 pub(super) type KeyResult = Result<LinearIssueEntry, HarnessError>;
@@ -344,7 +355,36 @@ pub(super) fn issue_of(v: &Value) -> Option<LinearIssue> {
             .collect(),
         description: v["description"].as_str().map(|d| cap_description(d, DESCRIPTION_MAX)).filter(|d| !d.is_empty()),
         updated_at: s(&v["updatedAt"]).unwrap_or_default(),
+        parent: issue_ref(&v["parent"]),
+        children: refs(v, &v["children"], None),
+        blocks: refs(v, &v["relations"], Some("relatedIssue")),
+        blocked_by: refs(v, &v["inverseRelations"], Some("issue")),
     })
+}
+
+fn issue_ref(v: &Value) -> Option<LinearIssueRef> {
+    Some(LinearIssueRef { identifier: s(&v["identifier"])?, url: s(&v["url"])?, title: s(&v["title"]).unwrap_or_default() })
+}
+
+/// The issues of a connection, once each, without `issue` itself, at most `RELATIONS_MAX`. With
+/// `relation` the nodes are relations: only `blocks` ones count, the issue is under that field.
+fn refs(issue: &Value, conn: &Value, relation: Option<&str>) -> Vec<LinearIssueRef> {
+    let mut out: Vec<LinearIssueRef> = vec![];
+    for n in conn["nodes"].as_array().map_or(&[][..], Vec::as_slice) {
+        let r = match relation {
+            Some(field) if n["type"].as_str() == Some("blocks") => issue_ref(&n[field]),
+            Some(_) => None,
+            None => issue_ref(n),
+        };
+        if let Some(r) = r
+            && issue["identifier"].as_str() != Some(r.identifier.as_str())
+            && !out.iter().any(|o| o.identifier == r.identifier)
+            && out.len() < RELATIONS_MAX
+        {
+            out.push(r);
+        }
+    }
+    out
 }
 
 /// The description trimmed, at most `max` characters (a cut one ends in `…`).
@@ -379,6 +419,10 @@ pub(super) mod tests {
             labels: vec![],
             description: None,
             updated_at: "2026-11-01T10:00:00Z".into(),
+            parent: None,
+            children: vec![],
+            blocks: vec![],
+            blocked_by: vec![],
         }
     }
 
@@ -489,6 +533,64 @@ pub(super) mod tests {
         let body = "word ".repeat(1000);
         let v = json!({ "identifier": "HAR-1", "url": "u", "description": body });
         assert_eq!(issue_of(&v).unwrap().description.as_deref(), Some(body.trim()));
+    }
+
+    #[test]
+    fn the_fields_ask_for_relations_up_to_the_cap() {
+        assert_eq!(FIELDS.matches(&format!("(first: {RELATIONS_MAX})")).count(), 3);
+    }
+
+    #[test]
+    fn parses_parent_children_and_blocking_relations() {
+        let r = |k: &str| json!({ "identifier": k, "url": format!("https://linear.app/h/issue/{k}"), "title": format!("T {k}") });
+        let v = json!({
+            "identifier": "HAR-1", "url": "u",
+            "parent": r("HAR-9"),
+            "children": { "nodes": [r("HAR-2"), r("HAR-3"), r("HAR-2"), { "identifier": "HAR-4" }] },
+            "relations": { "nodes": [
+                { "type": "blocks", "relatedIssue": r("HAR-5") },
+                { "type": "related", "relatedIssue": r("HAR-6") },
+                { "type": "blocks", "relatedIssue": r("HAR-5") },
+                { "type": "blocks", "relatedIssue": r("HAR-1") }
+            ] },
+            "inverseRelations": { "nodes": [
+                { "type": "blocks", "issue": r("OPS-7") },
+                { "type": "duplicate", "issue": r("OPS-8") },
+                { "type": "blocks", "issue": null }
+            ] }
+        });
+        let i = issue_of(&v).unwrap();
+        let keys = |rs: &[LinearIssueRef]| rs.iter().map(|r| r.identifier.clone()).collect::<Vec<_>>();
+        let parent = i.parent.unwrap();
+        assert_eq!((parent.identifier.as_str(), parent.url.as_str(), parent.title.as_str()), ("HAR-9", "https://linear.app/h/issue/HAR-9", "T HAR-9"));
+        assert_eq!(keys(&i.children), ["HAR-2", "HAR-3"]);
+        assert_eq!(keys(&i.blocks), ["HAR-5"]);
+        assert_eq!(keys(&i.blocked_by), ["OPS-7"]);
+
+        let many: Vec<Value> = (1..=60).map(|n| r(&format!("OPS-{n}"))).collect();
+        let v = json!({ "identifier": "HAR-1", "url": "u", "children": { "nodes": many } });
+        assert_eq!(issue_of(&v).unwrap().children.len(), RELATIONS_MAX);
+    }
+
+    #[test]
+    fn parses_an_issue_without_relations() {
+        for v in [
+            json!({ "identifier": "HAR-1", "url": "u" }),
+            json!({ "identifier": "HAR-1", "url": "u", "parent": null, "children": null, "relations": { "nodes": [] }, "inverseRelations": {} }),
+        ] {
+            let i = issue_of(&v).unwrap();
+            assert_eq!((i.parent, i.children, i.blocks, i.blocked_by), (None, vec![], vec![], vec![]));
+        }
+    }
+
+    /// An issue cached or sent before relations existed still loads.
+    #[test]
+    fn an_issue_without_relation_fields_deserializes() {
+        let mut v = serde_json::to_value(issue("HAR-1", LinearStateType::Started)).unwrap();
+        for f in ["parent", "children", "blocks", "blocked_by"] {
+            v.as_object_mut().unwrap().remove(f);
+        }
+        assert_eq!(serde_json::from_value::<LinearIssue>(v).unwrap(), issue("HAR-1", LinearStateType::Started));
     }
 
     #[test]
