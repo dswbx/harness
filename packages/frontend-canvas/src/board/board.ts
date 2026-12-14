@@ -125,6 +125,9 @@ type Box = { x: number; y: number; w: number; h: number };
 /** A style patch from the style panel: element style fields and arrow and text fields. */
 export type StylePatch = Partial<StyleDefaults> & { bend?: number };
 
+/** A rect's or ellipse's icon fields (schema `shapeFields`). */
+const SHAPE_ICON_FIELDS = ["icon", "iconAt", "iconPlace", "iconShape", "iconFill"] as const;
+
 let gestures = 0;
 /** A new undo key: everything recorded under it is one undo step. */
 export const newGestureKey = (what: string) => `${what}:${++gestures}`;
@@ -402,6 +405,36 @@ export class Board {
             Object.entries(patch).filter(([k, v]) => (el as Record<string, unknown>)[k] !== v),
          );
          if (Object.keys(changed).length) ops.push({ op: "update", id, patch: changed });
+      }
+      this.apply(ops);
+   };
+
+   /**
+    * Sets style fields of the selected elements of `types`, merged into their style. Unlike
+    * `applyStyle` it leaves the style for new elements as it is (e.g. an icon's fill).
+    */
+   setStyleFields = (types: readonly CanvasElement["type"][], patch: CanvasElement["style"]) => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el || !types.includes(el.type)) continue;
+         const style = el.style ?? {};
+         const k = Object.entries(patch).filter(
+            ([key, v]) => (style as Record<string, unknown>)[key] !== v,
+         );
+         if (k.length) ops.push({ op: "update", id, patch: { style: { ...style, ...patch } } });
+      }
+      this.apply(ops);
+   };
+
+   /** Removes the icon of the selected rects and ellipses, with its place and look. */
+   removeShapeIcons = () => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el || (el.type !== "rect" && el.type !== "ellipse")) continue;
+         const unset = SHAPE_ICON_FIELDS.filter((k) => Object.hasOwn(el, k));
+         if (unset.length) ops.push({ op: "update", id, patch: {}, unset });
       }
       this.apply(ops);
    };

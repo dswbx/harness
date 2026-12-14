@@ -630,6 +630,28 @@ describe("Board groups", () => {
       expect(by(icon.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
    });
 
+   it("removeShapeIcons drops a shape's icon fields; setStyleFields keeps the new-element style", () => {
+      const rect = {
+         ...makeShape("rect", box, DEFAULT_STYLE),
+         icon: "server",
+         iconAt: "left" as const,
+         iconFill: "semi" as const,
+         align: "start" as const,
+      };
+      const icon = makeIcon("server", { x: 300, y: 0, size: 48 }, DEFAULT_STYLE);
+      add(rect);
+      add(icon);
+      board.select([rect.id, icon.id]);
+      board.removeShapeIcons();
+      const by = (id: string) => els().find((e) => e.id === id) as Record<string, unknown>;
+      for (const k of ["icon", "iconAt", "iconFill"]) expect(by(rect.id)).not.toHaveProperty(k);
+      expect(by(rect.id).align).toBe("start");
+      board.setStyleFields(["icon"], { fill: "solid" });
+      expect(by(icon.id).style).toMatchObject({ fill: "solid" });
+      expect(by(rect.id).style).toEqual(rect.style);
+      expect(board.ui.get().style.fill).toBe(DEFAULT_STYLE.fill);
+   });
+
    it("frames take color and fill from the style panel, and have no fill by default", () => {
       const frame = makeFrame(box);
       add(frame);

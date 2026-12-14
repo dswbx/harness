@@ -4,24 +4,29 @@ import { type Board, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
 import { useUi } from "../board/uiState";
 import { labelAtOf } from "../doc/brace";
-import { ICON_STROKE, strokeColor, styleOf } from "../doc/look";
+import { styleOf } from "../doc/look";
 import type { CanvasElement } from "../doc/schema";
 import { BoxLabel } from "./BoxLabel";
-import { IconGlyph } from "./IconGlyph";
 import { HiddenHandle, resizeGesture, resizerLook } from "./nodeParts";
+import { IconMark } from "./ShapeIcon";
 
 type Icon = Extract<CanvasElement, { type: "icon" }>;
 
-/** The icon in its box, as big as the box's short side (no input: also used by `canvas_view`). */
+/** The icon in its box, as big as the box's short side, on its shape (no input: also used by `canvas_view`). */
 export function IconBody({ el }: { el: Icon }) {
    const st = styleOf(el);
+   const shape = el.shape ?? "none";
+   const box = Math.max(1, Math.min(el.w, el.h));
    return (
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-         <IconGlyph
+         <IconMark
             name={el.name}
-            size={Math.max(1, Math.min(el.w, el.h))}
-            color={strokeColor(st.color)}
-            stroke={ICON_STROKE[st.strokeWidth]}
+            color={st.color}
+            shape={shape}
+            fill={st.fill}
+            box={box}
+            glyph={shape === "none" ? box : Math.max(1, Math.round(box * 0.56))}
+            strokeWidth={st.strokeWidth}
          />
       </div>
    );

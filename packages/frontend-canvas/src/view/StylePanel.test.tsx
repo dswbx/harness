@@ -53,3 +53,38 @@ describe("StylePanel Text row", () => {
       expect(bold().disabled).toBe(false);
    });
 });
+
+describe("StylePanel shape icon rows", () => {
+   const show = (fields: Record<string, unknown>) => {
+      const r = { ...makeShape("rect", { x: 0, y: 0, w: 160, h: 110 }, DEFAULT_STYLE), ...fields };
+      board.apply([{ op: "create", element: r as never }]);
+      board.select([r.id]);
+      render(
+         <TooltipProvider>
+            <StylePanel board={board} />
+         </TooltipProvider>,
+      );
+      return r.id;
+   };
+
+   it("shows the label grid and only Add icon while the rect has no icon", () => {
+      show({});
+      expect(screen.getByRole("radiogroup", { name: "Label position" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Add icon" })).toBeTruthy();
+      expect(screen.queryByRole("radiogroup", { name: "Icon position" })).toBeNull();
+   });
+
+   it("shows the icon's rows once it has one; the label grid sets align and valign", () => {
+      const id = show({ icon: "server" });
+      expect(screen.queryByRole("button", { name: "Add icon" })).toBeNull();
+      expect(screen.getByRole("radiogroup", { name: "Icon position" })).toBeTruthy();
+      expect(screen.getByRole("radiogroup", { name: "Icon fill" })).toBeTruthy();
+      act(() => screen.getByRole("radio", { name: "Label position: Bottom left" }).click());
+      expect(board.doc().elements.find((e) => e.id === id)).toMatchObject({
+         align: "start",
+         valign: "bottom",
+      });
+      act(() => screen.getByRole("button", { name: "Remove icon" }).click());
+      expect(screen.getByRole("button", { name: "Add icon" })).toBeTruthy();
+   });
+});

@@ -49,6 +49,19 @@ New element type `icon`: box, `name` (Lucide kebab name, e.g. `database`), `labe
 - Resize keeps the square by default (icons are square); Shift not needed but harmless.
 - Agent (ADR 0039): creates and edits icons by `name`; `canvas_edit` rejects names not in `iconNames` with a clear error (list is in the TS tool handler). `instructions.md` line.
 
+## 4b. Label place and icons on rects and ellipses
+
+All fields optional, so older boards load unchanged and older builds keep them (still `version: 1`).
+
+- Label place: `align` (`start` | `middle` | `end`, as on text) and `valign` (`top` | `middle` | `bottom`). Absent: centered. StylePanel: one 3×3 "Label" grid.
+- Icon: `icon` (Lucide name; absent: none), `iconAt` (9 spots, `top-left` … `bottom-right`; default `top-left`), `iconPlace` (`inside` default, `edge`: centered on the border like a badge, `outside`), `iconShape` (`none` default, `circle`, `square`), `iconFill` (`none` | `semi` | `solid`, only with a shape). The icon takes the shape's color, label size (its size) and stroke. At `center` it is always inside. An ellipse's corner spots are on its curve.
+- Inside at the label's spot, the icon sits in the label's line (center: above the label).
+- Paint (`iconPaint`): fill `none` with a shape is a ring; `semi` a 16% tint; `solid` the full color with the glyph in the ground. Mixed with the ground, not see-through, so an edge icon hides the line under it.
+- Icon elements: `shape` (same values) with `style.fill`.
+- StylePanel: under a line, "Add icon" opens the icon picker left of the panel. With an icon: the icon (change, remove), Position (3×3 anchor + Inside/Edge/Outside), Shape, Fill (off without a shape). Icon elements get Shape and Fill rows.
+- Agent: `canvas_edit` takes the same fields; `icon: null` or `"none"` removes the icon and its other fields.
+- Design: the "Canvas: icons on rectangles" design canvas (hi-fi page).
+
 ## 5. Shift constraints
 
 Shared: `ui.shift` tracked like `ui.space` (keydown/keyup/blur in `useBoardKeys`), read live by gestures and resizers.

@@ -128,8 +128,8 @@ describe("canvas_edit create link", () => {
          edit([{ op: "update", id: a!.id, set: { icon: "no-such-icon-here" } }]),
       ).rejects.toThrow(/unknown icon/);
       await expect(
-         edit([{ op: "create", type: "rect", x: 0, y: 0, icon: "sprout" }]),
-      ).rejects.toThrow(/icon cannot be set on a rect/);
+         edit([{ op: "create", type: "text", x: 0, y: 0, text: "x", icon: "sprout" }]),
+      ).rejects.toThrow(/icon cannot be set on a text/);
    });
 
    it("refuses anything but an http or https URL, and changes nothing", async () => {
