@@ -1121,3 +1121,70 @@ describe("Board: nested frames (ADR 0044)", () => {
       expect(get(outer.id)).toMatchObject({ x: 68, y: 68, w: 264, h: 264 });
    });
 });
+
+describe("Board: comments", () => {
+   const comments = () => els().filter((e) => e.type === "comment");
+
+   it("startComment opens a draft (the tool goes back to select); an empty post makes nothing", () => {
+      board.setTool("comment");
+      board.startComment({ x: 10, y: 20 });
+      expect(board.ui.get().side).toEqual({ kind: "commentDraft", anchor: { x: 10, y: 20 } });
+      expect(board.ui.get().tool).toBe("select");
+      expect(board.postComment("   ")).toBeNull();
+      expect(comments()).toEqual([]);
+      board.closeSide();
+      expect(board.postComment("Which tent?")).toBeNull();
+      expect(comments()).toEqual([]);
+   });
+
+   it("postComment makes the comment as one undo step and opens its thread", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      add(r);
+      board.select([r.id]);
+      board.commentOnSelection();
+      const c = board.postComment("Which tent?")!;
+      expect(c).toMatchObject({ type: "comment", anchor: { element: r.id }, resolved: false });
+      expect(comments().map((e) => e.id)).toEqual([c.id]);
+      expect(board.ui.get().side).toEqual({ kind: "comment", id: c.id });
+      board.undo();
+      expect(comments()).toEqual([]);
+      expect(els().map((e) => e.id)).toEqual([r.id]);
+   });
+
+   it("a resolved comment is revealed only while its card is open", () => {
+      board.openComment("c1", true);
+      expect(board.ui.get().revealComment).toBe("c1");
+      board.closeSide();
+      expect(board.ui.get().revealComment).toBeNull();
+   });
+
+   it("the comments panel and the Finder are open one at a time", () => {
+      board.ui.set({ finder: true });
+      board.toggleComments();
+      expect(board.ui.get()).toMatchObject({ comments: true, finder: false });
+      board.ui.set({ finder: true });
+      expect(board.ui.get()).toMatchObject({ comments: false, finder: true });
+   });
+
+   it("a comment draft started in a subcanvas goes when it closes", () => {
+      const f = makeFrame({ x: 0, y: 0, w: 400, h: 300 }, { collapsed: true });
+      add(f);
+      board.openFrame(f.id);
+      board.startComment({ x: 10, y: 10 });
+      expect(board.ui.get().side).toEqual({
+         kind: "commentDraft",
+         anchor: { x: 10, y: 10 },
+         in: f.id,
+      });
+      board.closeFrame();
+      expect(board.ui.get().side).toBeNull();
+   });
+
+   it("the menu's Comment starts one on the selection", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      add(r);
+      board.select([r.id]);
+      ELEMENT_MENU.find((e) => e.id === "comment")!.run(board);
+      expect(board.ui.get().side).toEqual({ kind: "commentDraft", anchor: { element: r.id } });
+   });
+});

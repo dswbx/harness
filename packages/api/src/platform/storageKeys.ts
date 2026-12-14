@@ -104,6 +104,7 @@ export const STORAGE_KEYS: readonly KeyDef[] = [
    session("harness.canvas.view.{session}#{name}", "frontend-canvas/view"),
    session("harness.canvas.chat.{session}", "frontend-canvas/chat"),
    session("harness.canvas.finder.{session}", "frontend-canvas/finder"),
+   session("harness.canvas.comments.{session}", "frontend-canvas/comments"),
    session("harness.canvas.minimap.{session}", "frontend-canvas/view"),
 ];
 

@@ -201,7 +201,8 @@ export function layerViolation(file: string, target: string): string | null {
  * and pure helpers over it; `notes` the note files, `tools` the tool definitions, `store` the
  * document's file; `board/` the board's state (`Board`, `UiStore`, camera, keys) every part uses;
  * `elements/` the element views; `agent/` the canvas tools' answers; `chat/` the Master Chat;
- * `side/` and `finder/` the side chats and the finder; `view/` the board's arrangement. A root file
+ * `side/` and `finder/` the side chats and the finder; `comments/` the comments (their cards reuse
+ * the side chats' parts); `view/` the board's arrangement. A root file
  * not listed (`View.tsx`, `index.ts`) is above all.
  */
 const CANVAS_LAYERS: Record<string, number> = {
@@ -215,7 +216,8 @@ const CANVAS_LAYERS: Record<string, number> = {
    chat: 6,
    side: 7,
    finder: 7,
-   view: 8,
+   comments: 8,
+   view: 9,
 };
 
 /** The layer unit of a path relative to `src`: its folder, or a root file's name without extension. */
@@ -234,7 +236,7 @@ export function canvasLayerViolation(file: string, target: string): string | nul
    const rank = (u: string) => CANVAS_LAYERS[u] ?? Number.POSITIVE_INFINITY;
    return rank(to) < rank(from)
       ? null
-      : `${from} must not import ${to} (canvas layers, lowest first: doc, notes/tools, store, board, elements, agent, chat, side/finder, view)`;
+      : `${from} must not import ${to} (canvas layers, lowest first: doc, notes/tools, store, board, elements, agent, chat, side/finder, comments, view)`;
 }
 
 /** Why a file in `packages/api/src` may not import `spec`; null when it may. The API knows no Frontend and not the kit. */

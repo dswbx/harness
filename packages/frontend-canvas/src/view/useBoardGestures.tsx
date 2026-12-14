@@ -1,3 +1,4 @@
+import { cn } from "@harness/ui";
 import { useReactFlow } from "@xyflow/react";
 import {
    type MouseEvent as ReactMouseEvent,
@@ -45,6 +46,7 @@ const GESTURE_TOOLS = new Set<Tool>([
    "arrow",
    "line",
    "area",
+   "comment",
    "brace",
    "frame",
    ...PLACE_TOOLS,
@@ -219,14 +221,15 @@ export function useBoardGestures(
       };
       if (g.tool !== "dep" && isPlaceTool(g.tool))
          return board.placeAt(g.tool, snapPoint(a, grid), dragged ? box : undefined);
-      if (g.tool === "area") {
+      // The side chat and comment tools: an area, else (a click) the element or the point.
+      if (g.tool === "area" || g.tool === "comment") {
+         const start = g.tool === "area" ? board.startSideChat : board.startComment;
          board.ui.set({ tool: "select" });
-         if (dragged && box.w >= AREA_MIN && box.h >= AREA_MIN)
-            return board.startSideChat({ area: box });
+         if (dragged && box.w >= AREA_MIN && box.h >= AREA_MIN) return start({ area: box });
          // A click: on the element under the pointer, else on the point (as ⌘ + double-click).
          const hit = hitTest(board.doc(), a, undefined, board.sizes, fold);
          board.select([]);
-         return board.startSideChat(hit ? { element: hit } : { x: round(a.x), y: round(a.y) });
+         return start(hit ? { element: hit } : { x: round(a.x), y: round(a.y) });
       }
       if (g.tool === "arrow" || g.tool === "line") {
          board.ui.set({ hoverTarget: null });
@@ -503,10 +506,15 @@ export function GesturePreview({
             />
          </svg>
       );
-   if (g.tool === "area")
+   if (g.tool === "area" || g.tool === "comment")
       return (
          <div
-            className="pointer-events-none absolute rounded-md border-[1.5px] border-dashed border-amber-400/80 bg-amber-400/5"
+            className={cn(
+               "pointer-events-none absolute rounded-md border-[1.5px] border-dashed",
+               g.tool === "area"
+                  ? "border-amber-400/80 bg-amber-400/5"
+                  : "border-foreground/60 bg-foreground/5",
+            )}
             style={{ left: x, top: y, width: w, height: h }}
          />
       );

@@ -12,6 +12,7 @@ import {
    Link2,
    Maximize2,
    MessageCirclePlus,
+   MessageSquarePlus,
    Minimize2,
    PanelTop,
    Pencil,
@@ -86,6 +87,13 @@ export const ELEMENT_MENU: MenuEntry[] = [
       icon: MessageCirclePlus,
       shortcut: "⌘ double-click",
       run: (b) => b.sideChatOnSelection(),
+   },
+   {
+      id: "comment",
+      group: "chat",
+      label: "Comment",
+      icon: MessageSquarePlus,
+      run: (b) => b.commentOnSelection(),
    },
    {
       id: "open",

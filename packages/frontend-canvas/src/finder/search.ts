@@ -1,9 +1,6 @@
 import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
 import { diffLabel } from "../doc/diff";
-import { foldedInto } from "../doc/frames";
-import { type Box, liveBox, type Sizes } from "../doc/geometry";
 import { linkName } from "../doc/link";
-import { anchorBox, pinBox } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 
 // The Finder: a floating panel that lists and searches the board's elements. A side chat is an element
@@ -144,13 +141,6 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
          text = searchText(el);
    }
    return oneLine(text) || (TYPE_NAME[el.type] ?? el.type);
-}
-
-/** Where a row's element is on the board now: a pin shows what it is pinned to (or itself). */
-export function finderBox(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes): Box {
-   // A member hidden in a collapsed frame: its card.
-   if (el.type !== "pin") return liveBox(foldedInto(doc, el) ?? el, sizes);
-   return anchorBox(doc, el.anchor, sizes) ?? pinBox(doc, el, sizes);
 }
 
 const MIN = 60_000;

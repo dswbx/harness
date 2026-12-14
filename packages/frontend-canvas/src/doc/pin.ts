@@ -157,3 +157,12 @@ export function anchorLabel(doc: CanvasDoc, anchor: PinAnchor): string {
    }
    return "area" in anchor ? "on an area" : "on a point";
 }
+
+/**
+ * Where element `el` is on the board now (a jump to it shows this box): a member hidden in a
+ * collapsed frame, its card; a pin or comment, what it is on (or itself).
+ */
+export function shownBox(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes): Box {
+   if (!isMarker(el)) return liveBox(foldedInto(doc, el) ?? el, sizes);
+   return anchorBox(doc, el.anchor, sizes) ?? pinBox(doc, el, sizes);
+}

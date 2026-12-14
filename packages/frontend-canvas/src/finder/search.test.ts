@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { cameraFor } from "../board/camera";
+import { shownBox } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import {
    DEFAULT_FINDER,
-   finderBox,
    finderHits,
    finderList,
    finderMatches,
@@ -133,11 +133,11 @@ describe("notes in the Finder", () => {
    });
 });
 
-describe("finderBox", () => {
+describe("shownBox", () => {
    it("is the element's box, a text's measured size first", () => {
-      expect(finderBox(doc, doc.elements[0]!)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
+      expect(shownBox(doc, doc.elements[0]!)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
       const sizes = new Map([["r1", { w: 120, h: 60 }]]);
-      expect(finderBox(doc, doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
+      expect(shownBox(doc, doc.elements[0]!, sizes)).toEqual({ x: 0, y: 0, w: 100, h: 50 });
       const e = doc.elements[0]!;
       const t = {
          ...(e as object),
@@ -147,14 +147,14 @@ describe("finderBox", () => {
          weight: "normal",
          align: "start",
       } as CanvasElement;
-      expect(finderBox(doc, t, sizes)).toEqual({ x: 0, y: 0, w: 120, h: 60 });
+      expect(shownBox(doc, t, sizes)).toEqual({ x: 0, y: 0, w: 120, h: 60 });
    });
 
    it("for a pin: what it is pinned to, else the pin itself", () => {
-      expect(finderBox(doc, pin("p", "", 1))).toEqual({ x: 0, y: 0, w: 100, h: 50 });
+      expect(shownBox(doc, pin("p", "", 1))).toEqual({ x: 0, y: 0, w: 100, h: 50 });
       const area = { area: { x: 5, y: 6, w: 70, h: 80 } };
-      expect(finderBox(doc, pin("p", "", 1, area as never))).toEqual(area.area);
-      const gone = finderBox(doc, pin("p", "", 1, { element: "nope" }));
+      expect(shownBox(doc, pin("p", "", 1, area as never))).toEqual(area.area);
+      const gone = shownBox(doc, pin("p", "", 1, { element: "nope" }));
       expect(gone.w).toBeGreaterThan(0);
    });
 });

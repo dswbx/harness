@@ -7,10 +7,11 @@ import { useEffect } from "react";
 import { useBoard } from "../board/board";
 import { MasterChat } from "../chat/MasterChat";
 import { canvasReducer } from "../chat/reducer";
+import { CommentLayer } from "../comments/CommentLayer";
 import { SideChats } from "../side/SideChats";
 
 /**
- * The chats over the board: the side chats' pins and popover, and the Master Chat. One fold of the
+ * The chats over the board: the side chats' pins and popover, the comments, and the Master Chat. One fold of the
  * Session Log feeds both. Must render inside `BoardView`.
  */
 type ChatsProps = {
@@ -38,6 +39,7 @@ function ChatsBody({ api, onRightInset, agentSwitch }: ChatsProps) {
    return (
       <>
          <SideChats api={api} state={state} inert={inert} />
+         <CommentLayer />
          <MasterChat
             api={api}
             state={state}

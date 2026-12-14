@@ -59,6 +59,7 @@ export function useBoardKeys(
                else if (ui.openFrame && ui.tool !== "select") board.setTool("select");
                else if (ui.openFrame) board.closeFrame();
                else if (ui.finder) board.ui.set({ finder: false });
+               else if (ui.comments) board.ui.set({ comments: false });
                else if (ui.tool !== "select") board.setTool("select");
                else if (ui.depLine) board.selectDepLine(null);
                else board.select([]);
