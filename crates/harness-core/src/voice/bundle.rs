@@ -55,17 +55,10 @@ pub fn live_of(d: &Decision) -> Option<VoiceLive> {
     }
 }
 
-/// The text of all finals, for the editor.
+/// The text the recording heard, for the editor: the finals, with the final pass in place of
+/// the finals it covers.
 pub fn text_of(decisions: &[Decision]) -> String {
-    let parts: Vec<&str> = decisions
-        .iter()
-        .filter_map(|d| match d {
-            Decision::Final { text, .. } => Some(text.trim()),
-            _ => None,
-        })
-        .filter(|t| !t.is_empty())
-        .collect();
-    parts.join(" ")
+    timeline::text_from(decisions)
 }
 
 pub fn now_ms() -> u64 {

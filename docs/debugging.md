@@ -115,7 +115,7 @@ How voice links to the log:
 - `id`, `session_id`, `thread_id`, `surface` (`chat`, `canvas`), `started_at_ms` (Unix ms of the first sample).
 - `app` (app version) and `helper` (helper version, or `local (<path>)` for a dev helper).
 - `models`: speech model id and file sha256, VAD id and sha256 (`energy` means the Silero model did not load). `runtime`: ONNX Runtime version, provider, threads.
-- `settings`: every number of the pipeline (`PipelineConfig` in `crates/harness-voice/src/config.rs`): VAD thresholds, `preroll_ms`, `vad_silence_ms`, `max_utt_ms`, `hotword_alpha`, and more.
+- `settings`: every number of the pipeline (`PipelineConfig` in `crates/harness-voice/src/config.rs`): VAD thresholds, `preroll_ms`, `vad_silence_ms`, `max_utt_ms`, `hotword_alpha`, `pass_max_ms` (final pass, 0 = off), and more.
 - `hotwords` (words the speech model was told to prefer) and `labels` (labels on screen at the start, with element ids).
 - `input`: `format`, `sample_rate`, `channels`, `device` (the mic name, if the browser gave one).
 - `clock`: how the window mapped its clock to audio time: `method`, `start_frame`, `perf_at_start` and `samples` (pairs of audio context time and `performance.now()`).
@@ -132,6 +132,7 @@ How voice links to the log:
 | `partial`   | Live text of the open utterance, decoded from `from` to `to` in `decode_ms`.                                                                                                                               |
 | `close`     | Utterance closed. `why`: `vad` (silence of `vad_silence_ms`), `stop` (the user stopped) or `max` (reached `max_utt_ms`, cut at the quietest spot in `cut_window`). Also `speech_end`, `silence_ms`, `cut`. |
 | `final`     | Final text of an utterance, decoded from `start` to `end`. `words` with start `s` and end `e`; `clamped` means the start was moved to the speech onset.                                                    |
+| `pass`      | The final pass: utterances `utts` decoded again as one piece, `from` to `to`. Its `text` and `words` replace their finals in the editor text and `timeline.md`. |
 | `lang`      | Language per sentence: ISO 639-3 `code`, `conf`, `reliable` and `why`.                                                                                                                                     |
 | `merge`     | Where the timeline put action number `action` (line in `actions.jsonl`, from 0): `after` a word, by `rule`.                                                                                                |
 | `label_fix` | Words `from` sound like the label `to` on screen; the timeline uses the label.                                                                                                                             |
@@ -188,6 +189,8 @@ grep -hE 'WARN|ERROR' ~/.harness/logs/harness-$(date -u +%F).log
 2. Was the right word a hotword or a label? See `hotwords` and `labels` in `recording.json`, and `label_fix` decisions.
 3. Is the word cut off at the start? Look at `open` (`onset`, `onset_why`, `preroll_from`) and at `clamped` words.
 4. Run `replay --settings recorded` (must be `same`), then `--settings current` to see if this build does better.
+
+**A short phrase after a pause is wrong** (for example "in Linear" as "And then yeah."). Compare its `final` with the `pass` that covers its `utt`: the pass hears it with the speech before it. No `pass`: the recording is older or the piece had one utterance.
 
 **A sentence is cut, or two sentences are merged.**
 1. Look at the `close` decisions: `why`, `silence_ms`, `speech_end`, `cut`. `vad` with a short pause means `vad_silence_ms` was too short for this speaker. `max` means the speech was longer than `max_utt_ms`; `cut_window` shows where it looked for a quiet spot.

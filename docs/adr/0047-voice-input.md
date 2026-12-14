@@ -38,6 +38,10 @@ The protocol is JSON lines on stdio (`crates/harness-voice-helper/src/protocol.r
 
 `crates/harness-voice` holds the logic without models: the segmenter, typed `Decision`s, language detection, the timeline, the bundle files and the replay diff. Its tests run on scripted audio, with no models. The segmenter keeps only the audio it can still read (the open utterance, or the look-back of the next onset and pre-roll), so a long recording does not grow the helper's memory.
 
+The final pass: each utterance is decoded alone when it closes, and a short one alone is often misheard (after a pause, "in Linear" came out as "And then yeah."). So closed utterances are grouped into pieces of at most `pass_max_ms` (25 s, from the first one's start to the last one's end), and a piece of two or more is decoded again as one. Its `pass` decision replaces the finals of those utterances in the editor text and the timeline (`timeline::heard`). A piece is decoded when the next utterance does not fit, so the stop waits for the last piece only. The live text shows the finals; the text can change at the stop. A `recording.json` from before has no `pass_max_ms`: it reads as 0 (no pass), so a replay of an old bundle with its settings stays the same.
+
+Hotwords are short labels on screen. Made-up names (a run of 8+ letters and digits mixed, or more digits than letters, like `html-mxf36rqiuirg.html`) are left out: nobody says them, and as hotwords they made the model hear them in place of whole sentences.
+
 ## Capture in the webview
 
 Exploration `docs/explorations/2026-12-10-voice-webview.md`:

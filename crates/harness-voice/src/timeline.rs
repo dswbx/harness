@@ -103,16 +103,54 @@ pub struct Timeline {
     pub decisions: Vec<Decision>,
 }
 
-/// The words of all `final` decisions, in order.
-pub fn words_from(decisions: &[Decision]) -> Vec<TimelineWord> {
-    decisions
+/// A piece of what was heard: the final of one utterance, or a `pass` over several.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heard<'a> {
+    pub start_ms: u64,
+    pub text: &'a str,
+    pub words: Vec<TimelineWord>,
+}
+
+/// What the recording heard, in order: each `pass` in place of the finals of its utterances, the
+/// other finals as they are. A pass word belongs to the last of its utterances that starts at or
+/// before it.
+pub fn heard(decisions: &[Decision]) -> Vec<Heard<'_>> {
+    let passed: HashSet<u32> =
+        decisions.iter().filter_map(|d| if let Decision::Pass { utts, .. } = d { Some(utts.iter().copied()) } else { None }).flatten().collect();
+    let starts: Vec<(u32, u64)> =
+        decisions.iter().filter_map(|d| if let Decision::Final { utt, start, .. } = d { Some((*utt, *start)) } else { None }).collect();
+    let mut out: Vec<Heard> = decisions
         .iter()
         .filter_map(|d| match d {
-            Decision::Final { utt, words, .. } => Some(words.iter().map(|w| TimelineWord { utt: *utt, w: w.w.clone(), start_ms: w.s, end_ms: w.e })),
+            Decision::Final { utt, start, text, words, .. } if !passed.contains(utt) => Some(Heard {
+                start_ms: *start,
+                text,
+                words: words.iter().map(|w| TimelineWord { utt: *utt, w: w.w.clone(), start_ms: w.s, end_ms: w.e }).collect(),
+            }),
+            Decision::Pass { utts, from, text, words, .. } => {
+                let utt_of =
+                    |s: u64| starts.iter().filter(|(u, st)| utts.contains(u) && *st <= s).map(|(u, _)| *u).next_back().or(utts.first().copied()).unwrap_or(0);
+                Some(Heard {
+                    start_ms: *from,
+                    text,
+                    words: words.iter().map(|w| TimelineWord { utt: utt_of(w.s), w: w.w.clone(), start_ms: w.s, end_ms: w.e }).collect(),
+                })
+            }
             _ => None,
         })
-        .flatten()
-        .collect()
+        .collect();
+    out.sort_by_key(|h| h.start_ms);
+    out
+}
+
+/// The words the recording heard ([`heard`]), in order.
+pub fn words_from(decisions: &[Decision]) -> Vec<TimelineWord> {
+    heard(decisions).into_iter().flat_map(|h| h.words).collect()
+}
+
+/// The text the recording heard ([`heard`]), for the editor.
+pub fn text_from(decisions: &[Decision]) -> String {
+    heard(decisions).iter().map(|h| h.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// Builds the Agent's Markdown from the pipeline decisions and the actions.
@@ -697,5 +735,44 @@ mod tests {
         assert_eq!(a.perf_ms, Some(12345.6));
         let minimal: VoiceAction = serde_json::from_str(r#"{"t_ms":1,"kind":"x"}"#).expect("parse");
         assert_eq!(minimal.target, Target::default());
+    }
+
+    #[test]
+    fn heard_puts_each_pass_in_place_of_its_finals() {
+        let fw = |w: &str, s: u64| FinalWord { w: w.into(), s, e: s + 100, clamped: false };
+        let fin = |utt: u32, start: u64, text: &str, words: Vec<FinalWord>| Decision::Final {
+            utt,
+            t: 0,
+            start,
+            end: start + 900,
+            decode_ms: 0,
+            text: text.into(),
+            words,
+        };
+        let d = vec![
+            fin(1, 0, "make this", vec![fw("make", 100), fw("this", 300)]),
+            fin(2, 1000, "and then yeah.", vec![fw("and", 1100), fw("then", 1200), fw("yeah.", 1300)]),
+            fin(3, 3000, "bigger", vec![fw("bigger", 3100)]),
+            Decision::Pass {
+                t: 2000,
+                utts: vec![1, 2],
+                from: 0,
+                to: 1900,
+                decode_ms: 0,
+                text: "make this in Linear.".into(),
+                words: vec![fw("make", 100), fw("this", 300), fw("in", 1100), fw("Linear.", 1300)],
+            },
+        ];
+        assert_eq!(text_from(&d), "make this in Linear. bigger");
+        // Pass words belong to the utterance they fall in.
+        let w: Vec<(u32, String)> = words_from(&d).into_iter().map(|w| (w.utt, w.w)).collect();
+        let want = [(1, "make"), (1, "this"), (2, "in"), (2, "Linear."), (3, "bigger")].map(|(u, s)| (u, s.to_string()));
+        assert_eq!(w, want);
+        // Without a pass: the finals, as before.
+        assert_eq!(text_from(&d[..3]), "make this and then yeah. bigger");
+        // A line of a newer kind reads as `Unknown` in an older build; `pass` reads back as itself.
+        let line = d[3].to_line();
+        assert!(line.starts_with(r#"{"k":"pass""#), "{line}");
+        assert_eq!(serde_json::from_str::<Decision>(&line).expect("parse"), d[3]);
     }
 }
