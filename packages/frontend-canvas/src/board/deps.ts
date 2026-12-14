@@ -62,26 +62,27 @@ export function depsNotOnBoard(doc: CanvasDoc, tasks: Tasks, taskId: string): st
 /** Room between the card and the cards placed left of it, and between those cards. */
 const GAP = { x: 80, y: 24 };
 
-/** How many columns further left `placeLeftOf` looks for free room. */
+/** How many columns further out `placeColumn` looks for free room. */
 const TRIES = 8;
 
 /**
- * New cards for `taskIds`, to the left of the element `cardId`: one column, centered on its
- * middle, in the first column left of it that covers no element (else right next to it). Empty
- * when the element is gone. `side` "right": the same to its right (a link's imported task).
+ * Top left corners for `count` boxes of size `w` x `h`, to the left of the element `cardId`: one
+ * column, centered on its middle, in the first column left of it that covers no element (else right
+ * next to it). Empty when the element is gone. `side` "right": the same to its right.
  */
-export function placeLeftOf(
+export function placeColumn(
    doc: CanvasDoc,
    cardId: string,
-   taskIds: readonly string[],
+   count: number,
+   size: { w: number; h: number },
    sizes?: Sizes,
    side: "left" | "right" = "left",
-): TaskElement[] {
+): { x: number; y: number }[] {
    const el = doc.elements.find((e) => e.id === cardId);
-   if (!el || !taskIds.length) return [];
+   if (!el || !count) return [];
    const card = liveBox(el, sizes);
-   const [w, h] = TASK_CARD_SIZE;
-   const height = taskIds.length * h + (taskIds.length - 1) * GAP.y;
+   const { w, h } = size;
+   const height = count * h + (count - 1) * GAP.y;
    const top = card.y + card.h / 2 - height / 2;
    const boxes = doc.elements.filter((e) => bindable(e)).map((e) => liveBox(e, sizes));
    const free = (x: number) =>
@@ -91,5 +92,17 @@ export function placeLeftOf(
    let x = near;
    for (let i = 0; i < TRIES && !free(x); i++) x += dir * (w + GAP.x);
    if (!free(x)) x = near;
-   return taskIds.map((id, i) => makeTaskCard(id, x, top + i * (h + GAP.y)));
+   return Array.from({ length: count }, (_, i) => ({ x, y: top + i * (h + GAP.y) }));
+}
+
+/** New cards for `taskIds` in one column left of the element `cardId` (`placeColumn`). */
+export function placeLeftOf(
+   doc: CanvasDoc,
+   cardId: string,
+   taskIds: readonly string[],
+   sizes?: Sizes,
+): TaskElement[] {
+   const [w, h] = TASK_CARD_SIZE;
+   const spots = placeColumn(doc, cardId, taskIds.length, { w, h }, sizes);
+   return spots.map((p, i) => makeTaskCard(taskIds[i]!, p.x, p.y));
 }

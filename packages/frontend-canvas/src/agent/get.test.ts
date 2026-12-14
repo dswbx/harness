@@ -530,6 +530,31 @@ describe("canvas_get on Linear links", () => {
       const r = JSON.parse(canvasGet(d, {}));
       expect(r.elements[0].linear).toEqual({ key: "ACM-7" });
    });
+
+   it("gives the relation lines between the returned Linear links", () => {
+      const two: CanvasDoc = {
+         version: 1,
+         elements: [
+            link("l1", "https://linear.app/acme/issue/ACM-7/fix-the-widget"),
+            link("l3", "https://linear.app/acme/issue/ACM-8/sub"),
+         ],
+      };
+      const parent = (key: string) =>
+         key === "ACM-7"
+            ? ({
+                 status: "found",
+                 issue: {
+                    title: "Fix the widget",
+                    state: { name: "Todo" },
+                    children: [{ identifier: "ACM-8", url: "", title: "" }],
+                 },
+              } as never)
+            : undefined;
+      const get = (input: object) =>
+         JSON.parse(canvasGet(two, input, undefined, undefined, undefined, null, null, parent));
+      expect(get({}).linearLinks).toEqual([{ from: "l1", to: "l3", kind: "sub_issue" }]);
+      expect(get({ ids: ["l1"] }).linearLinks).toBeUndefined();
+   });
 });
 
 describe("canvas_get runs", () => {

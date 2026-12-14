@@ -5,7 +5,6 @@ import {
    type LinearIssueEntry,
    type LinearStatus,
    type SessionApi,
-   type TaskSummary,
 } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { IssueRefProvider, type IssueRefsApi } from "@harness/frontend-kit/issueRefs";
@@ -171,114 +170,56 @@ describe("a Linear link", () => {
    });
 });
 
-const linkedTask = {
-   id: "t5",
-   title: "Fix the widget",
-   has_body: false,
-   excerpt: "",
-   status: "todo",
-   priority: "none",
-   due: null,
-   upstream: { url: issue.url, id: "ACM-7", title: "Fix the widget" },
-   parent_id: null,
-   order: 0,
-   origin_session_id: null,
-   origin_title: null,
-   sessions: [],
-   assets: [],
-   created_ms: 1,
-   updated_ms: 1,
-   deps: [],
-   props: {},
-} as unknown as TaskSummary;
+describe("+N not on board on a Linear link", () => {
+   const ref = (k: string) => ({
+      identifier: k,
+      url: `https://linear.app/acme/issue/${k}/x`,
+      title: `Issue ${k}`,
+   });
+   const related: LinearIssue = {
+      ...issue,
+      parent: ref("ACM-1"),
+      blocked_by: [ref("ACM-2")],
+      children: [ref("ACM-3")],
+      // Not counted: only what it waits on, and the hierarchy.
+      blocks: [ref("ACM-4")],
+   };
 
-describe("Import as task", () => {
-   const withTasks = (list: readonly TaskSummary[] = []) =>
-      render(
-         <TooltipProvider>
-            <BoardContext.Provider value={board}>
-               <IssueRefProvider
-                  api={Object.assign(linearApi(true), {
-                     taskStore: api.taskStore,
-                     createTask: api.createTask,
-                  })}
-               >
-                  <BoardTasksContext.Provider value={boardTasks(list, async () => {})}>
-                     <LinkToolbar board={board} />
-                  </BoardTasksContext.Provider>
-               </IssueRefProvider>
-            </BoardContext.Provider>
-         </TooltipProvider>,
-      );
-
-   it("makes the Task and puts its card right of the link, as one undo step", async () => {
-      const el = addLink(URL_OK);
-      board.select([el.id]);
-      withTasks();
-      const create = vi.spyOn(api, "createTask");
-      fireEvent.click(await screen.findByRole("button", { name: "Import as task" }));
+   it("counts parent, blockers and sub-issues with no link; a click adds them", async () => {
+      store.setIssueLookup({ connected: true, peek: () => ({ status: "found", issue: related }) });
+      const el = addLink(URL_OK, "link");
+      render(tree(el, linearApi(true, { status: "found", issue: related })));
+      const button = await screen.findByRole("button", { name: /3 not on board/ });
+      expect(button.title).toContain("ACM-1 Issue ACM-1");
+      expect(button.title).not.toContain("ACM-4");
+      fireEvent.click(button);
+      const urls = store
+         .getSnapshot()
+         .doc.elements.slice(1)
+         .map((e) => (e as LinkElement).url);
+      expect(urls).toEqual([ref("ACM-1").url, ref("ACM-2").url, ref("ACM-3").url]);
       await waitFor(() =>
-         expect(store.getSnapshot().doc.elements.some((e) => e.type === "task")).toBe(true),
+         expect(screen.queryByRole("button", { name: /not on board/ })).toBeNull(),
       );
-      const arg = create.mock.calls[0]![0];
-      expect(arg.title).toContain("Fix the widget");
-      expect(arg.upstream?.url).toBe(issue.url);
-      const card = store.getSnapshot().doc.elements.find((e) => e.type === "task")!;
-      expect(card.x).toBeGreaterThanOrEqual(el.x + el.w);
-      expect(board.ui.get().selection).toEqual([card.id]);
-      board.undo();
-      expect(store.getSnapshot().doc.elements.map((e) => e.type)).toEqual(["link"]);
    });
+});
 
-   it("a second import while the first is in flight makes no second Task", async () => {
-      const el = addLink(URL_OK);
-      let done!: () => void;
-      const gate = new Promise<void>((r) => (done = r));
-      const real = api.createTask;
-      const create = vi.spyOn(api, "createTask").mockImplementation(async (t) => {
-         await gate;
-         return real(t);
-      });
-      const a = board.importIssueTask(el.id, issue);
-      const b = board.importIssueTask(el.id, issue);
-      done();
-      await Promise.all([a, b]);
-      expect(create).toHaveBeenCalledTimes(1);
-      expect(store.getSnapshot().doc.elements.filter((e) => e.type === "task")).toHaveLength(1);
-   });
-
-   it("no import button while the task list loads", async () => {
+describe("the toolbar of a Linear link", () => {
+   it("has no Import as task or Show task", async () => {
       const el = addLink(URL_OK);
       board.select([el.id]);
       render(
          <TooltipProvider>
             <BoardContext.Provider value={board}>
-               <IssueRefProvider
-                  api={Object.assign(linearApi(true), {
-                     taskStore: api.taskStore,
-                     createTask: api.createTask,
-                  })}
-               >
-                  <BoardTasksContext.Provider value={boardTasks(null, async () => {})}>
-                     <LinkToolbar board={board} />
-                  </BoardTasksContext.Provider>
+               <IssueRefProvider api={linearApi(true)}>
+                  <LinkToolbar board={board} />
                </IssueRefProvider>
             </BoardContext.Provider>
          </TooltipProvider>,
       );
       await screen.findByRole("button", { name: "Open link" });
-      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => setTimeout(r, 50));
       expect(screen.queryByRole("button", { name: "Import as task" })).toBeNull();
-   });
-
-   it("a Task that links the issue: the button reads Show task and places its card", async () => {
-      const el = addLink(URL_OK);
-      board.select([el.id]);
-      withTasks([linkedTask]);
-      fireEvent.click(await screen.findByRole("button", { name: "Show task" }));
-      const card = store.getSnapshot().doc.elements.find((e) => e.type === "task");
-      expect(card).toMatchObject({ taskId: "t5" });
-      expect(card!.x).toBeGreaterThanOrEqual(el.x + el.w);
-      expect(board.ui.get().selection).toEqual([card!.id]);
+      expect(screen.queryByRole("button", { name: "Show task" })).toBeNull();
    });
 });

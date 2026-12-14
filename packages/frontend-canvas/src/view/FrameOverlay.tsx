@@ -21,9 +21,11 @@ import {
 import { type Board, newGestureKey, useDoc } from "../board/board";
 import { activeSnap, useBoardOptions } from "../board/boardOptions";
 import { SUBCANVAS_BAR, SUBCANVAS_INSET } from "../board/chrome";
+import { depEdges } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import { FoldContext } from "../board/fold";
+import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
 import { descendantEls, isContent } from "../doc/frames";
@@ -31,6 +33,7 @@ import { showsAsChip } from "../doc/link";
 import type { CanvasDoc, FrameElement } from "../doc/schema";
 import { BoardBackground } from "./BoardBackground";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
+import { editsOnDoubleClick, onEdgeClick } from "./edgeClicks";
 import { GroupBoxes } from "./GroupBoxes";
 import { LinkToolbar } from "./LinkToolbar";
 import { Minimap } from "./Minimap";
@@ -39,6 +42,7 @@ import { useBoardCamera } from "./useBoardCamera";
 import { useBoardDrop } from "./useBoardDrop";
 import { GesturePreview, useBoardGestures } from "./useBoardGestures";
 import { useCameraTarget } from "./useCameraTarget";
+import { useLinearLines } from "./useLinearLines";
 import { ZoomBar } from "./ZoomBar";
 
 /**
@@ -243,9 +247,17 @@ function SubcanvasFlow({
    const selection = useUi(board.ui, (s) => s.selection);
    const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
    const toFlow = useMemo(createFlowMapper, []);
+   // Dependency Lines between the subcanvas's task cards, and Linear lines, as on the board.
+   const tasks = useBoardTasks().byId;
+   const options = useBoardOptions();
+   const depLines = useMemo(
+      () => (tasks && options.taskLinks ? depEdges(doc, tasks) : []),
+      [doc, tasks, options.taskLinks],
+   );
+   const linearLines = useLinearLines(doc, options.taskLinks);
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId, { only: frame.id }),
-      [toFlow, doc, selection, editingId, frame.id],
+      () => toFlow(doc, selection, editingId, { only: frame.id, depLines, linearLines }),
+      [toFlow, doc, selection, editingId, frame.id, depLines, linearLines],
    );
    const fold = useMemo(() => ({ open: frame.id }), [frame.id]);
    const gesture = () => board.ui.set({ gesture: newGestureKey("drag") });
@@ -283,7 +295,6 @@ function SubcanvasFlow({
    );
    useEffect(() => () => board.subView.set(null), [board]);
    const { initial, onInit, onMoveEnd } = useBoardCamera(board, sessionId, frame);
-   const options = useBoardOptions();
    const rect = preview ? wrap.current?.getBoundingClientRect() : undefined;
    const onNodeDoubleClick = (e: ReactMouseEvent, n: FlowNode) => {
       if (e.metaKey || e.ctrlKey) return;
@@ -325,8 +336,11 @@ function SubcanvasFlow({
                      onNodeDragStop={(_e, _n, ns) => endDrag(ns)}
                      onSelectionDragStop={(_e, ns) => endDrag(ns)}
                      onNodeDoubleClick={onNodeDoubleClick}
+                     onEdgeClick={(_e, edge) => onEdgeClick(board, edge)}
+                     onPaneClick={() => board.selectDepLine(null)}
                      onEdgeDoubleClick={(e, edge) => {
-                        if (e.metaKey || e.ctrlKey || board.drillIn(edge.id)) return;
+                        if (e.metaKey || e.ctrlKey || !editsOnDoubleClick(edge)) return;
+                        if (board.drillIn(edge.id)) return;
                         board.startEditing(edge.id);
                      }}
                      onInit={onInit}
