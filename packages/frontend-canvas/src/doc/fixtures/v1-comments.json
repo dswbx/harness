@@ -1,0 +1,81 @@
+{
+   "version": 1,
+   "elements": [
+      {
+         "id": "rect1",
+         "type": "rect",
+         "x": 0,
+         "y": 0,
+         "w": 160,
+         "h": 100,
+         "style": {},
+         "createdAt": 1765000000000,
+         "createdBy": "user",
+         "label": "Packing list"
+      },
+      {
+         "id": "comment1",
+         "type": "comment",
+         "x": 160,
+         "y": -24,
+         "w": 24,
+         "h": 24,
+         "style": {},
+         "createdAt": 1765000001000,
+         "createdBy": "user",
+         "anchor": { "element": "rect1" },
+         "messages": [
+            { "id": "msg1", "text": "Add a rain jacket", "at": 1765000001000 },
+            {
+               "id": "msg2",
+               "text": "And spare socks",
+               "at": 1765000002000,
+               "edited": 1765000003000
+            }
+         ],
+         "resolved": false
+      },
+      {
+         "id": "comment2",
+         "type": "comment",
+         "x": 400,
+         "y": 176,
+         "w": 24,
+         "h": 24,
+         "style": {},
+         "createdAt": 1765000004000,
+         "createdBy": "user",
+         "anchor": { "x": 400, "y": 200 },
+         "messages": [{ "id": "msg3", "text": "Lunch stop here?", "at": 1765000004000 }],
+         "resolved": true
+      },
+      {
+         "id": "comment3",
+         "type": "comment",
+         "x": 0,
+         "y": 300,
+         "w": 24,
+         "h": 24,
+         "style": {},
+         "createdAt": 1765000005000,
+         "createdBy": "user",
+         "anchor": { "area": { "x": -100, "y": 300, "w": 100, "h": 80 } },
+         "messages": [{ "id": "msg4", "text": "Group these", "at": 1765000005000 }],
+         "resolved": false
+      },
+      {
+         "id": "comment4",
+         "type": "comment",
+         "x": 600,
+         "y": 26,
+         "w": 24,
+         "h": 24,
+         "style": {},
+         "createdAt": 1765000006000,
+         "createdBy": "user",
+         "anchor": { "element": "gone1" },
+         "messages": [{ "id": "msg5", "text": "Was this the map?", "at": 1765000006000 }],
+         "resolved": false
+      }
+   ]
+}

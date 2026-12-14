@@ -61,6 +61,7 @@ import {
 } from "../doc/make";
 import { type Applied, applyOps, moved, type Op, OpError } from "../doc/ops";
 import { htmlRuns } from "../doc/pasteHtml";
+import { isMarker } from "../doc/pin";
 import { linesHeight, type Mark, markPatch, richPatch } from "../doc/runs";
 import {
    type ArrowEnd,
@@ -266,7 +267,11 @@ export class Board {
 
    // Groups
 
-   private groupable = () => this.selected().filter((id) => this.find(id)?.type !== "pin");
+   private groupable = () =>
+      this.selected().filter((id) => {
+         const e = this.find(id);
+         return !e || !isMarker(e);
+      });
 
    /** Whether the selection can be grouped (2 or more elements). */
    canGroup = () => this.groupable().length >= 2;
@@ -580,9 +585,7 @@ export class Board {
       const folded = foldedMembers(doc);
       if (open)
          return this.select(doc.elements.flatMap((e) => (folded.get(e.id) === open ? [e.id] : [])));
-      this.select(
-         doc.elements.flatMap((e) => (e.type === "pin" || folded.has(e.id) ? [] : [e.id])),
-      );
+      this.select(doc.elements.flatMap((e) => (isMarker(e) || folded.has(e.id) ? [] : [e.id])));
    };
 
    // Side chats

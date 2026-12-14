@@ -2,6 +2,7 @@ import { FRAME_PAD, frameOf } from "./frames";
 import { type Box, elementBounds, type Fold, type Sizes, union } from "./geometry";
 import { expandSelection, topGroup } from "./groups";
 import type { Op } from "./ops";
+import { isMarker } from "./pin";
 import { type CanvasDoc, type CanvasElement, isArrow, isBound } from "./schema";
 
 // Align and distribute (the style panel's Arrange section, the element menu's Align submenu, the
@@ -26,7 +27,7 @@ type Placed = Unit & { box: Box };
  * (it follows its elements), not inside a frame that also moves (the frame carries it).
  */
 function movable(doc: CanvasDoc, e: CanvasElement, moving: ReadonlySet<string>): boolean {
-   if (e.type === "pin") return false;
+   if (isMarker(e)) return false;
    if (isArrow(e) && (isBound(e.from) || isBound(e.to))) return false;
    for (let f = frameOf(doc, e); f; f = frameOf(doc, f)) if (moving.has(f.id)) return false;
    return true;

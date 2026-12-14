@@ -23,9 +23,9 @@ import { useBoard, useDoc } from "../board/board";
 import { chatLayoutStore } from "../chat/layout";
 import { useReceiptSlots } from "../chat/ReceiptRow";
 import { CANVAS_VOICE } from "../chat/voice";
-import type { PinElement } from "../doc/pin";
+import { anchorLabel, type PinElement } from "../doc/pin";
 import { elementName } from "../doc/selection";
-import { anchorLabel, nearbyOf } from "./nearby";
+import { nearbyOf } from "./nearby";
 import { lastReply, type PinStatus, pinStatus } from "./pinState";
 
 /** Nearby elements shown as chips before "+N". */

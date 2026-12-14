@@ -1,5 +1,6 @@
 import { descendants, frameIdOf, frameTree, isFrame, isInside } from "./frames";
 import { elementError } from "./parse";
+import { anchorSpot, isMarker, PIN_SIZE, pinSpace } from "./pin";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -28,6 +29,8 @@ export type Op =
    /**
     * Removes elements. Arrow ends and pins bound to them stay where the element was, as points; the
     * elements in a removed frame stay, in its parent frame (the nearest one that stays), or in none.
+    * A comment on a removed element keeps its anchor (detached, so undo links it again) and stays
+    * at its last spot: its box there, and `frameId` when that is in a subcanvas.
     */
    | { op: "delete"; ids: string[] }
    /** Moves elements in z-order, keeping their order: to the front, the back, or to `index` among the others. */
@@ -75,8 +78,37 @@ export function moved(el: CanvasElement, dx: number, dy: number): CanvasElement 
    const next = { ...el, x: el.x + dx, y: el.y + dy };
    if (next.type === "arrow")
       return { ...next, from: shiftEnd(next.from, dx, dy), to: shiftEnd(next.to, dx, dy) };
-   if (next.type === "pin") return { ...next, anchor: shiftAnchor(next.anchor, dx, dy) };
+   if (isMarker(next)) return { ...next, anchor: shiftAnchor(next.anchor, dx, dy) };
    return next;
+}
+
+/**
+ * A comment whose element goes: the patch that keeps it at its last spot (the element's top-right
+ * corner, in the element's subcanvas when it is in one), and the update that undoes it.
+ */
+function detach(doc: CanvasDoc, c: CanvasElement & { type: "comment" }) {
+   const space = pinSpace(doc, c);
+   const spot = anchorSpot(doc, c.anchor, undefined, space) ?? { x: c.x, y: c.y + c.h };
+   const patch: Record<string, unknown> = {
+      x: spot.x,
+      y: spot.y - PIN_SIZE,
+      w: PIN_SIZE,
+      h: PIN_SIZE,
+      ...(space ? { frameId: space } : {}),
+   };
+   const prev = c as Record<string, unknown>;
+   const restore: Record<string, unknown> = {};
+   const unset: string[] = [];
+   for (const k of Object.keys(patch))
+      if (Object.hasOwn(prev, k)) restore[k] = prev[k];
+      else unset.push(k);
+   const inverse: Op = {
+      op: "update",
+      id: c.id,
+      patch: restore,
+      ...(unset.length ? { unset } : {}),
+   };
+   return { patch, inverse };
 }
 
 /** Applies one op; throws `OpError` when it cannot. */
@@ -133,7 +165,7 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
          if (frames.size)
             for (const e of els) {
                const f = frameIdOf(e);
-               if (f && frames.has(f) && e.type === "pin") ids.add(e.id);
+               if (f && frames.has(f) && isMarker(e)) ids.add(e.id);
             }
          return {
             doc: { ...doc, elements: els.map((e) => (ids.has(e.id) ? moved(e, op.dx, op.dy) : e)) },
@@ -194,6 +226,10 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
                   rebind.push({ op: "connect", id: e.id, end: "from", target: e.from });
                if (to !== e.to) rebind.push({ op: "connect", id: e.id, end: "to", target: e.to });
                elements.push(from === e.from && to === e.to ? e : { ...e, from, to });
+            } else if (e.type === "comment" && isBound(e.anchor) && gone.has(e.anchor.element)) {
+               const { patch, inverse } = detach(doc, e);
+               rebind.push(inverse);
+               elements.push({ ...e, ...patch } as CanvasElement);
             } else if (e.type === "pin" && loose(e.anchor) !== e.anchor) {
                rebind.push({ op: "update", id: e.id, patch: { anchor: e.anchor } });
                elements.push({ ...e, anchor: loose(e.anchor) });

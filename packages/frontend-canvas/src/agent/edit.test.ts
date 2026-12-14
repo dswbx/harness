@@ -1128,3 +1128,44 @@ describe("canvas_edit runs", () => {
       expect(find(d1, id).h as number).toBeGreaterThan(h0);
    });
 });
+
+describe("canvas_edit comments", () => {
+   const comment: CanvasElement = {
+      id: "c",
+      type: "comment",
+      x: 100,
+      y: -24,
+      w: 24,
+      h: 24,
+      style: {},
+      createdAt: 1,
+      createdBy: "user",
+      anchor: { element: "a" },
+      messages: [{ id: "m1", text: "Too small", at: 1 }],
+      resolved: false,
+   };
+   const cdoc: CanvasDoc = { ...doc, elements: [...doc.elements, comment] };
+
+   it("cannot create a comment: it is not a type canvas_edit makes", () => {
+      expect(() =>
+         plan([{ op: "create", type: "comment", x: 0, y: 0, messages: [] }], cdoc),
+      ).toThrow(EditError);
+   });
+
+   it.each([
+      ["update", { op: "update", id: "c", set: { x: 5 } }],
+      ["move", { op: "move", ids: ["c"], dx: 5, dy: 5 }],
+      ["delete", { op: "delete", ids: ["c"] }],
+      ["reorder", { op: "reorder", ids: ["c"], to: "front" }],
+      ["group", { op: "group", ids: ["a", "c"] }],
+      ["align", { op: "align", ids: ["a", "c"], to: "left" }],
+   ])("refuses %s of a comment: it is the user's", (_, op) => {
+      expect(() => plan([op], cdoc)).toThrow(EditError);
+      expect(() => plan([op], cdoc)).toThrow("a comment is the user's");
+   });
+
+   it("deleting the element a comment is on detaches the comment (kept, at its spot)", () => {
+      const d = run([{ op: "delete", ids: ["a"] }], cdoc);
+      expect(find(d, "c")).toMatchObject({ anchor: { element: "a" }, x: 100, y: -24 });
+   });
+});

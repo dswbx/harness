@@ -34,6 +34,7 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    frame: "Frame",
    task: "Task",
    pin: "Side chat",
+   comment: "Comment",
 };
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -77,8 +78,9 @@ export function finderMatches(el: CanvasElement, query: string, noteText?: NoteT
    return !q || searchText(el, noteText).toLowerCase().includes(q);
 }
 
+/** Comments have their own panel: the Finder does not list them. */
 const inFilter = (el: CanvasElement, filter: FinderFilter) =>
-   filter === "all" || (filter === "chats") === (el.type === "pin");
+   el.type !== "comment" && (filter === "all" || (filter === "chats") === (el.type === "pin"));
 
 /**
  * The Finder's rows: the elements in `filter` that match `query`, newest first by `createdAt` (the same
@@ -100,7 +102,9 @@ export function finderList(
 /** The ids of the elements a search matches (for the board's highlight); none for an empty query. */
 export function finderHits(doc: CanvasDoc, query: string, noteText?: NoteText): string[] {
    if (!query.trim()) return [];
-   return doc.elements.filter((el) => finderMatches(el, query, noteText)).map((el) => el.id);
+   return doc.elements
+      .filter((el) => el.type !== "comment" && finderMatches(el, query, noteText))
+      .map((el) => el.id);
 }
 
 /** A note's first line of text, without Markdown marks at its start (`# `, `- `, `> `). */

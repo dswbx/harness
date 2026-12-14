@@ -8,8 +8,9 @@ import {
    type TaskSummary,
 } from "@harness/api";
 import { depEdges } from "../board/deps";
+import { isDetached } from "../doc/comment";
 import { foldedMembers, frameIdOf, frameOf, isContent, isFrame } from "../doc/frames";
-import { pinBox } from "../doc/pin";
+import { isMarker, pinBox } from "../doc/pin";
 import { runsOf, textFieldOf } from "../doc/runs";
 import {
    type ArrowElement,
@@ -29,12 +30,14 @@ export const GET_MAX_CHARS = 40_000;
 /** The longest `content` of one note or html element, in characters (`content: true`). */
 export const CONTENT_MAX_CHARS = 12_000;
 
-/** The text an element can be found by. */
-const textOf = (e: Record<string, unknown>) =>
-   ["label", "text", "title", "name"]
-      .map((k) => e[k])
-      .filter((v): v is string => typeof v === "string")
-      .join("\n");
+/** The text an element can be found by (a comment: its messages). */
+const textOf = (e: CanvasElement) =>
+   e.type === "comment"
+      ? e.messages.map((m) => m.text).join("\n")
+      : ["label", "text", "title", "name"]
+           .map((k) => (e as Record<string, unknown>)[k])
+           .filter((v): v is string => typeof v === "string")
+           .join("\n");
 
 /**
  * What `canvas_get` knows of note and html files: absolute path and text, once read, and the script
@@ -212,14 +215,13 @@ export function canvasGet(
       const own = (
          textFieldOf(e) ? (valid ? { ...noRuns, runs: valid } : noRuns) : framedOwn
       ) as typeof framedOwn;
-      const el =
-         e.type === "pin"
-            ? { ...own, ...pinBox(doc, e) }
-            : e.type === "task"
-              ? { ...own, ...drawnSize(e) }
-              : abs !== null
-                ? { ...own, absPath: abs }
-                : own;
+      const el = isMarker(e)
+         ? { ...own, ...pinBox(doc, e) }
+         : e.type === "task"
+           ? { ...own, ...drawnSize(e) }
+           : abs !== null
+             ? { ...own, absPath: abs }
+             : own;
       const errors = e.type === "html" ? notes.errors?.(e.id) : undefined;
       const item = {
          ...el,
@@ -235,6 +237,8 @@ export function canvasGet(
             : {}),
          ...(errors?.length ? { errors } : {}),
          ...taskFields(e, tasks, byId, sessionId),
+         // Detached: its element is gone; it stays at its last spot.
+         ...(e.type === "comment" ? { detached: isDetached(doc, e) } : {}),
          ...linearFields(e, issues),
       };
       const len = JSON.stringify(item).length + 1;
@@ -260,6 +264,9 @@ export function canvasGet(
             : 'These ids are in subcanvases (collapsed frames), not on the board: read each with "in": its subcanvas (`inSubcanvas`).';
    }
    result.elements = out;
+   if (out.some((e) => (e as { type: string }).type === "comment"))
+      result.comments =
+         "A comment is the user's: read its messages and resolved state; you cannot create, change, move or delete one.";
    // Dependency Lines between the returned cards: `to` waits on `from` (ADR 0041).
    if (byId) {
       const shown = new Set(out.map((e) => (e as { id: string }).id));

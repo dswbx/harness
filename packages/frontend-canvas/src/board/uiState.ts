@@ -12,6 +12,7 @@ export type Tool =
    | "arrow"
    | "line"
    | "area"
+   | "comment"
    | "brace"
    | "frame"
    | PlaceTool;

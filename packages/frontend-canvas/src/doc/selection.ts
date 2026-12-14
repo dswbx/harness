@@ -49,6 +49,8 @@ export function elementText(el: CanvasElement): string {
          return el.name || baseName(el.path);
       case "pin":
          return el.title;
+      case "comment":
+         return el.messages[0]?.text ?? "";
       case "terminal":
          return `Terminal ${el.terminalId}`;
       case "diff":

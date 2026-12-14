@@ -2,6 +2,7 @@ import { frameIdOf } from "../doc/frames";
 import { groupsOf } from "../doc/groups";
 import { newId } from "../doc/make";
 import { parseValue } from "../doc/parse";
+import { isMarker } from "../doc/pin";
 import {
    type ArrowEnd,
    type CanvasDoc,
@@ -111,8 +112,9 @@ export function fromClipboard(text: string, offset: number): CanvasElement[] | n
    };
    const out: CanvasElement[] = [];
    for (const src of els) {
-      // A pin is a side chat's place: a copy would point at the same chat. Not copied.
-      if (src.type === "pin") continue;
+      // A pin is a side chat's place: a copy would point at the same chat. A comment is the user's
+      // thread at one place. Neither is copied.
+      if (isMarker(src)) continue;
       const { frameId: _, ...rest } = src as CanvasElement & { frameId?: string };
       const e = rest as CanvasElement;
       const common = {

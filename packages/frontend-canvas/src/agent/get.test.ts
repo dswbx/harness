@@ -555,3 +555,54 @@ describe("canvas_get runs", () => {
       expect(u).toMatchObject({ runs });
    });
 });
+
+describe("canvas_get comments", () => {
+   const comment = (id: string, anchor: object, resolved = false): CanvasElement => ({
+      ...base,
+      id,
+      type: "comment",
+      x: 900,
+      y: 476,
+      w: 24,
+      h: 24,
+      anchor: anchor as { element: string },
+      messages: [
+         { id: `${id}-1`, text: "Bigger title here", at: 2 },
+         { id: `${id}-2`, text: "Agreed", at: 3, edited: 4 },
+      ],
+      resolved,
+   });
+   const cdoc: CanvasDoc = {
+      ...doc,
+      elements: [
+         ...doc.elements,
+         comment("c1", { element: "b" }),
+         comment("c2", { element: "gone" }, true),
+      ],
+   };
+
+   it("reads messages, resolved and detached, with the box where the marker is now", () => {
+      const r = JSON.parse(canvasGet(cdoc, { ids: ["c1", "c2"] }));
+      const [c1, c2] = r.elements;
+      expect(c1).toMatchObject({
+         type: "comment",
+         anchor: { element: "b" },
+         resolved: false,
+         detached: false,
+         messages: [
+            { id: "c1-1", text: "Bigger title here", at: 2 },
+            { id: "c1-2", text: "Agreed", at: 3, edited: 4 },
+         ],
+      });
+      // b is 100 wide at x 300, y 0: the marker's tip is at its top right corner.
+      expect({ x: c1.x, y: c1.y }).toEqual({ x: 400, y: -24 });
+      // Its element is gone: at its own last spot.
+      expect(c2).toMatchObject({ resolved: true, detached: true, x: 900, y: 476 });
+      expect(r.comments).toContain("the user's");
+   });
+
+   it("finds a comment by the text of its messages; no comment note without comments", () => {
+      expect(ids(JSON.parse(canvasGet(cdoc, { query: "agreed" })))).toEqual(["c1", "c2"]);
+      expect(JSON.parse(canvasGet(cdoc, { ids: ["a"] })).comments).toBeUndefined();
+   });
+});

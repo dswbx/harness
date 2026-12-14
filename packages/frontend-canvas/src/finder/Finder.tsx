@@ -23,6 +23,7 @@ import {
    Image,
    Link2,
    MessageCircle,
+   MessageSquare,
    Search,
    Shapes,
    Square,
@@ -79,6 +80,7 @@ const ICON: Record<CanvasElement["type"], typeof Square> = {
    frame: Frame,
    task: CircleCheck,
    pin: MessageCircle,
+   comment: MessageSquare,
 };
 
 /** The highlight of search matches on the board. */

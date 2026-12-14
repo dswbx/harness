@@ -8,6 +8,7 @@ import { useUi } from "../board/uiState";
 import { descendantEls, isContent, isFrame, mapBox } from "../doc/frames";
 import type { Box } from "../doc/geometry";
 import { fillColor, strokeColor, styleOf } from "../doc/look";
+import { isMarker } from "../doc/pin";
 import type { CanvasElement, FrameElement } from "../doc/schema";
 import { EditableText } from "./EditableText";
 import { HiddenHandle, resizerLook, useShift } from "./nodeParts";
@@ -163,7 +164,7 @@ function MemberMap({ box, members }: { box: Box; members: CanvasElement[] }) {
          aria-hidden
       >
          {members.map((m) => {
-            if (m.type === "arrow" || m.type === "pin") return null;
+            if (m.type === "arrow" || isMarker(m)) return null;
             const color =
                m.type === "rect" || m.type === "ellipse" || m.type === "text"
                   ? strokeColor(styleOf(m).color)

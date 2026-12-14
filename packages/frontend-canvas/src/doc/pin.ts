@@ -1,7 +1,8 @@
 import { foldedInto, foldedMembers, isFrame } from "./frames";
 import { type Box, bindable, liveBox, type Pt, type Sizes } from "./geometry";
 import { newId } from "./make";
-import type { CanvasDoc, CanvasElement, PinAnchor } from "./schema";
+import type { CanvasDoc, CanvasElement, CommentElement, PinAnchor } from "./schema";
+import { elementName } from "./selection";
 
 // A pin is a side chat's place on the board. Its tip (bottom left corner) is at its spot: the top
 // right corner of the element or area it is pinned to, or its point. A pin on an element follows it.
@@ -15,6 +16,13 @@ export type PinElement = Extract<CanvasElement, { type: "pin" }>;
 export const PIN_SIZE = 24;
 
 export const isPin = (e: CanvasElement): e is PinElement => e.type === "pin";
+
+/** An element placed like a pin, a marker over the board: a pin or a comment (`doc/comment.ts`). */
+export type Anchored = PinElement | CommentElement;
+
+/** Whether `e` is a marker (a pin or a comment): no React Flow node, not grouped, framed or copied. */
+export const isMarker = <T extends { type: string }>(e: T): e is T & Anchored =>
+   e.type === "pin" || e.type === "comment";
 
 /**
  * The box of what a pin is pinned to: the element's box (a member of a collapsed frame: the frame's
@@ -51,7 +59,8 @@ export function anchorSpot(
 
 /**
  * The subcanvas a side chat on `anchor` is in, or null (the board): the one its element is folded
- * into; for a point or an area, `frameId` when it names a subcanvas.
+ * into; for a point, an area or an element that is gone (a detached comment), `frameId` when it
+ * names a subcanvas.
  */
 export function anchorSpace(
    doc: CanvasDoc,
@@ -59,13 +68,14 @@ export function anchorSpace(
    frameId: string | null | undefined,
    folded = foldedMembers(doc),
 ): string | null {
-   if ("element" in anchor) return folded.get(anchor.element) ?? null;
+   if ("element" in anchor && doc.elements.some((e) => e.id === anchor.element))
+      return folded.get(anchor.element) ?? null;
    const f = frameId ? doc.elements.find((e) => e.id === frameId) : undefined;
    return f && isFrame(f) && f.collapsed ? f.id : null;
 }
 
-/** The subcanvas pin `pin` is in (`anchorSpace`), or null (the board). */
-export const pinSpace = (doc: CanvasDoc, pin: PinElement, folded = foldedMembers(doc)) =>
+/** The subcanvas pin or comment `pin` is in (`anchorSpace`), or null (the board). */
+export const pinSpace = (doc: CanvasDoc, pin: Anchored, folded = foldedMembers(doc)) =>
    anchorSpace(doc, pin.anchor, pin.frameId, folded);
 
 /**
@@ -74,11 +84,11 @@ export const pinSpace = (doc: CanvasDoc, pin: PinElement, folded = foldedMembers
  */
 export function pinSpot(
    doc: CanvasDoc,
-   pin: PinElement,
+   pin: Anchored,
    sizes?: Sizes,
    open: string | null = null,
 ): Pt {
-   if (!("element" in pin.anchor)) {
+   if (!onElement(doc, pin)) {
       const space = pinSpace(doc, pin);
       const card = space && space !== open ? doc.elements.find((e) => e.id === space) : undefined;
       if (card) return topRight(liveBox(card, sizes));
@@ -86,8 +96,25 @@ export function pinSpot(
    return anchorSpot(doc, pin.anchor, sizes, open) ?? { x: pin.x, y: pin.y + pin.h };
 }
 
-/** A pin's body box in canvas px, where it is now. */
-export function pinBox(doc: CanvasDoc, pin: PinElement, sizes?: Sizes): Box {
+/** Whether a pin or comment is on an element that is on the board (not gone). */
+const onElement = (doc: CanvasDoc, m: Anchored) =>
+   "element" in m.anchor &&
+   doc.elements.some((e) => "element" in m.anchor && e.id === m.anchor.element);
+
+/**
+ * Where a marker is when it is on no element: its point or area; for an element that is gone, its
+ * own last spot as a point. Null when it is on an element that is there.
+ */
+export function freeAnchor(
+   doc: CanvasDoc,
+   m: Anchored,
+): Exclude<PinAnchor, { element: string }> | null {
+   if (!("element" in m.anchor)) return m.anchor;
+   return onElement(doc, m) ? null : { x: m.x, y: m.y + m.h };
+}
+
+/** A pin's (or comment's) body box in canvas px, where it is now. */
+export function pinBox(doc: CanvasDoc, pin: Anchored, sizes?: Sizes): Box {
    const p = pinSpot(doc, pin, sizes);
    return { x: p.x, y: p.y - PIN_SIZE, w: PIN_SIZE, h: PIN_SIZE };
 }
@@ -120,4 +147,13 @@ export function makePin(
       title,
       ...(space && !("element" in anchor) ? { frameId: space } : {}),
    };
+}
+
+/** Where a pin or comment is, for people: "on Bike trip", "on an area", "on a point". */
+export function anchorLabel(doc: CanvasDoc, anchor: PinAnchor): string {
+   if ("element" in anchor) {
+      const el = doc.elements.find((e) => e.id === anchor.element);
+      return el ? `on ${elementName(el)}` : "on a deleted element";
+   }
+   return "area" in anchor ? "on an area" : "on a point";
 }

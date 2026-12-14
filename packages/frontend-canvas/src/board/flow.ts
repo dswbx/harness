@@ -1,6 +1,7 @@
 import type { TaskDepKind } from "@harness/api";
 import type { Edge, Node } from "@xyflow/react";
 import { clipBox, clipInset, foldedMembers, frameTree, isFrame } from "../doc/frames";
+import { isMarker } from "../doc/pin";
 import {
    type ArrowEnd,
    boxOf,
@@ -201,8 +202,8 @@ export function createFlowMapper() {
             );
             return;
          }
-         // Pins float over the board in screen space (`side/PinLayer`), not as nodes.
-         if (el.type === "pin" || !ids.has(el.id)) return;
+         // Pins and comments float over the board in screen space, not as nodes.
+         if (isMarker(el) || !ids.has(el.id)) return;
          const editing = editingId === el.id;
          // A member of open frames is clipped to the box they share while not selected (`clipBox`).
          const cb = selected ? null : clipBox(doc, el.id, frames);
