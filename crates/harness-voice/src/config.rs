@@ -50,6 +50,12 @@ pub struct PipelineConfig {
     pub cut_min_ms: u32,
     /// Cut at max length: size of one level window.
     pub cut_win_ms: u32,
+    /// Final pass: closed utterances are decoded again in pieces of at most this length (from the
+    /// first one's start to the last one's end), so a short utterance gets the speech around it.
+    /// 0 = no final pass. A `recording.json` from before the final pass lacks the field: 0, so a
+    /// replay with its settings stays the same.
+    #[serde(default)]
+    pub pass_max_ms: u32,
 }
 
 impl Default for PipelineConfig {
@@ -77,6 +83,7 @@ impl Default for PipelineConfig {
             cut_window_ms: 2000,
             cut_min_ms: 1000,
             cut_win_ms: 20,
+            pass_max_ms: 25_000,
         }
     }
 }
@@ -90,6 +97,9 @@ mod tests {
         let c: PipelineConfig = serde_json::from_str(r#"{"vad_silence_ms":900,"unknown_later_field":1}"#).expect("parse");
         assert_eq!(c.vad_silence_ms, 900);
         assert_eq!(c.preroll_ms, 1000);
+        // Older files have no final pass.
+        assert_eq!(c.pass_max_ms, 0);
+        assert_eq!(PipelineConfig::default().pass_max_ms, 25_000);
         let back: PipelineConfig = serde_json::from_str(&serde_json::to_string(&c).expect("json")).expect("parse");
         assert_eq!(back, c);
     }

@@ -16,6 +16,13 @@ export const SILENCE_RMS = 0.002;
  * very low mic level can still be speech.
  */
 export const SILENCE_HINT_MS = 1500;
+/**
+ * The mic counts as live once a chunk is not all zeros. A Bluetooth headset (AirPods) gives exact zeros
+ * for about 2 s while macOS switches it to headset mode: words said then are lost, so the prompt box
+ * says "Starting the mic…" until then. Any other mic gives some room noise from the first chunk. A mic
+ * that stays at zero counts as live after this much audio, with the "no sound" hint.
+ */
+export const MIC_WAIT_MS = 3000;
 
 export type VoiceErrorKind = "permission" | "off" | "unsupported" | "failed";
 export type VoiceError = { kind: VoiceErrorKind; message: string };
@@ -54,6 +61,8 @@ export type VoiceModel = {
    anchors: Record<string, VoiceAnchor | null>;
    /** What the action sources say is active now (a panel, a selection). */
    context: string | null;
+   /** The mic gives sound (see `MIC_WAIT_MS`). Until then the live text says "Starting the mic…". */
+   micLive: boolean;
    /** RMS of the last chunk, 0..1. */
    level: number;
    /** Audio ms of quiet in a row. */
@@ -92,6 +101,7 @@ export const initialVoice: VoiceModel = {
    actions: [],
    anchors: {},
    context: null,
+   micLive: false,
    level: 0,
    quietMs: 0,
    silent: false,
@@ -141,11 +151,26 @@ export function voiceReducer(m: VoiceModel, e: VoiceEvent): VoiceModel {
       }
       case "chunk": {
          if (!isActive(m.phase)) return m;
+         if (!m.micLive && e.rms === 0) {
+            // The mic is still starting: not quiet yet, unless it stays at zero too long.
+            const audioMs = m.audioMs + e.ms;
+            const live = audioMs >= MIC_WAIT_MS;
+            return {
+               ...m,
+               level: 0,
+               micLive: live,
+               quietMs: live ? audioMs : 0,
+               silent: live,
+               audioMs,
+               ...(e.context !== undefined && { context: e.context }),
+            };
+         }
          // While the VAD hears speech, a low level is a quiet mic, not a silent one.
          const quiet = e.rms < SILENCE_RMS && m.speechEnd !== null;
          const quietMs = quiet ? m.quietMs + e.ms : 0;
          return {
             ...m,
+            micLive: true,
             level: e.rms,
             quietMs,
             silent: quietMs >= SILENCE_HINT_MS,
@@ -173,7 +198,7 @@ export function voiceReducer(m: VoiceModel, e: VoiceEvent): VoiceModel {
 }
 
 /** Speech was heard: the quiet time starts again. */
-const heard = { quietMs: 0, silent: false } as const;
+const heard = { quietMs: 0, silent: false, micLive: true } as const;
 
 /** What tells one action from another while a recording runs (its time can change, its start cannot). */
 const actionKey = (a: VoiceAction) => `${a.kind}@${a.perf_ms ?? a.t_ms}`;

@@ -38,6 +38,10 @@ The protocol is JSON lines on stdio (`crates/harness-voice-helper/src/protocol.r
 
 `crates/harness-voice` holds the logic without models: the segmenter, typed `Decision`s, language detection, the timeline, the bundle files and the replay diff. Its tests run on scripted audio, with no models. The segmenter keeps only the audio it can still read (the open utterance, or the look-back of the next onset and pre-roll), so a long recording does not grow the helper's memory.
 
+The final pass: each utterance is decoded alone when it closes, and a short one alone is often misheard (after a pause, "in Linear" came out as "And then yeah."). So closed utterances are grouped into pieces of at most `pass_max_ms` (25 s, from the first one's start to the last one's end), and a piece of two or more is decoded again as one. A pass with no text gives no decision, so the finals stay. Its `pass` decision replaces the finals of those utterances in the editor text and the timeline (`timeline::heard`). A piece is decoded when the next utterance does not fit, so the stop waits for the last piece only. The live text shows the finals; the text can change at the stop. A `recording.json` from before has no `pass_max_ms`: it reads as 0 (no pass), so a replay of an old bundle with its settings stays the same.
+
+Hotwords are short labels on screen. Made-up names (a run of 8+ letters and digits mixed, or more digits than letters, like `html-mxf36rqiuirg.html`) are left out: nobody says them, and as hotwords they made the model hear them in place of whole sentences.
+
 ## Capture in the webview
 
 Exploration `docs/explorations/2026-12-10-voice-webview.md`:
@@ -60,7 +64,11 @@ Commands (`api/command.rs`):
 - `GetVoiceStatus` returns `VoiceStatus { state, installed, download_bytes }`. `state` is `Off`, `Unsupported`, `Downloading { done, total }`, `Ready` or `Failed { error }`.
 - `RemoveVoiceDownloads` deletes the helper and the voice models. It fails while voice is on.
 
-Settings: `AppSettingKey::Voice` (`voice.json`), `VoiceSettings { enabled, keep_audio_days, vad_silence_ms, hold_key }`. Missing fields take defaults: off, 30 days, 700 ms, no hold key.
+Settings: `AppSettingKey::Voice` (`voice.json`), `VoiceSettings { enabled, keep_audio_days, vad_silence_ms, hold_key, words }`. Missing fields take defaults: off, 30 days, 700 ms, no hold key, no words.
+
+The word list (`words`, Settings › Voice › Your words): names and terms the model gets wrong, like "Turso". Each recording gets them first in its hotwords and keeps them in `recording.json` `words`. At the stop, a near match becomes the list word in the editor text and the timeline, with a `word_fix` decision: spelling within 0.25 (normalized edit distance) and the same consonants (one may differ from four on), or the same word in other case. A list word under 5 letters gets case fixes only (else "note" → "Nate"). A fix never spans two utterances, and the list word's own punctuation replaces the heard word's. Example: "Tirso", "torso", "turso" → "Turso", but not "turbo". A hotword alone (strength 1.0) fixed 1 of 5 test sentences; with the fix, 5 of 5.
+
+While the mic gives only exact zeros, the prompt box says "Starting the mic…" (`micLive` in the voice model): AirPods give about 2 s of zeros while macOS switches them to headset mode. Any other mic gives room noise from the first chunk. After 3 s of zeros it counts as live, with the "no sound" hint.
 
 ## The Voice Bundle
 

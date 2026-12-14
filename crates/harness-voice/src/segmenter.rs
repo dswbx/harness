@@ -93,6 +93,8 @@ pub(crate) struct Segmenter<V: Vad> {
     next_id: u32,
     /// End of the last closed utterance. The next pre-roll never reaches before it.
     last_end: usize,
+    /// Audio from here on is kept (the final pass still has to decode it).
+    hold: Option<usize>,
 }
 
 impl<V: Vad> Segmenter<V> {
@@ -109,7 +111,13 @@ impl<V: Vad> Segmenter<V> {
             utt: None,
             next_id: 1,
             last_end: 0,
+            hold: None,
         }
+    }
+
+    /// Keeps the audio from `at` on (or stops keeping it, `None`), for the final pass.
+    pub fn hold_from(&mut self, at: Option<usize>) {
+        self.hold = at;
     }
 
     /// Samples `from..to` (absolute) of audio still kept: the open or just closed utterance.
@@ -143,14 +151,15 @@ impl<V: Vad> Segmenter<V> {
     /// The first sample a later step can read. In an utterance: its start (decodes, partials and
     /// the max-length cut read from there; the next onset never goes before its end). Outside one:
     /// how far the next onset search and pre-roll can look back from the next speech start, but
-    /// never before the end of the last utterance.
+    /// never before the end of the last utterance. Never after `hold` (the final pass).
     fn keep_from(&self) -> usize {
+        let hold = self.hold.unwrap_or(usize::MAX);
         if let Some(u) = &self.utt {
-            return u.start;
+            return u.start.min(hold);
         }
         let c = &self.cfg;
         let back = samples(c.noise_from_ms.max(c.noise_to_ms).max(c.onset_max_back_ms.saturating_add(c.preroll_ms)));
-        self.cand_start.unwrap_or(self.pos).saturating_sub(back).max(self.last_end)
+        self.cand_start.unwrap_or(self.pos).saturating_sub(back).max(self.last_end).min(hold)
     }
 
     /// Runs one VAD frame if enough audio is there. Returns false if not.

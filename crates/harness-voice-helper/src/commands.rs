@@ -105,7 +105,7 @@ pub fn make_bundle(wav: &Path, out: &Path, actions: Option<&Path>, labels: &[Lab
     let cfg = PipelineConfig::default();
     let hotwords: Vec<String> = labels.iter().map(|l| l.label.clone()).collect();
     let energy = m.info.vad == "energy";
-    let run = replay::run(m.vad(energy), m.asr(), &samples, &cfg, &hotwords, &actions, labels);
+    let run = replay::run(m.vad(energy), m.asr(), &samples, &cfg, replay::Vocab { hotwords: &hotwords, labels, words: &[] }, &actions);
     let id = out.file_name().map_or("rec".into(), |n| n.to_string_lossy().into_owned());
     let meta = RecordingMeta {
         v: RECORDING_VERSION,
