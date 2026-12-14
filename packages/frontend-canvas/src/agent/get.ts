@@ -8,6 +8,7 @@ import {
    type TaskSummary,
 } from "@harness/api";
 import { depEdges } from "../board/deps";
+import { linearEdges } from "../board/linearLinks";
 import { foldedMembers, frameIdOf, frameOf, isContent, isFrame } from "../doc/frames";
 import { pinBox } from "../doc/pin";
 import { runsOf, textFieldOf } from "../doc/runs";
@@ -130,7 +131,8 @@ function linearFields(
  * between the returned cards (card ids). The members of subcanvases are left out, as on the board (an
  * id of one is `missing`, its subcanvas in `inSubcanvas`); `input.in` reads one subcanvas instead, in
  * its local coordinates (`subcanvasDoc`). Throws when `in` names no subcanvas. A link to a Linear
- * issue gets `linear` (`linearFields`), read from `issues`.
+ * issue gets `linear` (`linearFields`), read from `issues`, and the answer gets `linearLinks`: the
+ * relation lines between the returned links (element ids).
  */
 export function canvasGet(
    board: CanvasDoc,
@@ -267,6 +269,18 @@ export function canvasGet(
          .filter((l) => shown.has(l.from) && shown.has(l.to))
          .map(({ from, to, kind }) => ({ from, to, kind }));
       if (deps.length) result.deps = deps;
+   }
+   // Linear relation lines between the returned links: parent -> sub-issue, blocker -> blocked (ADR 0045).
+   if (issues) {
+      const shown = new Set(out.map((e) => (e as { id: string }).id));
+      const issueOf = (key: string) => {
+         const e = issues(key);
+         return e?.status === "found" ? e.issue : undefined;
+      };
+      const links = linearEdges(doc, issueOf)
+         .filter((l) => shown.has(l.from) && shown.has(l.to))
+         .map(({ from, to, kind }) => ({ from, to, kind }));
+      if (links.length) result.linearLinks = links;
    }
    return JSON.stringify(result);
 }

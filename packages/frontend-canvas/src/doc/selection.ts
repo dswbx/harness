@@ -107,6 +107,10 @@ export function elementLines(doc: CanvasDoc, el: CanvasElement, tag?: string): s
    )
       lines.push(`- ${el.type === "text" ? "Text" : "Label"}: ${quoted(text)}`);
    else if (text) lines.push(`- Name: ${quoted(text)}`);
+   if ((el.type === "rect" || el.type === "ellipse") && el.icon)
+      lines.push(
+         `- Icon: \`${el.icon}\` (${el.iconAt ?? "top-left"}, ${el.iconPlace ?? "inside"})`,
+      );
    if (el.type === "note" || el.type === "html" || el.type === "image" || el.type === "file")
       lines.push(`- Path: \`${el.path}\``);
    if (el.type === "link") lines.push(`- URL: ${el.url}`);

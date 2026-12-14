@@ -24,7 +24,6 @@ export * from "./generated";
 export * from "./github/prGrammar";
 export * from "./github/prRefs";
 export * from "./github/prStore";
-export * from "./linear/importTask";
 export * from "./linear/issueContext";
 export * from "./linear/issueGrammar";
 export * from "./linear/issueRefs";

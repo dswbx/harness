@@ -42,7 +42,7 @@ export function DepEdge({ id, source, target, data }: EdgeProps<FlowEdge>) {
       DEP_ROUTE,
       WIDTH,
    );
-   const kind = data?.kind ?? "blocks";
+   const kind: TaskDepKind = data?.kind === "follow_up" ? "follow_up" : "blocks";
    const dash = kind === "follow_up" ? "6 5" : undefined;
    const from = depLineTasks(id)?.from;
    const tone = lineTone(kind, from ? tasks.byId?.get(from) : undefined);

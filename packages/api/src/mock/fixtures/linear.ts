@@ -126,3 +126,18 @@ export const MOCK_LINEAR_ISSUES: LinearIssue[] = [
       updated_at: ago(24 * 20),
    }),
 ];
+
+// Relations, from both sides as Linear gives them: HAR-42 has the sub-issues HAR-480 and HAR-482,
+// and HAR-487 blocks HAR-480.
+{
+   const by = (key: string) => MOCK_LINEAR_ISSUES.find((i) => i.identifier === key)!;
+   const ref = (key: string) => {
+      const { identifier, url, title } = by(key);
+      return { identifier, url, title };
+   };
+   by("HAR-42").children = [ref("HAR-480"), ref("HAR-482")];
+   by("HAR-480").parent = ref("HAR-42");
+   by("HAR-482").parent = ref("HAR-42");
+   by("HAR-480").blocked_by = [ref("HAR-487")];
+   by("HAR-487").blocks = [ref("HAR-480")];
+}

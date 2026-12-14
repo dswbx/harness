@@ -58,6 +58,15 @@ pub struct LinearLabel {
     pub color: String,
 }
 
+/// Another issue a `LinearIssue` points to (parent, sub-issue, blocking or blocked).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct LinearIssueRef {
+    /// The issue key, e.g. `HAR-12`.
+    pub identifier: String,
+    pub url: String,
+    pub title: String,
+}
+
 /// A Linear issue as the Harness shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LinearIssue {
@@ -80,6 +89,18 @@ pub struct LinearIssue {
     pub description: Option<String>,
     /// ISO 8601.
     pub updated_at: String,
+    /// The parent issue.
+    #[serde(default)]
+    pub parent: Option<LinearIssueRef>,
+    /// Sub-issues, at most 50.
+    #[serde(default)]
+    pub children: Vec<LinearIssueRef>,
+    /// Issues this one blocks, at most 50.
+    #[serde(default)]
+    pub blocks: Vec<LinearIssueRef>,
+    /// Issues that block this one, at most 50.
+    #[serde(default)]
+    pub blocked_by: Vec<LinearIssueRef>,
 }
 
 /// One looked-up issue key.

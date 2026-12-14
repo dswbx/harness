@@ -307,4 +307,26 @@ describe("Linear issue links", () => {
       store.fitIssueCard(a!.id);
       expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
    });
+
+   it("+N not on board: issue cards left (parent, blockers) and right (sub-issues), one undo step", async () => {
+      connect(true);
+      board.pasteFrom(ISSUE, [], center);
+      const [a] = links();
+      const ref = (k: string) => ({ url: `https://linear.app/acme/issue/${k}/x` });
+      board.placeIssueLinks(a!.id, [ref("ACM-1"), ref("ACM-2")], [ref("ACM-3")]);
+      const made = links().slice(1);
+      expect(made.map((e) => e.url)).toEqual([
+         ref("ACM-1").url,
+         ref("ACM-2").url,
+         ref("ACM-3").url,
+      ]);
+      for (const e of made) expect(e).toMatchObject({ display: "card", ...LINK_CARD_ISSUE });
+      expect(made[0]!.x + made[0]!.w).toBeLessThan(a!.x);
+      expect(made[1]!.x).toBe(made[0]!.x);
+      expect(made[2]!.x).toBeGreaterThan(a!.x + a!.w);
+      expect(board.ui.get().selection).toEqual(made.map((e) => e.id));
+      await settled();
+      board.undo();
+      expect(links().map((e) => e.id)).toEqual([a!.id]);
+   });
 });

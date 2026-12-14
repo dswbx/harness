@@ -15,14 +15,16 @@ import {
    useLayoutEffect,
    useRef,
    useState,
+   useSyncExternalStore,
 } from "react";
 import { type Board, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
+import { relatedNotOnBoard } from "../board/linearLinks";
 import { useUi } from "../board/uiState";
 import { linkLabel, showsAsChip } from "../doc/link";
 import type { LinkElement } from "../doc/schema";
 import { LinkCard } from "./LinkCard";
-import { HiddenHandle, resizeGesture, resizerLook, useShift } from "./nodeParts";
+import { HiddenHandle, NotOnBoard, resizeGesture, resizerLook, useShift } from "./nodeParts";
 
 /** The preview image's copy in the Session as a data URL; null while it loads or when there is none. */
 function useStoredImage(board: Board, path: string | undefined): string | null {
@@ -200,6 +202,41 @@ function LinearLink({ refs, el }: { refs: IssueRefs; el: LinkElement }) {
    );
 }
 
+/** Longest issue title in the "+N not on board" hover text. */
+const HINT_TITLE = 48;
+
+/**
+ * "+N not on board" on a Linear link whose issue is known: its parent, blockers and sub-issues
+ * that have no Linear link on the board (`relatedNotOnBoard`). A click adds them as issue cards.
+ */
+function IssueNotOnBoard({ board, refs, el }: { board: Board; refs: IssueRefs; el: LinkElement }) {
+   const entry = useIssue(refs, issueKeyOfUrl(el.url)!);
+   const issue = entry.status === "found" ? entry.issue : null;
+   const related = () => (issue ? relatedNotOnBoard(board.doc(), issue) : null);
+   // A string, so the snapshot stays the same while the keys do.
+   const keys = useSyncExternalStore(board.store.subscribe, () => {
+      const r = related();
+      return r ? [...r.left, ...r.right].map((i) => i.identifier).join(" ") : "";
+   });
+   if (!keys) return null;
+   const r = related()!;
+   const all = [...r.left, ...r.right];
+   const cut = (t: string) => (t.length > HINT_TITLE ? `${t.slice(0, HINT_TITLE - 1)}…` : t);
+   const title = ["Add to the board:", ...all.map((i) => `${i.identifier} ${cut(i.title)}`)].join(
+      "\n",
+   );
+   return (
+      <NotOnBoard
+         count={all.length}
+         title={title}
+         onAdd={() => {
+            const now = related();
+            if (now) board.placeIssueLinks(el.id, now.left, now.right);
+         }}
+      />
+   );
+}
+
 /**
  * A `link` element: a card with the page's preview, or a chip (`LinkCard`). A link with no preview
  * yet (made by another window, or the app closed while it was read) reads its page when shown.
@@ -247,6 +284,7 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
                />
             )}
          </div>
+         {linear && refs && <IssueNotOnBoard board={board} refs={refs} el={el} />}
          {!chip && (
             <Tooltip content="Open link" shortcut={["⌘", "click"]}>
                <button

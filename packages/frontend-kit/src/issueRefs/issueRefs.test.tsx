@@ -1,11 +1,4 @@
-import {
-   type IssueSearch,
-   issueToNewTask,
-   type LinearIssue,
-   type LinearIssueEntry,
-   type LinearStatus,
-   type TaskSummary,
-} from "@harness/api";
+import type { IssueSearch, LinearIssue, LinearIssueEntry, LinearStatus } from "@harness/api";
 import { TooltipProvider } from "@harness/ui";
 import {
    act,
@@ -23,7 +16,6 @@ import { Markdown } from "../markdown/Markdown";
 import { IssueMenuPopup, PrMenuPopup } from "../prompt/PromptMenu";
 import { prMenuRows, prMenuState } from "../prRefs/prMenu";
 import type { PrRefs } from "../prRefs/prRefs";
-import { OpenTask } from "../tasks/openTask";
 import { issueMenuQuery, useIssueMenu } from "./issueMenu";
 import {
    IssueCardBody,
@@ -64,10 +56,8 @@ const status = (over: Partial<LinearStatus> = {}): LinearStatus => ({
    ...over,
 });
 
-function fakeApi(o: { status?: LinearStatus; tasks?: TaskSummary[] } = {}) {
+function fakeApi(o: { status?: LinearStatus } = {}) {
    const changed = new Set<() => void>();
-   // A stable list, as the real store's.
-   const tasks = o.tasks ?? [];
    const api = {
       linearStatus: vi.fn(async () => o.status ?? status()),
       lookupIssues: vi.fn(async (keys: string[]) =>
@@ -81,8 +71,6 @@ function fakeApi(o: { status?: LinearStatus; tasks?: TaskSummary[] } = {}) {
          changed.add(cb);
          return () => void changed.delete(cb);
       }),
-      taskStore: { peek: () => tasks, subscribe: () => () => {} },
-      createTask: vi.fn(async () => ({ id: "t9" })),
    };
    return {
       api: api as unknown as IssueRefsApi & typeof api,
@@ -90,12 +78,10 @@ function fakeApi(o: { status?: LinearStatus; tasks?: TaskSummary[] } = {}) {
    };
 }
 
-const view = (node: ReactNode, api: IssueRefsApi | null, openTask?: (id: string) => void) =>
+const view = (node: ReactNode, api: IssueRefsApi | null) =>
    render(
       <TooltipProvider>
-         <OpenTask.Provider value={openTask ?? null}>
-            {api ? <IssueRefProvider api={api}>{node}</IssueRefProvider> : node}
-         </OpenTask.Provider>
+         {api ? <IssueRefProvider api={api}>{node}</IssueRefProvider> : node}
       </TooltipProvider>,
    );
 /** The chip once `ok` holds for it (the element changes as the entry loads). */
@@ -323,10 +309,9 @@ describe("IssueRefProvider", () => {
 });
 
 describe("IssuePopover", () => {
-   it("shows the card and imports the issue as a task, then opens it", async () => {
+   it("shows the card and its actions", async () => {
       const { api } = fakeApi();
-      const open = vi.fn();
-      view(<IssueChip issueKey="ACM-7" />, api, open);
+      view(<IssueChip issueKey="ACM-7" />, api);
       const chip = await chipOf(hasText("ACM-7Fix the widget"));
       fireEvent.click(chip);
       const dialog = await screen.findByRole("dialog", { name: "ACM-7: Fix the widget" });
@@ -341,22 +326,8 @@ describe("IssuePopover", () => {
       expect(dialog.textContent).toContain("Fix the widget.\nstep one");
       expect(d.getByRole("button", { name: "Open in Linear" })).toBeTruthy();
       expect(d.getByRole("button", { name: "Copy link" })).toBeTruthy();
-      fireEvent.click(d.getByRole("button", { name: "Import as task" }));
-      await waitFor(() => expect(open).toHaveBeenCalledWith("t9"));
-      expect(api.createTask).toHaveBeenCalledWith(issueToNewTask(ISSUES[0]!));
-   });
-
-   it("offers the Task that already links the issue", async () => {
-      const linked = { id: "t3", upstream: { url: ISSUES[0]!.url, label: null } } as TaskSummary;
-      const { api } = fakeApi({ tasks: [linked] });
-      const open = vi.fn();
-      view(<IssueChip issueKey="ACM-7" />, api, open);
-      const chip = await chipOf(hasText("ACM-7Fix the widget"));
-      fireEvent.click(chip);
-      const dialog = await screen.findByRole("dialog");
-      fireEvent.click(within(dialog).getByRole("button", { name: "Open task t3" }));
-      expect(open).toHaveBeenCalledWith("t3");
-      expect(within(dialog).queryByRole("button", { name: "Import as task" })).toBeNull();
+      // Linear issues are not imported as Tasks.
+      expect(d.queryByRole("button", { name: "Import as task" })).toBeNull();
    });
 });
 
@@ -393,7 +364,6 @@ function fakeRefs(connected = true) {
       prefixes: ["ACM"],
       status: status({ connected }),
       workspace: null,
-      tasks: null,
    } as unknown as IssueRefs;
    return { refs, search, calls };
 }

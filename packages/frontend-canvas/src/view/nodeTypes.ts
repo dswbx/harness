@@ -6,6 +6,7 @@ import { DiffNode } from "../elements/DiffNode";
 import { FrameNode } from "../elements/FrameNode";
 import { HtmlNode } from "../elements/HtmlNode";
 import { IconNode } from "../elements/IconNode";
+import { LinearEdge } from "../elements/LinearEdge";
 import { LinkNode } from "../elements/LinkNode";
 import { NoteNode } from "../elements/NoteNode";
 import {
@@ -39,4 +40,4 @@ export const nodeTypes: NodeTypes = {
    placeholder: PlaceholderNode,
 };
 
-export const edgeTypes: EdgeTypes = { arrow: ArrowEdge, dep: DepEdge };
+export const edgeTypes: EdgeTypes = { arrow: ArrowEdge, dep: DepEdge, linear: LinearEdge };

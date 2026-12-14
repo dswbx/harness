@@ -19,6 +19,7 @@ import { useBoardOptions } from "../board/boardOptions";
 import { SUBCANVAS_INSET } from "../board/chrome";
 import { type SideOpen, useUi } from "../board/uiState";
 import { sameItems, useDocSelect } from "../board/useDocSelect";
+import { wheelThrough } from "../board/wheelThrough";
 import { foldedMembers } from "../doc/frames";
 import type { Pt } from "../doc/geometry";
 import type { Op } from "../doc/ops";
@@ -26,6 +27,7 @@ import { anchorSpace, anchorSpot, isPin, type PinElement, pinSpace, pinSpot } fr
 import type { CanvasDoc, PinAnchor } from "../doc/schema";
 import { chatSizeStore, fitChatSize, type Size } from "./chatSize";
 import { nearbyOf } from "./nearby";
+import { isOutsideSide } from "./outside";
 import { PinChat } from "./PinChat";
 import { PinComposer } from "./PinComposer";
 import {
@@ -128,7 +130,11 @@ export const SideChats = memo(function SideChats({
 }) {
    const board = useBoard();
    const side = useUi(board.ui, (s) => s.side);
-   const { showResolved: shownByOption, zoomedOut } = useBoardOptions();
+   const {
+      showResolved: shownByOption,
+      zoomedOut,
+      closeSideOnOutside: closeOnOutside,
+   } = useBoardOptions();
    const reveal = useUi(board.ui, (s) => s.revealResolved);
    const showResolved = shownByOption || reveal;
    // Re-measured sizes move pins on texts.
@@ -202,22 +208,16 @@ export const SideChats = memo(function SideChats({
       if (side?.kind === "pin" && (!openPin || hideOpen)) board.closeSide();
    }, [side, openPin, hideOpen, board]);
 
-   // A press outside the card and the pins closes the card (the task panel closes on its own terms).
+   // With the option on, a press outside the card and the pins closes the card, on the board and in
+   // a subcanvas (the task panel closes on its own terms).
    useEffect(() => {
-      if (!side || side.kind === "task") return;
+      if (!side || side.kind === "task" || !closeOnOutside) return;
       const down = (e: PointerEvent) => {
-         const t = e.target as Element;
-         if (
-            t.closest?.(
-               "[data-side-card], [data-pin], [data-radix-popper-content-wrapper], [role=dialog], [data-selection-comment]",
-            )
-         )
-            return;
-         board.closeSide();
+         if (isOutsideSide(e.target)) board.closeSide();
       };
       window.addEventListener("pointerdown", down, true);
       return () => window.removeEventListener("pointerdown", down, true);
-   }, [side, board]);
+   }, [side, board, closeOnOutside]);
 
    const unreadOf = (threadId: string) => {
       const n = replyCount(threadState(state, threadId));
@@ -314,15 +314,20 @@ export const SideChats = memo(function SideChats({
    );
 
    // Three layers: pins under the Master Chat; the open subcanvas's pins over its window (clipped to
-   // it); the open card above the Master Chat (and above the Finder).
+   // it); the open card above the Master Chat (and above the Finder). The pins (closed chats) let
+   // the wheel through to the board; the open card keeps it.
    return (
       <>
-         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+         <div
+            ref={wheelThrough}
+            className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+         >
             <NearbyStyle ids={nearIds} />
             {pinLayer(false, screen, zoom)}
          </div>
          {sub && (
             <div
+               ref={wheelThrough}
                className="pointer-events-none absolute z-[11] overflow-hidden"
                style={{
                   left: SUBCANVAS_INSET.x,
