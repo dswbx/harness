@@ -259,6 +259,11 @@ export function BoardOptionsMenu() {
                   </Section>
                   <Section title="Side chats">
                      <Toggle label="Show resolved" name="showResolved" checked={o.showResolved} />
+                     <Toggle
+                        label="Close on outside click"
+                        name="closeSideOnOutside"
+                        checked={o.closeSideOnOutside}
+                     />
                      <Choice
                         label="Zoomed out"
                         name="zoomedOut"

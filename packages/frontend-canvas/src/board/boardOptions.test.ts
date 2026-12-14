@@ -10,6 +10,7 @@ describe("parseBoardOptions", () => {
          gridSize: 16,
          snap: false,
          showResolved: false,
+         closeSideOnOutside: true,
          zoomedOut: "dot",
          taskLinks: true,
          highlightEdits: true,
@@ -49,6 +50,12 @@ describe("parseBoardOptions", () => {
          w: 288,
          h: 160,
       });
+   });
+
+   it("close side chat on outside click: on in older options without it, off when stored off", () => {
+      expect(parseBoardOptions('{"showResolved":true}').closeSideOnOutside).toBe(true);
+      expect(parseBoardOptions('{"closeSideOnOutside":false}').closeSideOnOutside).toBe(false);
+      expect(parseBoardOptions('{"closeSideOnOutside":"no"}').closeSideOnOutside).toBe(true);
    });
 
    it("garbage reads as the defaults", () => {
