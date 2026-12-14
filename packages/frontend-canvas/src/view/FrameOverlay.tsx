@@ -21,9 +21,11 @@ import {
 import { type Board, newGestureKey, useDoc } from "../board/board";
 import { activeSnap, useBoardOptions } from "../board/boardOptions";
 import { SUBCANVAS_BAR, SUBCANVAS_INSET } from "../board/chrome";
+import { depEdges } from "../board/deps";
 import { createFlowMapper, type FlowEdge, type FlowNode, ownerOf } from "../board/flow";
 import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import { FoldContext } from "../board/fold";
+import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
 import { useDocSelect } from "../board/useDocSelect";
 import { descendantEls, isContent } from "../doc/frames";
@@ -243,9 +245,16 @@ function SubcanvasFlow({
    const selection = useUi(board.ui, (s) => s.selection);
    const editingId = useUi(board.ui, (s) => s.editing?.id ?? null);
    const toFlow = useMemo(createFlowMapper, []);
+   // Dependency Lines between the subcanvas's task cards, as on the board.
+   const tasks = useBoardTasks().byId;
+   const options = useBoardOptions();
+   const depLines = useMemo(
+      () => (tasks && options.taskLinks ? depEdges(doc, tasks) : []),
+      [doc, tasks, options.taskLinks],
+   );
    const { nodes, edges } = useMemo(
-      () => toFlow(doc, selection, editingId, { only: frame.id }),
-      [toFlow, doc, selection, editingId, frame.id],
+      () => toFlow(doc, selection, editingId, { only: frame.id, depLines }),
+      [toFlow, doc, selection, editingId, frame.id, depLines],
    );
    const fold = useMemo(() => ({ open: frame.id }), [frame.id]);
    const gesture = () => board.ui.set({ gesture: newGestureKey("drag") });
@@ -283,7 +292,6 @@ function SubcanvasFlow({
    );
    useEffect(() => () => board.subView.set(null), [board]);
    const { initial, onInit, onMoveEnd } = useBoardCamera(board, sessionId, frame);
-   const options = useBoardOptions();
    const rect = preview ? wrap.current?.getBoundingClientRect() : undefined;
    const onNodeDoubleClick = (e: ReactMouseEvent, n: FlowNode) => {
       if (e.metaKey || e.ctrlKey) return;

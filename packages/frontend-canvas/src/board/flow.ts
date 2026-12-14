@@ -116,20 +116,34 @@ export function createFlowMapper() {
       const nodes: FlowNode[] = [];
       const seen = new Set<string>();
       const seenEdges = new Set<string>();
-      const edges: FlowEdge[] = depLines.map((l) => {
+      const edges: FlowEdge[] = [];
+      // A line meets the card at each end, or the collapsed frame's card the card is folded into.
+      // The overlay draws only lines between its members. A line with both ends in one card is not
+      // drawn, and lines that meet at the same two nodes are drawn once (the first one's id).
+      const lineSeen = new Set<string>();
+      for (const l of depLines) {
+         if (only && !(ids.has(l.from) && ids.has(l.to))) continue;
+         const source = nodeOf(l.from);
+         const target = nodeOf(l.to);
+         if (source === target) continue;
+         const pair = `${source}>${target}:${l.kind}`;
+         if (lineSeen.has(pair)) continue;
+         lineSeen.add(pair);
          seenEdges.add(l.id);
-         return cachedEdge(l.id, [l.from, l.to, l.kind], () => ({
-            id: l.id,
-            type: "dep",
-            source: l.from,
-            target: l.to,
-            selectable: false,
-            focusable: false,
-            deletable: false,
-            zIndex: -1,
-            data: { kind: l.kind },
-         }));
-      });
+         edges.push(
+            cachedEdge(l.id, [source, target, l.kind], () => ({
+               id: l.id,
+               type: "dep",
+               source,
+               target,
+               selectable: false,
+               focusable: false,
+               deletable: false,
+               zIndex: -1,
+               data: { kind: l.kind },
+            })),
+         );
+      }
       const n = doc.elements.length;
       // Open frames sit behind all else, a parent behind its children: each depth has its own band.
       const { depth } = frameTree(doc);
