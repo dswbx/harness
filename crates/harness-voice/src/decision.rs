@@ -111,6 +111,18 @@ pub enum Decision {
         text: String,
         words: Vec<FinalWord>,
     },
+    /// The final pass (ADR 0047): utterances `utts` decoded again as one piece, from `from` to
+    /// `to`, so each word has the speech around it (a short utterance alone is often misheard).
+    /// Its text and words replace the finals of those utterances.
+    Pass {
+        t: u64,
+        utts: Vec<u32>,
+        from: u64,
+        to: u64,
+        decode_ms: u64,
+        text: String,
+        words: Vec<FinalWord>,
+    },
     /// Language per sentence of a final.
     Lang {
         utt: u32,
@@ -133,6 +145,14 @@ pub enum Decision {
         to: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        dist: f64,
+    },
+    /// Words `from` sound like `to`, a word of the user's word list (Settings › Voice): the text
+    /// and the timeline say `to`. Also a word list word heard in other case ("turso" → "Turso").
+    WordFix {
+        t: u64,
+        from: String,
+        to: String,
         dist: f64,
     },
     /// A filler word left out of the Agent's text.
@@ -167,9 +187,11 @@ impl Decision {
             | Decision::Partial { t, .. }
             | Decision::Close { t, .. }
             | Decision::Final { t, .. }
+            | Decision::Pass { t, .. }
             | Decision::Lang { t, .. }
             | Decision::Merge { t, .. }
             | Decision::LabelFix { t, .. }
+            | Decision::WordFix { t, .. }
             | Decision::Filler { t, .. }
             | Decision::Error { t, .. } => *t,
             Decision::Unknown => 0,
@@ -189,7 +211,7 @@ impl Decision {
     /// The same decision with timing fields set to 0, for comparing two runs.
     pub fn without_timing(&self) -> Decision {
         let mut d = self.clone();
-        if let Decision::Partial { decode_ms, .. } | Decision::Final { decode_ms, .. } = &mut d {
+        if let Decision::Partial { decode_ms, .. } | Decision::Final { decode_ms, .. } | Decision::Pass { decode_ms, .. } = &mut d {
             *decode_ms = 0;
         }
         d

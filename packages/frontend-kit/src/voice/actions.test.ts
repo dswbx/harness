@@ -39,6 +39,22 @@ describe("voice action registry", () => {
       expect(collectHotwords("canvas").hotwords).toEqual([]);
    });
 
+   it("keeps made-up names out of hotwords, but keeps them as labels", () => {
+      const names = [
+         "html-mxa1b2c3d4e5.html",
+         "shot_2026-01-02_at_10.20.30Z_2x.png",
+         "rec_0123abcd4567",
+      ];
+      const kept = ["Login", "API-42 notes", "OAuth2", "v2 plan", "README.md"];
+      const off = registerHotwords("canvas", () => ({
+         labels: [...names, ...kept].map((label, i) => ({ id: `e${i}`, label })),
+      }));
+      const r = collectHotwords("canvas");
+      expect(r.hotwords).toEqual(kept);
+      expect(r.labels.map((l) => l.label)).toEqual([...names, ...kept]);
+      off();
+   });
+
    it("caps hotwords (100, 50 per source) and keeps long labels out of them", () => {
       const long = "a very long task title that is a whole sentence about the login form";
       const many = (p: string) =>

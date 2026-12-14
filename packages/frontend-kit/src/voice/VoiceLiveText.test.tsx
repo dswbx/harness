@@ -66,7 +66,11 @@ describe("VoiceLiveText", () => {
       live({ ...initialVoice, phase: "starting" });
       expect(screen.getByText("Starting the mic…")).toBeTruthy();
       cleanup();
+      // Recording, but the mic gives only zeros so far (a headset switching).
       live({ ...initialVoice, phase: "recording" });
+      expect(screen.getByText("Starting the mic…")).toBeTruthy();
+      cleanup();
+      live({ ...initialVoice, phase: "recording", micLive: true });
       expect(screen.getByText("Listening… talk now.")).toBeTruthy();
       cleanup();
       live({ ...initialVoice, phase: "recording" }, { space: false, underline: true });

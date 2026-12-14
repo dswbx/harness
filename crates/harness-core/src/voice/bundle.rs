@@ -55,17 +55,10 @@ pub fn live_of(d: &Decision) -> Option<VoiceLive> {
     }
 }
 
-/// The text of all finals, for the editor.
+/// The text the recording heard, for the editor: the finals, with the final pass in place of
+/// the finals it covers.
 pub fn text_of(decisions: &[Decision]) -> String {
-    let parts: Vec<&str> = decisions
-        .iter()
-        .filter_map(|d| match d {
-            Decision::Final { text, .. } => Some(text.trim()),
-            _ => None,
-        })
-        .filter(|t| !t.is_empty())
-        .collect();
-    parts.join(" ")
+    timeline::text_from(decisions)
 }
 
 pub fn now_ms() -> u64 {
@@ -123,7 +116,7 @@ pub fn for_prompt(dir: &Path, id: &str) -> anyhow::Result<(String, VoiceTurnTime
     let meta = files::read_meta(dir).map_err(|e| io(e, "recording.json"))?;
     let decisions = files::read_decisions(dir).map_err(|e| io(e, "decisions.jsonl"))?;
     let actions = files::read_actions(dir).map_err(|e| io(e, "actions.jsonl"))?;
-    let t = timeline::build(&decisions, &actions, &meta.labels);
+    let t = timeline::build(&decisions, &actions, &meta.labels, &meta.words);
     Ok((stored, turn_timeline(id, meta.duration_ms, &t.lines)))
 }
 
@@ -359,16 +352,18 @@ impl Recording {
         self.finish_audio(&mut s);
         let actions: Vec<timeline::VoiceAction> = actions.into_iter().map(to_voice_action).collect();
         let labels: Vec<LabelRef> = s.meta.labels.clone();
-        let t = timeline::build(&s.decisions, &actions, &labels);
+        let t = timeline::build(&s.decisions, &actions, &labels, &s.meta.words);
         files::append_decisions(&self.dir, &t.decisions).map_err(|e| io(e, "decisions.jsonl"))?;
         files::write_actions(&self.dir, &actions).map_err(|e| io(e, "actions.jsonl"))?;
         files::write_timeline(&self.dir, &t.markdown).map_err(|e| io(e, "timeline.md"))?;
         s.meta.duration_ms = Some(duration_ms);
         update(&mut s.meta);
         files::write_meta(&self.dir, &s.meta).map_err(|e| io(e, "recording.json"))?;
-        let words = timeline::words_from(&s.decisions);
+        // With the word fixes the timeline made.
+        let all = [s.decisions.as_slice(), &t.decisions].concat();
+        let words = timeline::words_from(&all);
         Ok(Stopped {
-            text: text_of(&s.decisions),
+            text: text_of(&all),
             items: to_items(&t.lines),
             duration_ms,
             utterances: s.decisions.iter().filter(|d| matches!(d, Decision::Final { .. })).count() as u32,

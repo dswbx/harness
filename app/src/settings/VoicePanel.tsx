@@ -9,6 +9,7 @@ import {
    SelectTrigger,
    SelectValue,
    Switch,
+   Textarea,
 } from "@harness/ui";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { megabytes, percentOf } from "../command-overlay/semantic";
@@ -29,6 +30,7 @@ export const VOICE_DEFAULTS = {
    keep_audio_days: 30,
    vad_silence_ms: 700,
    hold_key: null,
+   words: [],
 } as const satisfies Required<VoiceSettings>;
 
 const KEEP_DAYS = [7, 30, 90, 365];
@@ -47,7 +49,17 @@ export function voiceSettings(raw: unknown): Required<VoiceSettings> {
          v.keep_audio_days === undefined ? VOICE_DEFAULTS.keep_audio_days : v.keep_audio_days,
       vad_silence_ms: v.vad_silence_ms ?? VOICE_DEFAULTS.vad_silence_ms,
       hold_key: v.hold_key ?? null,
+      words: v.words ?? [],
    };
+}
+
+/** The word list from the field: one per line (commas split too), trimmed, no empty ones or repeats. */
+export function parseWords(text: string): string[] {
+   const seen = new Set<string>();
+   return text
+      .split(/[\n,]/)
+      .map((w) => w.trim())
+      .filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase()));
 }
 
 const busyState = (s: VoiceState | null) => s?.type === "Downloading";
@@ -55,7 +67,7 @@ const busyState = (s: VoiceState | null) => s?.type === "Downloading";
 /**
  * Settings > Voice (ADR 0047): voice input in a Session's prompt box. One switch, saved as the `voice` app
  * setting; on, the host downloads a helper and the speech models once (the state line shows how far). Below:
- * how long audio is kept, the silence that ends a sentence, and the hold-to-talk key.
+ * how long audio is kept, the silence that ends a sentence, the hold-to-talk key and the user's words.
  */
 export function VoicePanel({ client }: { client: HarnessClient }) {
    const [settings, setSettings] = useState<Required<VoiceSettings> | null>(null);
@@ -252,6 +264,44 @@ function Options({
             </span>
          </div>
          <HoldKeyField value={settings.hold_key} disabled={disabled} onSave={onSave} />
+         <WordsField value={settings.words} disabled={disabled} onSave={onSave} />
+      </div>
+   );
+}
+
+/** Names and terms the speech model gets wrong. Saved when the field loses focus. */
+function WordsField({
+   value,
+   disabled,
+   onSave,
+}: {
+   value: readonly string[];
+   disabled: boolean;
+   onSave: (patch: Partial<VoiceSettings>) => Promise<boolean>;
+}) {
+   const stored = value.join("\n");
+   const [text, setText] = useState(stored);
+   useEffect(() => setText(stored), [stored]);
+   return (
+      <div className="grid gap-1.5">
+         <span className="select-none text-muted-foreground">Your words</span>
+         <Textarea
+            aria-label="Your words"
+            rows={4}
+            placeholder={"Turso\nSupabase"}
+            disabled={disabled}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => {
+               const words = parseWords(text);
+               if (words.join("\n") !== stored) void onSave({ words });
+               else setText(stored);
+            }}
+         />
+         <span className="text-xs text-muted-foreground">
+            Names and terms the mic often gets wrong, one per line. Voice input prefers them, and a
+            word that sounds close becomes yours ("Tirso" → "Turso").
+         </span>
       </div>
    );
 }

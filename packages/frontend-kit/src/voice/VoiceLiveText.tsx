@@ -27,7 +27,9 @@ export function VoiceLiveText({ space, underline }: { space: boolean; underline:
    if (items.length === 0)
       return underline ? null : (
          <span className="select-none text-muted-foreground/50">
-            {model.phase === "starting" ? "Starting the mic…" : "Listening… talk now."}
+            {model.phase === "starting" || !model.micLive
+               ? "Starting the mic…"
+               : "Listening… talk now."}
          </span>
       );
    return (

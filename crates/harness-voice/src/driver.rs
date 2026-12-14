@@ -4,6 +4,12 @@
 //! `partial_interval_ms` of new audio in an open utterance, finals when an utterance closes. So
 //! the same audio with the same settings always gives the same decisions (apart from
 //! `decode_ms`), however it was chunked. That makes a replay exact.
+//!
+//! The final pass: closed utterances are grouped into pieces of at most `pass_max_ms`. When the
+//! next utterance does not fit, or the recording stops, a piece of two or more utterances is
+//! decoded again as one and gives a `pass` decision. Example: "...its own task." then a pause
+//! and "in Linear" alone, heard as "And then yeah."; in one piece the model hears "...its own task
+//! in Linear." Pieces are decoded as they fill up, so the stop waits for the last one only.
 
 use crate::audio::{SAMPLES_PER_MS, samples_to_ms as ms};
 use crate::config::PipelineConfig;
@@ -19,13 +25,23 @@ pub struct Recorder<V: Vad, A: Asr> {
     asr: A,
     /// Open utterance id the partial schedule belongs to, and the next sample a partial is due.
     partial_due: Option<(u32, usize)>,
+    /// Closed utterances of the final pass's next piece.
+    piece: Vec<PassUtt>,
+}
+
+/// A closed utterance waiting for the final pass. Samples, absolute.
+struct PassUtt {
+    utt: u32,
+    start: usize,
+    end: usize,
+    onset: usize,
 }
 
 impl<V: Vad, A: Asr> Recorder<V, A> {
     /// Starts a recording. Sets the hotwords on the speech model.
     pub fn new(cfg: PipelineConfig, vad: V, mut asr: A, hotwords: &[String]) -> Self {
         asr.set_hotwords(hotwords, cfg.hotword_alpha);
-        Self { seg: Segmenter::new(cfg.clone(), vad), cfg, asr, partial_due: None }
+        Self { seg: Segmenter::new(cfg.clone(), vad), cfg, asr, partial_due: None, piece: Vec::new() }
     }
 
     /// Length of the audio so far in ms.
@@ -52,7 +68,8 @@ impl<V: Vad, A: Asr> Recorder<V, A> {
         out
     }
 
-    /// End of the recording: closes the open utterance (reason `stop`) and decodes it.
+    /// End of the recording: closes the open utterance (reason `stop`), decodes it, then runs
+    /// the final pass on the last piece.
     pub fn finish(&mut self) -> Vec<Decision> {
         let mut out = Vec::new();
         let mut ev = Vec::new();
@@ -61,6 +78,7 @@ impl<V: Vad, A: Asr> Recorder<V, A> {
             self.handle(e, &mut out);
         }
         self.partial_due = None;
+        self.pass(ms(self.seg.received()), &mut out);
         out
     }
 
@@ -122,6 +140,43 @@ impl<V: Vad, A: Asr> Recorder<V, A> {
         out.push(Decision::Final { utt: span.utt, t, start: ms(span.start), end: ms(span.end), decode_ms, text: tr.text, words });
         if !segments.is_empty() {
             out.push(Decision::Lang { utt: span.utt, t, segments });
+        }
+        self.add_to_piece(PassUtt { utt: span.utt, start: span.start, end: span.end, onset: span.onset }, t, out);
+    }
+
+    /// Adds a closed utterance to the final pass's piece. A full piece is decoded first.
+    fn add_to_piece(&mut self, u: PassUtt, t: u64, out: &mut Vec<Decision>) {
+        let max = self.cfg.pass_max_ms as usize * SAMPLES_PER_MS;
+        if max == 0 {
+            return;
+        }
+        if self.piece.first().is_some_and(|first| u.end.saturating_sub(first.start) > max) {
+            self.pass(t, out);
+        }
+        self.piece.push(u);
+        // The segmenter must keep the piece's audio until it is decoded.
+        self.seg.hold_from(self.piece.first().map(|p| p.start));
+    }
+
+    /// Decodes the piece (two or more utterances) as one and empties it.
+    fn pass(&mut self, t: u64, out: &mut Vec<Decision>) {
+        let piece = std::mem::take(&mut self.piece);
+        self.seg.hold_from(None);
+        let (Some(first), Some(last)) = (piece.first(), piece.last()) else { return };
+        if piece.len() < 2 {
+            return;
+        }
+        let utts: Vec<u32> = piece.iter().map(|p| p.utt).collect();
+        let started = Instant::now();
+        match self.asr.transcribe(self.seg.audio(first.start, last.end)) {
+            // No text: the finals stay (a pass must not drop what they heard).
+            Ok(tr) if tr.text.trim().is_empty() => {}
+            Ok(tr) => {
+                let words = words_at(&tr, first.start, first.onset);
+                out.push(Decision::Pass { t, utts, from: ms(first.start), to: ms(last.end), decode_ms: elapsed_ms(started), text: tr.text, words });
+            }
+            // The finals stay.
+            Err(e) => out.push(Decision::Error { t, msg: format!("pass utt {}-{}: {e}", first.utt, last.utt) }),
         }
     }
 }

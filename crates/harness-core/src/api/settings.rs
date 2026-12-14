@@ -45,11 +45,14 @@ pub struct VoiceSettings {
     pub vad_silence_ms: u32,
     /// Hold-to-talk key in the `global-hotkey` format; `None`: no key.
     pub hold_key: Option<String>,
+    /// The user's word list (names like "Turso"): each recording prefers them, and a word heard
+    /// close to one becomes it in the text. Older files: none.
+    pub words: Vec<String>,
 }
 
 impl Default for VoiceSettings {
     fn default() -> Self {
-        Self { enabled: false, keep_audio_days: Some(30), vad_silence_ms: 700, hold_key: None }
+        Self { enabled: false, keep_audio_days: Some(30), vad_silence_ms: 700, hold_key: None, words: Vec::new() }
     }
 }
 
