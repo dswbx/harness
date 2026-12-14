@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { PinElement } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
-import { boxGap, nearbyMarkdown, nearbyOf } from "./nearby";
+import { boxGap, nearbyMarkdown, nearbyOf, whereMarkdown } from "./nearby";
 
 const base = { style: {}, createdAt: 1, createdBy: "user" };
 const rect = (id: string, x: number, y: number, label = id): CanvasElement => ({
@@ -185,6 +186,25 @@ describe("nearby in a subcanvas", () => {
       expect(md).toContain('`in: "sub"`');
       // A frame id that is no subcanvas: the board.
       expect(nearbyMarkdown(sdoc, at, [], "out")).toContain("from a pin on the board");
+   });
+
+   it("later messages say where the user is: the open subcanvas, or the board left behind", () => {
+      const view = { x: 0, y: 0, w: 800, h: 600 };
+      const onBoard = { ...pin, anchor: { element: "out" } } as PinElement;
+      const inSub = { ...pin, anchor: { element: "m1" } } as PinElement;
+      // A pin on the board, nothing open: nothing to say.
+      expect(whereMarkdown(sdoc, onBoard, null, view)).toBeNull();
+      // Started on the board, the user now in the subcanvas: put new elements there.
+      const open = whereMarkdown(sdoc, onBoard, "sub", view)!;
+      expect(open).toContain('pass "in": "sub"');
+      expect(open).toContain("pin is on the board");
+      expect(open).toContain("put new elements there");
+      // Started in the subcanvas, still in it: only the subcanvas.
+      expect(whereMarkdown(sdoc, inSub, "sub", view)).not.toContain("pin is");
+      // Started in the subcanvas, the user back on the board.
+      const left = whereMarkdown(sdoc, inSub, null, view)!;
+      expect(left).toContain("No subcanvas is open");
+      expect(left).toContain('pin is in subcanvas `sub` "Later"');
    });
 });
 

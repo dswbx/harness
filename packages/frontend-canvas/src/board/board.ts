@@ -161,6 +161,8 @@ export class Board {
    private measureTimer: ReturnType<typeof setTimeout> | undefined;
    /** The text last copied in this board. */
    private clip: string | null = null;
+   /** The clip of the last cut: its first paste goes where the elements were. */
+   private cutClip: string | null = null;
    /**
     * The last paste, for the cascade: `key` is what was pasted (copied elements) or where (files, a link), `step` how
     * many `PASTE_STEP`s it was moved, `spots` where its elements were placed.
@@ -646,7 +648,19 @@ export class Board {
    /** The clipboard text of the selection (null: nothing selected). */
    copy = (): string | null => {
       const text = toClipboard(this.doc(), this.selectedWithMembers(), this.origin());
-      if (text) this.clip = text;
+      if (text) {
+         this.clip = text;
+         this.cutClip = null;
+      }
+      return text;
+   };
+
+   /** Copies the selection and deletes it (one undo step); its first paste goes back in place. */
+   cut = (): string | null => {
+      const text = this.copy();
+      if (!text) return null;
+      this.cutClip = text;
+      this.deleteSelection();
       return text;
    };
 
@@ -676,7 +690,7 @@ export class Board {
     * by one more per repeat while the last paste still sits there. */
    paste = (text: string): boolean => {
       const key = `elements:${text}`;
-      const step = this.pasteStep(key, 1);
+      const step = this.pasteStep(key, text === this.cutClip ? 0 : 1);
       const pasted = fromClipboard(text, PASTE_STEP * step);
       if (!pasted?.length) return false;
       // A task already on the board: its card is selected, not copied.
