@@ -417,6 +417,26 @@ describe("Board", () => {
       expect(board.paste("not board elements")).toBe(false);
    });
 
+   it("cut removes the selection; its first paste goes back in place, the next one moves", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      add(r);
+      board.select([r.id]);
+      const text = board.cut()!;
+      expect(els()).toHaveLength(0);
+      expect(board.ui.get().selection).toEqual([]);
+      expect(board.paste(text)).toBe(true);
+      expect(board.paste(text)).toBe(true);
+      expect(els().map((x) => x.x)).toEqual([0, 24]);
+      // A copy after the cut pastes moved again.
+      board.select([]);
+      board.select([els()[0]!.id]);
+      expect(board.paste(board.copy()!)).toBe(true);
+      expect(els().at(-1)!.x).toBe(24);
+      expect(board.cut()).not.toBeNull();
+      board.select([]);
+      expect(board.cut()).toBeNull();
+   });
+
    it("a pasted or duplicated note gets its own file with a copy of the text, in one undo step", async () => {
       const path = await store.notes.create("# Tents");
       const note = makeNote(path, { x: 0, y: 0 });

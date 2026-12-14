@@ -30,6 +30,8 @@ export type BoardOptions = {
    snap: boolean;
    /** Resolved side chats show their pins (faded). */
    showResolved: boolean;
+   /** A press outside an open side chat closes it (on the board and in a subcanvas). */
+   closeSideOnOutside: boolean;
    /** What a side chat pin shows when the board is zoomed far out. */
    zoomedOut: ZoomedOut;
    minimap: boolean;
@@ -48,6 +50,7 @@ export const DEFAULT_BOARD_OPTIONS: BoardOptions = {
    gridSize: 16,
    snap: false,
    showResolved: false,
+   closeSideOnOutside: true,
    zoomedOut: "dot",
    minimap: false,
    minimapSize: { w: 288, h: 160 },
@@ -68,6 +71,7 @@ const FIELDS: { [K in keyof BoardOptions]: (v: unknown) => v is BoardOptions[K] 
    gridSize: oneOf(...GRID_SIZES),
    snap: isBool,
    showResolved: isBool,
+   closeSideOnOutside: isBool,
    zoomedOut: oneOf("card", "dot", "hide"),
    minimap: isBool,
    minimapSize: (v): v is MinimapSize => {

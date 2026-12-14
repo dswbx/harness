@@ -44,6 +44,8 @@ describe("shortcutFor", () => {
       expect(shortcutFor(key("n"), false)).toBeNull();
       // ⌘C stays Copy.
       expect(shortcutFor(key("c", { metaKey: true }), false)).toEqual({ kind: "copy" });
+      // ⌘X is Cut; X alone the task picker.
+      expect(shortcutFor(key("x", { metaKey: true }), false)).toEqual({ kind: "cut" });
    });
 
    it("maps the board keys", () => {

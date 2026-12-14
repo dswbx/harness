@@ -5,7 +5,7 @@ import { isPlaceTool, type PlaceTool } from "../board/uiState";
 
 /**
  * Keyboard and clipboard for the board `wrap`: shortcuts, Space to pan, and the copy and paste
- * events. One effect, because a paste shortcut and the paste event share a fallback timer. The
+ * events. One effect, because a paste (cut) shortcut and its clipboard event share a fallback timer. The
  * zoom keys and a paste go to the camera on screen (`Board.camera`): an open subcanvas's, else the
  * board's.
  */
@@ -30,6 +30,7 @@ export function useBoardKeys(
          );
       };
       let pasteFallback: ReturnType<typeof setTimeout> | undefined;
+      let cutFallback: ReturnType<typeof setTimeout> | undefined;
       const keydown = (e: KeyboardEvent) => {
          if (!focused()) return;
          const ui = board.ui.get();
@@ -95,6 +96,15 @@ export function useBoardKeys(
                if (text) void navigator.clipboard?.writeText(text).catch(() => {});
                return;
             }
+            case "cut":
+               if (hasTextSelection(window.getSelection())) return;
+               // The cut event cuts (with the html); without one, cut here.
+               clearTimeout(cutFallback);
+               cutFallback = setTimeout(() => {
+                  const text = board.cut();
+                  if (text) void navigator.clipboard?.writeText(text).catch(() => {});
+               }, 100);
+               return;
             case "paste":
                // The paste event brings the clipboard; without one, paste what this board copied.
                clearTimeout(pasteFallback);
@@ -158,11 +168,13 @@ export function useBoardKeys(
          if (ours(e)) e.preventDefault();
       };
       const copy = (e: ClipboardEvent) => {
-         if (!ours(e) || hasTextSelection(window.getSelection())) return;
-         const text = board.copy();
-         if (!text || !e.clipboardData) return;
-         e.clipboardData.setData("text/plain", text);
+         if (!ours(e) || hasTextSelection(window.getSelection()) || !e.clipboardData) return;
+         if (e.type === "cut") clearTimeout(cutFallback);
+         // The html first: a cut deletes the selection.
          const html = board.copyHtml();
+         const text = e.type === "cut" ? board.cut() : board.copy();
+         if (!text) return;
+         e.clipboardData.setData("text/plain", text);
          if (html) e.clipboardData.setData("text/html", html);
          e.preventDefault();
       };
@@ -180,17 +192,22 @@ export function useBoardKeys(
       window.addEventListener("keyup", keyup);
       window.addEventListener("blur", blur);
       document.addEventListener("beforecopy", before);
+      document.addEventListener("beforecut", before);
       document.addEventListener("beforepaste", before);
       document.addEventListener("copy", copy);
+      document.addEventListener("cut", copy);
       document.addEventListener("paste", paste);
       return () => {
          clearTimeout(pasteFallback);
+         clearTimeout(cutFallback);
          window.removeEventListener("keydown", keydown, true);
          window.removeEventListener("keyup", keyup);
          window.removeEventListener("blur", blur);
          document.removeEventListener("beforecopy", before);
+         document.removeEventListener("beforecut", before);
          document.removeEventListener("beforepaste", before);
          document.removeEventListener("copy", copy);
+         document.removeEventListener("cut", copy);
          document.removeEventListener("paste", paste);
       };
    }, [board, placeAtCenter, wrap]);
