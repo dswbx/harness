@@ -402,6 +402,8 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
    );
    const selection = useUi(board.ui, (s) => s.selection);
    const editing = useUi(board.ui, (s) => s.editing !== null);
+   // A selected Dependency Line has no style of its own (its look comes from the Tasks).
+   const depLine = useUi(board.ui, (s) => s.depLine !== null);
    const defaults = useUi(board.ui, (s) => s.style);
    // The selected elements; kept while only their places change (a drag does not render the panel).
    const els = useDocSelect(
@@ -424,7 +426,7 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
    const apply = (p: StylePatch) => board.applyStyle(p);
    const arrange = useArrangeable(board, selection);
    const styled = none || has("rect", "ellipse", "text", "arrow", "brace", "icon", "frame");
-   if (!styled && !arrange.align) return null;
+   if (depLine || (!styled && !arrange.align)) return null;
 
    return (
       <div

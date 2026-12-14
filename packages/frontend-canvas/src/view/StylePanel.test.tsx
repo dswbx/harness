@@ -53,3 +53,18 @@ describe("StylePanel Text row", () => {
       expect(bold().disabled).toBe(false);
    });
 });
+
+describe("StylePanel visibility", () => {
+   it("hides while a Dependency Line is selected: the line has no style to change", () => {
+      render(
+         <TooltipProvider>
+            <StylePanel board={board} />
+         </TooltipProvider>,
+      );
+      expect(screen.queryByText("Style for new elements")).not.toBeNull();
+      act(() => board.selectDepLine("dep:t1>t2"));
+      expect(screen.queryByText("Style for new elements")).toBeNull();
+      act(() => board.selectDepLine(null));
+      expect(screen.queryByText("Style for new elements")).not.toBeNull();
+   });
+});
