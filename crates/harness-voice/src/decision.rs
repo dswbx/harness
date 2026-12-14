@@ -147,6 +147,14 @@ pub enum Decision {
         id: Option<String>,
         dist: f64,
     },
+    /// Words `from` sound like `to`, a word of the user's word list (Settings › Voice): the text
+    /// and the timeline say `to`. Also a word list word heard in other case ("turso" → "Turso").
+    WordFix {
+        t: u64,
+        from: String,
+        to: String,
+        dist: f64,
+    },
     /// A filler word left out of the Agent's text.
     Filler {
         t: u64,
@@ -183,6 +191,7 @@ impl Decision {
             | Decision::Lang { t, .. }
             | Decision::Merge { t, .. }
             | Decision::LabelFix { t, .. }
+            | Decision::WordFix { t, .. }
             | Decision::Filler { t, .. }
             | Decision::Error { t, .. } => *t,
             Decision::Unknown => 0,

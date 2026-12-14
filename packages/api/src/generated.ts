@@ -2578,6 +2578,11 @@ export type VoiceSettings = {
 	vad_silence_ms?: number,
 	/**  Hold-to-talk key in the `global-hotkey` format; `None`: no key. */
 	hold_key?: string | null,
+	/**
+	 *  The user's word list (names like "Turso"): each recording prefers them, and a word heard
+	 *  close to one becomes it in the text. Older files: none.
+	 */
+	words?: string[],
 };
 
 /**

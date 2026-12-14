@@ -116,7 +116,7 @@ pub fn for_prompt(dir: &Path, id: &str) -> anyhow::Result<(String, VoiceTurnTime
     let meta = files::read_meta(dir).map_err(|e| io(e, "recording.json"))?;
     let decisions = files::read_decisions(dir).map_err(|e| io(e, "decisions.jsonl"))?;
     let actions = files::read_actions(dir).map_err(|e| io(e, "actions.jsonl"))?;
-    let t = timeline::build(&decisions, &actions, &meta.labels);
+    let t = timeline::build(&decisions, &actions, &meta.labels, &meta.words);
     Ok((stored, turn_timeline(id, meta.duration_ms, &t.lines)))
 }
 
@@ -352,7 +352,7 @@ impl Recording {
         self.finish_audio(&mut s);
         let actions: Vec<timeline::VoiceAction> = actions.into_iter().map(to_voice_action).collect();
         let labels: Vec<LabelRef> = s.meta.labels.clone();
-        let t = timeline::build(&s.decisions, &actions, &labels);
+        let t = timeline::build(&s.decisions, &actions, &labels, &s.meta.words);
         files::append_decisions(&self.dir, &t.decisions).map_err(|e| io(e, "decisions.jsonl"))?;
         files::write_actions(&self.dir, &actions).map_err(|e| io(e, "actions.jsonl"))?;
         files::write_timeline(&self.dir, &t.markdown).map_err(|e| io(e, "timeline.md"))?;
@@ -361,7 +361,8 @@ impl Recording {
         files::write_meta(&self.dir, &s.meta).map_err(|e| io(e, "recording.json"))?;
         let words = timeline::words_from(&s.decisions);
         Ok(Stopped {
-            text: text_of(&s.decisions),
+            // With the word fixes the timeline made.
+            text: text_of(&[s.decisions.as_slice(), &t.decisions].concat()),
             items: to_items(&t.lines),
             duration_ms,
             utterances: s.decisions.iter().filter(|d| matches!(d, Decision::Final { .. })).count() as u32,

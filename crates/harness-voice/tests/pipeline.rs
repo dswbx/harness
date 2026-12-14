@@ -252,7 +252,7 @@ fn bundle_replay_without_models() {
     let labels = vec![LabelRef { id: Some("r1".into()), label: "Login".into() }];
     // Short silence setting: the 300 ms pause closes the first utterance.
     let cfg = PipelineConfig { vad_silence_ms: 250, ..Default::default() };
-    let out = replay::run(EnergyVad, FakeAsr::default(), &a, &cfg, &[], &actions, &labels);
+    let out = replay::run(EnergyVad, FakeAsr::default(), &a, &cfg, replay::Vocab { labels: &labels, ..Default::default() }, &actions);
     // The final pass decodes both utterances as one piece: "w1", then "w2" (alone it was "w1").
     assert_eq!(out.timeline_md, "[00:00.4] \"w1\"\n[00:01.3] → selected rect \"Login\" (#r1)\n[00:01.4] \"w2\"");
     assert_eq!(out.decisions.iter().filter(|d| matches!(d, Decision::Close { .. })).count(), 2);

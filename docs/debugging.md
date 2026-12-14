@@ -136,6 +136,7 @@ How voice links to the log:
 | `lang`      | Language per sentence: ISO 639-3 `code`, `conf`, `reliable` and `why`.                                                                                                                                     |
 | `merge`     | Where the timeline put action number `action` (line in `actions.jsonl`, from 0): `after` a word, by `rule`.                                                                                                |
 | `label_fix` | Words `from` sound like the label `to` on screen; the timeline uses the label.                                                                                                                             |
+| `word_fix`  | Words `from` became `to`, a word of the user's word list (`recording.json` `words`), in the editor text and `timeline.md`. `dist` is the spelling distance. |
 | `filler`    | A filler word (for example "um") left out of the Agent's text.                                                                                                                                             |
 | `error`     | Something failed. `msg` names the step. A `msg` that starts with `host: ` came from the app, not the pipeline: the helper refused a request or exited.                                                     |
 
@@ -217,6 +218,10 @@ grep -hE 'WARN|ERROR' ~/.harness/logs/harness-$(date -u +%F).log
 2. No `vad` decision with `speaking: true`: the VAD never heard speech. Check `p` values and `settings.speech_on`. A VAD id `energy` means Silero did not load.
 3. `error` decisions, mainly `host: ` ones (bad audio, the helper exited), and `outcome.error`.
 4. The app log of that day: did the helper start and load the models?
+
+**A name is wrong** (for example "Turso" as "Tirso"). Is it in `recording.json` `words` (the user's word list) and `hotwords`? Look for a `word_fix` decision. No fix: the heard word was too far off in spelling or consonants (`sounds_alike` in `timeline.rs`).
+
+**The first words are missing.** Look at the start of `audio.wav`: exact zeros (not low noise) mean the mic gave no signal yet, for example AirPods switching to headset mode (about 2 s). The words said then are not in the audio.
 
 **The wrong language.**
 1. Look at the `lang` decisions: `code`, `conf`, `reliable` and `why` per sentence. Short sentences are often not reliable.

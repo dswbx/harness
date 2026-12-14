@@ -99,22 +99,22 @@ pub struct Timeline {
     pub markdown: String,
     /// The lines of `markdown`, in order.
     pub lines: Vec<Line>,
-    /// Merge, label fix and filler decisions, in that order.
+    /// Word fix, merge, label fix and filler decisions, in that order.
     pub decisions: Vec<Decision>,
 }
 
 /// A piece of what was heard: the final of one utterance, or a `pass` over several.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Heard<'a> {
+pub struct Heard {
     pub start_ms: u64,
-    pub text: &'a str,
+    pub text: String,
     pub words: Vec<TimelineWord>,
 }
 
 /// What the recording heard, in order: each `pass` in place of the finals of its utterances, the
-/// other finals as they are. A pass word belongs to the last of its utterances that starts at or
+/// other finals as they are, with the `word_fix` decisions applied. A pass word belongs to the last of its utterances that starts at or
 /// before it.
-pub fn heard(decisions: &[Decision]) -> Vec<Heard<'_>> {
+pub fn heard(decisions: &[Decision]) -> Vec<Heard> {
     let passed: HashSet<u32> =
         decisions.iter().filter_map(|d| if let Decision::Pass { utts, .. } = d { Some(utts.iter().copied()) } else { None }).flatten().collect();
     let starts: Vec<(u32, u64)> =
@@ -124,7 +124,7 @@ pub fn heard(decisions: &[Decision]) -> Vec<Heard<'_>> {
         .filter_map(|d| match d {
             Decision::Final { utt, start, text, words, .. } if !passed.contains(utt) => Some(Heard {
                 start_ms: *start,
-                text,
+                text: text.clone(),
                 words: words.iter().map(|w| TimelineWord { utt: *utt, w: w.w.clone(), start_ms: w.s, end_ms: w.e }).collect(),
             }),
             Decision::Pass { utts, from, text, words, .. } => {
@@ -132,7 +132,7 @@ pub fn heard(decisions: &[Decision]) -> Vec<Heard<'_>> {
                     |s: u64| starts.iter().filter(|(u, st)| utts.contains(u) && *st <= s).map(|(u, _)| *u).next_back().or(utts.first().copied()).unwrap_or(0);
                 Some(Heard {
                     start_ms: *from,
-                    text,
+                    text: text.clone(),
                     words: words.iter().map(|w| TimelineWord { utt: utt_of(w.s), w: w.w.clone(), start_ms: w.s, end_ms: w.e }).collect(),
                 })
             }
@@ -140,6 +140,103 @@ pub fn heard(decisions: &[Decision]) -> Vec<Heard<'_>> {
         })
         .collect();
     out.sort_by_key(|h| h.start_ms);
+    let fixes: Vec<(&str, &str)> =
+        decisions.iter().filter_map(|d| if let Decision::WordFix { from, to, .. } = d { Some((from.as_str(), to.as_str())) } else { None }).collect();
+    for h in &mut out {
+        for (from, to) in &fixes {
+            h.words = fix_words(std::mem::take(&mut h.words), from, to);
+            let tokens: Vec<TimelineWord> = h.text.split_whitespace().map(|w| TimelineWord { utt: 0, w: w.into(), start_ms: 0, end_ms: 0 }).collect();
+            h.text = fix_words(tokens, from, to).into_iter().map(|w| w.w).collect::<Vec<_>>().join(" ");
+        }
+    }
+    out
+}
+
+/// Replaces each run of words that reads `from` (punctuation at the ends left out) with one word
+/// `to`, keeping the punctuation before the first and after the last word. Times: first to last.
+fn fix_words(words: Vec<TimelineWord>, from: &str, to: &str) -> Vec<TimelineWord> {
+    let n = token_count(from);
+    if n == 0 || words.len() < n {
+        return words;
+    }
+    let mut out = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        let run = &words[i..(i + n).min(words.len())];
+        if run.len() == n && run.iter().map(|w| clean(&w.w)).collect::<Vec<_>>().join(" ") == from {
+            let (first, last) = (&run[0], &run[n - 1]);
+            let lead = &first.w[..first.w.len() - first.w.trim_start_matches(|c: char| !c.is_alphanumeric()).len()];
+            let trail = &last.w[last.w.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
+            out.push(TimelineWord { utt: first.utt, w: format!("{lead}{to}{trail}"), start_ms: first.start_ms, end_ms: last.end_ms });
+            i += n;
+        } else {
+            out.push(words[i].clone());
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The consonants of a normalized word (the first letter stays, vowel or not): the speech model
+/// mixes up vowels far more than consonants.
+fn consonants(s: &str) -> String {
+    s.chars().enumerate().filter(|(i, c)| *i == 0 || !"aeiouy".contains(*c)).map(|(_, c)| c).collect()
+}
+
+/// Spelling alone cannot tell "torso" (said "Turso") from "turbo": both are one letter off. Their
+/// consonants can: `trs` and `trs`, but `trb`. Short words need the same consonants; from four on,
+/// one may differ ("Super base" → "Supabase": `sprbs`, `spbs`).
+fn sounds_alike(a: &str, b: &str) -> bool {
+    let (ca, cb) = (consonants(a), consonants(b));
+    let max = if ca.chars().count().max(cb.chars().count()) >= 4 { 1 } else { 0 };
+    levenshtein(&ca, &cb) <= max
+}
+
+/// Word fixes are stricter than label fixes: they change the text, not only add a note for the Agent.
+pub const WORD_FIX_THRESHOLD: f64 = 0.25;
+
+/// Near matches of the user's word list `dict` in `words`, in order and without overlaps: one to
+/// three words (as many as the list word has, at least two) within [`WORD_FIX_THRESHOLD`], or the
+/// same word in other case. Example: "Tirso" and "turso" → "Turso".
+pub fn word_fixes(words: &[TimelineWord], dict: &[String]) -> Vec<LabelFix> {
+    let dict: Vec<(&str, String)> = dict.iter().map(|d| d.trim()).filter(|d| norm(d).chars().count() >= 4).map(|d| (d, norm(d))).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let mut best: Option<(usize, LabelFix)> = None;
+        for (d, nd) in &dict {
+            for n in 1..=token_count(d).clamp(2, 3) {
+                if i + n > words.len() {
+                    break;
+                }
+                let parts: Vec<&str> = words[i..i + n].iter().map(|w| clean(&w.w)).collect();
+                if parts.iter().any(|p| p.is_empty())
+                    || (n > 1 && (STOP_START.contains(&parts[0].to_lowercase().as_str()) || STOP_END.contains(&parts[n - 1].to_lowercase().as_str())))
+                {
+                    continue;
+                }
+                let from = parts.join(" ");
+                if from == *d {
+                    continue;
+                }
+                let nf = norm(&from);
+                let score = if nf == *nd { 0.0 } else { norm_levenshtein(&nf, nd) };
+                if nf.chars().count() < 3 || score > WORD_FIX_THRESHOLD || !sounds_alike(&nf, nd) {
+                    continue;
+                }
+                if best.as_ref().is_none_or(|(_, b)| score < b.score) {
+                    best = Some((n, LabelFix { from, to: (*d).to_owned(), id: None, score, start_ms: words[i].start_ms }));
+                }
+            }
+        }
+        match best {
+            Some((n, fix)) => {
+                out.push(fix);
+                i += n;
+            }
+            None => i += 1,
+        }
+    }
     out
 }
 
@@ -154,9 +251,18 @@ pub fn text_from(decisions: &[Decision]) -> String {
 }
 
 /// Builds the Agent's Markdown from the pipeline decisions and the actions.
-pub fn build(decisions: &[Decision], actions: &[VoiceAction], labels: &[LabelRef]) -> Timeline {
-    let words = words_from(decisions);
-    let (items, mut out) = merge(&words, actions);
+/// `dict`: the user's word list; its near matches become `word_fix` decisions and the timeline says
+/// the list word.
+pub fn build(decisions: &[Decision], actions: &[VoiceAction], labels: &[LabelRef], dict: &[String]) -> Timeline {
+    let mut words = words_from(decisions);
+    let word_fixes = word_fixes(&words, dict);
+    for f in &word_fixes {
+        words = fix_words(words, &f.from, &f.to);
+    }
+    let (items, merges) = merge(&words, actions);
+    let mut out: Vec<Decision> =
+        word_fixes.iter().map(|f| Decision::WordFix { t: f.start_ms, from: f.from.clone(), to: f.to.clone(), dist: round3(f.score) }).collect();
+    out.extend(merges);
     let fixes = suggest_label_fixes(&words, labels, LABEL_FIX_THRESHOLD);
     out.extend(fixes.iter().map(|f| Decision::LabelFix { t: f.start_ms, from: f.from.clone(), to: f.to.clone(), id: f.id.clone(), dist: round3(f.score) }));
     let (markdown, lines, fillers) = render(&items, &fixes);
@@ -644,7 +750,7 @@ mod tests {
         let mut second = act(2500.0, "r2");
         second.target.label = "Notes".into();
         let actions = [act(700.0, "r1"), second];
-        let t = build(&decisions, &actions, &[]);
+        let t = build(&decisions, &actions, &[], &[]);
         let rows: Vec<(u64, Option<usize>, &str)> = t.lines.iter().map(|l| (l.t_ms, l.action, l.text.as_str())).collect();
         assert_eq!(
             rows,
@@ -721,7 +827,7 @@ mod tests {
             },
         ];
         let actions = [act(1800.0, "r1")];
-        let t = build(&decisions, &actions, &[label("r1", "Login")]);
+        let t = build(&decisions, &actions, &[label("r1", "Login")], &[]);
         assert_eq!(t.markdown, "[00:01.2] \"Make this\"\n[00:01.8] → selected rect \"Login\" (#r1)\n[00:02.0] \"bigger\"");
         assert!(matches!(t.decisions[0], Decision::Merge { action: 0, .. }));
         assert_eq!(t.decisions[1], Decision::Filler { t: 1350, utt: 1, word: "um".into() });
@@ -774,5 +880,46 @@ mod tests {
         let line = d[3].to_line();
         assert!(line.starts_with(r#"{"k":"pass""#), "{line}");
         assert_eq!(serde_json::from_str::<Decision>(&line).expect("parse"), d[3]);
+    }
+
+    #[test]
+    fn word_list_fixes_near_matches_in_text_and_timeline() {
+        let fw = |w: &str, s: u64| FinalWord { w: w.into(), s, e: s + 100, clamped: false };
+        let d = vec![Decision::Final {
+            utt: 1,
+            t: 0,
+            start: 0,
+            end: 3000,
+            decode_ms: 0,
+            text: "Store it in Tirso, not torso. Use turso and Super base.".into(),
+            words: ["Store", "it", "in", "Tirso,", "not", "torso.", "Use", "turso", "and", "Super", "base."]
+                .iter()
+                .enumerate()
+                .map(|(i, w)| fw(w, i as u64 * 200))
+                .collect(),
+        }];
+        let dict = vec!["Turso".to_string(), "Supabase".to_string(), " ".to_string()];
+        let t = build(&d, &[], &[], &dict);
+        let fixes: Vec<(&str, &str)> =
+            t.decisions.iter().filter_map(|d| if let Decision::WordFix { from, to, .. } = d { Some((from.as_str(), to.as_str())) } else { None }).collect();
+        assert_eq!(fixes, [("Tirso", "Turso"), ("torso", "Turso"), ("turso", "Turso"), ("Super base", "Supabase")]);
+        assert_eq!(t.markdown, "[00:00.0] \"Store it in Turso, not Turso. Use Turso and Supabase.\"");
+        // The editor text, from the decisions with the fixes.
+        let all = [d.as_slice(), &t.decisions].concat();
+        assert_eq!(text_from(&all), "Store it in Turso, not Turso. Use Turso and Supabase.");
+        // Again over decisions that have the fixes: nothing more to fix.
+        assert!(build(&all, &[], &[], &dict).decisions.iter().all(|d| !matches!(d, Decision::WordFix { .. })));
+        // No list: no fix.
+        assert_eq!(build(&d, &[], &[], &[]).markdown, "[00:00.0] \"Store it in Tirso, not torso. Use turso and Super base.\"");
+    }
+
+    #[test]
+    fn word_fixes_leave_other_words() {
+        let tw = |w: &str| TimelineWord { utt: 1, w: w.into(), start_ms: 0, end_ms: 0 };
+        let words: Vec<TimelineWord> = ["The", "tour", "is", "turbo", "and", "Trust"].map(tw).to_vec();
+        let f = word_fixes(&words, &["Turso".to_string()]);
+        assert!(f.is_empty(), "{f:?}");
+        // A list word shorter than 4 letters is never used.
+        assert!(word_fixes(&[tw("ape")], &["API".to_string()]).is_empty());
     }
 }

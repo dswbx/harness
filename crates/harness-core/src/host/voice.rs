@@ -202,6 +202,8 @@ impl VoiceControl {
         let id = bundle::new_id();
         let saved = settings(&self.inner.data_dir);
         let config = PipelineConfig { vad_silence_ms: saved.vad_silence_ms, ..PipelineConfig::default() };
+        let words = word_list(&saved.words);
+        let hotwords = with_words(&words, hotwords);
         let meta = RecordingMeta {
             v: RECORDING_VERSION,
             id: id.clone(),
@@ -219,6 +221,7 @@ impl VoiceControl {
             }),
             settings: config.clone(),
             hotwords: hotwords.clone(),
+            words,
             labels: labels.into_iter().map(|l| LabelRef { id: l.id, label: l.label }).collect(),
             input: InputInfo { format: Some("s16le".into()), sample_rate: Some(harness_voice::audio::SAMPLE_RATE), channels: Some(1), device: None },
             ..Default::default()
@@ -572,6 +575,21 @@ async fn enable(inner: &Arc<Inner>) -> anyhow::Result<VoiceHelper> {
     Ok(VoiceHelper::new(HelperConfig::new(&installed.helper, &installed.models_dir)))
 }
 
+/// At most this many words of the user's word list go to a recording.
+pub const MAX_WORDS: usize = 100;
+
+/// The user's word list, trimmed, without empty ones and repeats (case does not count), capped.
+fn word_list(words: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    words.iter().map(|w| w.trim()).filter(|w| !w.is_empty() && seen.insert(w.to_lowercase())).take(MAX_WORDS).map(str::to_owned).collect()
+}
+
+/// The hotwords of a recording: the user's words first, then the Frontend's words not already there.
+fn with_words(words: &[String], hotwords: Vec<String>) -> Vec<String> {
+    let have: std::collections::HashSet<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    words.iter().cloned().chain(hotwords.into_iter().filter(|h| !have.contains(&h.to_lowercase()))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -579,5 +597,12 @@ mod tests {
         assert!(super::is_on(Some(&serde_json::json!({ "enabled": true }))));
         assert!(!super::is_on(Some(&serde_json::json!({ "enabled": false }))));
         assert!(!super::is_on(None));
+    }
+
+    #[test]
+    fn the_word_list_goes_first_in_the_hotwords() {
+        let words = super::word_list(&[" Turso ".into(), String::new(), "turso".into(), "Supabase".into()]);
+        assert_eq!(words, ["Turso", "Supabase"]);
+        assert_eq!(super::with_words(&words, vec!["Login".into(), "supabase".into()]), ["Turso", "Supabase", "Login"]);
     }
 }

@@ -64,7 +64,11 @@ Commands (`api/command.rs`):
 - `GetVoiceStatus` returns `VoiceStatus { state, installed, download_bytes }`. `state` is `Off`, `Unsupported`, `Downloading { done, total }`, `Ready` or `Failed { error }`.
 - `RemoveVoiceDownloads` deletes the helper and the voice models. It fails while voice is on.
 
-Settings: `AppSettingKey::Voice` (`voice.json`), `VoiceSettings { enabled, keep_audio_days, vad_silence_ms, hold_key }`. Missing fields take defaults: off, 30 days, 700 ms, no hold key.
+Settings: `AppSettingKey::Voice` (`voice.json`), `VoiceSettings { enabled, keep_audio_days, vad_silence_ms, hold_key, words }`. Missing fields take defaults: off, 30 days, 700 ms, no hold key, no words.
+
+The word list (`words`, Settings › Voice › Your words): names and terms the model gets wrong, like "Turso". Each recording gets them first in its hotwords and keeps them in `recording.json` `words`. At the stop, a near match becomes the list word in the editor text and the timeline, with a `word_fix` decision: spelling within 0.25 (normalized edit distance) and the same consonants (one may differ from four on), or the same word in other case. Example: "Tirso", "torso", "turso" → "Turso", but not "turbo". A hotword alone (strength 1.0) fixed 1 of 5 test sentences; with the fix, 5 of 5.
+
+While the mic gives only exact zeros, the prompt box says "Starting the mic…" (`micLive` in the voice model): AirPods give about 2 s of zeros while macOS switches them to headset mode. Any other mic gives room noise from the first chunk. After 3 s of zeros it counts as live, with the "no sound" hint.
 
 ## The Voice Bundle
 
