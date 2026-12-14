@@ -85,7 +85,8 @@ function styleValue(e: CanvasElement, key: keyof StyleDefaults | "bend"): string
       case "heads":
          return e.type === "arrow" ? e.heads : undefined;
       case "bend":
-         return e.type === "arrow" ? (e.bend === 0 ? "straight" : "curved") : undefined;
+         if (e.type !== "arrow") return undefined;
+         return e.route === "step" ? "step" : e.bend === 0 ? "straight" : "curved";
    }
 }
 
@@ -367,6 +368,8 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
    );
    const selection = useUi(board.ui, (s) => s.selection);
    const editing = useUi(board.ui, (s) => s.editing !== null);
+   // A selected Dependency Line has no style of its own (its look comes from the Tasks).
+   const depLine = useUi(board.ui, (s) => s.depLine !== null);
    const defaults = useUi(board.ui, (s) => s.style);
    // The selected elements; kept while only their places change (a drag does not render the panel).
    const els = useDocSelect(
@@ -389,7 +392,7 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
    const apply = (p: StylePatch) => board.applyStyle(p);
    const arrange = useArrangeable(board, selection);
    const styled = none || has("rect", "ellipse", "text", "arrow", "brace", "icon", "frame");
-   if (!styled && !arrange.align) return null;
+   if (depLine || (!styled && !arrange.align)) return null;
 
    return (
       <div
@@ -575,8 +578,15 @@ export const StylePanel = memo(function StylePanel({ board }: { board: Board }) 
                               options={[
                                  ["straight", "Straight"],
                                  ["curved", "Curved"],
+                                 ["step", "Step"],
                               ]}
-                              onPick={(v) => apply({ bend: v === "straight" ? 0 : 60 })}
+                              onPick={(v) =>
+                                 apply(
+                                    v === "step"
+                                       ? { route: "step", bend: 0 }
+                                       : { route: "line", bend: v === "straight" ? 0 : 60 },
+                                 )
+                              }
                            />
                         </Row>
                      )}

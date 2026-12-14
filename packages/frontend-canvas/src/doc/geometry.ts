@@ -14,7 +14,8 @@ import {
 
 // Arrow geometry, from the document, not from React Flow's handles: ends clip to the outline of the
 // element they are bound to (rectangle or ellipse) with a small gap; a curve is a quadratic bezier
-// through a point `bend` px off the middle of the straight line.
+// through a point `bend` px off the middle of the straight line. A step line (`route: "step"`) runs
+// in horizontal and vertical segments with round corners, its middle segment `bend` px off halfway.
 
 export type Pt = { x: number; y: number };
 export type Box = { x: number; y: number; w: number; h: number };
@@ -115,7 +116,16 @@ export type ArrowGeo = {
    /** SVG path of the line and of the heads ("" for none). */
    path: string;
    heads: string;
+   /** A step line: its points (ends and corners), and the axis its ends leave along. */
+   step?: { pts: Pt[]; axis: Axis };
 };
+
+type Axis = "x" | "y";
+const other = (k: Axis): Axis => (k === "x" ? "y" : "x");
+const at = (k: Axis, v: number, ov: number): Pt => (k === "x" ? { x: v, y: ov } : { x: ov, y: v });
+
+/** The largest corner radius of a step line, px. */
+const STEP_RADIUS = 12;
 
 /** The gap between an arrow end and the outline it is bound to. */
 const GAP = 6;
@@ -123,9 +133,13 @@ const GAP = 6;
 export function arrowGeometry(
    fromInfo: EndInfo,
    toInfo: EndInfo,
-   arrow: Pick<ArrowElement, "bend" | "heads">,
+   arrow: Pick<ArrowElement, "bend" | "heads" | "route">,
    strokeW: number,
 ): ArrowGeo {
+   if (arrow.route === "step") {
+      const step = stepGeometry(fromInfo, toInfo, arrow, strokeW);
+      if (step) return step;
+   }
    const ca = fromInfo.kind === "point" ? fromInfo.p : center(fromInfo.box);
    const cb = toInfo.kind === "point" ? toInfo.p : center(toInfo.box);
    const perpOf = (p: Pt, q: Pt) => {
@@ -148,20 +162,103 @@ export function arrowGeometry(
       ? `M ${a.x} ${a.y} Q ${ctrl.x} ${ctrl.y} ${b.x} ${b.y}`
       : `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
 
-   const head = (tip: Pt, from: Pt) => {
-      const d = sub(tip, from);
-      const l = len(d) || 1;
-      const u = { x: d.x / l, y: d.y / l };
-      const size = 10 + strokeW * 2.2;
-      const back = { x: tip.x - u.x * size, y: tip.y - u.y * size };
-      const w = size * 0.55;
-      return `M ${back.x - u.y * w} ${back.y + u.x * w} L ${tip.x} ${tip.y} L ${back.x + u.y * w} ${back.y - u.x * w}`;
-   };
-   const heads: string[] = [];
-   if (arrow.heads === "end" || arrow.heads === "both") heads.push(head(b, arrow.bend ? ctrl : a));
-   if (arrow.heads === "start" || arrow.heads === "both")
-      heads.push(head(a, arrow.bend ? ctrl : b));
-   return { a, b, ctrl, mid: midPt, path, heads: heads.join(" ") };
+   const heads = headsPath(
+      arrow.heads,
+      a,
+      b,
+      arrow.bend ? ctrl : a,
+      arrow.bend ? ctrl : b,
+      strokeW,
+   );
+   return { a, b, ctrl, mid: midPt, path, heads };
+}
+
+/** An open head at `tip`, pointing away from `from`. */
+function head(tip: Pt, from: Pt, strokeW: number) {
+   const d = sub(tip, from);
+   const l = len(d) || 1;
+   const u = { x: d.x / l, y: d.y / l };
+   const size = 10 + strokeW * 2.2;
+   const back = { x: tip.x - u.x * size, y: tip.y - u.y * size };
+   const w = size * 0.55;
+   return `M ${back.x - u.y * w} ${back.y + u.x * w} L ${tip.x} ${tip.y} L ${back.x + u.y * w} ${back.y - u.x * w}`;
+}
+
+/** The heads' path: at `b` coming from `beforeB`, at `a` coming from `afterA`. */
+function headsPath(
+   heads: ArrowElement["heads"],
+   a: Pt,
+   b: Pt,
+   beforeB: Pt,
+   afterA: Pt,
+   strokeW: number,
+) {
+   const out: string[] = [];
+   if (heads === "end" || heads === "both") out.push(head(b, beforeB, strokeW));
+   if (heads === "start" || heads === "both") out.push(head(a, afterA, strokeW));
+   return out.join(" ");
+}
+
+/** Where an end leaves along axis `k`, toward `sign`: a box's side middle (plus the gap), or the point. */
+function sideOf(info: EndInfo, k: Axis, sign: number): Pt {
+   if (info.kind === "point") return info.p;
+   const c = center(info.box);
+   const half = (k === "x" ? info.box.w : info.box.h) / 2 + GAP;
+   return at(k, c[k] + sign * half, c[other(k)]);
+}
+
+/**
+ * A step line: the ends leave along the axis where the centers are further apart (left/right sides,
+ * or top/bottom), the middle segment crosses at halfway plus `bend`. When the boxes overlap on that
+ * axis it tries the other one; null when they overlap on both (the caller draws a straight line).
+ */
+function stepGeometry(
+   fromInfo: EndInfo,
+   toInfo: EndInfo,
+   arrow: Pick<ArrowElement, "bend" | "heads">,
+   strokeW: number,
+): ArrowGeo | null {
+   const ca = fromInfo.kind === "point" ? fromInfo.p : center(fromInfo.box);
+   const cb = toInfo.kind === "point" ? toInfo.p : center(toInfo.box);
+   const d = sub(cb, ca);
+   const axes: Axis[] = Math.abs(d.x) >= Math.abs(d.y) ? ["x", "y"] : ["y", "x"];
+   for (const k of axes) {
+      const sign = Math.sign(d[k]) || 1;
+      const a = sideOf(fromInfo, k, sign);
+      const b = sideOf(toInfo, k, -sign);
+      if ((b[k] - a[k]) * sign < 0) continue;
+      const o = other(k);
+      const t = clampTrunk(a, b, k, (a[k] + b[k]) / 2 + arrow.bend);
+      const raw = Math.abs(a[o] - b[o]) < 0.5 ? [a, b] : [a, at(k, t, a[o]), at(k, t, b[o]), b];
+      const pts = raw.filter((p, i) => i === 0 || len(sub(p, raw[i - 1]!)) > 0.01);
+      const mid =
+         pts.length > 2 ? at(k, t, (a[o] + b[o]) / 2) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const heads = headsPath(arrow.heads, a, b, pts.at(-2)!, pts[1]!, strokeW);
+      return { a, b, ctrl: mid, mid, path: roundedPath(pts), heads, step: { pts, axis: k } };
+   }
+   return null;
+}
+
+/** `t` held between the ends on axis `k`, so the middle segment never runs past an end. */
+function clampTrunk(a: Pt, b: Pt, k: Axis, t: number) {
+   return Math.min(Math.max(t, Math.min(a[k], b[k])), Math.max(a[k], b[k]));
+}
+
+/** A polyline's SVG path, each corner rounded (radius at most half of either segment). */
+function roundedPath(pts: Pt[]): string {
+   const p0 = pts[0]!;
+   let d = `M ${p0.x} ${p0.y}`;
+   for (let i = 1; i < pts.length - 1; i++) {
+      const [prev, p, next] = [pts[i - 1]!, pts[i]!, pts[i + 1]!];
+      const lin = len(sub(p, prev));
+      const lout = len(sub(next, p));
+      const r = Math.min(STEP_RADIUS, lin / 2, lout / 2);
+      const before = { x: p.x + ((prev.x - p.x) / lin) * r, y: p.y + ((prev.y - p.y) / lin) * r };
+      const after = { x: p.x + ((next.x - p.x) / lout) * r, y: p.y + ((next.y - p.y) / lout) * r };
+      d += ` L ${before.x} ${before.y} Q ${p.x} ${p.y} ${after.x} ${after.y}`;
+   }
+   const last = pts.at(-1)!;
+   return `${d} L ${last.x} ${last.y}`;
 }
 
 /** The geometry of an arrow in a document. */
@@ -182,11 +279,11 @@ export function arrowGeo(
 
 /** The bounds of an arrow's line (rounded out to whole px). */
 export function arrowBounds(geo: ArrowGeo): Box {
-   const at = (t: number) => ({
+   const pointAt = (t: number) => ({
       x: (1 - t) ** 2 * geo.a.x + 2 * (1 - t) * t * geo.ctrl.x + t ** 2 * geo.b.x,
       y: (1 - t) ** 2 * geo.a.y + 2 * (1 - t) * t * geo.ctrl.y + t ** 2 * geo.b.y,
    });
-   const pts = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1].map(at);
+   const pts = geo.step?.pts ?? [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1].map(pointAt);
    const x = Math.floor(Math.min(...pts.map((p) => p.x)));
    const y = Math.floor(Math.min(...pts.map((p) => p.y)));
    return {
@@ -221,6 +318,19 @@ export function union(boxes: Box[]): Box | null {
    const r = Math.max(...boxes.map((b) => b.x + b.w));
    const btm = Math.max(...boxes.map((b) => b.y + b.h));
    return { x, y, w: r - x, h: btm - y };
+}
+
+/**
+ * The bend for a dragged middle handle at `p`. A line: 0 (straight) near the straight line. A step
+ * line (`geo.step`): the middle segment's offset from halfway, held between the ends, 0 near it.
+ */
+export function bendFromHandle(geo: ArrowGeo, p: Pt): number {
+   if (!geo.step) return bendFromPoint(geo.a, geo.b, p);
+   const { a, b } = geo;
+   const k = geo.step.axis;
+   const half = (a[k] + b[k]) / 2;
+   const bend = clampTrunk(a, b, k, p[k]) - half;
+   return Math.abs(bend) < 6 ? 0 : Math.round(bend);
 }
 
 /** The bend for a dragged middle handle at `p`: 0 (straight) near the straight line. */

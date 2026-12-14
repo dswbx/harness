@@ -6,7 +6,7 @@ import { useUi } from "../board/uiState";
 import {
    type ArrowGeo,
    arrowGeo,
-   bendFromPoint,
+   bendFromHandle,
    endAnchor,
    type Fold,
    hitTest,
@@ -25,7 +25,7 @@ const DRAG_MIN = 4;
 /**
  * An arrow. Its line comes from the document (`geometry.ts`), not from React Flow's handles. When
  * it is the only selection it shows three handles: drag an end to move it (drop it on an element
- * to bind it), drag the middle to bend it.
+ * to bind it), drag the middle to bend it (a step line: to move its middle segment).
  */
 export function ArrowEdge({ id, selected }: EdgeProps) {
    const board = useBoard();
@@ -44,7 +44,6 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
       e.stopPropagation();
       e.preventDefault();
       const key = newGestureKey("arrow");
-      const { a, b } = geo;
       const other = arrow[which === "from" ? "to" : "from"];
       const exclude = new Set([id, ...(isBound(other) ? [other.element] : [])]);
       // Lines (`heads: "none"`) never bind, so their ends skip the hit test and the drop-target
@@ -57,7 +56,7 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
       const move = (ev: PointerEvent) => {
          const p = toFlow(ev);
          if (which === "mid") {
-            const bend = bendFromPoint(a, b, p);
+            const bend = bendFromHandle(geo, p);
             const cur = board.find(id);
             if (cur && isArrow(cur) && cur.bend !== bend)
                board.apply([{ op: "update", id, patch: { bend } }], { undoKey: key });

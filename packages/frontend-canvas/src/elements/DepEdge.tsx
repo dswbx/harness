@@ -6,7 +6,7 @@ import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { type Board, useBoard, useDoc } from "../board/board";
 import { PANEL } from "../board/chrome";
-import { depLineTasks } from "../board/deps";
+import { DEP_ROUTE, depLineTasks } from "../board/deps";
 import type { FlowEdge } from "../board/flow";
 import { useBoardTasks } from "../board/tasks";
 import { useUi } from "../board/uiState";
@@ -17,11 +17,10 @@ const WIDTH = 1.5;
 const LIT_WIDTH = 2.5;
 /** Width of the invisible stroke that takes clicks, canvas px. */
 const HIT_WIDTH = 14;
-const LINE = { bend: 0, heads: "end" } as const;
 
 /**
  * A Dependency Line (ADR 0041) from card `source` (the task waited on) to card `target` (the task
- * that waits): a straight arrow between the card edges, solid for `blocks`, dashed for
+ * that waits): a step arrow between the card edges, solid for `blocks`, dashed for
  * `follow_up`. Drawn from the tasks' deps, not a document element. Its color is the Graph view's:
  * the status color of the task waited on (`lineTone`), muted at rest, full and thicker when lit
  * (hovered, or a card at either end selected). A click selects it (board ui state, not the element
@@ -40,7 +39,7 @@ export function DepEdge({ id, source, target, data }: EdgeProps<FlowEdge>) {
    const geo = arrowGeometry(
       resolveEnd(doc, { element: source }, board.sizes),
       resolveEnd(doc, { element: target }, board.sizes),
-      LINE,
+      DEP_ROUTE,
       WIDTH,
    );
    const kind: TaskDepKind = data?.kind === "follow_up" ? "follow_up" : "blocks";
