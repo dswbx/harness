@@ -17,7 +17,8 @@ type Draft = { id: string; frontendId: string; agentId: string; accountId: strin
 
 /**
  * The overlay's draft Quick Session: started when the overlay shows, the Agent picked, the Session
- * closed or merged into the main window, and the first message noticed (it opens the chat).
+ * closed or merged into the main window, and the first message noticed (it opens the chat). A reply
+ * the chat shows is read: the Session is marked seen. While mini, hidden or closed it stays unread.
  */
 export function useQuickDraft({
    client,
@@ -40,6 +41,8 @@ export function useQuickDraft({
    const [agents, setAgents] = useState<AgentInfo[]>([]);
    const [accounts, setAccounts] = useState<AgentAccountsInfo[]>([]);
    const [error, setError] = useState<string | null>(null);
+   /** The draft's `SessionSummary::unseen`, as its last `SessionStatus` said. */
+   const [unseen, setUnseen] = useState(false);
    const creating = useRef(false);
    /** Picked in the menu: the next draft starts with it (before the quick default). */
    const picked = useRef<AgentChoice | undefined>(undefined);
@@ -94,6 +97,7 @@ export function useQuickDraft({
             if (!d || stop) return;
             if (e.type === "SessionStatus" && e.session_id === d.id) {
                setTitle(e.title);
+               setUnseen(e.unseen);
                if (!e.unused) {
                   saveAgent(d.agentId, d.accountId);
                   dispatch({ type: "sent" });
@@ -110,10 +114,20 @@ export function useQuickDraft({
       };
    }, [client, report]);
 
+   // The chat on screen shows the reply: it is read. Mini (only "New reply") or hidden: still unread.
+   const draftId = draft?.id;
+   const reading = visible && mode === "chat";
+   useEffect(() => {
+      if (!draftId || !unseen || !reading) return;
+      // Fails only for a Session that is gone: nothing to mark.
+      client.markSessionSeen(draftId).catch(() => {});
+   }, [client, draftId, unseen, reading]);
+
    /** Back to a fresh prompt: the next show starts a new draft. */
    const reset = () => {
       dispatch({ type: "reset" });
       setDraft(null);
+      setUnseen(false);
       onReset();
       setTitle(QUICK_TITLE);
    };
@@ -139,6 +153,7 @@ export function useQuickDraft({
          saveAgent(c.agentId, c.accountId);
          picked.current = c;
          setDraft(null);
+         setUnseen(false);
          discardEmpty(client, d.id).catch(() => {});
       },
       [client, accounts],

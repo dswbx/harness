@@ -159,6 +159,57 @@ describe("useQuickDraft", () => {
       expect(localStorage.getItem("harness.overlay.agent")).toBeNull();
    });
 
+   it("a reply the chat shows is marked seen; while mini or hidden it stays unread", async () => {
+      const { transport, client, hook, props } = draftSetup();
+      const seen = vi.spyOn(client, "markSessionSeen").mockResolvedValue(undefined);
+      await waitFor(() => expect(hook.result.current.draft).not.toBeNull());
+      await new Promise((r) => setTimeout(r, 10));
+      const status = (unseen: boolean) =>
+         emit(transport, {
+            type: "SessionStatus",
+            session_id: "d1",
+            title: "Hello",
+            status: "idle",
+            unused: false,
+            unseen,
+            title_explicit: false,
+         });
+      // Mini: only "New reply" shows, not the reply.
+      hook.rerender({ ...props, mode: "mini" });
+      status(true);
+      expect(seen).not.toHaveBeenCalled();
+      // Hidden: nothing shows.
+      hook.rerender({ ...props, mode: "chat", visible: false });
+      expect(seen).not.toHaveBeenCalled();
+      // Expanded to the chat on screen: read.
+      hook.rerender({ ...props, mode: "chat", visible: true });
+      expect(seen).toHaveBeenCalledWith("d1");
+      expect(seen).toHaveBeenCalledTimes(1);
+      // The next reply while the chat shows: read at once.
+      status(false);
+      status(true);
+      expect(seen).toHaveBeenCalledTimes(2);
+   });
+
+   it("a reply that ends after close stays unread", async () => {
+      const { transport, client, hook, props } = draftSetup();
+      const seen = vi.spyOn(client, "markSessionSeen").mockResolvedValue(undefined);
+      await waitFor(() => expect(hook.result.current.draft).not.toBeNull());
+      await new Promise((r) => setTimeout(r, 10));
+      hook.rerender({ ...props, mode: "chat" });
+      act(() => hook.result.current.close());
+      emit(transport, {
+         type: "SessionStatus",
+         session_id: "d1",
+         title: "Hello",
+         status: "idle",
+         unused: false,
+         unseen: true,
+         title_explicit: false,
+      });
+      expect(seen).not.toHaveBeenCalled();
+   });
+
    it("close resets, forgets the rest, and discards the empty Session", async () => {
       const { discard, dispatch, onReset, hook } = draftSetup();
       await waitFor(() => expect(hook.result.current.draft).not.toBeNull());
