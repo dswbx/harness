@@ -367,7 +367,7 @@ pub(super) fn issue_of(v: &Value) -> Option<LinearIssue> {
 }
 
 /// T-shirt sizes by their estimate value, as Linear stores them.
-const T_SHIRT: [(f64, &str); 8] = [(0.0, "None"), (1.0, "XS"), (2.0, "S"), (3.0, "M"), (5.0, "L"), (8.0, "XL"), (13.0, "XXL"), (21.0, "XXXL")];
+const T_SHIRT: [(f64, &str); 7] = [(1.0, "XS"), (2.0, "S"), (3.0, "M"), (5.0, "L"), (8.0, "XL"), (13.0, "XXL"), (21.0, "XXXL")];
 
 /// Estimate `e` as the team shows it (`kind`: the team's `issueEstimationType`): a T-shirt size
 /// for `tShirt` teams, else `N points` (`1 point`).
@@ -483,6 +483,7 @@ pub(super) mod tests {
         assert_eq!(estimate_label(0.0, Some("linear")), "0 points");
         assert_eq!(estimate_label(0.5, Some("linear")), "0.5 points");
         assert_eq!(estimate_label(3.0, Some("tShirt")), "M");
+        assert_eq!(estimate_label(0.0, Some("tShirt")), "0 points");
         // Not a T-shirt value: the number.
         assert_eq!(estimate_label(4.0, Some("tShirt")), "4 points");
     }
