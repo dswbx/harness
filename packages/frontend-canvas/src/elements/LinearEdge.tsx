@@ -2,6 +2,7 @@ import { lineTone, toneStyle } from "@harness/frontend-kit/tasks";
 import { cn } from "@harness/ui";
 import type { EdgeProps } from "@xyflow/react";
 import { useBoard, useDoc } from "../board/board";
+import { DEP_ROUTE } from "../board/deps";
 import type { FlowEdge } from "../board/flow";
 import { useUi } from "../board/uiState";
 import { arrowGeometry, resolveEnd } from "../doc/geometry";
@@ -9,14 +10,14 @@ import { arrowGeometry, resolveEnd } from "../doc/geometry";
 /** Line width, canvas px: at rest, and lit (a link at an end selected). As `DepEdge`. */
 const WIDTH = 1.5;
 const LIT_WIDTH = 2.5;
-const LINE = { bend: 0, heads: "end" } as const;
 /** A sub-issue line at rest: the blue mixed toward the gray, as a status color at rest. */
 const SUB_REST = "color-mix(in oklab, var(--cv-blue) 55%, var(--muted-foreground))";
 
 /**
- * A Linear relation line (ADR 0045) between two Linear links: a straight arrow between their
- * edges. `sub_issue` (parent -> sub-issue) is solid blue; `blocks` (blocker -> blocked) looks like
- * a task card's `blocks` line of a task with no status color. Read only: no clicks, no toolbar.
+ * A Linear relation line (ADR 0045) between two Linear links: a step arrow between their
+ * edges (round corners), as a Dependency Line. `sub_issue` (parent -> sub-issue) is solid blue;
+ * `blocks` (blocker -> blocked) looks like a task card's `blocks` line of a task with no status
+ * color. Read only: no clicks, no toolbar.
  * Lit (full color, thicker) while a link at either end is selected.
  */
 export function LinearEdge({ source, target, data }: EdgeProps<FlowEdge>) {
@@ -26,7 +27,7 @@ export function LinearEdge({ source, target, data }: EdgeProps<FlowEdge>) {
    const geo = arrowGeometry(
       resolveEnd(doc, { element: source }, board.sizes),
       resolveEnd(doc, { element: target }, board.sizes),
-      LINE,
+      DEP_ROUTE,
       WIDTH,
    );
    const kind = data?.kind === "sub_issue" ? "sub_issue" : "blocks";
