@@ -16,11 +16,11 @@ import {
    Tooltip,
 } from "@harness/ui";
 import { ChevronRight, Ellipsis, ExternalLink, Link, MessageCirclePlus, Plus } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 import { plural } from "../lib/plural";
 import { formatRelativeTime, useNow } from "../lib/time";
 import { Markdown } from "../markdown/Markdown";
-import { IssueMeta, type IssueRefs, useIssue } from "./issueRefs";
+import { IssueChipView, IssueMeta, type IssueRefs, useIssue } from "./issueRefs";
 import { IssueStateIcon, issueStateVisual } from "./issueState";
 
 /** How a related issue is related: `parent`, `blocked_by` (it blocks this one), `blocks`, `children`. */
@@ -275,50 +275,48 @@ function RelatedRow({
    related?: IssuePreviewRelated;
 }) {
    const key = r.identifier.toUpperCase();
-   const entry = useIssue(refs, key);
-   const issue = entry.status === "found" ? entry.issue : null;
-   const v = issue ? issueStateVisual(issue.state) : null;
    const placed = related?.placed(key) ?? false;
    const show = placed && related?.show ? () => related.show!(key) : undefined;
-   const body = (
-      <>
-         <span className="flex size-3.5 shrink-0 items-center justify-center">
-            {v ? (
-               <IssueStateIcon
-                  kind={v.kind}
-                  className={cn("size-3.5", v.fg)}
-                  label={issue!.state.name}
-               />
-            ) : (
-               <span className="size-[7px] rounded-full bg-muted-foreground/40" aria-hidden />
-            )}
-         </span>
-         <span className="shrink-0 font-mono text-muted-foreground">{key}</span>
-         <span className="min-w-0 flex-1 truncate text-foreground/90">{r.title}</span>
-      </>
-   );
-   const part = "flex min-w-0 flex-1 items-center gap-1.5";
+   const placedLabel = related?.placedLabel ?? "on board";
+   const row = useRef<HTMLDivElement>(null);
+   // The hover card opens beside the preview (its popover's edge), level with this row.
+   const anchorRect = useCallback(() => {
+      const el = row.current;
+      if (!el) return new DOMRect();
+      const r = el.getBoundingClientRect();
+      const edge = (
+         el.closest("[data-radix-popper-content-wrapper]") ?? el
+      ).getBoundingClientRect();
+      return new DOMRect(edge.left, r.top, edge.width, r.height);
+   }, []);
    return (
-      <div className="-mx-1 flex h-6 min-w-0 items-center gap-1.5 px-1" data-related={key}>
-         {show ? (
-            <button
-               type="button"
-               className={cn(
-                  part,
-                  "h-full rounded-md text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-               )}
-               onClick={show}
-            >
-               {body}
-            </button>
-         ) : (
-            <span className={part}>{body}</span>
-         )}
+      <div ref={row} className="flex h-6 min-w-0 items-center gap-1.5" data-related={key}>
+         {/* The chip as in messages: hover shows the issue's card, beside the row. One inline line,
+             so icon, key and title share a baseline. */}
+         <span className="min-w-0 flex-1 truncate leading-6">
+            <IssueChipView
+               refs={refs}
+               issueKey={key}
+               url={r.url}
+               side="right"
+               anchorRect={anchorRect}
+               className="max-w-full bg-transparent px-0"
+            />
+         </span>
          {related &&
             (placed ? (
-               <span className="shrink-0 text-muted-foreground">
-                  {related.placedLabel ?? "on board"}
-               </span>
+               show ? (
+                  <button
+                     type="button"
+                     aria-label={`Show ${key} on the board`}
+                     className="shrink-0 rounded-md px-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                     onClick={show}
+                  >
+                     {placedLabel}
+                  </button>
+               ) : (
+                  <span className="shrink-0 text-muted-foreground">{placedLabel}</span>
+               )
             ) : (
                <button
                   type="button"

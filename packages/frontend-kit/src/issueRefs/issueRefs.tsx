@@ -221,7 +221,7 @@ export function IssueChip({
  * The chip of one issue. Found: state icon + mono key + title, popover with the card and actions on hover; click (or
  * Enter/Space on a message chip) pins it; Cmd/Ctrl+click opens Linear. Loading: a gray dot + key. Missing or no
  * access: key only, dashed border. Not connected or the lookup failed: key only, the popover says to connect.
- * In the prompt (`prompt`) a span: `active` (caret next to it) opens the popover above, `onEscape` lets Esc close it
+ * `side` moves the popover (a row in a list: beside it). In the prompt (`prompt`) a span: `active` (caret next to it) opens the popover above, `onEscape` lets Esc close it
  * first, a click puts the caret on the clicked side (`onCaret`).
  */
 export function IssueChipView({
@@ -232,6 +232,8 @@ export function IssueChipView({
    plain,
    bare,
    className,
+   side,
+   anchorRect,
    prompt,
 }: {
    refs: IssueRefs;
@@ -241,6 +243,10 @@ export function IssueChipView({
    plain?: boolean;
    bare?: boolean;
    className?: string;
+   /** Where the popover opens. Default: above in the prompt, else below. */
+   side?: "top" | "bottom" | "left" | "right";
+   /** The box the popover opens beside, in place of the chip's (a row in a list: the list's edge). */
+   anchorRect?: () => DOMRect;
    prompt?: {
       active: boolean;
       onEscape?: RegisterEscape;
@@ -419,13 +425,21 @@ export function IssueChipView({
    if (!popover) return chip;
    return (
       <Popover open={open} onOpenChange={(o) => !o && close()}>
-         <PopoverAnchor asChild>{chip}</PopoverAnchor>
+         {anchorRect ? (
+            <>
+               <PopoverAnchor virtualRef={{ current: { getBoundingClientRect: anchorRect } }} />
+               {chip}
+            </>
+         ) : (
+            <PopoverAnchor asChild>{chip}</PopoverAnchor>
+         )}
          <PopoverContent
             ref={contentRef}
             role="dialog"
             aria-label={issue ? `${key}: ${issue.title}` : key}
-            side={prompt ? "top" : "bottom"}
-            align="center"
+            side={side ?? (prompt ? "top" : "bottom")}
+            align={side === "left" || side === "right" ? "start" : "center"}
+            sideOffset={anchorRect ? 6 : undefined}
             className="w-[360px] max-w-[calc(100vw-16px)] px-3 py-2.5"
             onOpenAutoFocus={(e) => e.preventDefault()}
             onCloseAutoFocus={(e) => e.preventDefault()}
