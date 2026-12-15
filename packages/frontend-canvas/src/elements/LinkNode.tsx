@@ -318,7 +318,8 @@ function IssuePreviewPopover({
                aria-label={`Linear issue ${issueKeyOfUrl(el.url) ?? ""}`}
                data-element={id}
                className="cv-ui nodrag nopan nowheel w-[400px] max-w-[calc(100vw-16px)] p-0"
-               onOpenAutoFocus={(e) => e.preventDefault()}
+               // Opened with Enter: the focus goes to its first button; by mouse it stays on the board.
+               onOpenAutoFocus={(e) => !board.ui.get().issuePreviewFocus && e.preventDefault()}
                onCloseAutoFocus={(e) => e.preventDefault()}
                onClick={stop}
                onDoubleClick={stop}
@@ -380,6 +381,8 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    const onDoubleClick = (e: ReactMouseEvent) => {
       // ⌘ double-click goes on to the board (a side chat); other links to the node's handler.
       if (!linear || e.metaKey || e.ctrlKey) return;
+      // Not from a portal in this node's tree (a chip's hover card): only the element itself.
+      if (!e.currentTarget.contains(e.target as Node)) return;
       e.stopPropagation();
       // In a Group: the first double-click drills in, as on other elements.
       if (board.drillIn(id)) return;

@@ -124,6 +124,8 @@ export type UiState = {
    linkUrlOpen: boolean;
    /** The Linear link element whose issue preview is open (double-click or Enter), or none. One at a time. */
    issuePreview: string | null;
+   /** The preview was opened from the keyboard (Enter): the focus moves into it. */
+   issuePreviewFocus: boolean;
 };
 
 export class UiStore {
@@ -158,6 +160,7 @@ export class UiStore {
       marquee: false,
       linkUrlOpen: false,
       issuePreview: null,
+      issuePreviewFocus: false,
    };
    private readonly listeners = new Set<() => void>();
 

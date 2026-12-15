@@ -145,7 +145,7 @@ export function useBoardKeys(
                prevent();
                // A task card opens its task panel (ADR 0041), a Linear link its issue preview;
                // other elements go to edit mode.
-               if (board.openTaskCard(sel[0]!) || board.openIssuePreview(sel[0]!)) return;
+               if (board.openTaskCard(sel[0]!) || board.openIssuePreview(sel[0]!, true)) return;
                return board.startEditing(sel[0]!);
             }
             case "zoomFit":

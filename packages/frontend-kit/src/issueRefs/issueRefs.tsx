@@ -245,7 +245,10 @@ export function IssueChipView({
    className?: string;
    /** Where the popover opens. Default: above in the prompt, else below. */
    side?: "top" | "bottom" | "left" | "right";
-   /** The box the popover opens beside, in place of the chip's (a row in a list: the list's edge). */
+   /**
+    * The box the popover opens beside, in place of the chip's (a row in a list: the list's edge).
+    * The popover is placed again each frame, so it follows the box as the list scrolls or moves.
+    */
    anchorRect?: () => DOMRect;
    prompt?: {
       active: boolean;
@@ -440,6 +443,8 @@ export function IssueChipView({
             side={side ?? (prompt ? "top" : "bottom")}
             align={side === "left" || side === "right" ? "start" : "center"}
             sideOffset={anchorRect ? 6 : undefined}
+            // Beside a box that moves without a scroll (a popover on a panning board): placed each frame.
+            updatePositionStrategy={anchorRect ? "always" : undefined}
             className="w-[360px] max-w-[calc(100vw-16px)] px-3 py-2.5"
             onOpenAutoFocus={(e) => e.preventDefault()}
             onCloseAutoFocus={(e) => e.preventDefault()}

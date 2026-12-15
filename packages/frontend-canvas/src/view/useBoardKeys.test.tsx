@@ -84,7 +84,7 @@ describe("useBoardKeys and the task panel", () => {
    it("Enter on a selected Linear link opens its issue preview, not edit mode", () => {
       const board = setupTask(false, true);
       press("Enter");
-      expect(board.openIssuePreview).toHaveBeenCalledWith("a");
+      expect(board.openIssuePreview).toHaveBeenCalledWith("a", true);
       expect(board.startEditing).not.toHaveBeenCalled();
    });
 

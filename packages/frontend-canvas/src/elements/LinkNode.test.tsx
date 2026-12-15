@@ -342,6 +342,37 @@ describe("the issue preview of a Linear link", () => {
       expect(board.ui.get().issuePreview).toBeNull();
    });
 
+   it("closes when the link's URL is no Linear issue's any more", async () => {
+      const { el } = await open();
+      board.store.apply([{ op: "update", id: el.id, patch: { url: "https://example.com/page" } }]);
+      board.dropGone();
+      expect(board.ui.get().issuePreview).toBeNull();
+   });
+
+   it("clicks and double-clicks in it reach neither the node nor the board", async () => {
+      const { el, dialog } = await open();
+      board.select([]);
+      const title = [...dialog.querySelectorAll("*")].find(
+         (n) => n.textContent === "Fix the widget",
+      )!;
+      fireEvent.click(title);
+      fireEvent.doubleClick(title);
+      fireEvent.contextMenu(title);
+      expect(board.ui.get().selection).toEqual([]);
+      expect(board.ui.get().issuePreview).toBe(el.id);
+      expect(store.getSnapshot().doc.elements).toHaveLength(1);
+   });
+
+   it("opened from the keyboard, the focus moves into it; by mouse it does not", async () => {
+      const { el, dialog } = await open();
+      expect(dialog.contains(document.activeElement)).toBe(false);
+      board.closeIssuePreview();
+      await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+      board.openIssuePreview(el.id, true);
+      const again = await screen.findByRole("dialog", { name: /ACM-7/ });
+      await waitFor(() => expect(again.contains(document.activeElement)).toBe(true));
+   });
+
    it("the ⋯ menu has Side chat here and Copy link; Side chat here starts one on the element", async () => {
       const { el } = await open();
       fireEvent.keyDown(button("More"), { key: "Enter" });
