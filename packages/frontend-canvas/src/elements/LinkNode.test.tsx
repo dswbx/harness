@@ -27,7 +27,12 @@ vi.mock("@xyflow/react", () => ({
    Handle: () => null,
    Position: { Top: "top" },
    NodeResizer: () => null,
-   NodeToolbar: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+   useInternalNode: () => ({
+      internals: { positionAbsolute: { x: 0, y: 0 } },
+      measured: { width: 200 },
+   }),
+   useReactFlow: () => ({ flowToScreenPosition: (p: { x: number; y: number }) => p }),
+   useViewport: () => ({ x: 0, y: 0, zoom: 1 }),
 }));
 
 const issue: LinearIssue = {
@@ -212,7 +217,7 @@ describe("the toolbar of a Linear link", () => {
          <TooltipProvider>
             <BoardContext.Provider value={board}>
                <IssueRefProvider api={linearApi(true)}>
-                  <LinkToolbar board={board} />
+                  <LinkToolbar board={board} layer={document.body} />
                </IssueRefProvider>
             </BoardContext.Provider>
          </TooltipProvider>,
@@ -232,7 +237,7 @@ describe("the toolbar of a Linear link", () => {
          <TooltipProvider>
             <BoardContext.Provider value={board}>
                <IssueRefProvider api={linearApi(true)}>
-                  <LinkToolbar board={board} />
+                  <LinkToolbar board={board} layer={document.body} />
                </IssueRefProvider>
             </BoardContext.Provider>
          </TooltipProvider>,
