@@ -417,6 +417,26 @@ describe("Board", () => {
       expect(board.paste("not board elements")).toBe(false);
    });
 
+   it("cut removes the selection; its first paste goes back in place, the next one moves", () => {
+      const r = makeShape("rect", box, DEFAULT_STYLE);
+      add(r);
+      board.select([r.id]);
+      const text = board.cut()!;
+      expect(els()).toHaveLength(0);
+      expect(board.ui.get().selection).toEqual([]);
+      expect(board.paste(text)).toBe(true);
+      expect(board.paste(text)).toBe(true);
+      expect(els().map((x) => x.x)).toEqual([0, 24]);
+      // A copy after the cut pastes moved again.
+      board.select([]);
+      board.select([els()[0]!.id]);
+      expect(board.paste(board.copy()!)).toBe(true);
+      expect(els().at(-1)!.x).toBe(24);
+      expect(board.cut()).not.toBeNull();
+      board.select([]);
+      expect(board.cut()).toBeNull();
+   });
+
    it("a pasted or duplicated note gets its own file with a copy of the text, in one undo step", async () => {
       const path = await store.notes.create("# Tents");
       const note = makeNote(path, { x: 0, y: 0 });
@@ -628,6 +648,28 @@ describe("Board groups", () => {
       board.applyStyle({ color: "red", strokeWidth: "l" });
       expect(by(brace.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
       expect(by(icon.id).style).toMatchObject({ color: "red", strokeWidth: "l" });
+   });
+
+   it("removeShapeIcons drops a shape's icon fields; setStyleFields keeps the new-element style", () => {
+      const rect = {
+         ...makeShape("rect", box, DEFAULT_STYLE),
+         icon: "server",
+         iconAt: "left" as const,
+         iconFill: "semi" as const,
+         align: "start" as const,
+      };
+      const icon = makeIcon("server", { x: 300, y: 0, size: 48 }, DEFAULT_STYLE);
+      add(rect);
+      add(icon);
+      board.select([rect.id, icon.id]);
+      board.removeShapeIcons();
+      const by = (id: string) => els().find((e) => e.id === id) as Record<string, unknown>;
+      for (const k of ["icon", "iconAt", "iconFill"]) expect(by(rect.id)).not.toHaveProperty(k);
+      expect(by(rect.id).align).toBe("start");
+      board.setStyleFields(["icon"], { fill: "solid" });
+      expect(by(icon.id).style).toMatchObject({ fill: "solid" });
+      expect(by(rect.id).style).toEqual(rect.style);
+      expect(board.ui.get().style.fill).toBe(DEFAULT_STYLE.fill);
    });
 
    it("frames take color and fill from the style panel, and have no fill by default", () => {

@@ -34,6 +34,7 @@ export type Shortcut =
            | "undo"
            | "redo"
            | "copy"
+           | "cut"
            | "paste"
            | "duplicate"
            | "selectAll"
@@ -74,7 +75,7 @@ type KeyLike = Pick<
 /**
  * The board shortcut for a key, or null. `editing`: an element is in edit mode (only Escape and
  * Cmd+Enter leave it); "terminal": a terminal is in interact mode (only Cmd+Escape or Ctrl+Escape
- * leaves it, a plain Escape goes to the shell). Copy and paste also come as clipboard events (the app menu sends those).
+ * leaves it, a plain Escape goes to the shell). Copy, cut and paste also come as clipboard events (the app menu sends those).
  */
 export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut | null {
    const mod = e.metaKey || e.ctrlKey;
@@ -91,6 +92,7 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
       if (e.shiftKey) return null;
       if (k === "y") return { kind: "redo" };
       if (k === "c") return { kind: "copy" };
+      if (k === "x") return { kind: "cut" };
       if (k === "v") return { kind: "paste" };
       if (k === "d") return { kind: "duplicate" };
       if (k === "a") return { kind: "selectAll" };

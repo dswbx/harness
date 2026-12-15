@@ -41,6 +41,8 @@ struct FakeAsr {
     /// Put the first word at 0 ms, like TDT after a pause.
     early_first: bool,
     calls: Vec<usize>,
+    /// Hear nothing in input longer than this many samples (the final pass's pieces).
+    empty_over: Option<usize>,
     hotwords: Vec<String>,
     alpha: f32,
 }
@@ -48,6 +50,9 @@ struct FakeAsr {
 impl Asr for FakeAsr {
     fn transcribe(&mut self, s: &[f32]) -> Result<Transcript, AsrError> {
         self.calls.push(s.len());
+        if self.empty_over.is_some_and(|n| s.len() > n) {
+            return Ok(Transcript::default());
+        }
         let win = 10 * SR;
         let mut words: Vec<Word> = Vec::new();
         let mut cur: Option<(usize, usize)> = None;
@@ -252,8 +257,9 @@ fn bundle_replay_without_models() {
     let labels = vec![LabelRef { id: Some("r1".into()), label: "Login".into() }];
     // Short silence setting: the 300 ms pause closes the first utterance.
     let cfg = PipelineConfig { vad_silence_ms: 250, ..Default::default() };
-    let out = replay::run(EnergyVad, FakeAsr::default(), &a, &cfg, &[], &actions, &labels);
-    assert_eq!(out.timeline_md, "[00:00.4] \"w1\"\n[00:01.3] → selected rect \"Login\" (#r1)\n[00:01.4] \"w1\"");
+    let out = replay::run(EnergyVad, FakeAsr::default(), &a, &cfg, replay::Vocab { labels: &labels, ..Default::default() }, &actions);
+    // The final pass decodes both utterances as one piece: "w1", then "w2" (alone it was "w1").
+    assert_eq!(out.timeline_md, "[00:00.4] \"w1\"\n[00:01.3] → selected rect \"Login\" (#r1)\n[00:01.4] \"w2\"");
     assert_eq!(out.decisions.iter().filter(|d| matches!(d, Decision::Close { .. })).count(), 2);
     assert!(out.decisions.iter().any(|d| matches!(d, Decision::Merge { action: 0, .. })));
 
@@ -276,4 +282,94 @@ fn bundle_replay_without_models() {
     let diff = replay::diff(&read.decisions, read.timeline.as_deref().unwrap_or(""), &current);
     assert!(!diff.is_same());
     assert!(diff.to_string().contains("\"why\":\"vad\""), "{diff}");
+}
+
+fn passes(d: &[Decision]) -> Vec<(Vec<u32>, u64, u64, String)> {
+    d.iter()
+        .filter_map(|d| match d {
+            Decision::Pass { utts, from, to, text, .. } => Some((utts.clone(), *from, *to, text.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn final_pass_decodes_close_utterances_as_one_piece() {
+    // Three bursts, 1 s pauses: three utterances, each decoded alone as "w1".
+    let a = Audio::default().silence(1500).tone(500, 0.2).silence(1000).tone(300, 0.2).silence(1000).tone(300, 0.2).silence(1000).0;
+    let (d, asr) = run_with(&PipelineConfig::default(), &a, 320, FakeAsr::default());
+    let finals: Vec<String> = d.iter().filter_map(|d| if let Decision::Final { text, .. } = d { Some(text.clone()) } else { None }).collect();
+    assert_eq!(finals, ["w1", "w1", "w1"]);
+    let p = passes(&d);
+    assert_eq!(p.len(), 1, "{p:?}");
+    let (utts, from, to, text) = &p[0];
+    assert_eq!((utts.clone(), text.as_str()), (vec![1, 2, 3], "w1 w2 w3"));
+    // From the first utterance's start (pre-roll) to the last one's end.
+    let first = d.iter().find_map(|d| if let Decision::Final { utt: 1, start, .. } = d { Some(*start) } else { None });
+    let last = d.iter().find_map(|d| if let Decision::Final { utt: 3, end, .. } = d { Some(*end) } else { None });
+    assert_eq!((Some(*from), Some(*to)), (first, last));
+    // The pass comes last, after the stop. One decode per final and one for the pass (no partials
+    // are counted apart: just check the pass decoded the whole piece).
+    assert!(matches!(d.last(), Some(Decision::Pass { .. })));
+    assert_eq!(asr.calls.last().copied(), Some(((to - from) as usize) * SR));
+    // The editor text and the timeline use the pass.
+    assert_eq!(harness_voice::timeline::text_from(&d), "w1 w2 w3");
+    let words: Vec<(u32, String)> = harness_voice::timeline::words_from(&d).into_iter().map(|w| (w.utt, w.w)).collect();
+    assert_eq!(words, [(1, "w1".into()), (2, "w2".into()), (3, "w3".into())]);
+    // Same decisions however the audio is chunked.
+    let (d2, _) = run_with(&PipelineConfig::default(), &a, 4096, FakeAsr::default());
+    assert_eq!(without_timing(&d), without_timing(&d2));
+}
+
+#[test]
+fn final_pass_pieces_stay_under_the_max_and_can_be_off() {
+    let mut a = Audio::default().silence(1500);
+    for _ in 0..6 {
+        a = a.tone(400, 0.2).silence(1000);
+    }
+    let a = a.0;
+    // Pieces of at most 3.5 s: utterances are about 1.4 s apart, so 2 or 3 per piece.
+    let cfg = PipelineConfig { pass_max_ms: 3500, ..Default::default() };
+    let (d, _) = run_with(&cfg, &a, 320, FakeAsr::default());
+    let p = passes(&d);
+    let covered: Vec<u32> = p.iter().flat_map(|(u, ..)| u.clone()).collect();
+    assert_eq!(covered, [1, 2, 3, 4, 5, 6], "{p:?}");
+    assert!(p.len() >= 2);
+    for (utts, from, to, text) in &p {
+        assert!(to - from <= 3500, "{from}..{to}");
+        assert_eq!(text.split(' ').count(), utts.len());
+    }
+    // Off: no pass, the finals stand.
+    let (d, _) = run_with(&PipelineConfig { pass_max_ms: 0, ..Default::default() }, &a, 320, FakeAsr::default());
+    assert!(passes(&d).is_empty());
+    assert_eq!(harness_voice::timeline::text_from(&d), "w1 w1 w1 w1 w1 w1");
+    // One utterance: nothing to decode again.
+    let one = Audio::default().silence(1500).tone(400, 0.2).silence(1000).0;
+    let (d, _) = run_with(&PipelineConfig::default(), &one, 320, FakeAsr::default());
+    assert!(passes(&d).is_empty());
+}
+
+#[test]
+fn final_pass_keeps_the_audio_it_needs_in_a_long_recording() {
+    // 3 minutes of bursts: the segmenter drops old audio (30 s at a time) but never a piece the
+    // pass still has to decode (reading dropped audio panics in debug builds).
+    let mut a = Audio::default().silence(1500);
+    for i in 0..120 {
+        a = a.tone(300 + (i % 5) * 100, 0.2).silence(1000);
+    }
+    let (d, _) = run_with(&PipelineConfig::default(), &a.0, 1600, FakeAsr::default());
+    let p = passes(&d);
+    let covered: Vec<u32> = p.iter().flat_map(|(u, ..)| u.clone()).collect();
+    assert_eq!(covered, (1..=120).collect::<Vec<_>>());
+    assert!(p.iter().all(|(_, from, to, _)| to - from <= 25_000));
+}
+
+#[test]
+fn an_empty_pass_keeps_the_finals() {
+    let a = Audio::default().silence(1500).tone(500, 0.2).silence(1000).tone(300, 0.2).silence(1000).0;
+    // Each utterance alone is under 3 s; the piece over both is longer.
+    let asr = FakeAsr { empty_over: Some(3000 * SR), ..Default::default() };
+    let (d, _) = run_with(&PipelineConfig::default(), &a, 320, asr);
+    assert!(passes(&d).is_empty());
+    assert_eq!(harness_voice::timeline::text_from(&d), "w1 w1");
 }

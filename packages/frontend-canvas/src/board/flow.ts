@@ -12,6 +12,7 @@ import {
    isBound,
 } from "../doc/schema";
 import type { DepLine } from "./deps";
+import type { LinearLine, LinearLineKind } from "./linearLinks";
 
 // Document -> React Flow nodes and edges. React Flow only draws: the document is the truth. A loose
 // arrow end becomes a tiny hidden "point" node, because a React Flow edge needs a node at each end;
@@ -20,12 +21,13 @@ import type { DepLine } from "./deps";
 // its children; descendants of a collapsed frame are not drawn (their arrows end at its card), and
 // members of open frames are clipped to the box those frames share while not selected. Dependency Lines (`deps.ts`) are edges of type `dep` between
 // task cards, under all elements; they are not in the document, and a click selects one in the
-// board's ui state (`depLine`), not as an element.
+// board's ui state (`depLine`), not as an element. Linear relation lines (`linearLinks.ts`) are
+// edges of type `linear` between Linear links, drawn the same way, read only.
 
 export type ElementData = { el: CanvasElement };
 export type FlowNode = Node<ElementData>;
-/** `kind`: a Dependency Line's kind (arrows have no data). */
-export type FlowEdge = Edge<{ kind?: TaskDepKind }>;
+/** `kind`: a Dependency Line's or Linear line's kind (arrows have no data). */
+export type FlowEdge = Edge<{ kind?: TaskDepKind | LinearLineKind }>;
 
 /** Node types per element type; a type this version does not know gets a placeholder. */
 const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
@@ -49,8 +51,14 @@ const NODE_TYPE: Partial<Record<CanvasElement["type"], string>> = {
  * `only`: the frame overlay's subcanvas (only its descendants are drawn, and the arrows between
  * them). `marquee`: a marquee is being
  * drawn (open frames are not picked). `depLines`: the Dependency Lines between task cards (edges).
+ * `linearLines`: the relation lines between Linear links (edges).
  */
-export type FlowOpts = { only?: string; marquee?: boolean; depLines?: readonly DepLine[] };
+export type FlowOpts = {
+   only?: string;
+   marquee?: boolean;
+   depLines?: readonly DepLine[];
+   linearLines?: readonly LinearLine[];
+};
 
 // KEEP_HANDLES: a node object without `measured` makes React Flow drop its handle bounds until it
 // measures the node again, and every edge at it renders nothing for a frame: the edge's DOM is made
@@ -104,7 +112,7 @@ export function createFlowMapper() {
       opts: FlowOpts = {},
    ): { nodes: FlowNode[]; edges: FlowEdge[] } {
       const sel = new Set(selection);
-      const { only, marquee = false, depLines = [] } = opts;
+      const { only, marquee = false, depLines = [], linearLines = [] } = opts;
       const frames = new Map(doc.elements.flatMap((e) => (isFrame(e) ? [[e.id, e] as const] : [])));
       // The board: descendants of collapsed frames are folded into the card. The overlay: only the
       // descendants of its subcanvas (inner frames too).
@@ -117,20 +125,38 @@ export function createFlowMapper() {
       const nodes: FlowNode[] = [];
       const seen = new Set<string>();
       const seenEdges = new Set<string>();
-      const edges: FlowEdge[] = depLines.map((l) => {
+      const edges: FlowEdge[] = [];
+      // A line meets the card at each end, or the collapsed frame's card the card is folded into.
+      // The overlay draws only lines between its members. A line with both ends in one card is not
+      // drawn, and lines that meet at the same two nodes are drawn once (the first one's id).
+      const lineSeen = new Set<string>();
+      const lines = [
+         ...depLines.map((l) => ({ ...l, type: "dep" })),
+         ...linearLines.map((l) => ({ ...l, type: "linear" })),
+      ];
+      for (const l of lines) {
+         if (only && !(ids.has(l.from) && ids.has(l.to))) continue;
+         const source = nodeOf(l.from);
+         const target = nodeOf(l.to);
+         if (source === target) continue;
+         const pair = `${source}>${target}:${l.type}:${l.kind}`;
+         if (lineSeen.has(pair)) continue;
+         lineSeen.add(pair);
          seenEdges.add(l.id);
-         return cachedEdge(l.id, [l.from, l.to, l.kind], () => ({
-            id: l.id,
-            type: "dep",
-            source: l.from,
-            target: l.to,
-            selectable: false,
-            focusable: false,
-            deletable: false,
-            zIndex: -1,
-            data: { kind: l.kind },
-         }));
-      });
+         edges.push(
+            cachedEdge(l.id, [source, target, l.kind], () => ({
+               id: l.id,
+               type: l.type,
+               source,
+               target,
+               selectable: false,
+               focusable: false,
+               deletable: false,
+               zIndex: -1,
+               data: { kind: l.kind },
+            })),
+         );
+      }
       const n = doc.elements.length;
       // Open frames sit behind all else, a parent behind its children: each depth has its own band.
       const { depth } = frameTree(doc);

@@ -133,7 +133,11 @@ export const CommentLayer = memo(function CommentLayer() {
       if (!cardOpen) return;
       const down = (e: PointerEvent) => {
          const t = e.target as Element;
-         if (t.closest?.("[data-comment], [data-radix-popper-content-wrapper], [role=dialog]"))
+         if (
+            t.closest?.(
+               "[data-comment], [data-radix-popper-content-wrapper], [role=dialog]:not(.cv-frame-overlay)",
+            )
+         )
             return;
          board.closeSide();
       };

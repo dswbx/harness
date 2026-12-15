@@ -1,4 +1,5 @@
 import { Handle, Position } from "@xyflow/react";
+import { Plus } from "lucide-react";
 import { type Board, newGestureKey } from "../board/board";
 import { useUi } from "../board/uiState";
 
@@ -21,3 +22,33 @@ export const resizerLook = {
    handleClassName: "cv-resize",
    lineClassName: "cv-line",
 };
+
+/**
+ * "+N not on board" above the card's top-right corner (task cards, Linear links), outside the card
+ * so it never squeezes it. A click adds the cards that are missing.
+ */
+export function NotOnBoard({
+   count,
+   title,
+   onAdd,
+}: {
+   count: number;
+   title: string;
+   onAdd: () => void;
+}) {
+   return (
+      <button
+         type="button"
+         title={title}
+         onClick={(e) => {
+            e.stopPropagation();
+            onAdd();
+         }}
+         onDoubleClick={(e) => e.stopPropagation()}
+         className="nodrag nopan absolute right-0 bottom-full mb-1 flex items-center gap-0.5 rounded-full border border-dashed border-muted-foreground/40 bg-card px-1.5 py-px text-[11px] leading-4 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
+      >
+         <Plus className="size-2.5" />
+         {count} not on board
+      </button>
+   );
+}

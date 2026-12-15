@@ -2,8 +2,6 @@ import {
    type AttachmentInput,
    errText,
    inTauri,
-   issueToNewTask,
-   type LinearIssue,
    openExternalUrl,
    revealPath,
    type TaskDepKind,
@@ -66,6 +64,7 @@ import { isMarker } from "../doc/pin";
 import { linesHeight, type Mark, markPatch, richPatch } from "../doc/runs";
 import {
    type ArrowEnd,
+   type ArrowRoute,
    type CanvasDoc,
    type CanvasElement,
    type CommentElement,
@@ -89,7 +88,7 @@ import {
    oneCardPerTask,
    toClipboard,
 } from "./clipboard";
-import { depLineTasks, placeLeftOf } from "./deps";
+import { depLineTasks, placeColumn, placeLeftOf } from "./deps";
 import type { BoardTasks } from "./tasks";
 import { type PlaceTool, type RichHandle, type Tool, UiStore } from "./uiState";
 
@@ -126,7 +125,10 @@ type Point = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
 
 /** A style patch from the style panel: element style fields and arrow and text fields. */
-export type StylePatch = Partial<StyleDefaults> & { bend?: number };
+export type StylePatch = Partial<StyleDefaults> & { bend?: number; route?: ArrowRoute };
+
+/** A rect's or ellipse's icon fields (schema `shapeFields`). */
+const SHAPE_ICON_FIELDS = ["icon", "iconAt", "iconPlace", "iconShape", "iconFill"] as const;
 
 let gestures = 0;
 /** A new undo key: everything recorded under it is one undo step. */
@@ -164,6 +166,8 @@ export class Board {
    private measureTimer: ReturnType<typeof setTimeout> | undefined;
    /** The text last copied in this board. */
    private clip: string | null = null;
+   /** The clip of the last cut: its first paste goes where the elements were. */
+   private cutClip: string | null = null;
    /**
     * The last paste, for the cascade: `key` is what was pasted (copied elements) or where (files, a link), `step` how
     * many `PASTE_STEP`s it was moved, `spots` where its elements were placed.
@@ -409,6 +413,36 @@ export class Board {
             Object.entries(patch).filter(([k, v]) => (el as Record<string, unknown>)[k] !== v),
          );
          if (Object.keys(changed).length) ops.push({ op: "update", id, patch: changed });
+      }
+      this.apply(ops);
+   };
+
+   /**
+    * Sets style fields of the selected elements of `types`, merged into their style. Unlike
+    * `applyStyle` it leaves the style for new elements as it is (e.g. an icon's fill).
+    */
+   setStyleFields = (types: readonly CanvasElement["type"][], patch: CanvasElement["style"]) => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el || !types.includes(el.type)) continue;
+         const style = el.style ?? {};
+         const k = Object.entries(patch).filter(
+            ([key, v]) => (style as Record<string, unknown>)[key] !== v,
+         );
+         if (k.length) ops.push({ op: "update", id, patch: { style: { ...style, ...patch } } });
+      }
+      this.apply(ops);
+   };
+
+   /** Removes the icon of the selected rects and ellipses, with its place and look. */
+   removeShapeIcons = () => {
+      const ops: Op[] = [];
+      for (const id of this.selected()) {
+         const el = this.find(id);
+         if (!el || (el.type !== "rect" && el.type !== "ellipse")) continue;
+         const unset = SHAPE_ICON_FIELDS.filter((k) => Object.hasOwn(el, k));
+         if (unset.length) ops.push({ op: "update", id, patch: {}, unset });
       }
       this.apply(ops);
    };
@@ -693,7 +727,19 @@ export class Board {
    /** The clipboard text of the selection (null: nothing selected). */
    copy = (): string | null => {
       const text = toClipboard(this.doc(), this.selectedWithMembers(), this.origin());
-      if (text) this.clip = text;
+      if (text) {
+         this.clip = text;
+         this.cutClip = null;
+      }
+      return text;
+   };
+
+   /** Copies the selection and deletes it (one undo step); its first paste goes back in place. */
+   cut = (): string | null => {
+      const text = this.copy();
+      if (!text) return null;
+      this.cutClip = text;
+      this.deleteSelection();
       return text;
    };
 
@@ -723,7 +769,7 @@ export class Board {
     * by one more per repeat while the last paste still sits there. */
    paste = (text: string): boolean => {
       const key = `elements:${text}`;
-      const step = this.pasteStep(key, 1);
+      const step = this.pasteStep(key, text === this.cutClip ? 0 : 1);
       const pasted = fromClipboard(text, PASTE_STEP * step);
       if (!pasted?.length) return false;
       // A task already on the board: its card is selected, not copied.
@@ -1071,48 +1117,31 @@ export class Board {
    };
 
    /**
-    * "Import as task" on link `linkId`: makes the Task for `issue` (`issueToNewTask`), then its
-    * card to the right of the link, selected: one undo step. A Task that has a card gets it shown.
+    * Linear links for the related issues of link `linkId` that have no link ("+N not on board",
+    * ADR 0045): `left` (parent, blockers) in one column left of it, `right` (sub-issues) right of
+    * it, as issue cards. One undo step; the new links are selected and shown, then read as pasted.
     */
-   importIssueTask = (linkId: string, issue: LinearIssue): Promise<void> => {
-      // One import per issue at a time: a second click (or another toolbar) waits for the first.
-      const key = issue.identifier.toUpperCase();
-      const had = this.importing.get(key);
-      if (had) return had;
-      const p = this.importIssue(linkId, issue).finally(() => this.importing.delete(key));
-      this.importing.set(key, p);
-      return p;
-   };
-
-   /** Issue imports in flight, by issue key. */
-   private readonly importing = new Map<string, Promise<void>>();
-
-   private async importIssue(linkId: string, issue: LinearIssue): Promise<void> {
-      let id: string;
-      try {
-         id = (await this.store.api.createTask(issueToNewTask(issue))).id;
-      } catch (e) {
-         return this.notify(`The task could not be made: ${errText(e)}`);
-      }
-      await this.inTaskList(id);
-      this.showTaskOf(linkId, id);
-   }
-
-   /** The card of task `taskId` selected, or made to the right of element `besideId` (one undo step). */
-   showTaskOf = (besideId: string, taskId: string) => {
-      const had = this.doc().elements.find((e) => e.type === "task" && e.taskId === taskId);
-      if (had) return this.showCard(had.id);
-      const cards = placeLeftOf(this.doc(), besideId, [taskId], this.sizes, "right");
-      if (
-         !this.apply(
-            cards.map((element) => ({ op: "create", element })),
-            { undoKey: newGestureKey("tasks") },
-         )
-      )
-         return;
+   placeIssueLinks = (
+      linkId: string,
+      left: readonly { url: string }[],
+      right: readonly { url: string }[],
+   ) => {
+      const size = linkSize("card", undefined, true);
+      const column = (refs: readonly { url: string }[], side: "left" | "right") =>
+         placeColumn(this.doc(), linkId, refs.length, size, this.sizes, side).map((p, i) => ({
+            ...makeLink(refs[i]!.url, { x: 0, y: 0 }, "card", "user", true),
+            x: Math.round(p.x),
+            y: Math.round(p.y),
+         }));
+      const els = [...column(left, "left"), ...column(right, "right")];
+      if (!els.length) return;
+      const ops: Op[] = els.map((element) => ({ op: "create", element }));
+      if (!this.apply(ops, { undoKey: newGestureKey("links") })) return;
+      this.stopEditing();
       this.ui.set({ tool: "select" });
-      this.select(cards.map((e) => e.id));
-      this.reveal(cards.map((e) => e.id));
+      this.select(els.map((e) => e.id));
+      this.reveal(els.map((e) => e.id));
+      for (const e of els) void this.fetchPreview(e.id);
    };
 
    // The Task tool (ADR 0041)
@@ -1646,7 +1675,7 @@ export class Board {
 
    /** Applies a style to the selection (to the elements that have it) and keeps it as the default. */
    applyStyle = (patch: StylePatch) => {
-      const { bend, ...defaults } = patch;
+      const { bend, route, ...defaults } = patch;
       this.ui.set({ style: { ...this.ui.get().style, ...defaults } });
       const ops: Op[] = [];
       for (const id of this.selected()) {
@@ -1761,6 +1790,7 @@ function elementStylePatch(el: CanvasElement, patch: StylePatch): Record<string,
          setStyle("strokeWidth", patch.strokeWidth);
          if (patch.heads && patch.heads !== el.heads) out.heads = patch.heads;
          if (patch.bend !== undefined && patch.bend !== el.bend) out.bend = patch.bend;
+         if (patch.route && patch.route !== (el.route ?? "line")) out.route = patch.route;
          break;
    }
    if (styleChanged) out.style = style;

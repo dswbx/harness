@@ -2,7 +2,7 @@ import type { AttachmentInput } from "@harness/api";
 import { touches } from "../agent/area";
 import { foldedMembers, subcanvasDoc } from "../doc/frames";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
-import { anchorBox, anchorSpace, isMarker } from "../doc/pin";
+import { anchorBox, anchorSpace, isMarker, type PinElement, pinSpace } from "../doc/pin";
 import {
    type CanvasDoc,
    type CanvasElement,
@@ -10,10 +10,18 @@ import {
    isBound,
    type PinAnchor,
 } from "../doc/schema";
-import { areaText, base64, elementLines } from "../doc/selection";
+import {
+   type Area,
+   areaText,
+   base64,
+   elementLines,
+   openSubcanvas,
+   subcanvasMarkdown,
+} from "../doc/selection";
 
 // The context a new side chat starts with: what is near its pin. Sent once, as a Markdown file with
-// the first message; later messages carry none (the Agent can call `canvas_get`).
+// the first message; later messages carry only where the user is (`whereMarkdown`), when that is
+// not plainly the board.
 
 /** Elements within this many canvas px of the pin's element, area or point count as nearby. */
 export const NEARBY_RADIUS = 600;
@@ -146,4 +154,44 @@ export function nearbyAttachment(
       mime: "text/markdown",
       data: base64(nearbyMarkdown(doc, anchor, items, frameId)),
    };
+}
+
+/**
+ * Where the user is, for a later message of pin `pin`'s side chat, or null when there is nothing to
+ * say (no subcanvas open and the pin on the board). With subcanvas `openFrame` open: that subcanvas
+ * (the user works in it, wherever the pin is). Else, with the pin in a subcanvas: the user sees the
+ * board. So "put it on the canvas" goes where the user looks, not where the chat started.
+ */
+export function whereMarkdown(
+   doc: CanvasDoc,
+   pin: PinElement,
+   openFrame: string | null,
+   visible: Area,
+): string | null {
+   const open = openSubcanvas(doc, openFrame);
+   const space = pinSpace(doc, pin);
+   const spaceName = () => {
+      const f = doc.elements.find((e) => e.id === space);
+      return f && "name" in f && f.name ? ` "${f.name}"` : "";
+   };
+   const pinText = space
+      ? `This side chat's pin is in subcanvas \`${space}\`${spaceName()}.`
+      : "This side chat's pin is on the board.";
+   if (open)
+      return `${subcanvasMarkdown(doc, open, visible)}${space === open.id ? "" : `\n${pinText} The user works in the open subcanvas now: put new elements there unless they say otherwise.\n`}`;
+   if (!space) return null;
+   return `# On the board\n\nNo subcanvas is open: the user sees the board. Positions and sizes are canvas px; leave out \`in\` to work on the board. ${pinText} Pass \`in: "${space}"\` only to work there.\n`;
+}
+
+/** `whereMarkdown` as a pasted Markdown attachment, or null. */
+export function whereAttachment(
+   doc: CanvasDoc,
+   pin: PinElement,
+   openFrame: string | null,
+   visible: Area,
+): AttachmentInput | null {
+   const text = whereMarkdown(doc, pin, openFrame, visible);
+   return text
+      ? { type: "data", name: "canvas-where.md", mime: "text/markdown", data: base64(text) }
+      : null;
 }

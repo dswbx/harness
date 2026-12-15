@@ -1,4 +1,4 @@
-import type { SessionApi, ThreadInfo } from "@harness/api";
+import type { PromptContext, SessionApi, ThreadInfo } from "@harness/api";
 import {
    ScrollUnder,
    sendReplyToMain,
@@ -19,13 +19,16 @@ import {
 } from "@harness/ui";
 import { Check, CornerDownLeft, Ellipsis, RotateCcw, Trash, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { useBoard, useDoc } from "../board/board";
+import { type Board, useBoard, useDoc } from "../board/board";
+import { useUi } from "../board/uiState";
 import { chatLayoutStore } from "../chat/layout";
 import { useReceiptSlots } from "../chat/ReceiptRow";
 import { CANVAS_VOICE } from "../chat/voice";
-import { anchorLabel, type PinElement } from "../doc/pin";
-import { elementName } from "../doc/selection";
-import { nearbyOf } from "./nearby";
+import { isFrame } from "../doc/frames";
+import { anchorLabel, type PinElement, pinSpace } from "../doc/pin";
+import type { CanvasDoc } from "../doc/schema";
+import { elementName, openSubcanvas } from "../doc/selection";
+import { nearbyOf, whereAttachment } from "./nearby";
 import { lastReply, type PinStatus, pinStatus } from "./pinState";
 
 /** Nearby elements shown as chips before "+N". */
@@ -76,6 +79,7 @@ export function PinChat({
       [doc, pin.anchor, board],
    );
    const reply = lastReply(found);
+   const where = useWhereContext(board, doc, pin);
 
    const prompt = useRef<PromptBoxHandle>(null);
    useEffect(() => prompt.current?.focus(), []);
@@ -199,6 +203,7 @@ export function PinChat({
                         threadId={pin.threadId}
                         commands={thread.commands.length ? thread.commands : main.commands}
                         contextRing={false}
+                        context={found ? where : undefined}
                         voice={CANVAS_VOICE}
                         tray
                      />
@@ -262,4 +267,40 @@ function Chip({
          {children}
       </span>
    );
+}
+
+/**
+ * The "where" chip of a side chat's later messages (`whereMarkdown`): the open subcanvas, or the
+ * board when the pin is in a subcanvas the user has left. Built when the message is sent. Removed,
+ * it stays away until the open subcanvas changes.
+ */
+function useWhereContext(board: Board, doc: CanvasDoc, pin: PinElement): PromptContext | undefined {
+   const openFrame = useUi(board.ui, (s) => s.openFrame);
+   const [removed, setRemoved] = useState<{ open: string | null } | null>(null);
+   const open = openSubcanvas(doc, openFrame);
+   const space = pinSpace(doc, pin);
+   const label = open ? `Subcanvas: ${open.name || "Frame"}` : space ? "Board" : null;
+   return useMemo(() => {
+      if (!label || removed?.open === openFrame) return undefined;
+      const visible = () => {
+         const cam = board.camera();
+         if (cam) return cam.visible();
+         const f = board.find(openFrame ?? "");
+         return f && isFrame(f) ? { x: f.x, y: f.y, w: f.w, h: f.h } : { x: 0, y: 0, w: 0, h: 0 };
+      };
+      const fallback = whereAttachment(board.doc(), pin, openFrame, visible());
+      if (!fallback) return undefined;
+      return {
+         label,
+         detail: open
+            ? "Sent with each message: the open subcanvas, so new elements go there."
+            : "Sent with each message: no subcanvas is open, so new elements go on the board.",
+         get attachment() {
+            return (
+               whereAttachment(board.doc(), pin, board.ui.get().openFrame, visible()) ?? fallback
+            );
+         },
+         onRemove: () => setRemoved({ open: openFrame }),
+      };
+   }, [label, open, openFrame, removed, board, pin]);
 }

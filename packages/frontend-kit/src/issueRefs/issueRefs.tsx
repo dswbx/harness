@@ -2,22 +2,18 @@
 import {
    createIssueSearch,
    createIssueStore,
-   errText,
    type IssueEntry,
    type IssueSearch,
    type IssueStore,
-   issueToNewTask,
    type LinearIssue,
    type LinearStatus,
    type LinearWorkspace,
    openExternalUrl,
    type SessionApi,
    shortUrl,
-   type TaskSummary,
-   taskForIssue,
 } from "@harness/api";
 import { cn, Popover, PopoverAnchor, PopoverContent, Tooltip, useCopied } from "@harness/ui";
-import { Box, Check, Copy, ExternalLink, ListPlus, SquareArrowOutUpRight } from "lucide-react";
+import { Box, Check, Copy, ExternalLink } from "lucide-react";
 import {
    createContext,
    type ReactNode,
@@ -35,15 +31,13 @@ import { formatRelativeTime, useNow } from "../lib/time";
 import { LinkChip } from "../links/LinkChip";
 import { chipClick, chipLook, chipOpen, chipPopover, closedChip } from "../prRefs/prChip";
 import type { RegisterEscape } from "../prRefs/prRefs";
-import { OpenTask } from "../tasks/openTask";
 import { IssueStateIcon, issueStateVisual, PriorityBars } from "./issueState";
 
-/** What a provider needs: the Linear calls, and (optional) Tasks for "Import as task". A `SessionApi` has all. */
+/** What a provider needs: the Linear calls. A `SessionApi` has all. */
 export type IssueRefsApi = Pick<
    SessionApi,
    "linearStatus" | "lookupIssues" | "searchIssues" | "onLinearChanged"
-> &
-   Partial<Pick<SessionApi, "taskStore" | "createTask">>;
+>;
 
 export type IssueRefs = {
    store: IssueStore;
@@ -57,8 +51,6 @@ export type IssueRefs = {
    /** A key is set and Linear accepted it. Not connected: chips show only the key and never look issues up. */
    connected: boolean;
    workspace: LinearWorkspace | null;
-   /** Tasks, for "Import as task" / "Open task"; null when the api has none. */
-   tasks: Pick<SessionApi, "taskStore" | "createTask"> | null;
 };
 
 const IssueRefsContext = createContext<IssueRefs | null>(null);
@@ -133,7 +125,6 @@ export function IssueRefProvider({ api, children }: { api: IssueRefsApi; childre
          );
       };
    }, [api, store, search]);
-   const tasks = api.taskStore && api.createTask ? api : null;
    // The same array while its keys stay the same: Markdown rebuilds its plugins (and re-parses) on a new one.
    const joined = status?.settings.prefixes?.join("\n") ?? "";
    const prefixes = useMemo(() => (joined ? joined.split("\n") : NO_PREFIXES), [joined]);
@@ -146,9 +137,8 @@ export function IssueRefProvider({ api, children }: { api: IssueRefsApi; childre
          prefixes,
          connected: !!status?.connected,
          workspace: status?.workspace ?? null,
-         tasks: tasks as IssueRefs["tasks"],
       }),
-      [store, search, status, ready, prefixes, tasks],
+      [store, search, status, ready, prefixes],
    );
    return <IssueRefsContext.Provider value={value}>{children}</IssueRefsContext.Provider>;
 }
@@ -704,7 +694,7 @@ function Excerpt({ text, lines }: { text: string; lines: number }) {
    );
 }
 
-/** The issue's card and its actions: Open in Linear, Copy link, Import as task (or Open task tN when one links it). */
+/** The issue's card and its actions: Open in Linear, Copy link. */
 export function IssuePopover({
    issue,
    refs,
@@ -723,57 +713,8 @@ export function IssuePopover({
          <div className="-mx-1.5 flex flex-wrap items-center gap-0.5 text-xs">
             <Action icon={ExternalLink} label="Open in Linear" onClick={onOpen} />
             <CopyAction text={link || issue.url} />
-            {refs.tasks && <TaskAction issue={issue} tasks={refs.tasks} />}
          </div>
       </div>
-   );
-}
-
-/** "Open task tN" when a Task links the issue, else "Import as task" (creates it, then opens it). */
-function TaskAction({
-   issue,
-   tasks,
-}: {
-   issue: LinearIssue;
-   tasks: NonNullable<IssueRefs["tasks"]>;
-}) {
-   const openTask = useContext(OpenTask);
-   const list = useSyncExternalStore<TaskSummary[] | null>(
-      tasks.taskStore.subscribe,
-      tasks.taskStore.peek,
-   );
-   const [busy, setBusy] = useState(false);
-   const [error, setError] = useState<string | null>(null);
-   const linked = list ? taskForIssue(list, issue.url) : undefined;
-   if (!list) return null;
-   if (linked)
-      return openTask ? (
-         <Action
-            icon={SquareArrowOutUpRight}
-            label={`Open task ${linked.id}`}
-            onClick={() => openTask(linked.id)}
-         />
-      ) : (
-         <span className="px-1.5 text-muted-foreground">Task {linked.id}</span>
-      );
-   return (
-      <>
-         <Action
-            icon={ListPlus}
-            label={busy ? "Importing…" : "Import as task"}
-            disabled={busy}
-            onClick={() => {
-               setBusy(true);
-               setError(null);
-               tasks
-                  .createTask(issueToNewTask(issue))
-                  .then((t) => openTask?.(t.id))
-                  .catch((e) => setError(errText(e)))
-                  .finally(() => setBusy(false));
-            }}
-         />
-         {error && <span className="basis-full px-1.5 text-destructive select-text">{error}</span>}
-      </>
    );
 }
 
@@ -782,18 +723,15 @@ function Action({
    icon: Icon,
    label,
    onClick,
-   disabled,
 }: {
    icon: typeof Copy;
    label: string;
    onClick: () => void;
-   disabled?: boolean;
 }) {
    return (
       <button
          type="button"
-         disabled={disabled}
-         className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground disabled:opacity-60"
+         className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
          onMouseDown={(e) => e.preventDefault()}
          onClick={onClick}
       >

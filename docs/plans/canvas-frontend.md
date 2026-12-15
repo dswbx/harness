@@ -102,7 +102,7 @@ Work happens in these folders:
   - Top level: `{ version: 1, elements: [...] }`. Array order is z-order.
   - Every element has `id`, `type`, `x`, `y`, `w`, `h`, `style`, `createdAt` and `createdBy` (`"user"` or a Thread id).
   - Element types:
-    - `rect`, `ellipse`: `label`.
+    - `rect`, `ellipse`: `label`. Later, optional: `align`, `valign` (label place) and `icon`, `iconAt`, `iconPlace`, `iconShape`, `iconFill` (see `canvas-design-tools.md`, section 4b).
     - `text`: `text`, `fontSize`, `weight`, `align`. Auto height.
     - `arrow`: `from` and `to`, each `{ element: id }` or `{ x, y }`. Plus `bend`, `heads`, `label`.
     - `note`: a markdown artifact. `path` relative to `panels/` (see 8).

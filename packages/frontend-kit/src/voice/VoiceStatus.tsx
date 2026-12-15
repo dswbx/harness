@@ -3,7 +3,7 @@ import { formatVoiceDuration, type VoiceModel } from "./model";
 
 /**
  * The status of a recording in the prompt box footer, where the model and mode pickers are (no new
- * line comes in): starting, the time and what is active while recording, a hint when the mic is silent,
+ * line comes in): starting (also while the mic gives only zeros, see `MIC_WAIT_MS`), the time and what is active while recording, a hint when the mic is silent,
  * "Finishing…" while it stops, and "Recording cancelled" for a short time after Escape. One line; it is
  * cut on a narrow box.
  */
@@ -27,6 +27,7 @@ function Status({ model, cancelled }: { model: VoiceModel; cancelled: boolean })
       case "stopping":
          return <span className="truncate">Finishing…</span>;
       case "recording":
+         if (!model.micLive) return <span className="truncate">Starting the mic…</span>;
          if (model.silent)
             return (
                <span className="flex min-w-0 items-center gap-1.5 text-amber-600 dark:text-amber-400">

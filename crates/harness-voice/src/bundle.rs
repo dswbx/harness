@@ -48,6 +48,10 @@ pub struct RecordingMeta {
     pub hotwords: Vec<String>,
     /// Labels on screen at the start, for label fixes (with ids where known).
     pub labels: Vec<LabelRef>,
+    /// The user's word list (Settings › Voice) at the start: hotwords, and the text says these words
+    /// for near matches (`word_fix`). Older files: none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
     pub input: InputInfo,
     /// The Frontend's clock mapping (audio frames to `performance.now()`), as it sent it.
     pub clock: serde_json::Value,
@@ -347,6 +351,7 @@ mod tests {
         let b = read(dir.path()).expect("read");
         assert_eq!(b.meta.id, "rec-old");
         assert_eq!(b.meta.v, 0);
+        assert!(b.meta.words.is_empty());
         assert_eq!(b.meta.settings, PipelineConfig::default());
         assert_eq!(b.meta.outcome.map(|o| o.state), Some(OutcomeState::Unknown));
         assert_eq!(b.audio, None);

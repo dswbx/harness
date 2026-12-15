@@ -278,8 +278,20 @@ export function recordAction(surface: VoiceSurface, a: ActionInput) {
    if (running?.surface === surface) push(running, a);
 }
 
+/**
+ * A made-up name, like the file `html-mxf36rqiuirg.html` or `shot_2026-12-07_at_11.52.43Z_2x.png`: a run
+ * of 8+ letters and digits mixed, or more digits than letters. Nobody says it, and as a hotword it makes
+ * the speech model hear it in place of whole sentences.
+ */
+const isMadeUpName = (s: string) =>
+   /(?=[\p{L}\d]*\p{L})(?=[\p{L}\d]*\d)[\p{L}\d]{8,}/u.test(s) ||
+   (s.match(/\d/g)?.length ?? 0) > (s.match(/\p{L}/gu)?.length ?? 0);
+
 const isHotword = (s: string) =>
-   s.length <= HOTWORD_CHARS && s.split(" ").length <= HOTWORD_WORDS && /\p{L}/u.test(s);
+   s.length <= HOTWORD_CHARS &&
+   s.split(" ").length <= HOTWORD_WORDS &&
+   /\p{L}/u.test(s) &&
+   !isMadeUpName(s);
 
 /**
  * The words and labels of all sources of `surface`, without repeats (case does not count), cut short and

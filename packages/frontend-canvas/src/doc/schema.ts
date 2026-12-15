@@ -78,8 +78,48 @@ const runs = s.array(run).optional();
 const elementRef = s.object({ element: s.string({ minLength: 1 }) });
 const arrowEnd = s.anyOf([elementRef, point]);
 
-const rect = s.object({ ...base, type: s.literal("rect"), label: s.string(), runs });
-const ellipse = s.object({ ...base, type: s.literal("ellipse"), label: s.string(), runs });
+/** Where a shape's label sits in its box, across and down. Absent: `middle`, `middle`. */
+export const VALIGNS = ["top", "middle", "bottom"] as const;
+export type VAlign = (typeof VALIGNS)[number];
+/** The 9 spots of a shape's box an icon can sit at. */
+export const ICON_ANCHORS = [
+   "top-left",
+   "top",
+   "top-right",
+   "left",
+   "center",
+   "right",
+   "bottom-left",
+   "bottom",
+   "bottom-right",
+] as const;
+export type IconAnchor = (typeof ICON_ANCHORS)[number];
+/** Where a shape's icon sits at its anchor: in the box, centered on its edge, or outside it. */
+export const ICON_PLACES = ["inside", "edge", "outside"] as const;
+export type IconPlace = (typeof ICON_PLACES)[number];
+/** What an icon is drawn on: nothing (the bare glyph), a circle or a rounded square. */
+export const ICON_SHAPES = ["none", "circle", "square"] as const;
+export type IconShape = (typeof ICON_SHAPES)[number];
+const fillEnum = s.string({ enum: ["none", "semi", "solid"] });
+/**
+ * A rect's or ellipse's label place (`align` across, `valign` down; absent: centered) and its icon:
+ * a Lucide `icon` name (absent: none) at `iconAt` (absent: top-left), `iconPlace` (absent: inside),
+ * on `iconShape` (absent: none) filled by `iconFill` (absent: none; only with a shape). The icon
+ * takes the shape's color, size and stroke. An icon inside at the label's spot sits in the label's line.
+ */
+const shapeFields = {
+   label: s.string(),
+   runs,
+   align: s.string({ enum: ["start", "middle", "end"] }).optional(),
+   valign: s.string({ enum: VALIGNS }).optional(),
+   icon: s.string({ minLength: 1 }).optional(),
+   iconAt: s.string({ enum: ICON_ANCHORS }).optional(),
+   iconPlace: s.string({ enum: ICON_PLACES }).optional(),
+   iconShape: s.string({ enum: ICON_SHAPES }).optional(),
+   iconFill: fillEnum.optional(),
+};
+const rect = s.object({ ...base, type: s.literal("rect"), ...shapeFields });
+const ellipse = s.object({ ...base, type: s.literal("ellipse"), ...shapeFields });
 /** `h` is the last known height: text grows with its content (see `measured`). */
 const text = s.object({
    ...base,
@@ -90,13 +130,24 @@ const text = s.object({
    weight: s.string({ enum: ["normal", "bold"] }),
    align: s.string({ enum: ["start", "middle", "end"] }),
 });
+/** How an arrow's line runs between its ends. */
+export const ARROW_ROUTES = ["line", "step"] as const;
+export type ArrowRoute = (typeof ARROW_ROUTES)[number];
 /** `x`, `y`, `w`, `h`: the bounds the View last drew; the ends say where the arrow is. */
 const arrow = s.object({
    ...base,
    type: s.literal("arrow"),
    from: arrowEnd,
    to: arrowEnd,
-   /** Offset of the curve's middle from the straight line, in px. 0 = straight. */
+   /**
+    * `line` (default, absent in older boards): straight, or curved when `bend` is set. `step`:
+    * horizontal and vertical segments with round corners (see `geometry.ts`).
+    */
+   route: s.string({ enum: ARROW_ROUTES }).optional(),
+   /**
+    * Line: offset of the curve's middle from the straight line, in px (0 = straight). Step: offset of
+    * the middle segment from halfway between the ends, in px (0 = halfway).
+    */
    bend: num,
    heads: s.string({ enum: ["none", "start", "end", "both"] }),
    label: s.string(),
@@ -203,7 +254,10 @@ const brace = s.object({
    runs,
    labelAt,
 });
-/** A Lucide icon by its kebab-case `name`, drawn in its (square) box. `labelAt` absent: `bottom`. */
+/**
+ * A Lucide icon by its kebab-case `name`, drawn in its (square) box. `labelAt` absent: `bottom`.
+ * `shape` absent: `none` (the bare glyph); on a circle or square, `style.fill` fills it.
+ */
 const icon = s.object({
    ...base,
    type: s.literal("icon"),
@@ -211,6 +265,7 @@ const icon = s.object({
    label: s.string(),
    runs,
    labelAt,
+   shape: s.string({ enum: ICON_SHAPES }).optional(),
 });
 /**
  * A named area that holds other elements (those whose `frameId` is its id): they move with it and

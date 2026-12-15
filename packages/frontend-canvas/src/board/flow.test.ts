@@ -250,3 +250,101 @@ describe("toFlow: nested frames (ADR 0044)", () => {
       expect(by(nodes, "sin").zIndex).toBeLessThan(0);
    });
 });
+
+describe("Dependency Lines with frames", () => {
+   const el = (id: string, type: string, extra: object = {}) =>
+      ({
+         id,
+         type,
+         x: 0,
+         y: 0,
+         w: 100,
+         h: 60,
+         style: {},
+         createdAt: 1,
+         createdBy: "user",
+         ...(type === "frame" ? { name: id } : {}),
+         ...extra,
+      }) as CanvasDoc["elements"][number];
+   const line = (
+      id: string,
+      from: string,
+      to: string,
+      kind: "blocks" | "follow_up" = "blocks",
+   ) => ({
+      id: `dep:${id}`,
+      from,
+      to,
+      kind,
+   });
+   const mk = (collapsed: boolean): CanvasDoc => ({
+      version: 1,
+      elements: [
+         el("f", "frame", { collapsed }),
+         el("a", "rect", { frameId: "f" }),
+         el("b", "rect", { frameId: "f" }),
+         el("out", "rect"),
+      ],
+   });
+   const lines = [line("a>b", "a", "b"), line("a>out", "a", "out"), line("out>b", "out", "b")];
+
+   it("the overlay gets the lines between its members, not the ones leaving it", () => {
+      const { edges } = createFlowMapper()(mk(true), [], null, { only: "f", depLines: lines });
+      expect(edges.map((e) => [e.id, e.source, e.target])).toEqual([["dep:a>b", "a", "b"]]);
+   });
+
+   it("the board maps a line into a collapsed frame to the frame's card, once", () => {
+      const { edges } = createFlowMapper()(mk(true), [], null, { depLines: lines });
+      // a>b is inside the card; a>out and out>b are different lines.
+      expect(edges.map((e) => [e.id, e.source, e.target])).toEqual([
+         ["dep:a>out", "f", "out"],
+         ["dep:out>b", "out", "f"],
+      ]);
+      const same = createFlowMapper()(mk(true), [], null, {
+         depLines: [
+            line("a>out", "a", "out"),
+            line("b>out", "b", "out"),
+            line("b>out2", "b", "out", "follow_up"),
+         ],
+      });
+      // Two lines meet at the same nodes with the same kind: drawn once, the first id.
+      expect(same.edges.map((e) => e.id)).toEqual(["dep:a>out", "dep:b>out2"]);
+   });
+
+   it("both ends in the same collapsed frame: no line", () => {
+      const { edges } = createFlowMapper()(mk(true), [], null, {
+         depLines: [line("a>b", "a", "b")],
+      });
+      expect(edges).toEqual([]);
+   });
+
+   it("Linear lines are read-only edges of type linear, mapped like Dependency Lines", () => {
+      const linear = [
+         { id: "lin:sub_issue:A>B", from: "a", to: "out", kind: "sub_issue" as const },
+         { id: "lin:blocks:A>B", from: "a", to: "b", kind: "blocks" as const },
+      ];
+      const board = createFlowMapper()(mk(true), [], null, { linearLines: linear });
+      expect(board.edges.map((e) => [e.id, e.type, e.source, e.target, e.selectable])).toEqual([
+         ["lin:sub_issue:A>B", "linear", "f", "out", false],
+      ]);
+      const overlay = createFlowMapper()(mk(true), [], null, { only: "f", linearLines: linear });
+      expect(overlay.edges.map((e) => [e.id, e.source, e.target])).toEqual([
+         ["lin:blocks:A>B", "a", "b"],
+      ]);
+      // A task line and a Linear line between the same nodes are both drawn.
+      const both = createFlowMapper()(mk(false), [], null, {
+         depLines: [line("a>b", "a", "b")],
+         linearLines: [{ ...linear[1]! }],
+      });
+      expect(both.edges.map((e) => e.type)).toEqual(["dep", "linear"]);
+   });
+
+   it("an open frame leaves the board's lines as they are", () => {
+      const { edges } = createFlowMapper()(mk(false), [], null, { depLines: lines });
+      expect(edges.map((e) => [e.source, e.target])).toEqual([
+         ["a", "b"],
+         ["a", "out"],
+         ["out", "b"],
+      ]);
+   });
+});
