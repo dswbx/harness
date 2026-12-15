@@ -175,6 +175,17 @@ describe("comments in a subcanvas", () => {
       expect(applyOps(del.doc, del.inverse).doc).toEqual(d0);
    });
 
+   it("deleted with its subcanvas, the element's comment names no frame that is gone", () => {
+      const c = makeComment(sdoc, { element: "m" }, "Hi", undefined, "f")!;
+      const d0 = withComment(sdoc, c);
+      const del = applyOps(d0, [{ op: "delete", ids: ["f", "m"] }]);
+      const loose = find(del.doc, c.id);
+      expect(loose.frameId).toBeUndefined();
+      expect(pinSpace(del.doc, loose)).toBeNull();
+      expect(parseValue(del.doc).ok).toBe(true);
+      expect(applyOps(del.doc, del.inverse).doc).toEqual(d0);
+   });
+
    it("moves with its subcanvas: on a point and detached", () => {
       const onPoint = makeComment(sdoc, { x: 300, y: 200 }, "a", undefined, "f")!;
       const onMember = makeComment(sdoc, { element: "m" }, "b", undefined, "f")!;

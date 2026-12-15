@@ -86,7 +86,12 @@ export function moved(el: CanvasElement, dx: number, dy: number): CanvasElement 
  * A comment whose element goes: the patch that keeps it at its last spot (the element's top-right
  * corner, in the element's subcanvas when it is in one), and the update that undoes it.
  */
-function detach(doc: CanvasDoc, c: CanvasElement & { type: "comment" }) {
+/** `keep` maps the comment's space to the frame it stays in (its space may be deleted with it). */
+function detach(
+   doc: CanvasDoc,
+   c: CanvasElement & { type: "comment" },
+   keep: (space: string) => string | undefined,
+) {
    const space = pinSpace(doc, c);
    const spot = anchorSpot(doc, c.anchor, undefined, space) ?? { x: c.x, y: c.y + c.h };
    const patch: Record<string, unknown> = {
@@ -94,7 +99,7 @@ function detach(doc: CanvasDoc, c: CanvasElement & { type: "comment" }) {
       y: spot.y - PIN_SIZE,
       w: PIN_SIZE,
       h: PIN_SIZE,
-      ...(space ? { frameId: space } : {}),
+      ...(space && keep(space) ? { frameId: keep(space) } : {}),
    };
    const prev = c as Record<string, unknown>;
    const restore: Record<string, unknown> = {};
@@ -227,7 +232,12 @@ export function applyOp(doc: CanvasDoc, op: Op): Applied {
                if (to !== e.to) rebind.push({ op: "connect", id: e.id, end: "to", target: e.to });
                elements.push(from === e.from && to === e.to ? e : { ...e, from, to });
             } else if (e.type === "comment" && isBound(e.anchor) && gone.has(e.anchor.element)) {
-               const { patch, inverse } = detach(doc, e);
+               // Its subcanvas may go too: then the nearest frame above it that stays, or none.
+               const { patch, inverse } = detach(doc, e, (s) => {
+                  let p: string | undefined = s;
+                  while (p && gone.has(p)) p = parent.get(p);
+                  return p;
+               });
                rebind.push(inverse);
                elements.push({ ...e, ...patch } as CanvasElement);
             } else if (e.type === "pin" && loose(e.anchor) !== e.anchor) {

@@ -5,6 +5,7 @@ import {
    type PointerEvent as ReactPointerEvent,
    useCallback,
    useEffect,
+   useRef,
    useState,
    useSyncExternalStore,
 } from "react";
@@ -34,6 +35,11 @@ type CommentView = {
    /** Whether each comment is in the open subcanvas (drawn in its window). */
    inside: boolean[];
    detached: boolean[];
+   /**
+    * Whether each comment's marker can be dragged: on a point or an area, drawn at its own spot (not
+    * on the card of a closed subcanvas).
+    */
+   movable: boolean[];
    /** Each pin's stack key (`${inside}:${x},${y}`) and whether it shows: comments go under them. */
    pinKeys: string[];
    pinIds: string[];
@@ -50,6 +56,7 @@ const sameView = (a: CommentView, b: CommentView) =>
    a.tips.every((t, i) => samePt(t, b.tips[i]!)) &&
    sameItems(a.inside, b.inside) &&
    sameItems(a.detached, b.detached) &&
+   sameItems(a.movable, b.movable) &&
    sameItems(a.pinKeys, b.pinKeys) &&
    sameItems(a.pinIds, b.pinIds) &&
    samePt(a.draftTip, b.draftTip) &&
@@ -74,6 +81,10 @@ function commentView(
       tips: comments.map((c) => pinSpot(doc, c, sizes, open)),
       inside: comments.map((c) => inOpen(pinSpace(doc, c, folded))),
       detached: comments.map((c) => isDetached(doc, c)),
+      movable: comments.map((c) => {
+         const space = pinSpace(doc, c, folded);
+         return isDraggable(c) && (space === null || space === open);
+      }),
       pinKeys: pins.map((p) =>
          stackKey(inOpen(pinSpace(doc, p, folded)), pinSpot(doc, p, sizes, open)),
       ),
@@ -114,7 +125,7 @@ export const CommentLayer = memo(function CommentLayer() {
       return { x: w.x + SUBCANVAS_INSET.x, y: w.y + SUBCANVAS_INSET.top };
    };
 
-   const { comments, tips, inside, detached, pinKeys, pinIds, draftTip, draftInside } =
+   const { comments, tips, inside, detached, movable, pinKeys, pinIds, draftTip, draftInside } =
       useDocSelect(
          board,
          // biome-ignore lint/correctness/useExhaustiveDependencies: `measureTick`: `board.sizes` changed
@@ -128,6 +139,19 @@ export const CommentLayer = memo(function CommentLayer() {
 
    // Dragging the marker of a comment on a point or an area moves it (one undo step).
    const { draggingId, start: startDrag, shift, wasDrag } = useMarkerDrag(board);
+   // The zoom now (a drop reads it: the user may zoom while dragging).
+   const zooms = useRef({ board: zoom, sub: subZoom });
+   zooms.current = { board: zoom, sub: subZoom };
+   const dragComment = (id: string, inLayer: boolean, e: ReactPointerEvent) =>
+      startDrag(
+         id,
+         () => (inLayer ? zooms.current.sub : zooms.current.board),
+         e,
+         (dx, dy) => {
+            const c = board.find(id);
+            return c && isComment(c) ? moveCommentOps(c, dx, dy) : [];
+         },
+      );
 
    const openId = side?.kind === "comment" ? side.id : null;
    const openIndex = comments.findIndex((c) => c.id === openId);
@@ -214,12 +238,11 @@ export const CommentLayer = memo(function CommentLayer() {
                   detached={detached[i]!}
                   resolved={c.resolved}
                   open={isOpen}
-                  draggable={isDraggable(c)}
+                  draggable={movable[i]!}
                   dragging={draggingId === c.id}
                   onHover={(on) => setHover(on ? c.id : null)}
                   onPointerDown={(e) => {
-                     if (isDraggable(c))
-                        startDrag(c.id, z, e, (dx, dy) => moveCommentOps(c, dx, dy));
+                     if (movable[i]) dragComment(c.id, inLayer, e);
                   }}
                   onClick={() => {
                      if (wasDrag()) return;

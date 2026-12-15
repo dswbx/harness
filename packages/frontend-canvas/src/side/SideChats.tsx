@@ -61,6 +61,8 @@ type PinView = {
    tips: Pt[];
    /** Whether each pin is in the open subcanvas (drawn in its window). */
    inside: boolean[];
+   /** Whether each pin can be dragged: on a point, drawn at its spot (not on a closed subcanvas's card). */
+   movable: boolean[];
    draftTip: Pt | null;
    draftInside: boolean;
    /** What the draft takes as context. */
@@ -75,6 +77,7 @@ const samePinView = (a: PinView, b: PinView) =>
    a.tips.length === b.tips.length &&
    a.tips.every((t, i) => samePt(t, b.tips[i]!)) &&
    sameItems(a.inside, b.inside) &&
+   sameItems(a.movable, b.movable) &&
    samePt(a.draftTip, b.draftTip) &&
    a.draftInside === b.draftInside &&
    sameItems(a.nearIds, b.nearIds);
@@ -93,6 +96,11 @@ function pinView(
       pins,
       tips: pins.map((p) => pinSpot(doc, p, sizes, open)),
       inside: pins.map((p) => open !== null && pinSpace(doc, p, folded) === open),
+      movable: pins.map((p) => {
+         if ("element" in p.anchor || "area" in p.anchor) return false;
+         const space = pinSpace(doc, p, folded);
+         return space === null || space === open;
+      }),
       draftTip: draft ? anchorSpot(doc, draft.anchor, sizes, draftSpace) : null,
       draftInside: open !== null && draftSpace === open,
       nearIds: draft ? nearbyOf(doc, draft.anchor, sizes, draft.in).map((i) => i.el.id) : [],
@@ -146,7 +154,7 @@ export const SideChats = memo(function SideChats({
    };
 
    // Only the pins and their places: a change elsewhere on the board does not render the side chats.
-   const { pins, tips, inside, draftTip, draftInside, nearIds } = useDocSelect(
+   const { pins, tips, inside, movable, draftTip, draftInside, nearIds } = useDocSelect(
       board,
       // biome-ignore lint/correctness/useExhaustiveDependencies: `measureTick`: `board.sizes` changed
       useCallback(
@@ -241,7 +249,19 @@ export const SideChats = memo(function SideChats({
    /** How far down a pin of rank `r` sits in its stack, screen px, at zoom `z`. */
    // Dragging the pin of a side chat on a point moves it (one undo step).
    const { draggingId, start: startDrag, shift, wasDrag } = useMarkerDrag(board);
-   const onPoint = (p: PinElement) => !("element" in p.anchor) && !("area" in p.anchor);
+   // The zoom now (a drop reads it: the user may zoom while dragging).
+   const zooms = useRef({ board: zoom, sub: subZoom });
+   zooms.current = { board: zoom, sub: subZoom };
+   const dragPin = (id: string, inLayer: boolean, e: ReactPointerEvent) =>
+      startDrag(
+         id,
+         () => (inLayer ? zooms.current.sub : zooms.current.board),
+         e,
+         (dx, dy) => {
+            const p = board.find(id);
+            return p && isPin(p) ? moveMarkerOps(p, dx, dy) : [];
+         },
+      );
 
    const stackDown = (r: number, z: number) =>
       r * (zoomedOut === "dot" && z < DOT_ZOOM ? 10 + STACK_GAP : pinSize(z) + STACK_GAP);
@@ -278,10 +298,10 @@ export const SideChats = memo(function SideChats({
                   tip={shift(p.id, down(at(tips[i]!), ranks[i]!, z))}
                   zoom={z}
                   dotOnly={zoomedOut === "dot" && z < DOT_ZOOM}
-                  draggable={onPoint(p)}
+                  draggable={movable[i]!}
                   dragging={draggingId === p.id}
                   onPointerDown={(e) => {
-                     if (onPoint(p)) startDrag(p.id, z, e, (dx, dy) => moveMarkerOps(p, dx, dy));
+                     if (movable[i]) dragPin(p.id, inLayer, e);
                   }}
                   title={info?.title ?? p.title}
                   status={

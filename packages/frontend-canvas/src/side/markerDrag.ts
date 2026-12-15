@@ -8,8 +8,8 @@ const DRAG_MIN = 4;
 
 /**
  * Dragging a marker (a side chat's pin or a comment) to move it. `start` on the marker's pointer
- * down; `ops(dx, dy)` makes the move in canvas px (the screen offset divided by the layer's zoom),
- * applied on the drop as one undo step. While it drags, `shift` moves the marker's drawn spot (and
+ * down; on the drop, `ops(dx, dy)` makes the move in canvas px (the screen offset divided by the
+ * layer's zoom then, `zoom()`) from the element as it is then, applied as one undo step. While it drags, `shift` moves the marker's drawn spot (and
  * its outline and card); `wasDrag` tells the click that ends a drag to do nothing.
  */
 export function useMarkerDrag(board: Board) {
@@ -18,7 +18,7 @@ export function useMarkerDrag(board: Board) {
 
    const start = (
       id: string,
-      zoom: number,
+      zoom: () => number,
       e: ReactPointerEvent,
       ops: (dx: number, dy: number) => Op[],
    ) => {
@@ -39,11 +39,13 @@ export function useMarkerDrag(board: Board) {
          window.removeEventListener("pointerup", end);
          window.removeEventListener("pointercancel", end);
          setDrag(null);
-         if (!dragged.current || ev.type === "pointercancel") return;
+         if (ev.type === "pointercancel") dragged.current = false; // No click follows to clear it.
+         if (!dragged.current) return;
          // The press focused the marker: give the keys (Cmd+Z) back to the board.
          marker.blur();
          const d = at(ev);
-         board.apply(ops(Math.round(d.dx / zoom), Math.round(d.dy / zoom)), {
+         const z = zoom();
+         board.apply(ops(Math.round(d.dx / z), Math.round(d.dy / z)), {
             undoKey: newGestureKey("marker-move"),
          });
       };
