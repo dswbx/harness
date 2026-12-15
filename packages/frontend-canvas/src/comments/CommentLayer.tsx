@@ -5,11 +5,10 @@ import {
    type PointerEvent as ReactPointerEvent,
    useCallback,
    useEffect,
-   useRef,
    useState,
    useSyncExternalStore,
 } from "react";
-import { type Board, newGestureKey, useBoard } from "../board/board";
+import { type Board, useBoard } from "../board/board";
 import { useBoardOptions } from "../board/boardOptions";
 import { SUBCANVAS_INSET } from "../board/chrome";
 import { type SideOpen, useUi } from "../board/uiState";
@@ -20,6 +19,7 @@ import type { Pt } from "../doc/geometry";
 import { anchorSpace, anchorSpot, isPin, pinSpace, pinSpot } from "../doc/pin";
 import type { CanvasDoc, CommentElement, PinAnchor } from "../doc/schema";
 import { cardPlace } from "../side/card";
+import { useMarkerDrag } from "../side/markerDrag";
 import { DOT_ZOOM, pinSize, STACK_GAP, stackRanks } from "../side/pinState";
 import { COMMENT_MAX_H, COMMENT_W, CommentDraft, CommentThread } from "./CommentThread";
 
@@ -126,42 +126,8 @@ export const CommentLayer = memo(function CommentLayer() {
       );
    const [hover, setHover] = useState<string | null>(null);
 
-   // Dragging the marker of a comment on a point or an area moves it: `drag` is the offset so far,
-   // screen px; the drop is one undo step. A drag is not a click (`dragged`).
-   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
-   const dragged = useRef(false);
-   const startDrag = (c: CommentElement, z: number, e: ReactPointerEvent) => {
-      if (e.button !== 0 || !isDraggable(c)) return;
-      const marker = e.currentTarget as HTMLElement;
-      const sx = e.clientX;
-      const sy = e.clientY;
-      dragged.current = false;
-      const at = (ev: PointerEvent) => ({ dx: ev.clientX - sx, dy: ev.clientY - sy });
-      const move = (ev: PointerEvent) => {
-         const d = at(ev);
-         if (!dragged.current && Math.hypot(d.dx, d.dy) < 4) return;
-         dragged.current = true;
-         setDrag({ id: c.id, ...d });
-      };
-      const end = (ev: PointerEvent) => {
-         window.removeEventListener("pointermove", move);
-         window.removeEventListener("pointerup", end);
-         window.removeEventListener("pointercancel", end);
-         setDrag(null);
-         if (!dragged.current || ev.type === "pointercancel") return;
-         // The press focused the marker: give the keys (Cmd+Z) back to the board.
-         marker.blur();
-         const d = at(ev);
-         board.apply(moveCommentOps(c, Math.round(d.dx / z), Math.round(d.dy / z)), {
-            undoKey: newGestureKey("comment-move"),
-         });
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", end);
-      window.addEventListener("pointercancel", end);
-   };
-   const shift = (id: string, p: Pt): Pt =>
-      drag?.id === id ? { x: p.x + drag.dx, y: p.y + drag.dy } : p;
+   // Dragging the marker of a comment on a point or an area moves it (one undo step).
+   const { draggingId, start: startDrag, shift, wasDrag } = useMarkerDrag(board);
 
    const openId = side?.kind === "comment" ? side.id : null;
    const openIndex = comments.findIndex((c) => c.id === openId);
@@ -249,14 +215,14 @@ export const CommentLayer = memo(function CommentLayer() {
                   resolved={c.resolved}
                   open={isOpen}
                   draggable={isDraggable(c)}
-                  dragging={drag?.id === c.id}
+                  dragging={draggingId === c.id}
                   onHover={(on) => setHover(on ? c.id : null)}
-                  onPointerDown={(e) => startDrag(c, z, e)}
+                  onPointerDown={(e) => {
+                     if (isDraggable(c))
+                        startDrag(c.id, z, e, (dx, dy) => moveCommentOps(c, dx, dy));
+                  }}
                   onClick={() => {
-                     if (dragged.current) {
-                        dragged.current = false;
-                        return;
-                     }
+                     if (wasDrag()) return;
                      if (isOpen) board.closeSide();
                      else board.openComment(c.id);
                   }}

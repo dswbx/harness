@@ -2,7 +2,15 @@ import type { SessionApi } from "@harness/api";
 import { type ThreadState, threadState } from "@harness/frontend-kit/state";
 import { cn } from "@harness/ui";
 import { useViewportStore } from "@xyflow/react";
-import { memo, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+   memo,
+   type PointerEvent as ReactPointerEvent,
+   useCallback,
+   useEffect,
+   useMemo,
+   useRef,
+   useSyncExternalStore,
+} from "react";
 import { type Board, useBoard } from "../board/board";
 import { useBoardOptions } from "../board/boardOptions";
 import { SUBCANVAS_INSET } from "../board/chrome";
@@ -12,9 +20,18 @@ import { wheelThrough } from "../board/wheelThrough";
 import { foldedMembers } from "../doc/frames";
 import type { Pt } from "../doc/geometry";
 import type { Op } from "../doc/ops";
-import { anchorSpace, anchorSpot, isPin, type PinElement, pinSpace, pinSpot } from "../doc/pin";
+import {
+   anchorSpace,
+   anchorSpot,
+   isPin,
+   moveMarkerOps,
+   type PinElement,
+   pinSpace,
+   pinSpot,
+} from "../doc/pin";
 import type { CanvasDoc, PinAnchor } from "../doc/schema";
 import { ChatCard, cardPlace } from "./card";
+import { useMarkerDrag } from "./markerDrag";
 import { nearbyOf } from "./nearby";
 import { isOutsideSide } from "./outside";
 import { PinChat } from "./PinChat";
@@ -222,6 +239,10 @@ export const SideChats = memo(function SideChats({
       shown,
    );
    /** How far down a pin of rank `r` sits in its stack, screen px, at zoom `z`. */
+   // Dragging the pin of a side chat on a point moves it (one undo step).
+   const { draggingId, start: startDrag, shift, wasDrag } = useMarkerDrag(board);
+   const onPoint = (p: PinElement) => !("element" in p.anchor) && !("area" in p.anchor);
+
    const stackDown = (r: number, z: number) =>
       r * (zoomedOut === "dot" && z < DOT_ZOOM ? 10 + STACK_GAP : pinSize(z) + STACK_GAP);
    const down = (p: Pt, r: number, z: number): Pt => ({ x: p.x, y: p.y + stackDown(r, z) });
@@ -254,16 +275,25 @@ export const SideChats = memo(function SideChats({
                <PinMarker
                   key={p.id}
                   id={p.id}
-                  tip={down(at(tips[i]!), ranks[i]!, z)}
+                  tip={shift(p.id, down(at(tips[i]!), ranks[i]!, z))}
                   zoom={z}
                   dotOnly={zoomedOut === "dot" && z < DOT_ZOOM}
+                  draggable={onPoint(p)}
+                  dragging={draggingId === p.id}
+                  onPointerDown={(e) => {
+                     if (onPoint(p)) startDrag(p.id, z, e, (dx, dy) => moveMarkerOps(p, dx, dy));
+                  }}
                   title={info?.title ?? p.title}
                   status={
                      state.mainThreadId ? pinStatus(threadState(state, p.threadId), info) : "idle"
                   }
                   unread={unread[p.id] ?? 0}
                   open={open}
-                  onClick={() => (open ? board.closeSide() : board.openPin(p.id))}
+                  onClick={() => {
+                     if (wasDrag()) return;
+                     if (open) board.closeSide();
+                     else board.openPin(p.id);
+                  }}
                />
             );
          })}
@@ -331,10 +361,13 @@ export const SideChats = memo(function SideChats({
             {openPin && openTip && !hideOpen && (
                <ChatCard
                   key={openPin.id}
-                  tip={down(
-                     onScreen(openTip, openInside),
-                     ranks[openIndex]!,
-                     openInside ? subZoom : zoom,
+                  tip={shift(
+                     openPin.id,
+                     down(
+                        onScreen(openTip, openInside),
+                        ranks[openIndex]!,
+                        openInside ? subZoom : zoom,
+                     ),
                   )}
                   room={room}
                >
@@ -384,6 +417,9 @@ function PinMarker({
    status,
    unread,
    open,
+   draggable = false,
+   dragging = false,
+   onPointerDown,
    onClick,
 }: {
    /** The pin's element id (none for a draft): the Finder's highlight finds it by it. */
@@ -395,6 +431,10 @@ function PinMarker({
    status: PinStatus;
    unread: number;
    open: boolean;
+   /** A side chat on a point: its pin can be dragged to move it. */
+   draggable?: boolean;
+   dragging?: boolean;
+   onPointerDown?: (e: ReactPointerEvent) => void;
    onClick: () => void;
 }) {
    const label = `Side chat${title ? `: ${title}` : ""}${STATUS_TEXT[status] ? `, ${STATUS_TEXT[status]}` : ""}${unread ? `, ${unread} unread` : ""}`;
@@ -412,6 +452,7 @@ function PinMarker({
                unread > 0 && "ring-2 ring-primary",
             )}
             style={{ left: tip.x, top: tip.y }}
+            onPointerDown={onPointerDown}
             onClick={onClick}
          />
       );
@@ -433,8 +474,11 @@ function PinMarker({
                status === "waiting" && "ring-2 ring-amber-600",
                resolved && "bg-muted-foreground",
                open && "ring-2 ring-[var(--cv-sel)]",
+               draggable && "cursor-grab",
+               dragging && "cursor-grabbing scale-110 transition-none",
             )}
             style={{ width: size, height: size }}
+            onPointerDown={onPointerDown}
             onClick={onClick}
          />
          {!open && title && (
@@ -444,6 +488,7 @@ function PinMarker({
                tabIndex={-1}
                className="pointer-events-auto flex max-w-56 items-center gap-1.5 rounded-full border bg-card py-0.5 pr-1 pl-2.5 text-[11px] text-card-foreground shadow-sm hover:bg-accent"
                style={{ marginTop: Math.max(0, size / 2 - 10) }}
+               onPointerDown={onPointerDown}
                onClick={onClick}
             >
                <span className="truncate">{title}</span>

@@ -1,6 +1,7 @@
 import { foldedInto, foldedMembers, isFrame } from "./frames";
 import { type Box, bindable, liveBox, type Pt, type Sizes } from "./geometry";
 import { newId } from "./make";
+import type { Op } from "./ops";
 import type { CanvasDoc, CanvasElement, CommentElement, PinAnchor } from "./schema";
 import { elementName } from "./selection";
 
@@ -165,4 +166,19 @@ export function anchorLabel(doc: CanvasDoc, anchor: PinAnchor): string {
 export function shownBox(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes): Box {
    if (!isMarker(el)) return liveBox(foldedInto(doc, el) ?? el, sizes);
    return anchorBox(doc, el.anchor, sizes) ?? pinBox(doc, el, sizes);
+}
+
+/**
+ * Moves a pin or comment on a point or an area by `dx`, `dy` (canvas px, or local in its subcanvas):
+ * its anchor and its marker box, one `update`. None on an element (it follows the element) or for no
+ * move.
+ */
+export function moveMarkerOps(m: Anchored, dx: number, dy: number): Op[] {
+   const a = m.anchor;
+   if ((!dx && !dy) || "element" in a) return [];
+   const anchor: PinAnchor =
+      "area" in a
+         ? { area: { ...a.area, x: a.area.x + dx, y: a.area.y + dy } }
+         : { x: a.x + dx, y: a.y + dy };
+   return [{ op: "update", id: m.id, patch: { anchor, x: m.x + dx, y: m.y + dy } }];
 }
