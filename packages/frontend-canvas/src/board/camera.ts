@@ -94,6 +94,11 @@ export type CameraTarget = {
    frame: string | null;
    /** The canvas point in the middle of the view. */
    center(): Point;
+   /**
+    * Where a paste goes: the mouse when it is over the board, else the middle of the part of the
+    * view no panel covers (default: `center`).
+    */
+   pasteAt?(): Point;
    /** The canvas box on screen. */
    visible(): Box;
    /** Zooms to fit the elements (Shift+1). */

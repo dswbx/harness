@@ -178,13 +178,15 @@ export function useBoardKeys(
          if (html) e.clipboardData.setData("text/html", html);
          e.preventDefault();
       };
-      // Board elements first (our own copy), else images and files from the clipboard, at the view's center.
+      // Board elements first (our own copy), else images, files and links from the clipboard: at the
+      // mouse when it is over the board, else in the middle of the view (`CameraTarget.pasteAt`).
       const paste = (e: ClipboardEvent) => {
          if (!ours(e)) return;
          clearTimeout(pasteFallback);
          const text = e.clipboardData?.getData("text/plain");
          const files = [...(e.clipboardData?.files ?? [])];
-         const at = board.camera()?.center() ?? { x: 0, y: 0 };
+         const cam = board.camera();
+         const at = cam?.pasteAt?.() ?? cam?.center() ?? { x: 0, y: 0 };
          const html = e.clipboardData?.getData("text/html");
          if (board.pasteFrom(text, files, at, html)) e.preventDefault();
       };
