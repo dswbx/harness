@@ -32,7 +32,7 @@ const RELATIONS_MAX: usize = 20;
 /// block it.
 const FIELDS: &str = concat!(
     "identifier title url priority priorityLabel updatedAt description state { name type color } assignee { name } ",
-    "project { name } team { key name } labels(first: 10) { nodes { name color } } parent { identifier url title } ",
+    "project { name } projectMilestone { name } estimate team { key name issueEstimationType } labels(first: 10) { nodes { name color } } parent { identifier url title } ",
     "children(first: 20) { nodes { identifier url title } } ",
     "relations(first: 20) { nodes { type relatedIssue { identifier url title } } } ",
     "inverseRelations(first: 20) { nodes { type issue { identifier url title } } }"
@@ -348,6 +348,8 @@ pub(super) fn issue_of(v: &Value) -> Option<LinearIssue> {
         priority_label: s(&v["priorityLabel"]).unwrap_or_default(),
         assignee: s(&v["assignee"]["name"]),
         project: s(&v["project"]["name"]),
+        milestone: s(&v["projectMilestone"]["name"]),
+        estimate: v["estimate"].as_f64().map(|e| estimate_label(e, v["team"]["issueEstimationType"].as_str())),
         team: LinearTeam { key: s(&v["team"]["key"]).unwrap_or_default(), name: s(&v["team"]["name"]).unwrap_or_default() },
         labels: v["labels"]["nodes"]
             .as_array()
@@ -362,6 +364,21 @@ pub(super) fn issue_of(v: &Value) -> Option<LinearIssue> {
         blocks: refs(v, &v["relations"], Some("relatedIssue")),
         blocked_by: refs(v, &v["inverseRelations"], Some("issue")),
     })
+}
+
+/// T-shirt sizes by their estimate value, as Linear stores them.
+const T_SHIRT: [(f64, &str); 7] = [(1.0, "XS"), (2.0, "S"), (3.0, "M"), (5.0, "L"), (8.0, "XL"), (13.0, "XXL"), (21.0, "XXXL")];
+
+/// Estimate `e` as the team shows it (`kind`: the team's `issueEstimationType`): a T-shirt size
+/// for `tShirt` teams, else `N points` (`1 point`).
+pub(super) fn estimate_label(e: f64, kind: Option<&str>) -> String {
+    if kind == Some("tShirt")
+        && let Some((_, size)) = T_SHIRT.iter().find(|(v, _)| *v == e)
+    {
+        return (*size).to_owned();
+    }
+    let n = if e.fract() == 0.0 { format!("{e:.0}") } else { format!("{e}") };
+    if e == 1.0 { format!("{n} point") } else { format!("{n} points") }
 }
 
 fn issue_ref(v: &Value) -> Option<LinearIssueRef> {
@@ -417,6 +434,8 @@ pub(super) mod tests {
             priority_label: "High".into(),
             assignee: None,
             project: None,
+            milestone: None,
+            estimate: None,
             team: LinearTeam { key: team, name: "Harness".into() },
             labels: vec![],
             description: None,
@@ -455,6 +474,30 @@ pub(super) mod tests {
         assert_eq!(aliases, ["HAR-1", "OPS-7"]);
         assert!(q.starts_with("query { i0: issue(id: \"HAR-1\") { ...issue } i1: issue(id: \"OPS-7\") { ...issue } } fragment issue on Issue { identifier "));
         assert_eq!(lookup_query(&keys(&["nope", "x\"-1"])), None);
+    }
+
+    #[test]
+    fn estimate_labels() {
+        assert_eq!(estimate_label(3.0, Some("fibonacci")), "3 points");
+        assert_eq!(estimate_label(1.0, None), "1 point");
+        assert_eq!(estimate_label(0.0, Some("linear")), "0 points");
+        assert_eq!(estimate_label(0.5, Some("linear")), "0.5 points");
+        assert_eq!(estimate_label(3.0, Some("tShirt")), "M");
+        assert_eq!(estimate_label(0.0, Some("tShirt")), "0 points");
+        // Not a T-shirt value: the number.
+        assert_eq!(estimate_label(4.0, Some("tShirt")), "4 points");
+    }
+
+    #[test]
+    fn reads_milestone_and_estimate() {
+        let v = json!({
+            "identifier": "HAR-1", "url": "https://linear.app/harness/issue/HAR-1", "estimate": 2.0,
+            "projectMilestone": { "name": "Beta" }, "team": { "key": "HAR", "name": "Harness", "issueEstimationType": "tShirt" }
+        });
+        let i = issue_of(&v).unwrap();
+        assert_eq!((i.milestone.as_deref(), i.estimate.as_deref()), (Some("Beta"), Some("S")));
+        let i = issue_of(&json!({ "identifier": "HAR-2", "url": "u" })).unwrap();
+        assert_eq!((i.milestone, i.estimate), (None, None));
     }
 
     #[test]

@@ -8,12 +8,24 @@ import {
    Popover,
    PopoverContent,
    PopoverTrigger,
+   Portal,
    ToggleGroup,
    ToggleGroupItem,
    Tooltip,
+   useCopied,
 } from "@harness/ui";
-import { NodeToolbar, Position } from "@xyflow/react";
-import { ChevronDown, ExternalLink, Link2, PanelTop, Pencil, RefreshCw, Type } from "lucide-react";
+import { useInternalNode, useReactFlow, useViewport } from "@xyflow/react";
+import {
+   Check,
+   ChevronDown,
+   Copy,
+   ExternalLink,
+   Link2,
+   PanelTop,
+   Pencil,
+   RefreshCw,
+   Type,
+} from "lucide-react";
 import { type FormEvent, memo, useCallback, useEffect, useRef, useState } from "react";
 import type { Board } from "../board/board";
 import { PANEL } from "../board/chrome";
@@ -196,12 +208,56 @@ function Action({
    );
 }
 
+/** "Copy link": puts the link's URL on the clipboard; a check for a moment after. */
+function CopyLink({ url }: { url: string }) {
+   const [copied, copy] = useCopied();
+   return (
+      <Action
+         label={copied ? "Copied" : "Copy link"}
+         icon={copied ? Check : Copy}
+         onClick={() => void copy(url)}
+      />
+   );
+}
+
+/** The toolbar's gap above its link, screen px. */
+const GAP = 10;
+
+/**
+ * The middle of link `id`'s top edge in `layer`'s px; null until both are known. Follows the link
+ * and the camera.
+ */
+function useTopMiddle(
+   id: string | null,
+   layer: HTMLElement | null,
+): { x: number; y: number } | null {
+   const rf = useReactFlow();
+   const node = useInternalNode(id ?? "");
+   // Re-render as the camera moves.
+   useViewport();
+   if (!id || !node || !layer) return null;
+   const { x, y } = node.internals.positionAbsolute;
+   const w = node.measured.width ?? node.width ?? 0;
+   const p = rf.flowToScreenPosition({ x: x + w / 2, y });
+   const r = layer.getBoundingClientRect();
+   return { x: p.x - r.left, y: p.y - r.top };
+}
+
 /**
  * The toolbar over the link selected alone (not while it is dragged, resized or edited). A chip:
  * Icon, Text, Edit link, Show as card, Open link. A card: Edit link, Refresh preview, Show as link,
- * Open link. In screen size at any zoom (React Flow's `NodeToolbar`).
+ * Open link. Each has Copy link before Open link. In screen size at any zoom.
+ *
+ * Drawn in `layer` (the board's `.cv-ui` layer, over React Flow), not in React Flow's own layers:
+ * WebKit painted arrows and elements over React Flow's `NodeToolbar` whatever its z-index.
  */
-export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }) {
+export const LinkToolbar = memo(function LinkToolbar({
+   board,
+   layer,
+}: {
+   board: Board;
+   layer: HTMLElement | null;
+}) {
    const selection = useUi(board.ui, (s) => s.selection);
    const gesture = useUi(board.ui, (s) => s.gesture);
    const editing = useUi(board.ui, (s) => s.editing);
@@ -221,50 +277,64 @@ export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }
    // The Edit link popover closes with the selection.
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the selected link changes
    useEffect(() => () => board.ui.set({ linkUrlOpen: false }), [board, id]);
-   if (!link || gesture || editing) return null;
+   const at = useTopMiddle(link?.id ?? null, layer);
+   if (!link || gesture || editing || !at || !layer) return null;
    const linear = !!refs?.connected && isLinearUrl(link.url);
    const chip = linear ? link.display === "link" : showsAsChip(link);
    const open = () => board.openLink(link.id);
    return (
-      <NodeToolbar nodeId={link.id} isVisible position={Position.Top} offset={10}>
+      <Portal container={layer}>
          <div
-            data-element={link.id}
-            className={cn(PANEL, "nodrag nopan nowheel flex items-center gap-0.5 p-1 select-none")}
+            className="absolute"
+            style={{
+               left: at.x,
+               top: at.y,
+               transform: `translate(-50%, calc(-100% - ${GAP}px))`,
+            }}
          >
-            {chip && !linear && <IconMenu board={board} el={link} />}
-            {chip && !linear && (
-               <Action label="Text" icon={Type} onClick={() => board.startEditing(link.id)} />
-            )}
-            <EditLink board={board} el={link} />
-            {/* A card whose page could not be read shows as a chip: it can try again. */}
-            {!linear && (!chip || link.preview?.error) && (
+            <div
+               data-element={link.id}
+               className={cn(
+                  PANEL,
+                  "nodrag nopan nowheel flex items-center gap-0.5 p-1 select-none",
+               )}
+            >
+               {chip && !linear && <IconMenu board={board} el={link} />}
+               {chip && !linear && (
+                  <Action label="Text" icon={Type} onClick={() => board.startEditing(link.id)} />
+               )}
+               <EditLink board={board} el={link} />
+               {/* A card whose page could not be read shows as a chip: it can try again. */}
+               {!linear && (!chip || link.preview?.error) && (
+                  <Action
+                     label="Refresh preview"
+                     icon={RefreshCw}
+                     onClick={() => void board.fetchPreview(link.id, true)}
+                  />
+               )}
+               <span className="mx-1 h-5 w-px bg-border" />
+               {link.display === "link" ? (
+                  <Action
+                     label="Show as card"
+                     icon={PanelTop}
+                     onClick={() => board.setLinkDisplay(link.id, "card")}
+                  />
+               ) : (
+                  <Action
+                     label="Show as link"
+                     icon={Link2}
+                     onClick={() => board.setLinkDisplay(link.id, "link")}
+                  />
+               )}
+               <CopyLink url={link.url} />
                <Action
-                  label="Refresh preview"
-                  icon={RefreshCw}
-                  onClick={() => void board.fetchPreview(link.id, true)}
+                  label="Open link"
+                  icon={ExternalLink}
+                  shortcut={["⌘", "click"]}
+                  onClick={open}
                />
-            )}
-            <span className="mx-1 h-5 w-px bg-border" />
-            {link.display === "link" ? (
-               <Action
-                  label="Show as card"
-                  icon={PanelTop}
-                  onClick={() => board.setLinkDisplay(link.id, "card")}
-               />
-            ) : (
-               <Action
-                  label="Show as link"
-                  icon={Link2}
-                  onClick={() => board.setLinkDisplay(link.id, "link")}
-               />
-            )}
-            <Action
-               label="Open link"
-               icon={ExternalLink}
-               shortcut={["⌘", "click"]}
-               onClick={open}
-            />
+            </div>
          </div>
-      </NodeToolbar>
+      </Portal>
    );
 });

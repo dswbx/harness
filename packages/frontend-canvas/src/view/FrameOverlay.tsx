@@ -274,6 +274,8 @@ function SubcanvasFlow({
    // what they make goes in the subcanvas (`Board.apply`). Keys go to the board (`useBoardKeys`)
    // once the user presses in here.
    const wrap = useRef<HTMLDivElement>(null);
+   // Over React Flow: the link toolbar is drawn there (`LinkToolbar`).
+   const [uiLayer, setUiLayer] = useState<HTMLDivElement | null>(null);
    const tool = useUi(board.ui, (s) => s.tool);
    const space = useUi(board.ui, (s) => s.space);
    const shift = useUi(board.ui, (s) => s.shift);
@@ -386,8 +388,9 @@ function SubcanvasFlow({
                         <BoardBackground />
                      )}
                      <GroupBoxes board={board} />
-                     <LinkToolbar board={board} />
+                     <LinkToolbar board={board} layer={uiLayer} />
                   </ReactFlow>
+                  <div ref={setUiLayer} className="cv-ui pointer-events-none absolute inset-0" />
                   {preview && rect && (
                      <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
                   )}

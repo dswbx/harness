@@ -278,6 +278,12 @@ export function BoardOptionsMenu() {
                   <Section title="View">
                      <Toggle label="Task links" name="taskLinks" checked={o.taskLinks} />
                      <Toggle
+                        label="Relation labels"
+                        hint="Linear lines say how issues relate"
+                        name="linearLabels"
+                        checked={o.linearLabels}
+                     />
+                     <Toggle
                         label="Highlight Agent edits"
                         name="highlightEdits"
                         checked={o.highlightEdits}

@@ -71,6 +71,8 @@ export const MOCK_LINEAR_ISSUES: LinearIssue[] = [
    issue(HAR, 42, "release-v2026-12", "Release v2026.12", DOING, [2, "High"], {
       assignee: ME,
       project: "December release",
+      milestone: "Code freeze",
+      estimate: "3 points",
       labels: [FEATURE],
       description:
          "Cut the December release.\n\n- Freeze the changelog\n- Run the full test suite\n- Publish the build",

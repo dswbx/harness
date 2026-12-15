@@ -133,6 +133,8 @@ const BoardInner = memo(function BoardInner({
    const subcanvas = useUi(board.ui, (s) => s.openFrame !== null);
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const wrap = useRef<HTMLDivElement>(null);
+   // The `.cv-ui` layer: the link toolbar is drawn there, over React Flow.
+   const [uiLayer, setUiLayer] = useState<HTMLDivElement | null>(null);
    // Voice actions and hotwords while a canvas recording runs (ADR 0047).
    useBoardVoice(board, wrap);
    const toFlow = useMemo(createFlowMapper, []);
@@ -266,7 +268,7 @@ const BoardInner = memo(function BoardInner({
                >
                   {!subcanvas && <BoardBackground />}
                   {!subcanvas && <GroupBoxes board={board} />}
-                  {!subcanvas && <LinkToolbar board={board} />}
+                  {!subcanvas && <LinkToolbar board={board} layer={uiLayer} />}
                </ReactFlow>
                {preview && rect && (
                   <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
@@ -280,7 +282,7 @@ const BoardInner = memo(function BoardInner({
                    z-10, the subcanvas z-11, the toolbar, style panel and zoom row z-12, the Master
                    Chat z-20, side chat and comment cards, the Finder and the comments panel z-30. */}
                <div ref={slots.window} className="contents" />
-               <div className="cv-ui pointer-events-none absolute inset-0">
+               <div ref={setUiLayer} className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
                   <BoardOptionsMenu />
                   <StylePanel board={board} />
