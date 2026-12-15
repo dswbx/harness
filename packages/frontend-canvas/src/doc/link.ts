@@ -25,7 +25,15 @@ export const LINK_CARD_ISSUE_OLD = [
    { w: 360, h: 200 },
    { w: 440, h: 96 },
 ] as const;
+/** A GitHub PR card as pasted: header, a 2-line title, one meta row and the URL footer. */
+export const LINK_CARD_PR = { w: 300, h: 136 };
 export const LINK_CHIP = { w: 300, h: 40 };
+
+/**
+ * A link shown from its service, not from its page: `issue` a Linear issue (Linear connected), `pr` a GitHub PR
+ * (`gh` signed in). Null: a page.
+ */
+export type LiveLink = "issue" | "pr";
 
 /** An http or https URL, normalized; null for anything else. */
 export function webUrl(text: string): string | null {
@@ -60,16 +68,17 @@ export const linkLabel = shortUrl;
 export const linkHost = shortHost;
 
 /**
- * The size for `display` and what is known of the page. `issue`: the link is a Linear issue shown
- * from Linear (the card is the issue, not a page preview).
+ * The size for `display` and what is known of the page. `live`: the link is a Linear issue or a PR shown from its
+ * service (the card is the issue or the PR, not a page preview).
  */
 export function linkSize(
    display: LinkDisplay,
    preview?: LinkPreviewData,
-   issue = false,
+   live: LiveLink | null = null,
 ): { w: number; h: number } {
    if (display === "link") return LINK_CHIP;
-   if (issue) return LINK_CARD_ISSUE;
+   if (live === "issue") return LINK_CARD_ISSUE;
+   if (live === "pr") return LINK_CARD_PR;
    if (!preview) return LINK_CARD;
    return preview.error || !(preview.imagePath || preview.image) ? LINK_CARD_PLAIN : LINK_CARD;
 }
@@ -80,9 +89,9 @@ export function makeLink(
    at: { x: number; y: number },
    display: LinkDisplay = "card",
    createdBy = "user",
-   issue = false,
+   live: LiveLink | null = null,
 ): LinkElement {
-   const { w, h } = linkSize(display, undefined, issue);
+   const { w, h } = linkSize(display, undefined, live);
    return {
       id: newId("link"),
       type: "link",

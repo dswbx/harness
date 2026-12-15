@@ -204,6 +204,7 @@ const table: Record<Command["type"], () => Command> = {
    PrContext: () => ({ type: "PrContext", session_id: S }),
    LookupPrs: () => ({ type: "LookupPrs", session_id: S, refs: [{ repo, number: 1 }] }),
    SearchPrs: () => ({ type: "SearchPrs", session_id: S, repo, query: null }),
+   PrDetails: () => ({ type: "PrDetails", session_id: S, key: { repo, number: 24 } }),
    BranchPr: () => ({ type: "BranchPr", session_id: S }),
    LinearStatus: () => ({ type: "LinearStatus" }),
    LinearSetKey: () => ({ type: "LinearSetKey", key: "lin_api_test" }),

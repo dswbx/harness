@@ -2,6 +2,7 @@
 //! and the cached PR references.
 
 mod client;
+mod details;
 mod pr;
 mod refs;
 mod repos;

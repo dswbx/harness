@@ -1,4 +1,4 @@
-import { isLinearUrl, issueKeyOfUrl } from "@harness/api";
+import { issueKeyOfUrl, type PrRefKey, repoName, usePr } from "@harness/api";
 import {
    IssueCardBody,
    IssueChip,
@@ -6,8 +6,8 @@ import {
    type IssuePreviewRelated,
    type IssueRefs,
    useIssue,
-   useIssueRefs,
 } from "@harness/frontend-kit/issueRefs";
+import { PrCardBody, PrChipBare, PrPreview, type PrRefs } from "@harness/frontend-kit/prRefs";
 import { cn, Popover, PopoverAnchor, PopoverContent, ScrollArea, Tooltip } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { ExternalLink } from "lucide-react";
@@ -29,6 +29,7 @@ import { useUi } from "../board/uiState";
 import { linkLabel, showsAsChip } from "../doc/link";
 import type { LinkElement } from "../doc/schema";
 import { LinkCard } from "./LinkCard";
+import { useLiveLink } from "./liveLink";
 import { HiddenHandle, NotOnBoard, resizeGesture, resizerLook, useShift } from "./nodeParts";
 
 /** The preview image's copy in the Session as a data URL; null while it loads or when there is none. */
@@ -207,6 +208,49 @@ function LinearLink({ refs, el }: { refs: IssueRefs; el: LinkElement }) {
    );
 }
 
+/**
+ * A link to a GitHub PR while `gh` is signed in: the live PR, not the page's preview. A chip (`display` "link"):
+ * `PrChipBare` (this node opens the link itself). A card: `PrCardBody`, a skeleton while it loads. A PR that is
+ * missing or cannot be looked up shows its ref, with a hint.
+ */
+function PrLink({ refs, prKey, el }: { refs: PrRefs; prKey: PrRefKey; el: LinkElement }) {
+   const entry = usePr(refs.store, prKey);
+   const chip = el.display === "link";
+   const ref = `${repoName(prKey.repo)}#${prKey.number}`;
+   if (entry.status === "found" && !chip)
+      return (
+         <div className={CARD_FRAME} data-pr-link-card>
+            <PrCardBody
+               pr={entry.pr}
+               // Room for the corner "Open link" button (size-7 at right-2) over the age.
+               headerClassName="pr-7"
+               className="min-h-0 flex-1"
+            />
+         </div>
+      );
+   if (entry.status === "loading" && !chip)
+      return (
+         <div className={cn(CARD_FRAME, "animate-pulse gap-2")} data-pr-link-card="loading">
+            <div className="font-mono text-xs text-muted-foreground">{ref}</div>
+            <div className="h-4 w-3/4 rounded bg-muted" />
+            <div className="h-3 w-1/2 rounded bg-muted" />
+         </div>
+      );
+   const hint =
+      entry.status === "missing" || entry.status === "unavailable" ? "No access" : undefined;
+   const body = (
+      <>
+         <PrChipBare entry={entry} text={ref} className="min-w-0 truncate" />
+         {hint && <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>}
+      </>
+   );
+   return chip ? (
+      <div className={CHIP_FRAME}>{body}</div>
+   ) : (
+      <div className={cn(CHIP_FRAME, "rounded-xl")}>{body}</div>
+   );
+}
+
 /** Longest issue title in the "+N not on board" hover text. */
 const HINT_TITLE = 48;
 
@@ -264,11 +308,70 @@ function previewSide(id: string): "right" | "left" | "bottom" {
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
 /**
- * The issue preview of Linear link `el` (double-click or Enter; `UiState.issuePreview`), anchored
- * beside the element (`children`) and following it as the board pans and zooms. It closes on
- * Escape (the board's keys, or its own when the focus is in it), a press outside, and when the
- * element goes. Related issues not on the board get "+ Add" (left of it: parent, blockers; right:
- * blocked issues, sub-issues, as "+N not on board" places them).
+ * The preview of live link `el` (double-click or Enter; `UiState.issuePreview`), anchored beside the element
+ * (`children`) and following it as the board pans and zooms. It closes on Escape (the board's keys, or its own when
+ * the focus is in it), a press outside, and when the element goes. `content` gets the Side chat here action.
+ */
+function PreviewPopover({
+   board,
+   el,
+   label,
+   enabled,
+   content,
+   children,
+}: {
+   board: Board;
+   el: LinkElement;
+   label: string;
+   enabled: boolean;
+   content: (onSideChat: () => void) => ReactNode;
+   children: ReactNode;
+}) {
+   const id = el.id;
+   const open = useUi(board.ui, (s) => s.issuePreview === id) && enabled;
+   const side = useMemo(() => (open ? previewSide(id) : "right"), [open, id]);
+   return (
+      <Popover open={open} onOpenChange={(o) => !o && board.closeIssuePreview(id)}>
+         <PopoverAnchor asChild>{children}</PopoverAnchor>
+         {open && (
+            <PopoverContent
+               side={side}
+               align="start"
+               sideOffset={PREVIEW_GAP}
+               updatePositionStrategy="always"
+               hideWhenDetached
+               role="dialog"
+               aria-label={label}
+               data-element={id}
+               className="cv-ui nodrag nopan nowheel w-[400px] max-w-[calc(100vw-16px)] p-0"
+               // Opened with Enter: the focus goes to its first button; by mouse it stays on the board.
+               onOpenAutoFocus={(e) => !board.ui.get().issuePreviewFocus && e.preventDefault()}
+               onCloseAutoFocus={(e) => e.preventDefault()}
+               onClick={stop}
+               onDoubleClick={stop}
+               onPointerDown={stop}
+               onMouseDown={stop}
+               onContextMenu={stop}
+            >
+               <ScrollArea
+                  className="max-h-[var(--radix-popover-content-available-height)]"
+                  viewportClassName="max-h-[inherit] px-3 py-2.5"
+               >
+                  {content(() => {
+                     board.closeIssuePreview(id);
+                     board.select([id]);
+                     board.sideChatOnSelection();
+                  })}
+               </ScrollArea>
+            </PopoverContent>
+         )}
+      </Popover>
+   );
+}
+
+/**
+ * The issue preview of Linear link `el`. Related issues not on the board get "+ Add" (left of it: parent, blockers;
+ * right: blocked issues, sub-issues, as "+N not on board" places them).
  */
 function IssuePreviewPopover({
    board,
@@ -303,49 +406,24 @@ function IssuePreviewPopover({
          },
       };
    }, [board, id, keys]);
-   const side = useMemo(() => (open ? previewSide(id) : "right"), [open, id]);
    return (
-      <Popover open={open} onOpenChange={(o) => !o && board.closeIssuePreview(id)}>
-         <PopoverAnchor asChild>{children}</PopoverAnchor>
-         {open && (
-            <PopoverContent
-               side={side}
-               align="start"
-               sideOffset={PREVIEW_GAP}
-               updatePositionStrategy="always"
-               hideWhenDetached
-               role="dialog"
-               aria-label={`Linear issue ${issueKeyOfUrl(el.url) ?? ""}`}
-               data-element={id}
-               className="cv-ui nodrag nopan nowheel w-[400px] max-w-[calc(100vw-16px)] p-0"
-               // Opened with Enter: the focus goes to its first button; by mouse it stays on the board.
-               onOpenAutoFocus={(e) => !board.ui.get().issuePreviewFocus && e.preventDefault()}
-               onCloseAutoFocus={(e) => e.preventDefault()}
-               onClick={stop}
-               onDoubleClick={stop}
-               onPointerDown={stop}
-               onMouseDown={stop}
-               onContextMenu={stop}
-            >
-               <ScrollArea
-                  className="max-h-[var(--radix-popover-content-available-height)]"
-                  viewportClassName="max-h-[inherit] px-3 py-2.5"
-               >
-                  <IssuePreview
-                     refs={refs}
-                     issueKey={issueKeyOfUrl(el.url)!}
-                     url={el.url}
-                     related={related}
-                     onSideChat={() => {
-                        board.closeIssuePreview(id);
-                        board.select([id]);
-                        board.sideChatOnSelection();
-                     }}
-                  />
-               </ScrollArea>
-            </PopoverContent>
+      <PreviewPopover
+         board={board}
+         el={el}
+         label={`Linear issue ${issueKeyOfUrl(el.url) ?? ""}`}
+         enabled={refs.connected}
+         content={(onSideChat) => (
+            <IssuePreview
+               refs={refs}
+               issueKey={issueKeyOfUrl(el.url)!}
+               url={el.url}
+               related={related}
+               onSideChat={onSideChat}
+            />
          )}
-      </Popover>
+      >
+         {children}
+      </PreviewPopover>
    );
 }
 
@@ -353,8 +431,8 @@ function IssuePreviewPopover({
  * A `link` element: a card with the page's preview, or a chip (`LinkCard`). A link with no preview
  * yet (made by another window, or the app closed while it was read) reads its page when shown.
  * ⌘-click (Ctrl-click) opens the page in the default browser, and so does a card's corner button.
- * A chip's text is edited in place (double-click, its toolbar or the menu). A Linear link opens its
- * issue preview on double-click instead (⌘ double-click still starts a side chat). The toolbar over
+ * A chip's text is edited in place (double-click, its toolbar or the menu). A Linear or PR link shows the live issue
+ * or PR and opens its preview on double-click instead (⌘ double-click still starts a side chat). The toolbar over
  * a selected link is `LinkToolbar` (view).
  */
 export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
@@ -368,19 +446,19 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    const stored = useStoredImage(board, el.preview?.imagePath);
    const missing = !el.preview;
    const onClick = useModClickOpen(board, id);
-   // A Linear issue is shown from Linear, not from its page (`CanvasStore.readLinkPreview` skips it).
-   const refs = useIssueRefs();
-   const linear = !!refs?.connected && isLinearUrl(el.url);
-   // Until the Linear status is read, a Linear URL waits: it may show as an issue, not a page.
-   const waiting = !!refs && !refs.ready && isLinearUrl(el.url);
+   // A Linear issue or a PR is shown from its service, not from its page (`CanvasStore.readLinkPreview` skips it).
+   // Until the Linear status or the PR context is read, such a URL waits: it may not show as a page.
+   const view = useLiveLink(el.url);
+   const live = view.live;
+   const waiting = view.waiting;
    useEffect(() => {
-      if (linear) board.store.fitIssueCard(id);
+      if (live) board.store.fitLiveCard(id);
       else if (missing && !waiting) void board.fetchPreview(id);
-   }, [board, id, missing, linear, waiting]);
-   const chip = linear ? el.display === "link" : showsAsChip(el);
+   }, [board, id, missing, live, waiting]);
+   const chip = live ? el.display === "link" : showsAsChip(el);
    const onDoubleClick = (e: ReactMouseEvent) => {
       // ⌘ double-click goes on to the board (a side chat); other links to the node's handler.
-      if (!linear || e.metaKey || e.ctrlKey) return;
+      if (!live || e.metaKey || e.ctrlKey) return;
       // Not from a portal in this node's tree (a chip's hover card): only the element itself.
       if (!e.currentTarget.contains(e.target as Node)) return;
       e.stopPropagation();
@@ -397,8 +475,10 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
       >
          <HiddenHandle />
          <div className="h-full w-full">
-            {linear && refs ? (
-               <LinearLink refs={refs} el={el} />
+            {view.live === "issue" ? (
+               <LinearLink refs={view.issues} el={el} />
+            ) : view.live === "pr" ? (
+               <PrLink refs={view.prs} prKey={view.prKey} el={el} />
             ) : (
                <LinkCard
                   el={el}
@@ -408,7 +488,7 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
                />
             )}
          </div>
-         {linear && refs && <IssueNotOnBoard board={board} refs={refs} el={el} />}
+         {view.live === "issue" && <IssueNotOnBoard board={board} refs={view.issues} el={el} />}
          {!chip && (
             <Tooltip content="Open link" shortcut={["⌘", "click"]}>
                <button
@@ -438,11 +518,25 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
          />
       </div>
    );
-   return linear && refs ? (
-      <IssuePreviewPopover board={board} refs={refs} el={el}>
-         {node}
-      </IssuePreviewPopover>
-   ) : (
-      node
-   );
+   if (view.live === "issue")
+      return (
+         <IssuePreviewPopover board={board} refs={view.issues} el={el}>
+            {node}
+         </IssuePreviewPopover>
+      );
+   if (view.live === "pr")
+      return (
+         <PreviewPopover
+            board={board}
+            el={el}
+            label={`Pull request ${repoName(view.prKey.repo)}#${view.prKey.number}`}
+            enabled
+            content={(onSideChat) => (
+               <PrPreview refs={view.prs} prKey={view.prKey} url={el.url} onSideChat={onSideChat} />
+            )}
+         >
+            {node}
+         </PreviewPopover>
+      );
+   return node;
 }

@@ -81,14 +81,14 @@ describe("useBoardKeys and the task panel", () => {
       expect(board.startEditing).toHaveBeenCalledWith("a");
    });
 
-   it("Enter on a selected Linear link opens its issue preview, not edit mode", () => {
+   it("Enter on a selected Linear or PR link opens its preview, not edit mode", () => {
       const board = setupTask(false, true);
       press("Enter");
       expect(board.openIssuePreview).toHaveBeenCalledWith("a", true);
       expect(board.startEditing).not.toHaveBeenCalled();
    });
 
-   it("Escape closes an open issue preview first, and keeps the selection", () => {
+   it("Escape closes an open issue or PR preview first, and keeps the selection", () => {
       const board = setupTask(false);
       board.ui.set({ issuePreview: "a", side: { kind: "task", id: "t1" } });
       press("Escape");

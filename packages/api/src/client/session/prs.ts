@@ -2,7 +2,7 @@ import type { Transport } from "../../transport/transport";
 import { expectResult } from "../expect";
 import type { SessionApi } from "../session";
 
-type Prs = Pick<SessionApi, "prContext" | "lookupPrs" | "searchPrs" | "branchPr">;
+type Prs = Pick<SessionApi, "prContext" | "lookupPrs" | "searchPrs" | "prDetails" | "branchPr">;
 
 export const prsApi = (transport: Transport, sessionId: string): Prs => ({
    prContext: async () => {
@@ -29,6 +29,14 @@ export const prsApi = (transport: Transport, sessionId: string): Prs => ({
             "PrSearch",
          )
       ).prs,
+   prDetails: async (key) =>
+      (
+         await expectResult(
+            transport,
+            { type: "PrDetails", session_id: sessionId, key },
+            "PrDetails",
+         )
+      ).details,
    branchPr: async (refresh = false) => {
       const r = await expectResult(
          transport,

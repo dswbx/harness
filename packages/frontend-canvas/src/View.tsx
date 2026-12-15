@@ -1,8 +1,10 @@
 import type { AgentSwitch, SessionApi } from "@harness/api";
 import { IssueRefProvider, useIssueRefs } from "@harness/frontend-kit/issueRefs";
+import { PrRefProvider, usePrRefs } from "@harness/frontend-kit/prRefs";
 import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@harness/ui";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
 import { BoardTasksContext, useBoardTaskList } from "./board/tasks";
+import { prsOn } from "./elements/liveLink";
 import { type TaskHost, TaskSide } from "./side/TaskSide";
 import { type CanvasStore, useCanvas } from "./store";
 import { BoardView } from "./view/BoardView";
@@ -36,6 +38,16 @@ function IssueLookup({ store }: { store: CanvasStore }) {
    return null;
 }
 
+/** Tells the store whether PR links show the PR (`gh` signed in): their page is not read then. */
+function PrLookup({ store }: { store: CanvasStore }) {
+   const on = prsOn(usePrRefs());
+   useEffect(() => {
+      store.setPrLookup(on);
+      return () => store.setPrLookup(false);
+   }, [store, on]);
+   return null;
+}
+
 /**
  * The canvas Frontend's View: the Session's board, or the state of its file while it is not ready.
  * The task panel gets the host's `TaskDetail` and links (`TaskHost`). `agentSwitch`: the Master Chat's
@@ -62,15 +74,18 @@ export function View({
    if (status === "ready")
       return (
          <Island style={{ "--cv-chat-right": `${chatRight}px` } as CSSProperties}>
-            {/* Linear issue cards on links, and chips in the chats' prompts and messages. */}
+            {/* Linear issue and PR cards on links, and chips in the chats' prompts and messages. */}
             <IssueRefProvider api={api}>
-               <IssueLookup store={store} />
-               <BoardTasksContext.Provider value={tasks}>
-                  <BoardView sessionId={api.sessionId} store={store}>
-                     <Chats api={api} onRightInset={setChatRight} agentSwitch={agentSwitch} />
-                     <TaskSide api={api} host={host} />
-                  </BoardView>
-               </BoardTasksContext.Provider>
+               <PrRefProvider api={api}>
+                  <IssueLookup store={store} />
+                  <PrLookup store={store} />
+                  <BoardTasksContext.Provider value={tasks}>
+                     <BoardView sessionId={api.sessionId} store={store}>
+                        <Chats api={api} onRightInset={setChatRight} agentSwitch={agentSwitch} />
+                        <TaskSide api={api} host={host} />
+                     </BoardView>
+                  </BoardTasksContext.Provider>
+               </PrRefProvider>
             </IssueRefProvider>
             {saveFailed && (
                <div

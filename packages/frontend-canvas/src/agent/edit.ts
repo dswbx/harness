@@ -29,7 +29,7 @@ import {
 } from "../doc/frames";
 import { arrowBounds, arrowGeo } from "../doc/geometry";
 import { groupOps, membersOf, ungroupOps } from "../doc/groups";
-import { linkSize, makeLink, webUrl } from "../doc/link";
+import { type LiveLink, linkSize, makeLink, webUrl } from "../doc/link";
 import { DEFAULT_STYLE, FONT, STROKE, styleOf } from "../doc/look";
 import {
    BRACE_SIZE,
@@ -207,8 +207,8 @@ export function planEdit(
    added: ReadonlyMap<number, AddedFile> | "dry" = new Map(),
    /** The ids of all Tasks, to check a task card's `taskId` (the caller loads them when an op makes one). */
    tasks?: ReadonlySet<string>,
-   /** Whether a URL is a Linear issue shown from Linear (a link to it gets the issue card's size). */
-   isIssueUrl?: (url: string) => boolean,
+   /** Whether a URL shows live: a Linear issue or a PR (a link to it gets that card's size). */
+   liveLink?: (url: string) => LiveLink | null,
 ): EditPlan {
    const refs = new Map<string, string>();
    const created: EditPlan["created"] = [];
@@ -473,14 +473,14 @@ export function planEdit(
                   if (!url) fail(`${op.url} is not a web URL: a link takes an http or https URL`);
                   // The user's paste makes a link centered on a point, with the default look.
                   const display = op.display ?? "card";
-                  const issue = isIssueUrl?.(url!) ?? false;
-                  const size = linkSize(display, undefined, issue);
+                  const live = liveLink?.(url!) ?? null;
+                  const size = linkSize(display, undefined, live);
                   const w = op.w ?? size.w;
                   const h = op.h ?? size.h;
                   if (typeof op.icon === "string") linkIcon(op.icon);
                   const label = op.label?.trim();
                   el = {
-                     ...makeLink(url!, { x: 0, y: 0 }, display, origin, issue),
+                     ...makeLink(url!, { x: 0, y: 0 }, display, origin, live),
                      ...base,
                      x: op.x!,
                      y: op.y!,

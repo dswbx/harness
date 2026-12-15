@@ -79,6 +79,9 @@ pub enum CommandResult {
     PrSearch {
         prs: Vec<PrInfo>,
     },
+    PrDetails {
+        details: Option<PrDetails>,
+    },
     LinearStatus {
         status: LinearStatus,
     },

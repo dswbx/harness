@@ -628,6 +628,7 @@ impl Harness {
             Command::PrContext { session_id } => self.cmd_pr_context(session_id).await,
             Command::LookupPrs { session_id, refs } => self.cmd_lookup_prs(session_id, refs).await,
             Command::SearchPrs { session_id, repo, query } => self.cmd_search_prs(session_id, repo, query).await,
+            Command::PrDetails { session_id, key } => self.cmd_pr_details(session_id, key).await,
             Command::GitDiff { session_id, from, to } => self.cmd_git_diff(session_id, from, to).await,
             Command::GitLog { session_id } => self.cmd_git_log(session_id).await,
             Command::ListTerminals { session_id } => self.cmd_list_terminals(session_id).await,

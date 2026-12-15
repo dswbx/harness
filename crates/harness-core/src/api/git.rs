@@ -116,6 +116,72 @@ pub struct PrInfo {
     pub url: String,
 }
 
+/// What the reviews of a PR decided (`reviewDecision`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum PrReviewDecision {
+    Approved,
+    ChangesRequested,
+    ReviewRequired,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum PrReviewState {
+    Approved,
+    ChangesRequested,
+    Commented,
+    Dismissed,
+    Pending,
+}
+
+/// The latest review of one reviewer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PrReview {
+    pub author: String,
+    pub state: PrReviewState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum PrCheckState {
+    Passed,
+    Failed,
+    Pending,
+    Skipped,
+}
+
+/// One check of a PR (a check run or a commit status), its newest run only. `url`: its details page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PrCheck {
+    pub name: String,
+    pub state: PrCheckState,
+    pub url: Option<String>,
+}
+
+/// An issue the PR closes when it merges (`closingIssuesReferences`). `repo`: when GitHub names it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PrLinkedIssue {
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+    pub repo: Option<RepoId>,
+}
+
+/// What a PR preview shows beyond `PrInfo`: the description, branches, reviews, every check, labels and linked issues.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PrDetails {
+    /// Markdown; empty when the PR has no description.
+    pub body: String,
+    pub base_ref: String,
+    pub head_ref: String,
+    pub review_decision: Option<PrReviewDecision>,
+    pub reviews: Vec<PrReview>,
+    pub checks: Vec<PrCheck>,
+    pub labels: Vec<String>,
+    pub linked_issues: Vec<PrLinkedIssue>,
+}
+
 /// A GitHub repository some Sessions work in. `score` adds up each Session's recency (1 now, halving every ~3 weeks).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct KnownRepo {

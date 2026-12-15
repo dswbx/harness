@@ -21,6 +21,7 @@ export * from "./derive/toolFacts";
 export * from "./derive/voiceAction";
 export * from "./errors";
 export * from "./generated";
+export * from "./github/prDetails";
 export * from "./github/prGrammar";
 export * from "./github/prRefs";
 export * from "./github/prStore";

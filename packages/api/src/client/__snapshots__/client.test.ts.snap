@@ -681,6 +681,19 @@ exports[`createSessionApi wire shape > sends these Commands 1`] = `
       "type": "PrContext",
     },
   ],
+  "prDetails": [
+    {
+      "key": {
+        "number": 1,
+        "repo": {
+          "name": "n",
+          "owner": "o",
+        },
+      },
+      "session_id": "s1",
+      "type": "PrDetails",
+    },
+  ],
   "prompt": [
     {
       "attachments": [],

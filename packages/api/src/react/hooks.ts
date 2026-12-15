@@ -9,6 +9,7 @@ import type {
    SharedArtifactEntry,
    TaskSummary,
 } from "../generated";
+import type { PrDetailsEntry, PrDetailsStore } from "../github/prDetails";
 import { prKey } from "../github/prRefs";
 import type { PrEntry, PrStore } from "../github/prStore";
 import { withRetry } from "../transport/retry";
@@ -164,6 +165,18 @@ export function usePr(store: PrStore, key: PrRefKey): PrEntry {
    const entry = useSyncExternalStore(store.subscribe, peek);
    // eslint-disable-next-line react-hooks/exhaustive-deps
    useEffect(() => store.request(key), [store, id, entry]);
+   return entry;
+}
+
+/** A PR's details from `store` (a PR preview); asks for them on mount (each time a preview opens; a fresh entry is
+ * not fetched again). */
+export function usePrDetails(store: PrDetailsStore, key: PrRefKey): PrDetailsEntry {
+   const id = prKey(key);
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `id` stands for `key`
+   const peek = useCallback(() => store.peek(key), [store, id]);
+   const entry = useSyncExternalStore(store.subscribe, peek);
+   // biome-ignore lint/correctness/useExhaustiveDependencies: `id` stands for `key`
+   useEffect(() => store.request(key), [store, id]);
    return entry;
 }
 

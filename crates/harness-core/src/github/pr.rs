@@ -117,7 +117,7 @@ fn check_counts(rollup: &[serde_json::Value]) -> (u32, u32) {
 /// push replaced (often `CANCELLED`); they must not count. Key: workflow + check name (`context` for
 /// a commit status). Newest: latest `startedAt`/`createdAt`; no time yet (queued) is newest. Entries
 /// without a name stay.
-fn latest_runs(rollup: &[serde_json::Value]) -> Vec<&serde_json::Value> {
+pub(super) fn latest_runs(rollup: &[serde_json::Value]) -> Vec<&serde_json::Value> {
     let text = |c: &serde_json::Value, k: &str| c[k].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
     let key = |c: &serde_json::Value| {
         let name = text(c, "name").or_else(|| text(c, "context"))?;
@@ -147,7 +147,7 @@ fn latest_runs(rollup: &[serde_json::Value]) -> Vec<&serde_json::Value> {
 }
 
 /// One check: passed, failed, or `None` while it runs.
-fn check_passed(c: &serde_json::Value) -> Option<bool> {
+pub(super) fn check_passed(c: &serde_json::Value) -> Option<bool> {
     let s = c["conclusion"].as_str().filter(|s| !s.is_empty()).or(c["state"].as_str()).unwrap_or("");
     match s.to_ascii_uppercase().as_str() {
         "FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => Some(false),

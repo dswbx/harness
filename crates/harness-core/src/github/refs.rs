@@ -11,13 +11,16 @@ use futures_util::future::{BoxFuture, FutureExt, Shared};
 use serde_json::json;
 
 use super::client::{graphql, graphql_data, graphql_raw, rest_get};
+use super::details::fetch_details;
 use super::pr::{PR_FRAGMENT, PR_SUMMARY_FRAGMENT, branch_prs, pr_info, search_prs};
 use super::repos::{repo_key, valid_repo};
-use crate::api::{PrInfo, PrRefKey, PrState, RepoId};
+use crate::api::{PrDetails, PrInfo, PrRefKey, PrState, RepoId};
 
 const OPEN_TTL: Duration = Duration::from_secs(60);
 const DONE_TTL: Duration = Duration::from_secs(24 * 3600);
 const NOT_FOUND_TTL: Duration = Duration::from_secs(10 * 60);
+/// PR details (a preview) change with every push, review and check run.
+const DETAILS_TTL: Duration = Duration::from_secs(60);
 
 /// Lowercased `owner/name`: GitHub names ignore case.
 type Key = (String, u32);
@@ -62,6 +65,8 @@ pub struct PrRefs {
     /// GitHub repo per repository folder of a Session (a Worktree's main repo).
     pub(super) repos: Mutex<HashMap<PathBuf, Option<RepoId>>>,
     pub(super) scanned: tokio::sync::OnceCell<()>,
+    /// PR details per PR, when fetched (`DETAILS_TTL`).
+    details: Mutex<HashMap<Key, (Instant, Option<PrDetails>)>>,
 }
 
 impl Default for PrRefs {
@@ -72,7 +77,7 @@ impl Default for PrRefs {
 
 impl PrRefs {
     fn with_fetch(fetch: Fetch) -> Self {
-        Self { cache: Default::default(), fetch, me: Default::default(), repos: Default::default(), scanned: Default::default() }
+        Self { cache: Default::default(), fetch, me: Default::default(), repos: Default::default(), scanned: Default::default(), details: Default::default() }
     }
 
     /// Drops a cached PR so the next lookup fetches it again.
@@ -202,6 +207,19 @@ impl PrRefs {
             open(b).cmp(&open(a)).then_with(|| b.updated_at.cmp(&a.updated_at))
         });
         Ok(prs.into_iter().next())
+    }
+
+    /// What a PR preview shows beyond `PrInfo` (`gh pr view`); None when the PR does not exist. Cached `DETAILS_TTL`.
+    pub async fn details(&self, r: &PrRefKey) -> anyhow::Result<Option<PrDetails>> {
+        let k = key(r);
+        if let Some((at, d)) = self.details.lock().get(&k)
+            && at.elapsed() < DETAILS_TTL
+        {
+            return Ok(d.clone());
+        }
+        let d = fetch_details(r).await?;
+        self.details.lock().insert(k, (Instant::now(), d.clone()));
+        Ok(d)
     }
 
     /// The GitHub user; None without a token or connection.
