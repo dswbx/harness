@@ -23,6 +23,7 @@ import {
    Image,
    Link2,
    MessageCircle,
+   MessageSquare,
    Search,
    Shapes,
    Square,
@@ -41,19 +42,16 @@ import {
    useSyncExternalStore,
 } from "react";
 import type { Board } from "../board/board";
-import { cameraFor } from "../board/camera";
 import { PANEL } from "../board/chrome";
+import { goTo } from "../board/goTo";
 import { isFinderKey } from "../board/keys";
 import { useUi } from "../board/uiState";
 import { sameItems, useDocSelect } from "../board/useDocSelect";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
-import { foldedInto } from "../doc/frames";
-import { pinSpace } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 import {
    FINDER_FILTERS,
    type FinderFilter,
-   finderBox,
    finderHits,
    finderList,
    finderStore,
@@ -79,12 +77,11 @@ const ICON: Record<CanvasElement["type"], typeof Square> = {
    frame: Frame,
    task: CircleCheck,
    pin: MessageCircle,
+   comment: MessageSquare,
 };
 
 /** The highlight of search matches on the board. */
 const MATCH = "#eab308";
-/** Room (screen px) around the element a row click zooms to. */
-const GO_PAD = 120;
 
 /** The Finder's button, next to the zoom bar: a dot while side chats have unread replies. */
 export const FinderButton = memo(function FinderButton({ board }: { board: Board }) {
@@ -240,41 +237,17 @@ function FinderPanel({
    const height = useViewportStore((s) => s.height);
 
    const go = (row: CanvasElement) => {
-      // The element now (a row may be older than its last move).
-      const el = board.find(row.id) ?? row;
-      // A member of a subcanvas: shown in it (opened, or already open).
-      const card = el.type === "pin" ? undefined : foldedInto(board.doc(), el);
-      if (card) {
-         if (board.ui.get().openFrame === card.id) board.reveal([el.id]);
-         else board.openFrame(card.id, [el.id]);
-         return board.select([el.id]);
-      }
-      // A side chat in a subcanvas: shown in it, next to what it is pinned to.
-      const space = el.type === "pin" ? pinSpace(board.doc(), el) : null;
-      if (el.type === "pin" && space) {
-         const focus = "element" in el.anchor ? [el.anchor.element] : [];
-         if (board.ui.get().openFrame === space) board.reveal(focus);
-         else board.openFrame(space, focus);
-         board.select([]);
-         if (resolved.has(el.id)) board.ui.set({ revealResolved: true });
-         return board.openPin(el.id);
-      }
-      // On the board: an open subcanvas closes first.
-      board.closeFrame();
       // In the part of the board the Master Chat leaves free.
       const room = { w: width, h: height };
       const chat = chatLayoutStore(sessionId).get();
-      const cam = cameraFor(
-         [finderBox(board.doc(), el, board.sizes)],
-         freeArea(room, chat.minimized ? null : frameOf(chat, room)),
-         { pad: GO_PAD, maxZoom: Math.max(1, rf.getViewport().zoom) },
-      );
-      if (cam) void rf.setViewport(cam, { duration: 300 });
-      if (el.type !== "pin") return board.select([el.id]);
-      board.select([]);
+      goTo(board, row.id, {
+         rf,
+         free: freeArea(room, chat.minimized ? null : frameOf(chat, room)),
+      });
+      if (row.type !== "pin") return;
       // A resolved chat shows only with "Show resolved".
-      if (resolved.has(el.id)) board.ui.set({ revealResolved: true });
-      board.openPin(el.id);
+      if (resolved.has(row.id)) board.ui.set({ revealResolved: true });
+      board.openPin(row.id);
    };
 
    const onKeyDown = (e: KeyboardEvent) => {

@@ -11,6 +11,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import { type Arrange, type ArrangeOpts, arrangeOps, canArrange, movedIds } from "../doc/arrange";
 import { changedIds, countChanges } from "../doc/changes";
 import { elementsHtml } from "../doc/clipHtml";
+import { makeComment } from "../doc/comment";
 import { fileElements, inputsOf, layoutAround } from "../doc/files";
 import {
    canCollapse,
@@ -59,12 +60,14 @@ import {
 } from "../doc/make";
 import { type Applied, applyOps, moved, type Op, OpError } from "../doc/ops";
 import { htmlRuns } from "../doc/pasteHtml";
+import { isMarker } from "../doc/pin";
 import { linesHeight, type Mark, markPatch, richPatch } from "../doc/runs";
 import {
    type ArrowEnd,
    type ArrowRoute,
    type CanvasDoc,
    type CanvasElement,
+   type CommentElement,
    centerOf,
    type DiffScopeKind,
    isArrow,
@@ -270,7 +273,11 @@ export class Board {
 
    // Groups
 
-   private groupable = () => this.selected().filter((id) => this.find(id)?.type !== "pin");
+   private groupable = () =>
+      this.selected().filter((id) => {
+         const e = this.find(id);
+         return !e || !isMarker(e);
+      });
 
    /** Whether the selection can be grouped (2 or more elements). */
    canGroup = () => this.groupable().length >= 2;
@@ -614,9 +621,7 @@ export class Board {
       const folded = foldedMembers(doc);
       if (open)
          return this.select(doc.elements.flatMap((e) => (folded.get(e.id) === open ? [e.id] : [])));
-      this.select(
-         doc.elements.flatMap((e) => (e.type === "pin" || folded.has(e.id) ? [] : [e.id])),
-      );
+      this.select(doc.elements.flatMap((e) => (isMarker(e) || folded.has(e.id) ? [] : [e.id])));
    };
 
    // Side chats
@@ -645,6 +650,48 @@ export class Board {
    closeSide = () => {
       if (this.ui.get().side) this.ui.set({ side: null });
    };
+
+   // Comments (ADR 0049)
+
+   /** Opens the composer of a new comment on `anchor`, in the open subcanvas if any. */
+   startComment = (anchor: PinAnchor) => {
+      this.stopEditing();
+      const open = this.ui.get().openFrame;
+      this.ui.set({
+         side: { kind: "commentDraft", anchor, ...(open ? { in: open } : {}) },
+         tool: "select",
+      });
+   };
+
+   /** A new comment on the first selected element an arrow could bind to (not an arrow or pin). */
+   commentOnSelection = () => {
+      const el = this.selected()
+         .map(this.find)
+         .find((e) => e && bindable(e));
+      if (el) this.startComment({ element: el.id });
+   };
+
+   /** Opens comment `id`'s thread; `reveal`: shows it on the board while open, when resolved. */
+   openComment = (id: string, reveal = false) =>
+      this.ui.set({ side: { kind: "comment", id }, revealComment: reveal ? id : null });
+
+   /**
+    * Posts the first message of the comment being drafted: the comment goes on the board (one undo
+    * step) and its thread opens. Null (nothing made) for an empty text or no draft.
+    */
+   postComment = (text: string): CommentElement | null => {
+      const side = this.ui.get().side;
+      if (side?.kind !== "commentDraft") return null;
+      const c = makeComment(this.doc(), side.anchor, text, this.sizes, side.in ?? null);
+      if (!c) return null;
+      if (!this.apply([{ op: "create", element: c }], { undoKey: newGestureKey("comment") }))
+         return null;
+      this.openComment(c.id);
+      return c;
+   };
+
+   /** Opens or closes the comments panel (the Finder closes). */
+   toggleComments = () => this.ui.set({ comments: !this.ui.get().comments });
 
    // The task panel (ADR 0041)
 

@@ -2,7 +2,7 @@ import type { AttachmentInput } from "@harness/api";
 import { touches } from "../agent/area";
 import { foldedMembers, subcanvasDoc } from "../doc/frames";
 import { type Box, liveBox, type Sizes } from "../doc/geometry";
-import { anchorBox, anchorSpace, isPin, type PinElement, pinSpace } from "../doc/pin";
+import { anchorBox, anchorSpace, isMarker, type PinElement, pinSpace } from "../doc/pin";
 import {
    type CanvasDoc,
    type CanvasElement,
@@ -15,7 +15,6 @@ import {
    areaText,
    base64,
    elementLines,
-   elementName,
    openSubcanvas,
    subcanvasMarkdown,
 } from "../doc/selection";
@@ -61,14 +60,14 @@ export function nearbyOf(
    const items: NearbyItem[] = [];
    const taken = new Set<string>();
    const add = (el: CanvasElement, why: NearbyWhy) => {
-      if (taken.has(el.id) || isPin(el) || isArrow(el)) return;
+      if (taken.has(el.id) || isMarker(el) || isArrow(el)) return;
       taken.add(el.id);
       items.push({ el, why });
    };
    const folded = foldedMembers(doc);
    const space = anchorSpace(doc, anchor, frameId, folded);
    const here = (e: CanvasElement) => (folded.get(e.id) ?? null) === space;
-   const shapes = doc.elements.filter((e) => !isPin(e) && !isArrow(e) && here(e));
+   const shapes = doc.elements.filter((e) => !isMarker(e) && !isArrow(e) && here(e));
    // In a subcanvas the pinned member's own box (the board draws the pin at its card).
    const pinned = space && "element" in anchor ? shapes.find((e) => e.id === anchor.element) : null;
    const box = pinned ? liveBox(pinned, sizes) : anchorBox(doc, anchor, sizes, space);
@@ -99,15 +98,6 @@ export function nearbyOf(
       }
    }
    return items;
-}
-
-/** Where a pin is, for people: "on Bike trip", "on an area", "on a point". */
-export function anchorLabel(doc: CanvasDoc, anchor: PinAnchor): string {
-   if ("element" in anchor) {
-      const el = doc.elements.find((e) => e.id === anchor.element);
-      return el ? `on ${elementName(el)}` : "on a deleted element";
-   }
-   return "area" in anchor ? "on an area" : "on a point";
 }
 
 /** Where a pin is, for the Agent; a point or an area shifted by `-o` (a subcanvas's origin). */

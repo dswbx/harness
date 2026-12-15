@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyOps } from "./ops";
 import { parseValue } from "./parse";
-import { makePin, PIN_SIZE, pinBox, pinSpace, pinSpot } from "./pin";
+import { makePin, moveMarkerOps, PIN_SIZE, pinBox, pinSpace, pinSpot } from "./pin";
 import type { CanvasDoc, CanvasElement } from "./schema";
 
 const r1: CanvasElement = {
@@ -114,5 +114,18 @@ describe("pins in a subcanvas", () => {
       } as CanvasDoc;
       expect(pinSpace(plain, onPoint)).toBeNull();
       expect(pinSpot(plain, onPoint)).toEqual({ x: 300, y: 200 });
+   });
+});
+
+describe("dragging a pin", () => {
+   it("moves a pin on a point, anchor and box; undo puts it back; one on an element stays", () => {
+      const pin = makePin(doc, { x: 5, y: 5 }, "side-1", "");
+      const d0 = applyOps(doc, [{ op: "create", element: pin }]).doc;
+      const moved = applyOps(d0, moveMarkerOps(pin, 20, 10));
+      expect(find(moved.doc, pin.id)).toMatchObject({ anchor: { x: 25, y: 15 }, x: pin.x + 20 });
+      expect(pinSpot(moved.doc, find(moved.doc, pin.id))).toEqual({ x: 25, y: 15 });
+      expect(parseValue(moved.doc).ok).toBe(true);
+      expect(applyOps(moved.doc, moved.inverse).doc).toEqual(d0);
+      expect(moveMarkerOps(makePin(doc, { element: "r1" }, "side-2", ""), 5, 5)).toEqual([]);
    });
 });

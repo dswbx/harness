@@ -267,9 +267,14 @@ export function planEdit(
       /**
        * The element id an op names (id or ref), when the op may reach it: with `in` a member of the
        * subcanvas, else one on the board (not folded into a subcanvas). Unknown ids pass (the op fails).
+       * Never a comment: the Agent reads comments, it does not change them.
        */
       const reach = (x: string): string => {
          const el = id(x);
+         if (cur.elements.some((e) => e.id === el && e.type === "comment"))
+            fail(
+               `${x} is a comment: a comment is the user's, canvas_edit cannot change, move or delete it`,
+            );
          folded ??= foldedMembers(cur);
          const f = folded.get(el);
          if (sub !== undefined) {

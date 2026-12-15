@@ -1,6 +1,6 @@
 import { foldedInto, isFrame, isInside } from "./frames";
 import { STROKE, styleOf } from "./look";
-import { pinBox } from "./pin";
+import { isMarker, pinBox } from "./pin";
 import {
    type ArrowElement,
    type ArrowEnd,
@@ -34,8 +34,8 @@ const len = (a: Pt) => Math.hypot(a.x, a.y);
 const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const center = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
-/** Elements an arrow can bind to: all but arrows and pins. */
-export const bindable = (e: CanvasElement) => e.type !== "arrow" && e.type !== "pin";
+/** Elements an arrow can bind to: all but arrows and markers (pins, comments). */
+export const bindable = (e: CanvasElement) => e.type !== "arrow" && !isMarker(e);
 
 /**
  * The element's box. A text sizes itself: the size the View measured, when there is one. Any other
@@ -302,7 +302,7 @@ export function arrowBounds(geo: ArrowGeo): Box {
 export function elementBounds(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes, fold?: Fold): Box {
    if (isArrow(el))
       return arrowBounds(arrowGeo(doc, el, STROKE[styleOf(el).strokeWidth], sizes, fold));
-   if (el.type === "pin") return pinBox(doc, el, sizes);
+   if (isMarker(el)) return pinBox(doc, el, sizes);
    return liveBox(el, sizes);
 }
 

@@ -181,7 +181,7 @@ The board of a canvas Session: one JSON file, `frontend/canvas.json` in the Sess
 _Avoid_: board file, canvas state, scene
 
 **Element**:
-One item on a canvas board: a shape, text, arrow, brace, icon, Frame, note, html, terminal, image, file, link, Task Card or Pin (ADR 0033).
+One item on a canvas board: a shape, text, arrow, brace, icon, Frame, note, html, terminal, image, file, link, Task Card, Pin or Comment (ADR 0033, ADR 0049).
 _Avoid_: shape (for all kinds), node, object, item
 
 **Brace**:
@@ -224,9 +224,13 @@ _Avoid_: unfurl, embed, OG data
 A canvas Element (`type: "task"`) that shows one Task, live from the task list: the board keeps only its box and `taskId`. One card per Task per board; deleting the card does not delete the Task, and a card whose Task is gone shows as deleted (ADR 0041).
 _Avoid_: task node, task shape, sticky
 
+**Comment**:
+An Element on a canvas board that holds a plain-text message thread written by the user. It is anchored like a Pin: to an Element, a point or an area. It has no Side Thread and the Agent does not reply or write it; the Agent only reads it. A Comment is open or resolved; resolved Comments are hidden on the board and listed in the comments panel (ADR 0049).
+_Avoid_: annotation, pin, side chat
+
 **Pin**:
 The place of a Side Thread on a canvas board: an Element tied to another Element, a point or an area, which opens that Side Thread. It is made when the first message starts the Side Thread (ADR 0033).
-_Avoid_: marker, side chat (for the pin itself), comment
+_Avoid_: marker, side chat (for the pin itself)
 
 **Master Chat**:
 The canvas Frontend's floating chat of the Main Thread; it stays in screen space and does not pan or zoom with the board (ADR 0033).

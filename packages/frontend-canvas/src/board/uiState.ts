@@ -12,6 +12,7 @@ export type Tool =
    | "arrow"
    | "line"
    | "area"
+   | "comment"
    | "brace"
    | "frame"
    | PlaceTool;
@@ -53,13 +54,16 @@ export type RichHandle = {
 
 /**
  * What the side area shows: a new side chat not started yet (its composer, at `anchor`; `in`: the
- * subcanvas it is started in), the chat of a pin, or the task panel of task `id` (ADR 0041). One at
- * a time.
+ * subcanvas it is started in), the chat of a pin, the task panel of task `id` (ADR 0041), a new
+ * comment not posted yet (`commentDraft`, like `draft`) or the thread of comment `id` (ADR 0049).
+ * One at a time.
  */
 export type SideOpen =
    | { kind: "draft"; anchor: PinAnchor; in?: string }
    | { kind: "pin"; id: string }
-   | { kind: "task"; id: string };
+   | { kind: "task"; id: string }
+   | { kind: "commentDraft"; anchor: PinAnchor; in?: string }
+   | { kind: "comment"; id: string };
 
 /** The board's state that is not in the document: tool, selection, edit mode, style defaults. */
 export type UiState = {
@@ -106,8 +110,12 @@ export type UiState = {
    fileOver: boolean;
    /** A short message over the board (a refused drop), cleared after a moment. */
    notice: string | null;
-   /** The Finder panel is open. */
+   /** The Finder panel is open. Not with the comments panel: opening one closes the other. */
    finder: boolean;
+   /** The comments panel is open (ADR 0049). Not with the Finder. */
+   comments: boolean;
+   /** A resolved comment shown on the board while its card is open (the comments panel opened it). */
+   revealComment: string | null;
    /** Side chats with replies the user has not seen: pin id to count (from `SideChats`). */
    unread: Readonly<Record<string, number>>;
    /** Pins whose side chat is resolved (from `SideChats`). */
@@ -148,6 +156,8 @@ export class UiStore {
       fileOver: false,
       notice: null,
       finder: false,
+      comments: false,
+      revealComment: null,
       unread: {},
       resolved: [],
       reloads: {},
@@ -167,10 +177,24 @@ export class UiStore {
 
    set(patch: Partial<UiState>) {
       const next = { ...this.state, ...patch };
-      // A new side chat belongs to the space it was started in (the board or a subcanvas): when
-      // another subcanvas opens or it closes, by any path (close, expand, undo, the Agent), it goes.
+      // The Finder and the comments panel share one place: the one opened last stays.
+      if (patch.finder) next.comments = false;
+      else if (patch.comments) next.finder = false;
+      // A new side chat or comment belongs to the space it was started in (the board or a
+      // subcanvas): when another subcanvas opens or it closes, by any path (close, expand, undo,
+      // the Agent), it goes.
       const side = next.side;
-      if (side?.kind === "draft" && (side.in ?? null) !== next.openFrame) next.side = null;
+      if (
+         (side?.kind === "draft" || side?.kind === "commentDraft") &&
+         (side.in ?? null) !== next.openFrame
+      )
+         next.side = null;
+      // A revealed resolved comment hides again when its card closes.
+      if (
+         next.revealComment &&
+         !(next.side?.kind === "comment" && next.side.id === next.revealComment)
+      )
+         next.revealComment = null;
       this.state = next;
       for (const l of this.listeners) l();
    }

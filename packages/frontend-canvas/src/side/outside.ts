@@ -7,6 +7,6 @@ export function isOutsideSide(target: EventTarget | null): boolean {
    const t = target as Element | null;
    if (typeof t?.closest !== "function") return false;
    return !t.closest(
-      "[data-side-card], [data-pin], [data-radix-popper-content-wrapper], [role=dialog]:not(.cv-frame-overlay), [data-selection-comment]",
+      "[data-side-card], [data-pin], [data-comment], [data-radix-popper-content-wrapper], [role=dialog]:not(.cv-frame-overlay), [data-selection-comment]",
    );
 }

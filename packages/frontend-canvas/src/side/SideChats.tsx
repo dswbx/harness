@@ -1,17 +1,14 @@
 import type { SessionApi } from "@harness/api";
-import { useStoredValue } from "@harness/api";
 import { type ThreadState, threadState } from "@harness/frontend-kit/state";
-import { cn, useDragDelta } from "@harness/ui";
+import { cn } from "@harness/ui";
 import { useViewportStore } from "@xyflow/react";
 import {
    memo,
-   type ReactNode,
    type PointerEvent as ReactPointerEvent,
    useCallback,
    useEffect,
    useMemo,
    useRef,
-   useState,
    useSyncExternalStore,
 } from "react";
 import { type Board, useBoard } from "../board/board";
@@ -23,9 +20,18 @@ import { wheelThrough } from "../board/wheelThrough";
 import { foldedMembers } from "../doc/frames";
 import type { Pt } from "../doc/geometry";
 import type { Op } from "../doc/ops";
-import { anchorSpace, anchorSpot, isPin, type PinElement, pinSpace, pinSpot } from "../doc/pin";
+import {
+   anchorSpace,
+   anchorSpot,
+   isPin,
+   moveMarkerOps,
+   type PinElement,
+   pinSpace,
+   pinSpot,
+} from "../doc/pin";
 import type { CanvasDoc, PinAnchor } from "../doc/schema";
-import { chatSizeStore, fitChatSize, type Size } from "./chatSize";
+import { ChatCard, cardPlace } from "./card";
+import { useMarkerDrag } from "./markerDrag";
 import { nearbyOf } from "./nearby";
 import { isOutsideSide } from "./outside";
 import { PinChat } from "./PinChat";
@@ -40,29 +46,9 @@ import {
    stackRanks,
 } from "./pinState";
 
-/** Gap to the board's edges for the side chat card. */
-const EDGE = 12;
 const COMPOSER_W = 340;
 /** Room the composer needs below its top (it grows with its text). */
 const COMPOSER_H = 220;
-
-type Side = "right" | "left";
-
-/** Which side of the pin at `tip` (screen px) a card `w` wide goes: right of it when it fits. */
-const cardSide = (tip: Pt, w: number, room: Size): Side =>
-   tip.x + 20 + w + EDGE <= room.w ? "right" : "left";
-
-/**
- * Where the card of a pin at `tip` (screen px) goes: right of the pin, else left of it (or on
- * `side`); inside the board.
- */
-function cardPlace(tip: Pt, w: number, h: number, room: Size, side = cardSide(tip, w, room)) {
-   const left = side === "right" ? tip.x + 20 : tip.x - w - 12;
-   return {
-      left: Math.max(EDGE, Math.min(left, room.w - w - EDGE)),
-      top: Math.max(EDGE, Math.min(tip.y - 24, room.h - h - EDGE)),
-   };
-}
 
 /**
  * What the side chats read of the document: the pins, where they are, and the draft's place. A pin
@@ -75,6 +61,8 @@ type PinView = {
    tips: Pt[];
    /** Whether each pin is in the open subcanvas (drawn in its window). */
    inside: boolean[];
+   /** Whether each pin can be dragged: on a point, drawn at its spot (not on a closed subcanvas's card). */
+   movable: boolean[];
    draftTip: Pt | null;
    draftInside: boolean;
    /** What the draft takes as context. */
@@ -89,6 +77,7 @@ const samePinView = (a: PinView, b: PinView) =>
    a.tips.length === b.tips.length &&
    a.tips.every((t, i) => samePt(t, b.tips[i]!)) &&
    sameItems(a.inside, b.inside) &&
+   sameItems(a.movable, b.movable) &&
    samePt(a.draftTip, b.draftTip) &&
    a.draftInside === b.draftInside &&
    sameItems(a.nearIds, b.nearIds);
@@ -107,6 +96,11 @@ function pinView(
       pins,
       tips: pins.map((p) => pinSpot(doc, p, sizes, open)),
       inside: pins.map((p) => open !== null && pinSpace(doc, p, folded) === open),
+      movable: pins.map((p) => {
+         if ("element" in p.anchor || "area" in p.anchor) return false;
+         const space = pinSpace(doc, p, folded);
+         return space === null || space === open;
+      }),
       draftTip: draft ? anchorSpot(doc, draft.anchor, sizes, draftSpace) : null,
       draftInside: open !== null && draftSpace === open,
       nearIds: draft ? nearbyOf(doc, draft.anchor, sizes, draft.in).map((i) => i.el.id) : [],
@@ -160,7 +154,7 @@ export const SideChats = memo(function SideChats({
    };
 
    // Only the pins and their places: a change elsewhere on the board does not render the side chats.
-   const { pins, tips, inside, draftTip, draftInside, nearIds } = useDocSelect(
+   const { pins, tips, inside, movable, draftTip, draftInside, nearIds } = useDocSelect(
       board,
       // biome-ignore lint/correctness/useExhaustiveDependencies: `measureTick`: `board.sizes` changed
       useCallback(
@@ -209,9 +203,9 @@ export const SideChats = memo(function SideChats({
    }, [side, openPin, hideOpen, board]);
 
    // With the option on, a press outside the card and the pins closes the card, on the board and in
-   // a subcanvas (the task panel closes on its own terms).
+   // a subcanvas (comments close on their own, `CommentLayer`; the task panel on its own terms).
    useEffect(() => {
-      if (!side || side.kind === "task" || !closeOnOutside) return;
+      if ((side?.kind !== "draft" && side?.kind !== "pin") || !closeOnOutside) return;
       const down = (e: PointerEvent) => {
          if (isOutsideSide(e.target)) board.closeSide();
       };
@@ -253,6 +247,22 @@ export const SideChats = memo(function SideChats({
       shown,
    );
    /** How far down a pin of rank `r` sits in its stack, screen px, at zoom `z`. */
+   // Dragging the pin of a side chat on a point moves it (one undo step).
+   const { draggingId, start: startDrag, shift, wasDrag } = useMarkerDrag(board);
+   // The zoom now (a drop reads it: the user may zoom while dragging).
+   const zooms = useRef({ board: zoom, sub: subZoom });
+   zooms.current = { board: zoom, sub: subZoom };
+   const dragPin = (id: string, inLayer: boolean, e: ReactPointerEvent) =>
+      startDrag(
+         id,
+         () => (inLayer ? zooms.current.sub : zooms.current.board),
+         e,
+         (dx, dy) => {
+            const p = board.find(id);
+            return p && isPin(p) ? moveMarkerOps(p, dx, dy) : [];
+         },
+      );
+
    const stackDown = (r: number, z: number) =>
       r * (zoomedOut === "dot" && z < DOT_ZOOM ? 10 + STACK_GAP : pinSize(z) + STACK_GAP);
    const down = (p: Pt, r: number, z: number): Pt => ({ x: p.x, y: p.y + stackDown(r, z) });
@@ -285,16 +295,25 @@ export const SideChats = memo(function SideChats({
                <PinMarker
                   key={p.id}
                   id={p.id}
-                  tip={down(at(tips[i]!), ranks[i]!, z)}
+                  tip={shift(p.id, down(at(tips[i]!), ranks[i]!, z))}
                   zoom={z}
                   dotOnly={zoomedOut === "dot" && z < DOT_ZOOM}
+                  draggable={movable[i]!}
+                  dragging={draggingId === p.id}
+                  onPointerDown={(e) => {
+                     if (movable[i]) dragPin(p.id, inLayer, e);
+                  }}
                   title={info?.title ?? p.title}
                   status={
                      state.mainThreadId ? pinStatus(threadState(state, p.threadId), info) : "idle"
                   }
                   unread={unread[p.id] ?? 0}
                   open={open}
-                  onClick={() => (open ? board.closeSide() : board.openPin(p.id))}
+                  onClick={() => {
+                     if (wasDrag()) return;
+                     if (open) board.closeSide();
+                     else board.openPin(p.id);
+                  }}
                />
             );
          })}
@@ -362,10 +381,13 @@ export const SideChats = memo(function SideChats({
             {openPin && openTip && !hideOpen && (
                <ChatCard
                   key={openPin.id}
-                  tip={down(
-                     onScreen(openTip, openInside),
-                     ranks[openIndex]!,
-                     openInside ? subZoom : zoom,
+                  tip={shift(
+                     openPin.id,
+                     down(
+                        onScreen(openTip, openInside),
+                        ranks[openIndex]!,
+                        openInside ? subZoom : zoom,
+                     ),
                   )}
                   room={room}
                >
@@ -384,111 +406,6 @@ export const SideChats = memo(function SideChats({
       </>
    );
 });
-
-/** A card edge or corner that resizes it: `out` is the edge away from the pin. */
-type Dir = "n" | "s" | "out" | "n-out" | "s-out";
-
-/** Where a card is, relative to its pin's tip (screen px). */
-type Offset = { dx: number; dy: number };
-
-/**
- * The open side chat's card beside the pin at `tip` (screen px), resized from its top, bottom and
- * the edge away from the pin. The size is kept for all side chats (`chatSizeStore`). Once resized,
- * the card keeps its place next to the pin (so the edge under the pointer follows it) until it closes.
- * Key it by the pin.
- */
-function ChatCard({ tip, room, children }: { tip: Pt; room: Size; children: ReactNode }) {
-   const stored = useStoredValue(chatSizeStore);
-   const [live, setLive] = useState<Size | null>(null);
-   const [held, setHeld] = useState<{ offset: Offset; side: Side } | null>(null);
-   const start = useRef<{ size: Size; offset: Offset; side: Side; dir: Dir } | null>(null);
-   const liveRef = useRef(live);
-   const size = fitChatSize(live ?? stored, room, EDGE);
-   const side = held?.side ?? cardSide(tip, size.w, room);
-   const place = held
-      ? {
-           left: Math.max(EDGE, Math.min(tip.x + held.offset.dx, room.w - size.w - EDGE)),
-           top: Math.max(EDGE, Math.min(tip.y + held.offset.dy, room.h - size.h - EDGE)),
-        }
-      : cardPlace(tip, size.w, size.h, room, side);
-   const onDrag = useDragDelta({
-      cursor: "default",
-      onDelta: (dx, dy) => {
-         const g = start.current;
-         if (!g) return;
-         const out = g.dir === "out" || g.dir.endsWith("-out");
-         const top = g.dir.startsWith("n");
-         const bottom = g.dir.startsWith("s");
-         const grow = g.side === "right" ? dx : -dx;
-         const next = fitChatSize(
-            {
-               w: out ? g.size.w + grow : g.size.w,
-               h: top ? g.size.h - dy : bottom ? g.size.h + dy : g.size.h,
-            },
-            room,
-            EDGE,
-         );
-         // The edge across from the dragged one stays where it was.
-         setHeld({
-            side: g.side,
-            offset: {
-               dx: g.side === "left" ? g.offset.dx + g.size.w - next.w : g.offset.dx,
-               dy: top ? g.offset.dy + g.size.h - next.h : g.offset.dy,
-            },
-         });
-         liveRef.current = next;
-         setLive(next);
-      },
-      onEnd: () => {
-         const l = liveRef.current;
-         start.current = liveRef.current = null;
-         setLive(null);
-         if (l) void chatSizeStore.set(l);
-      },
-   });
-   const cursorOf = (dir: Dir) => {
-      if (dir === "n" || dir === "s") return "ns-resize";
-      if (dir === "out") return "ew-resize";
-      // The top corner on the right, or the bottom one on the left: a / diagonal.
-      return (dir === "n-out") === (side === "right") ? "nesw-resize" : "nwse-resize";
-   };
-   const begin = (dir: Dir, e: ReactPointerEvent<HTMLElement>) => {
-      if (e.button !== 0) return;
-      e.stopPropagation();
-      const offset = { dx: place.left - tip.x, dy: place.top - tip.y };
-      start.current = { size, offset, side, dir };
-      setHeld({ offset, side });
-      onDrag(e);
-      // `useDragDelta` set its own cursor: the one for this edge wins until release.
-      document.body.style.cursor = cursorOf(dir);
-   };
-   const outX = side === "right" ? "-right-1" : "-left-1";
-   const handles: [Dir, string][] = [
-      ["n", "inset-x-3 -top-1 h-2"],
-      ["s", "inset-x-3 -bottom-1 h-2"],
-      ["out", `inset-y-3 ${outX} w-2`],
-      ["n-out", `${outX} -top-1 size-4`],
-      ["s-out", `${outX} -bottom-1 size-4`],
-   ];
-   return (
-      <div
-         data-side-card
-         className="pointer-events-auto absolute"
-         style={{ ...place, width: size.w, height: size.h }}
-      >
-         {children}
-         {handles.map(([dir, cls]) => (
-            <div
-               key={dir}
-               aria-hidden
-               className={`absolute z-20 touch-none ${cls}`}
-               style={{ cursor: cursorOf(dir) }}
-               onPointerDown={(e) => begin(dir, e)}
-            />
-         ))}
-      </div>
-   );
-}
 
 /** Outlines what a new side chat takes as context. */
 function NearbyStyle({ ids }: { ids: readonly string[] }) {
@@ -520,6 +437,9 @@ function PinMarker({
    status,
    unread,
    open,
+   draggable = false,
+   dragging = false,
+   onPointerDown,
    onClick,
 }: {
    /** The pin's element id (none for a draft): the Finder's highlight finds it by it. */
@@ -531,6 +451,10 @@ function PinMarker({
    status: PinStatus;
    unread: number;
    open: boolean;
+   /** A side chat on a point: its pin can be dragged to move it. */
+   draggable?: boolean;
+   dragging?: boolean;
+   onPointerDown?: (e: ReactPointerEvent) => void;
    onClick: () => void;
 }) {
    const label = `Side chat${title ? `: ${title}` : ""}${STATUS_TEXT[status] ? `, ${STATUS_TEXT[status]}` : ""}${unread ? `, ${unread} unread` : ""}`;
@@ -548,6 +472,7 @@ function PinMarker({
                unread > 0 && "ring-2 ring-primary",
             )}
             style={{ left: tip.x, top: tip.y }}
+            onPointerDown={onPointerDown}
             onClick={onClick}
          />
       );
@@ -569,8 +494,11 @@ function PinMarker({
                status === "waiting" && "ring-2 ring-amber-600",
                resolved && "bg-muted-foreground",
                open && "ring-2 ring-[var(--cv-sel)]",
+               draggable && "cursor-grab",
+               dragging && "cursor-grabbing scale-110 transition-none",
             )}
             style={{ width: size, height: size }}
+            onPointerDown={onPointerDown}
             onClick={onClick}
          />
          {!open && title && (
@@ -580,6 +508,7 @@ function PinMarker({
                tabIndex={-1}
                className="pointer-events-auto flex max-w-56 items-center gap-1.5 rounded-full border bg-card py-0.5 pr-1 pl-2.5 text-[11px] text-card-foreground shadow-sm hover:bg-accent"
                style={{ marginTop: Math.max(0, size / 2 - 10) }}
+               onPointerDown={onPointerDown}
                onClick={onClick}
             >
                <span className="truncate">{title}</span>

@@ -1,6 +1,7 @@
 import { elementBounds, union } from "./geometry";
 import { newId } from "./make";
 import { moved, type Op } from "./ops";
+import { freeAnchor, isMarker } from "./pin";
 import { boxOf, type CanvasDoc, type CanvasElement, type FrameElement } from "./schema";
 
 // Frames (GLOSSARY "Frame"): a `frame` element and `frameId` on each element in it. Pure functions
@@ -28,8 +29,8 @@ export const isFrame = (e: { type: string }): e is FrameElement => e.type === "f
 export const frameIdOf = (e: { id: string }): string | undefined =>
    (e as { frameId?: string }).frameId;
 
-/** Whether an element can be in a frame: all but pins (frames too). */
-export const framable = (e: { type: string }) => e.type !== "pin";
+/** Whether an element can be in a frame: all but markers, pins and comments (frames too). */
+export const framable = (e: { type: string }) => !isMarker(e);
 
 /** Whether an element is content: it can be in a frame and is no frame. */
 export const isContent = (e: { type: string }) => framable(e) && !isFrame(e);
@@ -277,7 +278,7 @@ export function expandOps(doc: CanvasDoc, id: string): Op[] {
    // too, and they leave it (pins are in no plain frame; `collapseOps` takes them again by place).
    const pins = subcanvasPins(doc, id);
    const leave: Op[] = pins.map((p) => ({ op: "update", id: p.id, patch: {}, unset: ["frameId"] }));
-   const boxes = [subcanvasBounds(doc, id), ...pins.flatMap(pinSpotBox)];
+   const boxes = [subcanvasBounds(doc, id), ...pins.flatMap((p) => pinSpotBox(doc, p))];
    const b = union(boxes.filter((x): x is Box => !!x));
    if (!b) return [{ op: "update", id, patch: {}, unset: ["collapsed"] }, ...leave];
    const w = Math.round(b.w + SUBCANVAS_PAD * 2);
@@ -290,16 +291,19 @@ export function expandOps(doc: CanvasDoc, id: string): Op[] {
    return [...ops, ...leave];
 }
 
-/** A pin's point (as an empty box) or area; none for a pin on an element. */
-function pinSpotBox(e: CanvasElement): Box[] {
-   if (e.type !== "pin" || "element" in e.anchor) return [];
-   const a = e.anchor;
+/** A marker's point (as an empty box) or area (`freeAnchor`); none for one on an element. */
+function pinSpotBox(doc: CanvasDoc, e: CanvasElement): Box[] {
+   const a = isMarker(e) ? freeAnchor(doc, e) : null;
+   if (!a) return [];
    return ["area" in a ? a.area : { x: a.x, y: a.y, w: 0, h: 0 }];
 }
 
-/** Pins (side chats) on a point or an area that are in frame `id`: they have its `frameId`. */
+/**
+ * Markers (side chat pins, comments) on a point, an area or a gone element that are in frame `id`:
+ * they have its `frameId`.
+ */
 const subcanvasPins = (doc: CanvasDoc, id: string) =>
-   doc.elements.filter((e) => e.type === "pin" && frameIdOf(e) === id);
+   doc.elements.filter((e) => isMarker(e) && frameIdOf(e) === id);
 
 /**
  * The ops that turn frame `id` into a subcanvas: `collapsed`, and the side chat pins on a point or an
@@ -311,8 +315,9 @@ export function collapseOps(doc: CanvasDoc, id: string): Op[] {
    if (!f || !isFrame(f) || !canCollapse(doc, id)) return [];
    const ops: Op[] = [{ op: "update", id, patch: { collapsed: true } }];
    for (const e of doc.elements) {
-      if (e.type !== "pin" || frameIdOf(e) || "element" in e.anchor) continue;
-      const spot = "area" in e.anchor ? center(e.anchor.area) : e.anchor;
+      const a = isMarker(e) && !frameIdOf(e) ? freeAnchor(doc, e) : null;
+      if (!a) continue;
+      const spot = "area" in a ? center(a.area) : a;
       if (contains(boxOf(f), spot)) ops.push({ op: "update", id: e.id, patch: { frameId: id } });
    }
    return ops;

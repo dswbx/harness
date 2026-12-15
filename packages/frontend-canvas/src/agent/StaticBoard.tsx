@@ -439,6 +439,18 @@ function PinMark({ box }: { box: Area }) {
    );
 }
 
+/** An open comment: a white bubble with its message count, as on the board (resolved ones are hidden). */
+function CommentMark({ box, count }: { box: Area; count: number }) {
+   return (
+      <div
+         className="absolute flex items-center justify-center rounded-[50%_50%_50%_4px] border border-neutral-300 bg-white font-medium text-[11px] text-neutral-700 shadow-sm"
+         style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+      >
+         {count}
+      </div>
+   );
+}
+
 /**
  * `area` of the board at `zoom` CSS px per canvas px: the elements touching it, in z-order. `images`:
  * data URLs of the images by path, link cards' stored images too (read before; one missing is drawn
@@ -504,6 +516,10 @@ export function StaticBoard({
                   <Arrow key={el.id} doc={doc} el={el} />
                ) : el.type === "pin" ? (
                   <PinMark key={el.id} box={boundsOf(doc, el)} />
+               ) : el.type === "comment" ? (
+                  el.resolved ? null : (
+                     <CommentMark key={el.id} box={boundsOf(doc, el)} count={el.messages.length} />
+                  )
                ) : (
                   <div
                      key={el.id}

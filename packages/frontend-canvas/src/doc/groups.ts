@@ -1,5 +1,6 @@
 import { newId } from "./make";
 import { type Op, OpError } from "./ops";
+import { isMarker } from "./pin";
 import {
    boxOf,
    type CanvasDoc,
@@ -106,7 +107,8 @@ export function groupOps(
    for (const w of want)
       if (!doc.elements.some((e) => e.id === w)) throw new OpError(`no element ${w}`);
    const members = doc.elements.filter((e) => want.has(e.id));
-   if (members.some((e) => e.type === "pin")) throw new OpError("a pin cannot be grouped");
+   const marker = members.find(isMarker);
+   if (marker) throw new OpError(`a ${marker.type} cannot be grouped`);
    if (members.length < 2) throw new OpError("a group needs 2 or more elements");
    if (doc.elements.some((e) => groupsOf(e).includes(id)))
       throw new OpError(`a group ${id} exists`);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import v1 from "../doc/fixtures/v1.json?raw";
+import v1Comments from "../doc/fixtures/v1-comments.json?raw";
 import v1Tasks from "../doc/fixtures/v1-tasks.json?raw";
 import { applyOps } from "../doc/ops";
 import { parse } from "../doc/parse";
@@ -74,6 +75,13 @@ describe("clipboard", () => {
 
    it("does not copy pins (a pin is a side chat's place)", () => {
       const els = fromClipboard(toClipboard(fixture(), ["r1", "p1"])!, 0)!;
+      expect(els.map((e) => e.type)).toEqual(["rect"]);
+   });
+
+   it("does not copy comments (a comment is the user's thread at one place)", () => {
+      const r = parse(v1Comments);
+      if (!r.ok) throw new Error(r.error);
+      const els = fromClipboard(toClipboard(r.doc, ["rect1", "comment1", "comment2"])!, 0)!;
       expect(els.map((e) => e.type)).toEqual(["rect"]);
    });
 

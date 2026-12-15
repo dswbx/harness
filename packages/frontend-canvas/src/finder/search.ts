@@ -1,9 +1,6 @@
 import { baseName, codec, dateTimeFormat, type Stored, storedValue } from "@harness/api";
 import { diffLabel } from "../doc/diff";
-import { foldedInto } from "../doc/frames";
-import { type Box, liveBox, type Sizes } from "../doc/geometry";
 import { linkName } from "../doc/link";
-import { anchorBox, pinBox } from "../doc/pin";
 import type { CanvasDoc, CanvasElement } from "../doc/schema";
 
 // The Finder: a floating panel that lists and searches the board's elements. A side chat is an element
@@ -34,6 +31,7 @@ const TYPE_NAME: Record<CanvasElement["type"], string> = {
    frame: "Frame",
    task: "Task",
    pin: "Side chat",
+   comment: "Comment",
 };
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -77,8 +75,9 @@ export function finderMatches(el: CanvasElement, query: string, noteText?: NoteT
    return !q || searchText(el, noteText).toLowerCase().includes(q);
 }
 
+/** Comments have their own panel: the Finder does not list them. */
 const inFilter = (el: CanvasElement, filter: FinderFilter) =>
-   filter === "all" || (filter === "chats") === (el.type === "pin");
+   el.type !== "comment" && (filter === "all" || (filter === "chats") === (el.type === "pin"));
 
 /**
  * The Finder's rows: the elements in `filter` that match `query`, newest first by `createdAt` (the same
@@ -100,7 +99,9 @@ export function finderList(
 /** The ids of the elements a search matches (for the board's highlight); none for an empty query. */
 export function finderHits(doc: CanvasDoc, query: string, noteText?: NoteText): string[] {
    if (!query.trim()) return [];
-   return doc.elements.filter((el) => finderMatches(el, query, noteText)).map((el) => el.id);
+   return doc.elements
+      .filter((el) => el.type !== "comment" && finderMatches(el, query, noteText))
+      .map((el) => el.id);
 }
 
 /** A note's first line of text, without Markdown marks at its start (`# `, `- `, `> `). */
@@ -140,13 +141,6 @@ export function finderTitle(el: CanvasElement, noteText?: NoteText): string {
          text = searchText(el);
    }
    return oneLine(text) || (TYPE_NAME[el.type] ?? el.type);
-}
-
-/** Where a row's element is on the board now: a pin shows what it is pinned to (or itself). */
-export function finderBox(doc: CanvasDoc, el: CanvasElement, sizes?: Sizes): Box {
-   // A member hidden in a collapsed frame: its card.
-   if (el.type !== "pin") return liveBox(foldedInto(doc, el) ?? el, sizes);
-   return anchorBox(doc, el.anchor, sizes) ?? pinBox(doc, el, sizes);
 }
 
 const MIN = 60_000;

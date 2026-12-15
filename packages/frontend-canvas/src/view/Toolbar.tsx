@@ -15,7 +15,8 @@ import {
    FileDiff,
    Frame,
    Hand,
-   MessageSquarePlus,
+   MessageCircle,
+   MessageSquare,
    Minus,
    MousePointer2,
    Redo2,
@@ -47,7 +48,8 @@ const TOOLS: [Tool, string, string, typeof Hand][] = [
    ["line", "Line", "L", Minus],
    ["brace", "Curly brace", "B", Braces],
    ["frame", "Frame", "F", Frame],
-   ["area", "Side chat", "C", MessageSquarePlus],
+   ["area", "Side chat", "S", MessageCircle],
+   ["comment", "Comment", "C", MessageSquare],
 ];
 
 /** Place tools: a click or drag on the board places one. Icon and Task open their picker first. */

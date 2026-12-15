@@ -39,7 +39,8 @@ describe("isTyping", () => {
 
 describe("shortcutFor", () => {
    it("C is the side chat tool, L the line tool, N nothing", () => {
-      expect(shortcutFor(key("c"), false)).toEqual({ kind: "tool", tool: "area" });
+      expect(shortcutFor(key("c"), false)).toEqual({ kind: "tool", tool: "comment" });
+      expect(shortcutFor(key("s"), false)).toEqual({ kind: "tool", tool: "area" });
       expect(shortcutFor(key("l"), false)).toEqual({ kind: "tool", tool: "line" });
       expect(shortcutFor(key("n"), false)).toBeNull();
       // ⌘C stays Copy.

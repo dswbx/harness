@@ -12,8 +12,10 @@ export const TOOL_KEYS: Record<string, Tool> = {
    t: "text",
    a: "arrow",
    l: "line",
-   // C: a side chat (a click pins it to a point or element, a drag to an area).
-   c: "area",
+   // S: a side chat (a click pins it to a point or element, a drag to an area).
+   s: "area",
+   // C: a comment, placed as a side chat is.
+   c: "comment",
    b: "brace",
    f: "frame",
    // Place tools: a click or drag places one; the same key again (or Enter) puts it in the middle of the view.

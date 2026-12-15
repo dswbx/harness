@@ -277,6 +277,7 @@ describe("registry", () => {
          "session harness.canvas.view.{session}#{name}",
          "session harness.canvas.chat.{session}",
          "session harness.canvas.finder.{session}",
+         "session harness.canvas.comments.{session}",
          "session harness.canvas.minimap.{session}",
       ]);
    });
@@ -325,6 +326,7 @@ describe("forgetSession", () => {
          "harness.canvas.view.s1#f1",
          "harness.canvas.chat.s1",
          "harness.canvas.finder.s1",
+         "harness.canvas.comments.s1",
          "harness.canvas.minimap.s1",
       ];
       const others = [

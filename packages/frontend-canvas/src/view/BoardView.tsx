@@ -32,6 +32,8 @@ import { applyEdgeChanges, applyNodeChanges } from "../board/flowChanges";
 import { useBoardTasks } from "../board/tasks";
 import { isPlaceTool, type PlaceTool, useUi } from "../board/uiState";
 import { chatLayoutStore, frameOf, freeArea } from "../chat/layout";
+import { CommentsButton, CommentsPanel } from "../comments/CommentsPanel";
+import { commentsStore } from "../comments/search";
 import { showsAsChip } from "../doc/link";
 import { boxOf } from "../doc/schema";
 import { Finder, FinderButton } from "../finder/Finder";
@@ -77,8 +79,9 @@ export function BoardView({
 }) {
    const board = useMemo(() => {
       const b = new Board(store);
-      // The Finder as the user left it in this Session.
-      b.ui.set({ finder: finderStore(sessionId).get().open });
+      // The Finder or the comments panel as the user left it in this Session (one of the two).
+      const finder = finderStore(sessionId).get().open;
+      b.ui.set({ finder, comments: !finder && commentsStore(sessionId).get().open });
       return b;
    }, [store, sessionId]);
    useEffect(() => () => board.dispose(), [board]);
@@ -275,7 +278,7 @@ const BoardInner = memo(function BoardInner({
                <FileDropLayer board={board} />
                {/* An open subcanvas's window (`FrameOverlay`), drawn here. Layers: side chat pins
                    z-10, the subcanvas z-11, the toolbar, style panel and zoom row z-12, the Master
-                   Chat z-20, side chat cards and the Finder z-30. */}
+                   Chat z-20, side chat and comment cards, the Finder and the comments panel z-30. */}
                <div ref={slots.window} className="contents" />
                <div className="cv-ui pointer-events-none absolute inset-0">
                   <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
@@ -284,6 +287,7 @@ const BoardInner = memo(function BoardInner({
                   <FormatBar board={board} />
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
                      <MinimapButton />
+                     <CommentsButton board={board} />
                      <FinderButton board={board} />
                      {!subcanvas && <ZoomBar />}
                      {/* An open subcanvas's zoom bar. */}
@@ -293,6 +297,7 @@ const BoardInner = memo(function BoardInner({
                       or left of it (`keepFinderClear` in the style panel sets the two variables). */}
                   <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[var(--cv-finder-max,calc(100%-5rem))] flex-col items-end gap-2">
                      <Finder board={board} sessionId={sessionId} />
+                     <CommentsPanel board={board} sessionId={sessionId} />
                      {!subcanvas && <Minimap />}
                      {/* An open subcanvas's minimap. */}
                      <div ref={slots.minimap} className="contents" />

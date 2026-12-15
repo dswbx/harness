@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { isDetached } from "./comment";
 import v1 from "./fixtures/v1.json?raw";
+import v1Comments from "./fixtures/v1-comments.json?raw";
 import v1Diff from "./fixtures/v1-diff.json?raw";
 import v1Frames from "./fixtures/v1-frames.json?raw";
 import v1Groups from "./fixtures/v1-groups.json?raw";
@@ -10,6 +12,7 @@ import v1Runs from "./fixtures/v1-runs.json?raw";
 import v1Shapes from "./fixtures/v1-shapes.json?raw";
 import v1Tasks from "./fixtures/v1-tasks.json?raw";
 import { emptyDoc, parse, serialize } from "./parse";
+import { pinSpot } from "./pin";
 import { runsOf } from "./runs";
 import { type CanvasDoc, ELEMENT_SCHEMAS } from "./schema";
 
@@ -83,11 +86,40 @@ describe("parse", () => {
    });
 
    it("the fixtures cover every element type", () => {
-      const types = [v1, v1Html, v1Links, v1Shapes, v1Frames, v1Tasks, v1Diff].flatMap((t) => {
-         const r = parse(t);
-         return r.ok ? r.doc.elements.map((e) => e.type) : [];
-      });
+      const types = [v1, v1Html, v1Links, v1Shapes, v1Frames, v1Tasks, v1Diff, v1Comments].flatMap(
+         (t) => {
+            const r = parse(t);
+            return r.ok ? r.doc.elements.map((e) => e.type) : [];
+         },
+      );
       expect(new Set(types)).toEqual(new Set(Object.keys(ELEMENT_SCHEMAS)));
+   });
+
+   it("loads comments (additive: still version 1), one on a gone element detached at its spot", () => {
+      const r = parse(v1Comments);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.doc.version).toBe(1);
+      const comments = r.doc.elements.filter((e) => e.type === "comment");
+      expect(comments.map((c) => [c.id, c.messages.length, c.resolved])).toEqual([
+         ["comment1", 2, false],
+         ["comment2", 1, true],
+         ["comment3", 1, false],
+         ["comment4", 1, false],
+      ]);
+      expect(comments.map((c) => isDetached(r.doc, c))).toEqual([false, false, false, true]);
+      const dangling = comments[3]!;
+      expect(pinSpot(r.doc, dangling)).toEqual({ x: 600, y: 50 });
+      expect(parse(serialize(r.doc))).toEqual(r);
+      // A comment needs a message, and a message needs text.
+      const bad = JSON.parse(v1Comments);
+      bad.elements[1].messages = [];
+      expect(parse(JSON.stringify(bad)).ok).toBe(false);
+      const bad2 = JSON.parse(v1Comments);
+      bad2.elements[1].messages[0].text = "";
+      expect(parse(JSON.stringify(bad2)).ok).toBe(false);
+      const bad3 = JSON.parse(v1Comments);
+      delete bad3.elements[1].resolved;
+      expect(parse(JSON.stringify(bad3)).ok).toBe(false);
    });
 
    it("loads nested frames (frameId on a frame is additive: still version 1)", () => {

@@ -25,10 +25,10 @@ import { chatLayoutStore } from "../chat/layout";
 import { useReceiptSlots } from "../chat/ReceiptRow";
 import { CANVAS_VOICE } from "../chat/voice";
 import { isFrame } from "../doc/frames";
-import { type PinElement, pinSpace } from "../doc/pin";
+import { anchorLabel, type PinElement, pinSpace } from "../doc/pin";
 import type { CanvasDoc } from "../doc/schema";
 import { elementName, openSubcanvas } from "../doc/selection";
-import { anchorLabel, nearbyOf, whereAttachment } from "./nearby";
+import { nearbyOf, whereAttachment } from "./nearby";
 import { lastReply, type PinStatus, pinStatus } from "./pinState";
 
 /** Nearby elements shown as chips before "+N". */

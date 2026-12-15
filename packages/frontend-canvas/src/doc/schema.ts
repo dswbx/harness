@@ -303,13 +303,35 @@ const diff = s.object({
    sha: s.string({ pattern: "^[0-9a-f]{4,64}$" }).optional(),
    title: s.string().optional(),
 });
+/** Where a pin or a comment is: on an element (follows it), a point or an area. */
+const anchor = s.anyOf([elementRef, point, s.object({ area: box })]);
 /** A side chat's place on the board. */
 const pin = s.object({
    ...base,
    type: s.literal("pin"),
    threadId: s.string({ minLength: 1 }),
-   anchor: s.anyOf([elementRef, point, s.object({ area: box })]),
+   anchor,
    title: s.string(),
+});
+/** One message of a comment. `at`, `edited`: ms epoch. */
+const commentMessage = s.object({
+   id: s.string({ minLength: 1 }),
+   text: s.string({ minLength: 1 }),
+   at: num,
+   edited: num.optional(),
+});
+/**
+ * A thread of plain-text notes by the user on the board (no Agent, no Thread). Placed like a pin:
+ * `x`, `y`, `w`, `h` are its marker's box, kept at its last spot. On an element whose id is gone it
+ * is detached (computed, not stored): it stays at its last spot. The Agent reads comments, never
+ * writes them.
+ */
+const comment = s.object({
+   ...base,
+   type: s.literal("comment"),
+   anchor,
+   messages: s.array(commentMessage, { minItems: 1 }),
+   resolved: s.boolean(),
 });
 
 /** The schema of each element type. */
@@ -329,6 +351,7 @@ export const ELEMENT_SCHEMAS = {
    frame: frameElement,
    task,
    pin,
+   comment,
    diff,
 };
 
@@ -360,6 +383,8 @@ export type LinkElement = Extract<CanvasElement, { type: "link" }>;
 export type FrameElement = Extract<CanvasElement, { type: "frame" }>;
 export type TaskElement = Extract<CanvasElement, { type: "task" }>;
 export type DiffElement = Extract<CanvasElement, { type: "diff" }>;
+export type CommentElement = Extract<CanvasElement, { type: "comment" }>;
+export type CommentMessage = CommentElement["messages"][number];
 export type LinkPreviewData = NonNullable<LinkElement["preview"]>;
 export type LinkDisplay = LinkElement["display"];
 export type Run = Known<Static<typeof run>>;
