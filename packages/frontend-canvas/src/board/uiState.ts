@@ -122,6 +122,8 @@ export type UiState = {
    marquee: boolean;
    /** The selected link's "Edit link" popover is open (its toolbar, or the menu's Edit link…). */
    linkUrlOpen: boolean;
+   /** The Linear link element whose issue preview is open (double-click or Enter), or none. One at a time. */
+   issuePreview: string | null;
 };
 
 export class UiStore {
@@ -155,6 +157,7 @@ export class UiStore {
       openFrame: null,
       marquee: false,
       linkUrlOpen: false,
+      issuePreview: null,
    };
    private readonly listeners = new Set<() => void>();
 

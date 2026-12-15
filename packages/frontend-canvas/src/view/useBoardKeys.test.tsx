@@ -51,13 +51,15 @@ describe("useBoardKeys with a selected Dependency Line", () => {
 });
 
 describe("useBoardKeys and the task panel", () => {
-   function setupTask(isTask: boolean) {
+   function setupTask(isTask: boolean, isIssue = false) {
       const ui = new UiStore();
       ui.set({ selection: ["a"] });
       const board = {
          ui,
          find: () => undefined,
          openTaskCard: vi.fn(() => isTask),
+         openIssuePreview: vi.fn(() => isIssue),
+         closeIssuePreview: vi.fn(),
          startEditing: vi.fn(),
          closeSide: vi.fn(),
          select: vi.fn(),
@@ -77,6 +79,22 @@ describe("useBoardKeys and the task panel", () => {
       const board = setupTask(false);
       press("Enter");
       expect(board.startEditing).toHaveBeenCalledWith("a");
+   });
+
+   it("Enter on a selected Linear link opens its issue preview, not edit mode", () => {
+      const board = setupTask(false, true);
+      press("Enter");
+      expect(board.openIssuePreview).toHaveBeenCalledWith("a");
+      expect(board.startEditing).not.toHaveBeenCalled();
+   });
+
+   it("Escape closes an open issue preview first, and keeps the selection", () => {
+      const board = setupTask(false);
+      board.ui.set({ issuePreview: "a", side: { kind: "task", id: "t1" } });
+      press("Escape");
+      expect(board.closeIssuePreview).toHaveBeenCalledTimes(1);
+      expect(board.closeSide).not.toHaveBeenCalled();
+      expect(board.select).not.toHaveBeenCalled();
    });
 
    it("Escape closes the open task panel first", () => {

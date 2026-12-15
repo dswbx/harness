@@ -55,7 +55,8 @@ export function useBoardKeys(
                   // Escape drops a link chip's text draft; Cmd+Enter keeps it.
                   board.stopEditing(e.key !== "Escape");
                   wrap.current?.focus({ preventScroll: true });
-               } else if (ui.side) board.closeSide();
+               } else if (ui.issuePreview) board.closeIssuePreview();
+               else if (ui.side) board.closeSide();
                // In the frame overlay a drawing tool goes first, so it does not carry over to the board.
                else if (ui.openFrame && ui.tool !== "select") board.setTool("select");
                else if (ui.openFrame) board.closeFrame();
@@ -142,8 +143,9 @@ export function useBoardKeys(
                const sel = ui.selection;
                if (sel.length !== 1) return;
                prevent();
-               // A task card opens its task panel (ADR 0041); other elements go to edit mode.
-               if (board.openTaskCard(sel[0]!)) return;
+               // A task card opens its task panel (ADR 0041), a Linear link its issue preview;
+               // other elements go to edit mode.
+               if (board.openTaskCard(sel[0]!) || board.openIssuePreview(sel[0]!)) return;
                return board.startEditing(sel[0]!);
             }
             case "zoomFit":

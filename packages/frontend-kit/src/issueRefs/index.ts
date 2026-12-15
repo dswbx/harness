@@ -1,4 +1,6 @@
 // The kit's Linear issue chips: `@harness/frontend-kit/issueRefs` (ADR 0033). Kit files import each other by relative path, never by package name.
+
+export { IssuePreview, type IssuePreviewRelated, type IssueRelation } from "./IssuePreview";
 export {
    IssueCardBody,
    IssueChip,
