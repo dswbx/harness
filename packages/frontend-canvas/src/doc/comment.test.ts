@@ -5,6 +5,7 @@ import {
    editMessageOps,
    isDetached,
    makeComment,
+   moveCommentOps,
    replyOps,
    resolveOps,
 } from "./comment";
@@ -112,6 +113,26 @@ describe("comments", () => {
       const back = applyOps(del.doc, del.inverse).doc;
       expect(back).toEqual(d0);
       expect(isDetached(back, find(back, c.id))).toBe(false);
+   });
+});
+
+describe("dragging a comment", () => {
+   it("moves a point or an area comment, anchor and marker; undo puts it back", () => {
+      const pt = makeComment(doc, { x: 5, y: 5 }, "p")!;
+      const area = makeComment(doc, { area: { x: 0, y: 0, w: 50, h: 40 } }, "a")!;
+      const d0 = withComment(withComment(doc, pt), area);
+      const moved = applyOps(d0, [...moveCommentOps(pt, 10, -5), ...moveCommentOps(area, 7, 3)]);
+      expect(find(moved.doc, pt.id)).toMatchObject({ anchor: { x: 15, y: 0 }, x: pt.x + 10 });
+      expect(find(moved.doc, area.id).anchor).toEqual({ area: { x: 7, y: 3, w: 50, h: 40 } });
+      expect(pinSpot(moved.doc, find(moved.doc, area.id))).toEqual({ x: 57, y: 3 });
+      expect(parseValue(moved.doc).ok).toBe(true);
+      expect(applyOps(moved.doc, moved.inverse).doc).toEqual(d0);
+   });
+
+   it("does not move a comment on an element, or by nothing", () => {
+      const c = makeComment(doc, { element: "r1" }, "e")!;
+      expect(moveCommentOps(c, 10, 10)).toEqual([]);
+      expect(moveCommentOps(makeComment(doc, { x: 1, y: 1 }, "p")!, 0, 0)).toEqual([]);
    });
 });
 

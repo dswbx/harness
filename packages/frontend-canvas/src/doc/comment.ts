@@ -86,5 +86,22 @@ export function deleteMessageOps(c: CommentElement, id: string): Op[] {
 export const resolveOps = (c: CommentElement, resolved: boolean): Op[] =>
    c.resolved === resolved ? [] : [{ op: "update", id: c.id, patch: { resolved } }];
 
+/** Whether the user can drag a comment's marker: one on a point or an area (not on an element). */
+export const isDraggable = (c: CommentElement) => !("element" in c.anchor);
+
+/**
+ * Moves a comment on a point or an area by `dx`, `dy` (canvas px, or local in its subcanvas): its
+ * anchor and its marker box. None for a comment on an element (it follows the element) or no move.
+ */
+export function moveCommentOps(c: CommentElement, dx: number, dy: number): Op[] {
+   const a = c.anchor;
+   if ((!dx && !dy) || "element" in a) return [];
+   const anchor: PinAnchor =
+      "area" in a
+         ? { area: { ...a.area, x: a.area.x + dx, y: a.area.y + dy } }
+         : { x: a.x + dx, y: a.y + dy };
+   return [{ op: "update", id: c.id, patch: { anchor, x: c.x + dx, y: c.y + dy } }];
+}
+
 /** Where a comment is, for its card's header: "on Bike trip", "on a point", "on a deleted element". */
 export const commentLabel = (doc: CanvasDoc, c: CommentElement) => anchorLabel(doc, c.anchor);

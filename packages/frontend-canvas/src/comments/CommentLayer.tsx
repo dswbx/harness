@@ -1,12 +1,20 @@
 import { cn } from "@harness/ui";
 import { useViewportStore } from "@xyflow/react";
-import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { type Board, useBoard } from "../board/board";
+import {
+   memo,
+   type PointerEvent as ReactPointerEvent,
+   useCallback,
+   useEffect,
+   useRef,
+   useState,
+   useSyncExternalStore,
+} from "react";
+import { type Board, newGestureKey, useBoard } from "../board/board";
 import { useBoardOptions } from "../board/boardOptions";
 import { SUBCANVAS_INSET } from "../board/chrome";
 import { type SideOpen, useUi } from "../board/uiState";
 import { sameItems, useDocSelect } from "../board/useDocSelect";
-import { isComment, isDetached } from "../doc/comment";
+import { isComment, isDetached, isDraggable, moveCommentOps } from "../doc/comment";
 import { foldedMembers } from "../doc/frames";
 import type { Pt } from "../doc/geometry";
 import { anchorSpace, anchorSpot, isPin, pinSpace, pinSpot } from "../doc/pin";
@@ -118,6 +126,43 @@ export const CommentLayer = memo(function CommentLayer() {
       );
    const [hover, setHover] = useState<string | null>(null);
 
+   // Dragging the marker of a comment on a point or an area moves it: `drag` is the offset so far,
+   // screen px; the drop is one undo step. A drag is not a click (`dragged`).
+   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
+   const dragged = useRef(false);
+   const startDrag = (c: CommentElement, z: number, e: ReactPointerEvent) => {
+      if (e.button !== 0 || !isDraggable(c)) return;
+      const marker = e.currentTarget as HTMLElement;
+      const sx = e.clientX;
+      const sy = e.clientY;
+      dragged.current = false;
+      const at = (ev: PointerEvent) => ({ dx: ev.clientX - sx, dy: ev.clientY - sy });
+      const move = (ev: PointerEvent) => {
+         const d = at(ev);
+         if (!dragged.current && Math.hypot(d.dx, d.dy) < 4) return;
+         dragged.current = true;
+         setDrag({ id: c.id, ...d });
+      };
+      const end = (ev: PointerEvent) => {
+         window.removeEventListener("pointermove", move);
+         window.removeEventListener("pointerup", end);
+         window.removeEventListener("pointercancel", end);
+         setDrag(null);
+         if (!dragged.current || ev.type === "pointercancel") return;
+         // The press focused the marker: give the keys (Cmd+Z) back to the board.
+         marker.blur();
+         const d = at(ev);
+         board.apply(moveCommentOps(c, Math.round(d.dx / z), Math.round(d.dy / z)), {
+            undoKey: newGestureKey("comment-move"),
+         });
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+   };
+   const shift = (id: string, p: Pt): Pt =>
+      drag?.id === id ? { x: p.x + drag.dx, y: p.y + drag.dy } : p;
+
    const openId = side?.kind === "comment" ? side.id : null;
    const openIndex = comments.findIndex((c) => c.id === openId);
    const openComment = openIndex >= 0 ? comments[openIndex]! : null;
@@ -161,30 +206,32 @@ export const CommentLayer = memo(function CommentLayer() {
 
    const draft = side?.kind === "commentDraft" ? side : null;
    // The area outline: while the comment's card is open or its marker is hovered.
-   const outlined: { anchor: PinAnchor; inside: boolean }[] = [];
+   const outlined: { id?: string; anchor: PinAnchor; inside: boolean }[] = [];
    if (draft && draftTip) outlined.push({ anchor: draft.anchor, inside: draftInside });
    comments.forEach((c, i) => {
       if ((c.id === openId || c.id === hover) && shown[i])
-         outlined.push({ anchor: c.anchor, inside: inside[i]! });
+         outlined.push({ id: c.id, anchor: c.anchor, inside: inside[i]! });
    });
 
    const layer = (inLayer: boolean, at: (p: Pt) => Pt, z: number) => (
       <>
-         {outlined.map(({ anchor, inside: i }) =>
-            "area" in anchor && i === inLayer ? (
+         {outlined.map(({ id, anchor, inside: i }) => {
+            if (!("area" in anchor) || i !== inLayer) return null;
+            const p = id ? shift(id, at(anchor.area)) : at(anchor.area);
+            return (
                <div
                   key={JSON.stringify(anchor)}
                   aria-hidden
                   className="absolute rounded-md border-[1.5px] border-dashed border-foreground/50 bg-foreground/5"
                   style={{
-                     left: at(anchor.area).x,
-                     top: at(anchor.area).y,
+                     left: p.x,
+                     top: p.y,
                      width: anchor.area.w * z,
                      height: anchor.area.h * z,
                   }}
                />
-            ) : null,
-         )}
+            );
+         })}
          {comments.map((c, i) => {
             if (inside[i] !== inLayer || !shown[i]) return null;
             const isOpen = c.id === openId;
@@ -193,7 +240,7 @@ export const CommentLayer = memo(function CommentLayer() {
                <CommentMarker
                   key={c.id}
                   id={c.id}
-                  tip={down(at(tips[i]!), ranks[i]!, z)}
+                  tip={shift(c.id, down(at(tips[i]!), ranks[i]!, z))}
                   zoom={z}
                   dotOnly={dots(z)}
                   count={c.messages.length}
@@ -201,8 +248,18 @@ export const CommentLayer = memo(function CommentLayer() {
                   detached={detached[i]!}
                   resolved={c.resolved}
                   open={isOpen}
+                  draggable={isDraggable(c)}
+                  dragging={drag?.id === c.id}
                   onHover={(on) => setHover(on ? c.id : null)}
-                  onClick={() => (isOpen ? board.closeSide() : board.openComment(c.id))}
+                  onPointerDown={(e) => startDrag(c, z, e)}
+                  onClick={() => {
+                     if (dragged.current) {
+                        dragged.current = false;
+                        return;
+                     }
+                     if (isOpen) board.closeSide();
+                     else board.openComment(c.id);
+                  }}
                />
             );
          })}
@@ -224,10 +281,13 @@ export const CommentLayer = memo(function CommentLayer() {
    );
 
    const openTip = openComment
-      ? down(
-           onScreen(tips[openIndex]!, inside[openIndex]!),
-           ranks[openIndex]!,
-           inside[openIndex] ? subZoom : zoom,
+      ? shift(
+           openComment.id,
+           down(
+              onScreen(tips[openIndex]!, inside[openIndex]!),
+              ranks[openIndex]!,
+              inside[openIndex] ? subZoom : zoom,
+           ),
         )
       : null;
    const cardTip = draft && draftTip ? onScreen(draftTip, draftInside) : openTip;
@@ -299,7 +359,10 @@ function CommentMarker({
    detached,
    resolved,
    open,
+   draggable = false,
+   dragging = false,
    onHover,
+   onPointerDown,
    onClick,
 }: {
    /** The comment's element id (none for a draft). */
@@ -312,7 +375,11 @@ function CommentMarker({
    detached: boolean;
    resolved: boolean;
    open: boolean;
+   /** A comment on a point or an area: its marker can be dragged to move it. */
+   draggable?: boolean;
+   dragging?: boolean;
    onHover: (on: boolean) => void;
+   onPointerDown?: (e: ReactPointerEvent) => void;
    onClick: () => void;
 }) {
    const label = `Comment${first ? `: ${first.slice(0, 80)}` : ""}${count > 1 ? `, ${count} messages` : ""}${detached ? ", on a deleted element" : ""}${resolved ? ", resolved" : ""}`;
@@ -333,6 +400,7 @@ function CommentMarker({
                resolved && "opacity-45",
             )}
             style={{ left: tip.x, top: tip.y }}
+            onPointerDown={onPointerDown}
             onClick={onClick}
          />
       );
@@ -349,10 +417,13 @@ function CommentMarker({
             look,
             resolved && "opacity-45",
             open && "ring-2 ring-[var(--cv-sel)]",
+            draggable && "cursor-grab",
+            dragging && "cursor-grabbing scale-110 transition-none",
          )}
          style={{ left: tip.x, top: tip.y - size, minWidth: size, height: size }}
          onPointerEnter={() => onHover(true)}
          onPointerLeave={() => onHover(false)}
+         onPointerDown={onPointerDown}
          onClick={onClick}
       >
          {count || ""}
