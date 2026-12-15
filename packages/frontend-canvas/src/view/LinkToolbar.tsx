@@ -11,9 +11,20 @@ import {
    ToggleGroup,
    ToggleGroupItem,
    Tooltip,
+   useCopied,
 } from "@harness/ui";
 import { NodeToolbar, Position } from "@xyflow/react";
-import { ChevronDown, ExternalLink, Link2, PanelTop, Pencil, RefreshCw, Type } from "lucide-react";
+import {
+   Check,
+   ChevronDown,
+   Copy,
+   ExternalLink,
+   Link2,
+   PanelTop,
+   Pencil,
+   RefreshCw,
+   Type,
+} from "lucide-react";
 import { type FormEvent, memo, useCallback, useEffect, useRef, useState } from "react";
 import type { Board } from "../board/board";
 import { PANEL } from "../board/chrome";
@@ -196,10 +207,28 @@ function Action({
    );
 }
 
+/** "Copy link": puts the link's URL on the clipboard; a check for a moment after. */
+function CopyLink({ url }: { url: string }) {
+   const [copied, copy] = useCopied();
+   return (
+      <Action
+         label={copied ? "Copied" : "Copy link"}
+         icon={copied ? Check : Copy}
+         onClick={() => void copy(url)}
+      />
+   );
+}
+
+/**
+ * Over all elements, arrows and their labels (`.react-flow__edgelabel-renderer` is 100000): React
+ * Flow gives the toolbar its node's z-index + 1, so a later arrow would cross it.
+ */
+const TOOLBAR_STYLE = { zIndex: 100001 } as const;
+
 /**
  * The toolbar over the link selected alone (not while it is dragged, resized or edited). A chip:
  * Icon, Text, Edit link, Show as card, Open link. A card: Edit link, Refresh preview, Show as link,
- * Open link. In screen size at any zoom (React Flow's `NodeToolbar`).
+ * Open link. Each has Copy link before Open link. In screen size at any zoom (React Flow's `NodeToolbar`).
  */
 export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }) {
    const selection = useUi(board.ui, (s) => s.selection);
@@ -226,7 +255,13 @@ export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }
    const chip = linear ? link.display === "link" : showsAsChip(link);
    const open = () => board.openLink(link.id);
    return (
-      <NodeToolbar nodeId={link.id} isVisible position={Position.Top} offset={10}>
+      <NodeToolbar
+         nodeId={link.id}
+         isVisible
+         position={Position.Top}
+         offset={10}
+         style={TOOLBAR_STYLE}
+      >
          <div
             data-element={link.id}
             className={cn(PANEL, "nodrag nopan nowheel flex items-center gap-0.5 p-1 select-none")}
@@ -258,6 +293,7 @@ export const LinkToolbar = memo(function LinkToolbar({ board }: { board: Board }
                   onClick={() => board.setLinkDisplay(link.id, "link")}
                />
             )}
+            <CopyLink url={link.url} />
             <Action
                label="Open link"
                icon={ExternalLink}

@@ -157,7 +157,7 @@ function Found({
          <div className="text-ui-sm leading-snug font-semibold text-foreground select-text">
             {issue.title}
          </div>
-         <IssueMeta issue={issue} state project={false} />
+         <IssueMeta issue={issue} state project={false} details />
          {issue.description?.trim() ? (
             <ScrollArea className="-mx-3 max-h-[300px]" viewportClassName="max-h-[inherit] px-3">
                <Markdown className="text-xs text-foreground">{issue.description}</Markdown>

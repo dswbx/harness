@@ -1673,6 +1673,10 @@ export type LinearIssue = {
 	assignee: string | null,
 	/**  The project's name. */
 	project: string | null,
+	/**  The project milestone's name. */
+	milestone?: string | null,
+	/**  The estimate as the team shows it: `3 points`, or a T-shirt size (`M`). None: not set. */
+	estimate?: string | null,
 	team: LinearTeam,
 	labels: LinearLabel[],
 	/**  The Markdown description, whole up to a safety cap of 20 000 characters (a cut one ends in `…`). */

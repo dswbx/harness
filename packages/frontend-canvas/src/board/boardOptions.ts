@@ -39,6 +39,8 @@ export type BoardOptions = {
    minimapSize: MinimapSize;
    /** Dependency Lines between task cards. */
    taskLinks: boolean;
+   /** Linear relation lines show their relation as a label (Sub-issue, Blocks). */
+   linearLabels: boolean;
    /** Elements an Agent just changed are outlined for a moment. */
    highlightEdits: boolean;
    wheel: Wheel;
@@ -55,6 +57,7 @@ export const DEFAULT_BOARD_OPTIONS: BoardOptions = {
    minimap: false,
    minimapSize: { w: 288, h: 160 },
    taskLinks: true,
+   linearLabels: false,
    highlightEdits: true,
    wheel: "pan",
    onOpen: "restore",
@@ -79,6 +82,7 @@ const FIELDS: { [K in keyof BoardOptions]: (v: unknown) => v is BoardOptions[K] 
       return typeof o === "object" && o !== null && Number.isFinite(o.w) && Number.isFinite(o.h);
    },
    taskLinks: isBool,
+   linearLabels: isBool,
    highlightEdits: isBool,
    wheel: oneOf("pan", "zoom"),
    onOpen: oneOf("restore", "fit"),

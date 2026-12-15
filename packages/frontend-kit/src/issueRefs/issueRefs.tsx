@@ -13,7 +13,7 @@ import {
    shortUrl,
 } from "@harness/api";
 import { cn, Popover, PopoverAnchor, PopoverContent, Tooltip, useCopied } from "@harness/ui";
-import { Box, Check, Copy, ExternalLink } from "lucide-react";
+import { Box, Check, Copy, Diamond, ExternalLink, Gauge } from "lucide-react";
 import {
    createContext,
    type ReactNode,
@@ -512,16 +512,19 @@ const META = "inline-flex h-5 max-w-full items-center gap-1 rounded-md border px
 /**
  * The issue's facts as small chips: priority, assignee, project, labels. The state is the header icon;
  * `state` adds it as the first chip. `project` false leaves the project out (a header shows it).
+ * `details` adds the milestone and the estimate, when the issue has them (the preview).
  */
 export function IssueMeta({
    issue,
    state = false,
    project = true,
+   details = false,
    className,
 }: {
    issue: LinearIssue;
    state?: boolean;
    project?: boolean;
+   details?: boolean;
    className?: string;
 }) {
    const v = state ? issueStateVisual(issue.state) : null;
@@ -554,6 +557,18 @@ export function IssueMeta({
             <span className={META}>
                <Box className="size-3 shrink-0" aria-hidden />
                <span className="truncate">{issue.project}</span>
+            </span>
+         )}
+         {details && issue.milestone && (
+            <span className={META} title="Milestone">
+               <Diamond className="size-3 shrink-0" aria-hidden />
+               <span className="truncate">{issue.milestone}</span>
+            </span>
+         )}
+         {details && issue.estimate && (
+            <span className={META} title="Estimate">
+               <Gauge className="size-3 shrink-0" aria-hidden />
+               <span className="truncate">{issue.estimate}</span>
             </span>
          )}
          {issue.labels.map((l) => (

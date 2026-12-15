@@ -13,6 +13,7 @@ describe("parseBoardOptions", () => {
          closeSideOnOutside: true,
          zoomedOut: "dot",
          taskLinks: true,
+         linearLabels: false,
          highlightEdits: true,
          wheel: "pan",
          onOpen: "restore",

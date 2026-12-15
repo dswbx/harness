@@ -83,6 +83,12 @@ pub struct LinearIssue {
     pub assignee: Option<String>,
     /// The project's name.
     pub project: Option<String>,
+    /// The project milestone's name.
+    #[serde(default)]
+    pub milestone: Option<String>,
+    /// The estimate as the team shows it: `3 points`, or a T-shirt size (`M`). None: not set.
+    #[serde(default)]
+    pub estimate: Option<String>,
     pub team: LinearTeam,
     pub labels: Vec<LinearLabel>,
     /// The Markdown description, whole up to a safety cap of 20 000 characters (a cut one ends in `…`).

@@ -222,6 +222,25 @@ describe("the toolbar of a Linear link", () => {
       expect(screen.queryByRole("button", { name: "Import as task" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Show task" })).toBeNull();
    });
+
+   it("Copy link puts the URL on the clipboard", async () => {
+      const writeText = vi.fn(async () => {});
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      const el = addLink(URL_OK);
+      board.select([el.id]);
+      render(
+         <TooltipProvider>
+            <BoardContext.Provider value={board}>
+               <IssueRefProvider api={linearApi(true)}>
+                  <LinkToolbar board={board} />
+               </IssueRefProvider>
+            </BoardContext.Provider>
+         </TooltipProvider>,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
+      expect(writeText).toHaveBeenCalledWith(URL_OK);
+      await screen.findByRole("button", { name: "Copied" });
+   });
 });
 
 describe("the issue preview of a Linear link", () => {
@@ -237,6 +256,8 @@ describe("the issue preview of a Linear link", () => {
    });
    const main: LinearIssue = {
       ...issue,
+      milestone: "Beta",
+      estimate: "3 points",
       description: "Paint the **fence** blue.\n\n- buy paint",
       parent: ref("ACM-1"),
       blocked_by: [ref("ACM-2")],
@@ -282,6 +303,8 @@ describe("the issue preview of a Linear link", () => {
       expect(dialog.querySelector("strong")?.textContent).toBe("fence");
       expect(dialog.textContent).toContain("High");
       expect(dialog.textContent).toContain("In Progress");
+      expect(dialog.textContent).toContain("Beta");
+      expect(dialog.textContent).toContain("3 points");
    });
 
    it("a chip opens it too", async () => {
