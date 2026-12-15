@@ -223,3 +223,163 @@ describe("the toolbar of a Linear link", () => {
       expect(screen.queryByRole("button", { name: "Show task" })).toBeNull();
    });
 });
+
+describe("the issue preview of a Linear link", () => {
+   const ref = (k: string) => ({
+      identifier: k,
+      url: `https://linear.app/acme/issue/${k}/x`,
+      title: `Issue ${k}`,
+   });
+   const other = (k: string, type: string): LinearIssue => ({
+      ...issue,
+      ...ref(k),
+      state: { name: type === "completed" ? "Done" : "Todo", type, color: "#888888" },
+   });
+   const main: LinearIssue = {
+      ...issue,
+      description: "Paint the **fence** blue.\n\n- buy paint",
+      parent: ref("ACM-1"),
+      blocked_by: [ref("ACM-2")],
+      children: [ref("ACM-3"), ref("ACM-5")],
+   };
+   const all = [main, other("ACM-1", "started"), other("ACM-2", "unstarted")];
+   all.push(other("ACM-3", "completed"), other("ACM-5", "started"));
+   const api = {
+      linearStatus: async () => status(true),
+      lookupIssues: async (keys: string[]) =>
+         keys.map((k): LinearIssueEntry => {
+            const i = all.find((x) => x.identifier === k);
+            return i ? { status: "found", issue: i } : { status: "missing" };
+         }),
+      searchIssues: async () => all,
+      onLinearChanged: async () => () => {},
+   } as unknown as IssueRefsApi;
+
+   // The popover hides itself in tests (`hideWhenDetached`: the anchor has no size here), so its
+   // buttons have no accessible name: found by label or text.
+   const button = (name: string) => {
+      const b = [...document.querySelectorAll("button")].find(
+         (x) => x.getAttribute("aria-label") === name || x.textContent?.startsWith(name),
+      );
+      if (!b) throw new Error(`no button ${name}`);
+      return b;
+   };
+   const open = async (display: "card" | "link" = "card") => {
+      store.setIssueLookup({ connected: true, peek: () => ({ status: "found", issue: main }) });
+      const el = addLink(URL_OK, display);
+      const { container } = render(tree(el, api));
+      await waitFor(() => expect(container.textContent).toContain("Fix the widget"));
+      fireEvent.doubleClick(container.querySelector(".group")!);
+      const dialog = await screen.findByRole("dialog", { name: /ACM-7/ });
+      await waitFor(() => expect(dialog.textContent).toContain("buy paint"));
+      return { el, dialog, container };
+   };
+
+   it("double-click opens it with the title and the description as Markdown", async () => {
+      const { el, dialog } = await open();
+      expect(board.ui.get().issuePreview).toBe(el.id);
+      expect(dialog.textContent).toContain("Fix the widget");
+      expect(dialog.querySelector("strong")?.textContent).toBe("fence");
+      expect(dialog.textContent).toContain("High");
+      expect(dialog.textContent).toContain("In Progress");
+   });
+
+   it("a chip opens it too", async () => {
+      const { dialog } = await open("link");
+      expect(dialog.textContent).toContain("Fix the widget");
+   });
+
+   it("⌘ double-click does not open it", async () => {
+      store.setIssueLookup({ connected: true, peek: () => ({ status: "found", issue: main }) });
+      const el = addLink(URL_OK);
+      const { container } = render(tree(el, api));
+      await waitFor(() => expect(container.textContent).toContain("Fix the widget"));
+      fireEvent.doubleClick(container.querySelector(".group")!, { metaKey: true });
+      expect(board.ui.get().issuePreview).toBeNull();
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+   });
+
+   it("More details is closed at first; open, it lists related issues with on board or + Add", async () => {
+      // ACM-3 has a link on the board already.
+      board.store.apply([
+         { op: "create", element: makeLink(ref("ACM-3").url, { x: 900, y: 900 }) as CanvasElement },
+      ]);
+      const { el, dialog } = await open();
+      const more = button("More details");
+      expect(more.getAttribute("aria-expanded")).toBe("false");
+      expect(more.textContent).toContain("Parent · 1 blocker · 2 sub-issues");
+      expect(dialog.querySelector("[data-section]")).toBeNull();
+      fireEvent.click(more);
+      await waitFor(() => expect(dialog.querySelector('[data-section="parent"]')).not.toBeNull());
+      expect(dialog.querySelector('[data-section="blocked_by"]')!.textContent).toContain("ACM-2");
+      const kids = dialog.querySelector('[data-section="children"]')!;
+      await waitFor(() => expect(kids.textContent).toContain("1 of 2 done"));
+      expect(dialog.querySelector('[data-related="ACM-3"]')!.textContent).toContain("on board");
+      expect(() => button("Add ACM-3")).toThrow();
+      // "+ Add" places the parent left of the element.
+      fireEvent.click(button("Add ACM-1"));
+      const added = store
+         .getSnapshot()
+         .doc.elements.find((e) => e.type === "link" && e.url === ref("ACM-1").url) as LinkElement;
+      expect(added).toBeDefined();
+      expect(added.x).toBeLessThan(el.x);
+      await waitFor(() =>
+         expect(dialog.querySelector('[data-related="ACM-1"]')!.textContent).toContain("on board"),
+      );
+   });
+
+   it("Escape closes it", async () => {
+      await open();
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+      expect(board.ui.get().issuePreview).toBeNull();
+   });
+
+   it("closes when the element is deleted", async () => {
+      const { el } = await open();
+      board.store.apply([{ op: "delete", ids: [el.id] }]);
+      board.dropGone();
+      expect(board.ui.get().issuePreview).toBeNull();
+   });
+
+   it("closes when the link's URL is no Linear issue's any more", async () => {
+      const { el } = await open();
+      board.store.apply([{ op: "update", id: el.id, patch: { url: "https://example.com/page" } }]);
+      board.dropGone();
+      expect(board.ui.get().issuePreview).toBeNull();
+   });
+
+   it("clicks and double-clicks in it reach neither the node nor the board", async () => {
+      const { el, dialog } = await open();
+      board.select([]);
+      const title = [...dialog.querySelectorAll("*")].find(
+         (n) => n.textContent === "Fix the widget",
+      )!;
+      fireEvent.click(title);
+      fireEvent.doubleClick(title);
+      fireEvent.contextMenu(title);
+      expect(board.ui.get().selection).toEqual([]);
+      expect(board.ui.get().issuePreview).toBe(el.id);
+      expect(store.getSnapshot().doc.elements).toHaveLength(1);
+   });
+
+   it("opened from the keyboard, the focus moves into it; by mouse it does not", async () => {
+      const { el, dialog } = await open();
+      expect(dialog.contains(document.activeElement)).toBe(false);
+      board.closeIssuePreview();
+      await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+      board.openIssuePreview(el.id, true);
+      const again = await screen.findByRole("dialog", { name: /ACM-7/ });
+      await waitFor(() => expect(again.contains(document.activeElement)).toBe(true));
+   });
+
+   it("the ⋯ menu has Side chat here and Copy link; Side chat here starts one on the element", async () => {
+      const { el } = await open();
+      fireEvent.keyDown(button("More"), { key: "Enter" });
+      const items = await screen.findAllByRole("menuitem", { hidden: true });
+      expect(items.map((i) => i.textContent)).toEqual(["Side chat here", "Copy link"]);
+      fireEvent.click(items[0]!);
+      expect(board.ui.get().side).toEqual({ kind: "draft", anchor: { element: el.id } });
+      expect(board.ui.get().issuePreview).toBeNull();
+   });
+});

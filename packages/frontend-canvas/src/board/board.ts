@@ -1043,6 +1043,27 @@ export class Board {
       return true;
    };
 
+   /**
+    * Opens the issue preview of link `id` when it is a Linear issue's and Linear is connected (ADR
+    * 0045); closes any other. False when it is not one (the caller does what it does otherwise).
+    */
+   openIssuePreview = (id: string, keyboard = false): boolean => {
+      const el = this.find(id);
+      if (el?.type !== "link" || !this.store.isIssueUrl(el.url)) return false;
+      this.stopEditing();
+      const ui = this.ui.get();
+      if (ui.issuePreview !== id || ui.issuePreviewFocus !== keyboard)
+         this.ui.set({ issuePreview: id, issuePreviewFocus: keyboard });
+      return true;
+   };
+
+   /** Closes the issue preview (of link `id` only, when given). */
+   closeIssuePreview = (id?: string) => {
+      const open = this.ui.get().issuePreview;
+      if (open && (!id || open === id))
+         this.ui.set({ issuePreview: null, issuePreviewFocus: false });
+   };
+
    /** Opens link `id` in the default browser. */
    openLink = (id: string) => {
       const el = this.find(id);
@@ -1647,6 +1668,11 @@ export class Board {
    dropGone() {
       const ids = this.selected();
       if (ids.length !== this.ui.get().selection.length) this.select(ids);
+      // The previewed link was deleted, or is no Linear issue's any more: its preview closes.
+      const preview = this.ui.get().issuePreview;
+      if (!preview) return;
+      const el = this.find(preview);
+      if (el?.type !== "link" || !this.store.isIssueUrl(el.url)) this.closeIssuePreview();
    }
 
    // Arrange

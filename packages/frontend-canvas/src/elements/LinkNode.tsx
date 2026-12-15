@@ -2,24 +2,29 @@ import { isLinearUrl, issueKeyOfUrl } from "@harness/api";
 import {
    IssueCardBody,
    IssueChip,
+   IssuePreview,
+   type IssuePreviewRelated,
    type IssueRefs,
    useIssue,
    useIssueRefs,
 } from "@harness/frontend-kit/issueRefs";
-import { cn, Popover, PopoverAnchor, PopoverContent, Tooltip } from "@harness/ui";
+import { cn, Popover, PopoverAnchor, PopoverContent, ScrollArea, Tooltip } from "@harness/ui";
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { ExternalLink } from "lucide-react";
 import {
    type MouseEvent as ReactMouseEvent,
+   type ReactNode,
+   type SyntheticEvent,
    useEffect,
    useLayoutEffect,
+   useMemo,
    useRef,
    useState,
    useSyncExternalStore,
 } from "react";
 import { type Board, useBoard } from "../board/board";
 import type { FlowNode } from "../board/flow";
-import { relatedNotOnBoard } from "../board/linearLinks";
+import { linksByIssue, relatedNotOnBoard } from "../board/linearLinks";
 import { useUi } from "../board/uiState";
 import { linkLabel, showsAsChip } from "../doc/link";
 import type { LinkElement } from "../doc/schema";
@@ -237,12 +242,120 @@ function IssueNotOnBoard({ board, refs, el }: { board: Board; refs: IssueRefs; e
    );
 }
 
+/** The preview's width (`w-[400px]`) and its gap to the element. */
+const PREVIEW_W = 400;
+const PREVIEW_GAP = 10;
+
+/**
+ * Where the preview opens: right of the element when it fits in the window, else left, else below.
+ * Radix only flips to the opposite side, and keeps a side where neither fits (off screen).
+ */
+function previewSide(id: string): "right" | "left" | "bottom" {
+   const node = document.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`);
+   if (!node) return "right";
+   const r = node.getBoundingClientRect();
+   const need = PREVIEW_W + PREVIEW_GAP + 8;
+   if (window.innerWidth - r.right >= need) return "right";
+   if (r.left >= need) return "left";
+   return "bottom";
+}
+
+/** Events in the preview (a portal) must not reach the node and the board: no select, side chat or menu. */
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+
+/**
+ * The issue preview of Linear link `el` (double-click or Enter; `UiState.issuePreview`), anchored
+ * beside the element (`children`) and following it as the board pans and zooms. It closes on
+ * Escape (the board's keys, or its own when the focus is in it), a press outside, and when the
+ * element goes. Related issues not on the board get "+ Add" (left of it: parent, blockers; right:
+ * blocked issues, sub-issues, as "+N not on board" places them).
+ */
+function IssuePreviewPopover({
+   board,
+   refs,
+   el,
+   children,
+}: {
+   board: Board;
+   refs: IssueRefs;
+   el: LinkElement;
+   children: ReactNode;
+}) {
+   const id = el.id;
+   const open = useUi(board.ui, (s) => s.issuePreview === id) && refs.connected;
+   // A string, so the snapshot stays the same while the keys do.
+   const keys = useSyncExternalStore(board.store.subscribe, () =>
+      open ? [...linksByIssue(board.doc()).keys()].join(" ") : "",
+   );
+   const related = useMemo<IssuePreviewRelated>(() => {
+      const onBoard = new Set(keys.split(" "));
+      return {
+         placed: (key) => onBoard.has(key),
+         add: (ref, rel) => {
+            const left = rel === "parent" || rel === "blocked_by";
+            board.placeIssueLinks(id, left ? [ref] : [], left ? [] : [ref]);
+         },
+         show: (key) => {
+            const target = linksByIssue(board.doc()).get(key);
+            if (!target) return;
+            board.select([target]);
+            board.reveal([target]);
+         },
+      };
+   }, [board, id, keys]);
+   const side = useMemo(() => (open ? previewSide(id) : "right"), [open, id]);
+   return (
+      <Popover open={open} onOpenChange={(o) => !o && board.closeIssuePreview(id)}>
+         <PopoverAnchor asChild>{children}</PopoverAnchor>
+         {open && (
+            <PopoverContent
+               side={side}
+               align="start"
+               sideOffset={PREVIEW_GAP}
+               updatePositionStrategy="always"
+               hideWhenDetached
+               role="dialog"
+               aria-label={`Linear issue ${issueKeyOfUrl(el.url) ?? ""}`}
+               data-element={id}
+               className="cv-ui nodrag nopan nowheel w-[400px] max-w-[calc(100vw-16px)] p-0"
+               // Opened with Enter: the focus goes to its first button; by mouse it stays on the board.
+               onOpenAutoFocus={(e) => !board.ui.get().issuePreviewFocus && e.preventDefault()}
+               onCloseAutoFocus={(e) => e.preventDefault()}
+               onClick={stop}
+               onDoubleClick={stop}
+               onPointerDown={stop}
+               onMouseDown={stop}
+               onContextMenu={stop}
+            >
+               <ScrollArea
+                  className="max-h-[var(--radix-popover-content-available-height)]"
+                  viewportClassName="max-h-[inherit] px-3 py-2.5"
+               >
+                  <IssuePreview
+                     refs={refs}
+                     issueKey={issueKeyOfUrl(el.url)!}
+                     url={el.url}
+                     related={related}
+                     onSideChat={() => {
+                        board.closeIssuePreview(id);
+                        board.select([id]);
+                        board.sideChatOnSelection();
+                     }}
+                  />
+               </ScrollArea>
+            </PopoverContent>
+         )}
+      </Popover>
+   );
+}
+
 /**
  * A `link` element: a card with the page's preview, or a chip (`LinkCard`). A link with no preview
  * yet (made by another window, or the app closed while it was read) reads its page when shown.
  * ⌘-click (Ctrl-click) opens the page in the default browser, and so does a card's corner button.
- * A chip's text is edited in place (double-click, its toolbar or the menu). The toolbar over a
- * selected link is `LinkToolbar` (view).
+ * A chip's text is edited in place (double-click, its toolbar or the menu). A Linear link opens its
+ * issue preview on double-click instead (⌘ double-click still starts a side chat). The toolbar over
+ * a selected link is `LinkToolbar` (view).
  */
 export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
    const board = useBoard();
@@ -265,11 +378,22 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
       else if (missing && !waiting) void board.fetchPreview(id);
    }, [board, id, missing, linear, waiting]);
    const chip = linear ? el.display === "link" : showsAsChip(el);
-   return (
+   const onDoubleClick = (e: ReactMouseEvent) => {
+      // ⌘ double-click goes on to the board (a side chat); other links to the node's handler.
+      if (!linear || e.metaKey || e.ctrlKey) return;
+      // Not from a portal in this node's tree (a chip's hover card): only the element itself.
+      if (!e.currentTarget.contains(e.target as Node)) return;
+      e.stopPropagation();
+      // In a Group: the first double-click drills in, as on other elements.
+      if (board.drillIn(id)) return;
+      board.openIssuePreview(id);
+   };
+   const node = (
       // ⌘-click is a shortcut: the toolbar and the menu open the link too.
       <div
          className={cn("group relative h-full w-full", hover && "cv-drop-target")}
          onClick={onClick}
+         onDoubleClick={onDoubleClick}
       >
          <HiddenHandle />
          <div className="h-full w-full">
@@ -313,5 +437,12 @@ export function LinkNode({ id, data, selected }: NodeProps<FlowNode>) {
             {...resizerLook}
          />
       </div>
+   );
+   return linear && refs ? (
+      <IssuePreviewPopover board={board} refs={refs} el={el}>
+         {node}
+      </IssuePreviewPopover>
+   ) : (
+      node
    );
 }
