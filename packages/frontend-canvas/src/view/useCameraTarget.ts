@@ -1,5 +1,5 @@
 import { useReactFlow } from "@xyflow/react";
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import type { Board } from "../board/board";
 import { type CameraTarget, panToShow, viewCenter } from "../board/camera";
 import { FIT_MAX_ZOOM, FIT_PADDING } from "../board/chrome";
@@ -25,11 +25,48 @@ export function useCameraTarget(
    const rf = useReactFlow<FlowNode, FlowEdge>();
    const roomRef = useRef(room);
    roomRef.current = room;
+   // The mouse's last place on screen (client px), for a paste at the mouse.
+   const mouse = useRef<{ x: number; y: number } | null>(null);
+   useEffect(() => {
+      const move = (e: PointerEvent) => {
+         mouse.current = { x: e.clientX, y: e.clientY };
+      };
+      const out = (e: PointerEvent) => {
+         if (!e.relatedTarget) mouse.current = null;
+      };
+      window.addEventListener("pointermove", move, { passive: true });
+      document.addEventListener("pointerout", out);
+      return () => {
+         window.removeEventListener("pointermove", move);
+         document.removeEventListener("pointerout", out);
+      };
+   }, []);
    useLayoutEffect(() => {
       const rect = () => wrap.current?.getBoundingClientRect();
       const target: CameraTarget = {
          frame,
          center: () => viewCenter(rf, wrap.current),
+         pasteAt: () => {
+            // On the board's own surface (not a panel or toolbar over it): at the mouse.
+            const m = mouse.current;
+            const hit = m && document.elementFromPoint(m.x, m.y);
+            const flow = hit?.closest(".react-flow");
+            if (m && flow && wrap.current?.contains(flow) && !hit?.closest(".cv-ui"))
+               return rf.screenToFlowPosition(m);
+            // Else the middle of the part of the view no panel covers.
+            const r = rect();
+            if (!r) return viewCenter(rf, wrap.current);
+            const free = roomRef.current?.({ w: r.width, h: r.height }) ?? {
+               x: 0,
+               y: 0,
+               w: r.width,
+               h: r.height,
+            };
+            return rf.screenToFlowPosition({
+               x: r.left + free.x + free.w / 2,
+               y: r.top + free.y + free.h / 2,
+            });
+         },
          visible: () => {
             const r = rect();
             if (!r) return { x: 0, y: 0, w: 0, h: 0 };
