@@ -57,7 +57,7 @@ Users want manual notes on the board: plain-text comment threads, placed on an E
 
 ## Not in v1
 
-Turn a Comment into a side chat. Drag or re-anchor a marker. An author field.
+Turn a Comment into a side chat. Re-anchor a marker (drag moves a point or area Comment, it does not attach it to an element). An author field.
 
 ## Verification
 

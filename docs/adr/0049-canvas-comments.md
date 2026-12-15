@@ -14,7 +14,7 @@ Users want to leave manual notes on the board: a plain-text thread on an Element
 6. **Keys.** The comment tool is `C`. The side chat tool moves from `C` to `S`.
 7. **The Agent reads, never writes.** `canvas_get` lists Comments with their box, messages, `resolved` and `detached`. `canvas_view` draws open markers. `canvas_edit` cannot create a Comment, and update, delete and move fail with "a comment is the user's". `instructions.md` says so in one line. This is an exception to ADR 0039 (parity), added to its Exceptions. Reason: a Comment is the user's own note, and an Agent that edits it would speak for the user. Pins stay deletable by the Agent; Comments do not.
 
-**Not in v1:** turn a Comment into a side chat, drag or re-anchor a marker, an author field.
+**Not in v1:** turn a Comment into a side chat, re-anchor a marker, an author field. A Comment on a point or an area can be dragged: one `update` (anchor and box), one undo step; a drop does not attach it to an element, and one on an element follows that element.
 
 ## Consequences
 
