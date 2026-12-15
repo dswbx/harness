@@ -17,8 +17,8 @@ import {
    MapPin,
    Pencil,
    RotateCcw,
-   Square,
-   SquareDashed,
+   Scan,
+   Shapes,
    Trash,
    Unlink,
    X,
@@ -54,13 +54,7 @@ export function AnchorIcon({
    detached: boolean;
    className?: string;
 }) {
-   const Icon = detached
-      ? Unlink
-      : "element" in anchor
-        ? Square
-        : "area" in anchor
-          ? SquareDashed
-          : MapPin;
+   const Icon = detached ? Unlink : "element" in anchor ? Shapes : "area" in anchor ? Scan : MapPin;
    return <Icon aria-hidden className={cn("size-3.5 shrink-0", className)} />;
 }
 
@@ -179,7 +173,7 @@ export function CommentDraft({ anchor, onClose }: { anchor: PinAnchor; onClose: 
       >
          <Composer
             placeholder="Add a comment"
-            send="Post"
+            send="Send"
             onSend={(text) => !!board.postComment(text)}
          />
       </Card>
@@ -263,8 +257,8 @@ export function CommentThread({
             </ol>
          </ScrollArea>
          <Composer
-            placeholder="Reply"
-            send="Reply"
+            placeholder="Comment"
+            send="Send"
             onSend={(text) => !!board.apply(replyOps(c, text))}
          />
       </Card>

@@ -56,7 +56,7 @@ function showThread(text = "Which tent?") {
    return { id: c.id, onClose };
 }
 
-const reply = () => screen.getByRole("textbox", { name: "Reply" });
+const reply = () => screen.getByRole("textbox", { name: "Comment" });
 
 const openMenu = (i = 0) =>
    fireEvent.pointerDown(screen.getAllByRole("button", { name: "Message actions" })[i]!, {
@@ -142,7 +142,7 @@ describe("CommentDraft", () => {
    it("Post makes the comment and opens its thread", () => {
       const { box } = showDraft();
       fireEvent.change(box, { target: { value: "Camp here?" } });
-      fireEvent.click(screen.getByRole("button", { name: "Post" }));
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
       const [c] = comments();
       expect(c).toMatchObject({ anchor: { x: 40, y: 50 }, messages: [{ text: "Camp here?" }] });
       expect(board.ui.get().side).toEqual({ kind: "comment", id: c!.id });
