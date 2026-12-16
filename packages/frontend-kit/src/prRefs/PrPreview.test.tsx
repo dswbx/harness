@@ -114,19 +114,26 @@ describe("PrPreview", () => {
       expect(container.querySelectorAll("[data-check]")).toHaveLength(0);
    });
 
-   it("a failed check opens More details by itself", async () => {
+   it("a failed check: More details stays closed, its summary says failing", async () => {
       const { container } = view(details([check("a", "failed"), check("b", "passed")]));
-      await waitFor(() => expect(more(container)).toBe("open"));
-      expect(container.querySelector("[data-checks-summary]")?.textContent).toBe("1 failing");
+      await waitFor(() =>
+         expect(container.querySelector("[data-more-summary]")?.textContent).toContain("1 failing"),
+      );
+      expect(more(container)).toBe("closed");
+      fireEvent.click(screen.getByText("More details"));
+      await waitFor(() =>
+         expect(container.querySelector("[data-checks-summary]")?.textContent).toBe("1 failing"),
+      );
    });
 
-   it("conflicts: Has conflicts in the meta line, More details open", async () => {
+   it("conflicts: Has conflicts in the meta line, More details closed", async () => {
       const { container } = view(details([check("a", "passed")]), {
          ...pr,
          mergeable: "conflicting",
          merge_state: "behind",
       });
-      await waitFor(() => expect(more(container)).toBe("open"));
+      await waitFor(() => expect(container.querySelector("[data-pr-conflicts]")).toBeTruthy());
+      expect(more(container)).toBe("closed");
       expect(container.querySelector("[data-pr-conflicts]")?.textContent).toBe("Has conflicts");
       expect(container.textContent).toContain("Behind base");
    });

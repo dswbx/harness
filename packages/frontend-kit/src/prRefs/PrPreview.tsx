@@ -225,7 +225,7 @@ function Found({
             <span>{plural(pr.changed_files, "file")}</span>
          </div>
          {details ? (
-            <DetailsPart details={details} repo={prKey.repo} conflicts={conflicts} />
+            <DetailsPart details={details} repo={prKey.repo} />
          ) : entry.status === "loading" ? (
             <div className="flex animate-pulse flex-col gap-2" data-pr-details="loading">
                <div className="h-4 w-1/2 rounded bg-muted" />
@@ -241,15 +241,7 @@ function Found({
    );
 }
 
-function DetailsPart({
-   details,
-   repo,
-   conflicts,
-}: {
-   details: PrDetails;
-   repo: RepoId;
-   conflicts: boolean;
-}) {
+function DetailsPart({ details, repo }: { details: PrDetails; repo: RepoId }) {
    return (
       <>
          {(details.base_ref || details.head_ref) && (
@@ -270,7 +262,7 @@ function DetailsPart({
          ) : (
             <p className="text-muted-foreground/80">No description</p>
          )}
-         <MoreDetails details={details} repo={repo} conflicts={conflicts} />
+         <MoreDetails details={details} repo={repo} />
       </>
    );
 }
@@ -419,18 +411,10 @@ const REVIEW_STATE = {
    pending: "pending",
 } as const;
 
-/** "More details": checks, reviewers, linked issues and labels. Open at first when a check failed or the PR has
- * `conflicts`, else closed. None of them: no row. An issue in another repo than the PR's (`repo`) shows as
+/** "More details": checks, reviewers, linked issues and labels; closed at first (its summary shows failing checks).
+ * None of them: no row. An issue in another repo than the PR's (`repo`) shows as
  * `owner/name#N`. */
-function MoreDetails({
-   details,
-   repo,
-   conflicts,
-}: {
-   details: PrDetails;
-   repo: RepoId;
-   conflicts: boolean;
-}) {
+function MoreDetails({ details, repo }: { details: PrDetails; repo: RepoId }) {
    const { checks, reviews, linked_issues: issues, labels } = details;
    const summary = checks.length ? checksSummary(checks) : null;
    const parts = [
@@ -439,13 +423,8 @@ function MoreDetails({
       labels.length && plural(labels.length, "label"),
    ].filter(Boolean);
    if (!summary && !parts.length) return null;
-   const failed = checks.some((c) => c.state === "failed");
    return (
-      <Collapsible
-         defaultOpen={failed || conflicts}
-         className="group/more -mx-3 border-t px-3 pt-1.5"
-         data-pr-more
-      >
+      <Collapsible className="group/more -mx-3 border-t px-3 pt-1.5" data-pr-more>
          <CollapsibleTrigger className="flex h-6 w-full min-w-0 items-center gap-1 rounded-md text-left text-foreground/90 outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRight
                className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/more:rotate-90"

@@ -230,10 +230,13 @@ describe("the PR preview", () => {
       expect(board.ui.get().issuePreview).toBeNull();
    });
 
-   it("More details: open at first with a failed check, the checks summary, failed first", async () => {
+   it("More details: closed at first with a failed check; open: the checks summary, failed first", async () => {
       const { dialog } = await open();
-      expect(dialog.querySelector("[data-pr-more]")?.getAttribute("data-state")).toBe("open");
-      expect(dialog.querySelector("[data-checks-summary]")?.textContent).toBe("1 failing");
+      expect(dialog.querySelector("[data-pr-more]")?.getAttribute("data-state")).toBe("closed");
+      fireEvent.click(screen.getByText("More details"));
+      await waitFor(() =>
+         expect(dialog.querySelector("[data-checks-summary]")?.textContent).toBe("1 failing"),
+      );
       const rows = [...dialog.querySelectorAll("[data-check]")].map((r) => r.textContent);
       expect(rows).toEqual(["lint", "build", "test"]);
    });
