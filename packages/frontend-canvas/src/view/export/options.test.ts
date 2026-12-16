@@ -6,6 +6,7 @@ import {
    exportFileName,
    parseExportOptions,
    parseHex,
+   stampedFileName,
    withExtension,
 } from "./options";
 
@@ -74,5 +75,8 @@ describe("helpers", () => {
       expect(exportFileName("Plan: v2/3")).toBe("Plan v2 3");
       expect(withExtension("board.png", "jpeg")).toBe("board.jpg");
       expect(withExtension("", "svg")).toBe("canvas-export.svg");
+      expect(stampedFileName("Room board", new Date(2026, 11, 6, 9, 5, 3))).toBe(
+         "Room board 2026-12-06 09.05.03",
+      );
    });
 });

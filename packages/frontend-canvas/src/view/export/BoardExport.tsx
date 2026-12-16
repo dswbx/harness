@@ -4,7 +4,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Board } from "../../board/board";
 import type { FlowEdge, FlowNode } from "../../board/flow";
 import { ExportDialog } from "./ExportDialog";
-import { exportFileName, exportOptionsStore } from "./options";
+import { exportOptionsStore, stampedFileName } from "./options";
 import { copyExport, type ExportJob, startJob } from "./render";
 
 /**
@@ -40,7 +40,7 @@ export function BoardExport({
             if (!job) return;
             isOpen.current = true;
             const frame = opts?.whole ? null : board.selectedFrame();
-            setOpen({ job, name: exportFileName(frame?.name || nameRef.current) });
+            setOpen({ job, name: stampedFileName(frame?.name || nameRef.current) });
          },
          copy: () => {
             const job = start();

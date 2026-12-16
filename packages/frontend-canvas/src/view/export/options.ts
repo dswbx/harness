@@ -108,6 +108,14 @@ export function exportFileName(name: string | null | undefined): string {
    return safe || "canvas-export";
 }
 
+/** `exportFileName(name)` plus the local date and time (`2026-12-16 21.05.09`): exports do not overwrite each other. */
+export function stampedFileName(name: string | null | undefined, now = new Date()): string {
+   const p = (n: number) => String(n).padStart(2, "0");
+   const date = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+   const time = `${p(now.getHours())}.${p(now.getMinutes())}.${p(now.getSeconds())}`;
+   return `${exportFileName(name)} ${date} ${time}`;
+}
+
 /** The name the user typed, with the format's extension (one they typed already is dropped). */
 export function withExtension(name: string, format: ImageFormat): string {
    const base = exportFileName(name.replace(/\.(png|jpe?g|svg)$/i, ""));

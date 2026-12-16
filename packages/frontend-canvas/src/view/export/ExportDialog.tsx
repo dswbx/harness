@@ -142,7 +142,14 @@ export function ExportDialog({
    const hint = status?.text ?? (jpeg ? "Copy puts a PNG on the clipboard" : "");
    return (
       <Dialog open onOpenChange={(open) => !open && onClose()}>
-         <DialogContent className="max-w-[min(56rem,calc(100vw-2rem))] gap-5 select-none">
+         <DialogContent
+            className="max-w-[min(56rem,calc(100vw-2rem))] gap-5 select-none"
+            onOpenAutoFocus={(e) => {
+               // No focus on the file name: typing would replace it. The dialog itself takes focus (keys, Esc).
+               e.preventDefault();
+               (e.currentTarget as HTMLElement | null)?.focus();
+            }}
+         >
             <DialogHeader>
                <DialogTitle>{job.title}</DialogTitle>
                <DialogDescription className="sr-only">
