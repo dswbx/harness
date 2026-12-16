@@ -34,9 +34,26 @@ export type PngOptions = {
    scale?: number;
    /** The longest side of the PNG, in pixels. */
    maxEdge?: number;
+   /** A CSS color under the content, or `transparent` (PNG only). Default: the page's background. */
+   background?: string;
+   /** Default `image/png`. */
+   type?: "image/png" | "image/jpeg";
+   /** JPEG quality, 0 to 1 (the browser's default when absent). */
+   quality?: number;
 };
 
 const pageBackground = () => getComputedStyle(document.body).backgroundColor;
+
+/** The fill under the content: `opts.background`, else the page's (a transparent page: black or white by mode). */
+function groundOf(opts: PngOptions): string | null {
+   const jpeg = opts.type === "image/jpeg";
+   if (opts.background === "transparent" && !jpeg) return null;
+   if (opts.background && opts.background !== "transparent") return opts.background;
+   const bg = pageBackground();
+   // A transparent body would leave the PNG transparent; black or white by mode then.
+   if (!/^(transparent|rgba\(.*,\s*0\))$/.test(bg)) return bg;
+   return document.documentElement.classList.contains("dark") ? "#000" : "#fff";
+}
 
 export async function svgToPng(svg: Svg, opts: PngOptions = {}): Promise<Blob> {
    const img = new Image();
@@ -52,20 +69,29 @@ export async function svgToPng(svg: Svg, opts: PngOptions = {}): Promise<Blob> {
    canvas.height = Math.max(1, Math.round(svg.height * k));
    const ctx = canvas.getContext("2d");
    if (!ctx) throw new Error("No canvas available.");
-   const bg = pageBackground();
+   const ground = groundOf(opts);
    const draw = () => {
-      ctx.fillStyle = document.documentElement.classList.contains("dark") ? "#000" : "#fff";
-      // A transparent body would leave the PNG transparent; the default above stays then.
-      if (!/^(transparent|rgba\(.*,\s*0\))$/.test(bg)) ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (ground) {
+         ctx.fillStyle = ground;
+         ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
    };
    // WebKit may not have decoded images nested in the SVG at the first draw.
    draw();
    await new Promise((r) => setTimeout(r, 50));
    draw();
+   const type = opts.type ?? "image/png";
    return new Promise((ok, fail) =>
-      canvas.toBlob((b) => (b ? ok(b) : fail(new Error("Could not encode the PNG."))), "image/png"),
+      canvas.toBlob(
+         (b) =>
+            b
+               ? ok(b)
+               : fail(new Error(`Could not encode the ${type === "image/png" ? "PNG" : "JPEG"}.`)),
+         type,
+         opts.quality,
+      ),
    );
 }
 
@@ -145,7 +171,7 @@ export const dataUrl = (b: Blob) =>
    });
 
 /** Every CSS rule of the page: the content keeps its classes, pseudo elements and variables. */
-function pageCss(): string {
+export function pageCss(): string {
    const out: string[] = [];
    for (const sheet of document.styleSheets) {
       try {
@@ -177,8 +203,8 @@ function embedded(img: HTMLImageElement): string | null {
    }
 }
 
-/** Replaces what an SVG image cannot show (frames, canvases, remote images), and keeps form values. */
-async function inlineContent(root: HTMLElement, clone: HTMLElement) {
+/** Replaces what an SVG image cannot show (frames, canvases, remote images) in `clone`, a deep clone of `root`, and keeps form values. */
+export async function inlineContent(root: HTMLElement, clone: HTMLElement) {
    for (const [from, to] of pairs<HTMLIFrameElement>(root, clone, "iframe")) {
       const png = await svgToPng(await snapshotFrame(from));
       const img = document.createElement("img");
@@ -216,14 +242,21 @@ export async function domToSvg(root: HTMLElement): Promise<Svg> {
    // The root is held off screen: in the picture it starts at the corner.
    clone.style.position = "static";
    clone.style.left = "0";
-   const width = Math.ceil(root.offsetWidth);
-   const height = Math.ceil(root.scrollHeight);
+   return htmlSvg(clone, Math.ceil(root.offsetWidth), Math.ceil(root.scrollHeight));
+}
+
+/**
+ * Prepared content (a clone, `inlineContent` done) as a standalone SVG of `width`×`height`, styled by the
+ * page's CSS (`css`: `pageCss()`, passed when one caller makes many). The body is transparent: the
+ * ground is `svgToPng`'s.
+ */
+export function htmlSvg(clone: Element, width: number, height: number, css = pageCss()): Svg {
    const html = document.documentElement;
-   const css = pageCss().replace(/&/g, "&amp;").replace(/</g, "&lt;");
+   const style = css.replace(/&/g, "&amp;").replace(/</g, "&lt;");
    return {
       xml:
          `<svg xmlns="${SVG_NS}" width="${width}" height="${height}" class="${attr(html.className)}" style="${attr(html.getAttribute("style") ?? "")}">` +
-         `<style>${css}\n${FREEZE_ANIMATIONS}</style><foreignObject width="100%" height="100%"><body xmlns="${XHTML_NS}" style="margin:0">` +
+         `<style>${style}\n${FREEZE_ANIMATIONS}</style><foreignObject width="100%" height="100%"><body xmlns="${XHTML_NS}" style="margin:0;background:transparent">` +
          new XMLSerializer().serializeToString(clone) +
          "</body></foreignObject></svg>",
       width,

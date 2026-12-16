@@ -44,6 +44,7 @@ import { BoardOptionsMenu } from "./BoardOptionsMenu";
 import { FileDropLayer, FlashStyle } from "./BoardOverlays";
 import { ElementMenu, onBoardContextMenu } from "./ElementMenu";
 import { editsOnDoubleClick, onEdgeClick } from "./edgeClicks";
+import { BoardExport } from "./export/BoardExport";
 import { FormatBar } from "./FormatBar";
 import { FrameOverlay, type OverlaySlots } from "./FrameOverlay";
 import { GroupBoxes } from "./GroupBoxes";
@@ -66,15 +67,18 @@ import { ZoomBar } from "./ZoomBar";
 /**
  * The board of one Session: React Flow drawing the Canvas Document of `store`. `children` float over
  * it in screen space (the Master Chat), outside the board's own input handling, with the board
- * (`useBoard`) and React Flow (`useReactFlow`) in reach.
+ * (`useBoard`) and React Flow (`useReactFlow`) in reach. `name`: the board's name (the Session's
+ * title), for exported files.
  */
 export function BoardView({
    sessionId,
    store,
+   name,
    children,
 }: {
    sessionId: string;
    store: CanvasStore;
+   name?: string;
    children?: ReactNode;
 }) {
    const board = useMemo(() => {
@@ -104,7 +108,7 @@ export function BoardView({
    return (
       <BoardContext.Provider value={board}>
          <ReactFlowProvider>
-            <BoardInner board={board} sessionId={sessionId} slots={slotRefs} />
+            <BoardInner board={board} sessionId={sessionId} name={name} slots={slotRefs} />
             <FrameOverlay board={board} sessionId={sessionId} slots={slots} />
             {children}
          </ReactFlowProvider>
@@ -115,10 +119,12 @@ export function BoardView({
 const BoardInner = memo(function BoardInner({
    board,
    sessionId,
+   name,
    slots,
 }: {
    board: Board;
    sessionId: string;
+   name?: string;
    slots: { [K in keyof OverlaySlots]: (el: HTMLElement | null) => void };
 }) {
    const snap = useSyncExternalStore(board.store.subscribe, board.store.getSnapshot);
@@ -196,119 +202,125 @@ const BoardInner = memo(function BoardInner({
    const { onDragOver, onDragLeave, onDrop } = useBoardDrop(board, wrap);
    const { initial, onInit, onMoveEnd } = useBoardCamera(board, sessionId);
 
+   const exportBoard = useCallback(() => board.exporter?.open({ whole: true }), [board]);
+
    const isSelect = tool === "select" && !space;
    // Read only while a shape is being drawn: a layout read on every render costs each drag step.
    const rect = preview ? wrap.current?.getBoundingClientRect() : undefined;
 
    return (
-      <ContextMenu>
-         <ContextMenuTrigger asChild>
-            <div
-               ref={wrap}
-               tabIndex={-1}
-               className="harness-canvas relative h-full w-full overflow-hidden bg-background outline-none"
-               style={{ cursor }}
-               onPointerDownCapture={onPointerDownCapture}
-               onMouseDownCapture={onMouseDownCapture}
-               onDoubleClick={onDoubleClick}
-               onContextMenu={(e) => onBoardContextMenu(board, e)}
-               onDragOver={onDragOver}
-               onDragLeave={onDragLeave}
-               onDrop={onDrop}
-            >
-               <ReactFlow<FlowNode, FlowEdge>
-                  nodes={nodes}
-                  edges={edges}
-                  nodeTypes={nodeTypes}
-                  edgeTypes={edgeTypes}
-                  onNodesChange={flow.onNodesChange}
-                  onEdgesChange={flow.onEdgesChange}
-                  onNodeDragStart={flow.onDragStart}
-                  onSelectionDragStart={flow.onDragStart}
-                  onNodeDragStop={flow.onNodeDragStop}
-                  onSelectionDragStop={flow.onSelectionDragStop}
-                  onSelectionStart={flow.onSelectionStart}
-                  onSelectionEnd={flow.onSelectionEnd}
-                  onNodeDoubleClick={flow.onNodeDoubleClick}
-                  onEdgeClick={flow.onEdgeClick}
-                  onPaneClick={flow.onPaneClick}
-                  onEdgeDoubleClick={flow.onEdgeDoubleClick}
-                  onInit={onInit}
-                  onMoveEnd={onMoveEnd}
-                  proOptions={PRO_OPTIONS}
-                  zIndexMode="manual"
-                  minZoom={0.1}
-                  maxZoom={8}
-                  defaultViewport={initial ?? ORIGIN}
-                  // Navigation like tldraw: wheel pans, pinch or Cmd+wheel zooms, Space+drag pans.
-                  // The "Scroll wheel" option swaps the wheel to zoom.
-                  panOnScroll={options.wheel === "pan"}
-                  zoomOnScroll={options.wheel === "zoom"}
-                  zoomOnPinch
-                  zoomActivationKeyCode="Meta"
-                  zoomOnDoubleClick={false}
-                  panActivationKeyCode="Space"
-                  panOnDrag={tool === "hand" ? true : MIDDLE_BUTTON}
-                  selectionOnDrag={isSelect}
-                  selectionMode={SelectionMode.Partial}
-                  selectionKeyCode={null}
-                  multiSelectionKeyCode="Shift"
-                  deleteKeyCode={null}
-                  elementsSelectable={isSelect}
-                  nodesDraggable={isSelect}
-                  nodesConnectable={false}
-                  connectionMode={ConnectionMode.Loose}
-                  edgesReconnectable={false}
-                  nodeDragThreshold={2}
-                  paneDragThreshold={2}
-                  autoPanOnNodeFocus={false}
-                  nodesFocusable={false}
-                  edgesFocusable={false}
-                  disableKeyboardA11y
+      <>
+         <ContextMenu>
+            <ContextMenuTrigger asChild>
+               <div
+                  ref={wrap}
+                  tabIndex={-1}
+                  className="harness-canvas relative h-full w-full overflow-hidden bg-background outline-none"
+                  style={{ cursor }}
+                  onPointerDownCapture={onPointerDownCapture}
+                  onMouseDownCapture={onMouseDownCapture}
+                  onDoubleClick={onDoubleClick}
+                  onContextMenu={(e) => onBoardContextMenu(board, e)}
+                  onDragOver={onDragOver}
+                  onDragLeave={onDragLeave}
+                  onDrop={onDrop}
                >
-                  {!subcanvas && <BoardBackground />}
-                  {!subcanvas && <GroupBoxes board={board} />}
-                  {!subcanvas && <LinkToolbar board={board} layer={uiLayer} />}
-               </ReactFlow>
-               {preview && rect && (
-                  <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
-               )}
-               {isPlaceTool(tool) && !space && !preview && (
-                  <PlaceGhost board={board} wrap={wrap} tool={tool} />
-               )}
-               <FlashStyle board={board} />
-               <FileDropLayer board={board} />
-               {/* An open subcanvas's window (`FrameOverlay`), drawn here. Layers: side chat pins
+                  <ReactFlow<FlowNode, FlowEdge>
+                     nodes={nodes}
+                     edges={edges}
+                     nodeTypes={nodeTypes}
+                     edgeTypes={edgeTypes}
+                     onNodesChange={flow.onNodesChange}
+                     onEdgesChange={flow.onEdgesChange}
+                     onNodeDragStart={flow.onDragStart}
+                     onSelectionDragStart={flow.onDragStart}
+                     onNodeDragStop={flow.onNodeDragStop}
+                     onSelectionDragStop={flow.onSelectionDragStop}
+                     onSelectionStart={flow.onSelectionStart}
+                     onSelectionEnd={flow.onSelectionEnd}
+                     onNodeDoubleClick={flow.onNodeDoubleClick}
+                     onEdgeClick={flow.onEdgeClick}
+                     onPaneClick={flow.onPaneClick}
+                     onEdgeDoubleClick={flow.onEdgeDoubleClick}
+                     onInit={onInit}
+                     onMoveEnd={onMoveEnd}
+                     proOptions={PRO_OPTIONS}
+                     zIndexMode="manual"
+                     minZoom={0.1}
+                     maxZoom={8}
+                     defaultViewport={initial ?? ORIGIN}
+                     // Navigation like tldraw: wheel pans, pinch or Cmd+wheel zooms, Space+drag pans.
+                     // The "Scroll wheel" option swaps the wheel to zoom.
+                     panOnScroll={options.wheel === "pan"}
+                     zoomOnScroll={options.wheel === "zoom"}
+                     zoomOnPinch
+                     zoomActivationKeyCode="Meta"
+                     zoomOnDoubleClick={false}
+                     panActivationKeyCode="Space"
+                     panOnDrag={tool === "hand" ? true : MIDDLE_BUTTON}
+                     selectionOnDrag={isSelect}
+                     selectionMode={SelectionMode.Partial}
+                     selectionKeyCode={null}
+                     multiSelectionKeyCode="Shift"
+                     deleteKeyCode={null}
+                     elementsSelectable={isSelect}
+                     nodesDraggable={isSelect}
+                     nodesConnectable={false}
+                     connectionMode={ConnectionMode.Loose}
+                     edgesReconnectable={false}
+                     nodeDragThreshold={2}
+                     paneDragThreshold={2}
+                     autoPanOnNodeFocus={false}
+                     nodesFocusable={false}
+                     edgesFocusable={false}
+                     disableKeyboardA11y
+                  >
+                     {!subcanvas && <BoardBackground />}
+                     {!subcanvas && <GroupBoxes board={board} />}
+                     {!subcanvas && <LinkToolbar board={board} layer={uiLayer} />}
+                  </ReactFlow>
+                  {preview && rect && (
+                     <GesturePreview g={preview} ox={rect.left} oy={rect.top} shift={shift} />
+                  )}
+                  {isPlaceTool(tool) && !space && !preview && (
+                     <PlaceGhost board={board} wrap={wrap} tool={tool} />
+                  )}
+                  <FlashStyle board={board} />
+                  <FileDropLayer board={board} />
+                  {/* An open subcanvas's window (`FrameOverlay`), drawn here. Layers: side chat pins
                    z-10, the subcanvas z-11, the toolbar, style panel and zoom row z-12, the Master
                    Chat z-20, side chat and comment cards, the Finder and the comments panel z-30. */}
-               <div ref={slots.window} className="contents" />
-               <div ref={setUiLayer} className="cv-ui pointer-events-none absolute inset-0">
-                  <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
-                  <BoardOptionsMenu />
-                  <StylePanel board={board} />
-                  <FormatBar board={board} />
-                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
-                     <MinimapButton />
-                     <CommentsButton board={board} />
-                     <FinderButton board={board} />
-                     {!subcanvas && <ZoomBar />}
-                     {/* An open subcanvas's zoom bar. */}
-                     <div ref={slots.zoom} className="contents" />
-                  </div>
-                  {/* Above that row: the Finder over the minimap. Clear of the style panel: below it,
+                  <div ref={slots.window} className="contents" />
+                  <div ref={setUiLayer} className="cv-ui pointer-events-none absolute inset-0">
+                     <Toolbar board={board} canUndo={snap.canUndo} canRedo={snap.canRedo} />
+                     <BoardOptionsMenu onExport={exportBoard} />
+                     <StylePanel board={board} />
+                     <FormatBar board={board} />
+                     <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px))] bottom-3 z-[12] flex items-center gap-2">
+                        <MinimapButton />
+                        <CommentsButton board={board} />
+                        <FinderButton board={board} />
+                        {!subcanvas && <ZoomBar />}
+                        {/* An open subcanvas's zoom bar. */}
+                        <div ref={slots.zoom} className="contents" />
+                     </div>
+                     {/* Above that row: the Finder over the minimap. Clear of the style panel: below it,
                       or left of it (`keepFinderClear` in the style panel sets the two variables). */}
-                  <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[var(--cv-finder-max,calc(100%-5rem))] flex-col items-end gap-2">
-                     <Finder board={board} sessionId={sessionId} />
-                     <CommentsPanel board={board} sessionId={sessionId} />
-                     {!subcanvas && <Minimap />}
-                     {/* An open subcanvas's minimap. */}
-                     <div ref={slots.minimap} className="contents" />
+                     <div className="absolute right-[calc(0.75rem+var(--cv-chat-right,0px)+var(--cv-finder-shift,0px))] bottom-[3.75rem] z-30 flex max-h-[var(--cv-finder-max,calc(100%-5rem))] flex-col items-end gap-2">
+                        <Finder board={board} sessionId={sessionId} />
+                        <CommentsPanel board={board} sessionId={sessionId} />
+                        {!subcanvas && <Minimap />}
+                        {/* An open subcanvas's minimap. */}
+                        <div ref={slots.minimap} className="contents" />
+                     </div>
                   </div>
                </div>
-            </div>
-         </ContextMenuTrigger>
-         <ElementMenu board={board} />
-      </ContextMenu>
+            </ContextMenuTrigger>
+            <ElementMenu board={board} />
+         </ContextMenu>
+         {/* Outside the board's element: events from the dialog (a portal) must not reach its handlers. */}
+         <BoardExport board={board} wrap={wrap} name={name} />
+      </>
    );
 });
 

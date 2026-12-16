@@ -46,7 +46,9 @@ export type Shortcut =
            | "edit"
            | "escape"
            | "zoomFit"
-           | "zoom100";
+           | "zoom100"
+           | "exportImage"
+           | "copyImage";
      };
 
 /** Whether the key goes to something the user types in (then the board takes no shortcut). */
@@ -89,6 +91,9 @@ export function shortcutFor(e: KeyLike, editing: boolean | "terminal"): Shortcut
       if (e.altKey) return e.code === "KeyF" && !e.shiftKey ? { kind: "wrapFrame" } : null;
       if (k === "z") return { kind: e.shiftKey ? "redo" : "undo" };
       if (k === "g") return { kind: e.shiftKey ? "ungroup" : "group" };
+      // ⇧⌘E opens the image export, ⇧⌘C copies the selection as a PNG.
+      if (e.shiftKey && e.code === "KeyE") return { kind: "exportImage" };
+      if (e.shiftKey && e.code === "KeyC") return { kind: "copyImage" };
       if (e.shiftKey) return null;
       if (k === "y") return { kind: "redo" };
       if (k === "c") return { kind: "copy" };

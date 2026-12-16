@@ -49,6 +49,20 @@ describe("shortcutFor", () => {
       expect(shortcutFor(key("x", { metaKey: true }), false)).toEqual({ kind: "cut" });
    });
 
+   it("⇧⌘E exports, ⇧⌘C copies as an image; ⌘E and ⇧C stay free", () => {
+      const k = (c: string, o: Partial<Key>) => key(c, { code: `Key${c.toUpperCase()}`, ...o });
+      expect(shortcutFor(k("E", { metaKey: true, shiftKey: true }), false)).toEqual({
+         kind: "exportImage",
+      });
+      expect(shortcutFor(k("C", { metaKey: true, shiftKey: true }), false)).toEqual({
+         kind: "copyImage",
+      });
+      expect(shortcutFor(k("e", { metaKey: true }), false)).toBeNull();
+      expect(shortcutFor(k("C", { shiftKey: true }), false)).toBeNull();
+      // Not while editing or typing.
+      expect(shortcutFor(k("E", { metaKey: true, shiftKey: true }), true)).toBeNull();
+   });
+
    it("maps the board keys", () => {
       expect(shortcutFor(key("r"), false)).toEqual({ kind: "tool", tool: "rect" });
       expect(shortcutFor(key("V"), false)).toEqual({ kind: "tool", tool: "select" });

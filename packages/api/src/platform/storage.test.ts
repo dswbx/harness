@@ -254,6 +254,7 @@ describe("registry", () => {
          "app harness.canvas.recentIcons",
          "app harness.canvas.sideChatSize",
          "app harness.canvas.options",
+         "app harness.canvas.export",
          "app harness.commandOverlay.recent",
          "session harness.chat.layout.{session}",
          "session harness.chat.dockPanels.{session}",

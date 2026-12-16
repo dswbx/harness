@@ -147,6 +147,7 @@ export function ArrowEdge({ id, selected }: EdgeProps) {
                <path
                   d={geo.path}
                   fill="none"
+                  className="cv-sel-halo"
                   stroke="var(--cv-sel)"
                   strokeWidth={sw + 4}
                   strokeOpacity={0.35}

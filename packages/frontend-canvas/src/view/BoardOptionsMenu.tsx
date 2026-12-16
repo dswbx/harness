@@ -11,7 +11,7 @@ import {
    ToggleGroupItem,
    Tooltip,
 } from "@harness/ui";
-import { SlidersHorizontal } from "lucide-react";
+import { ImageDown, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
    type BoardBackground,
@@ -143,11 +143,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /**
  * "Board options": an icon button at the board's top left that opens the options for all boards
- * (`BoardOptions`). Escape or a press outside closes it.
+ * (`BoardOptions`). Escape or a press outside closes it. `onExport`: its Export board… (the whole
+ * board as an image).
  */
-export function BoardOptionsMenu() {
+export function BoardOptionsMenu({ onExport }: { onExport?: () => void }) {
    const o = useBoardOptions();
    const [open, setOpen] = useState(false);
+   // Export board… opened a dialog: the closing popover must not take the focus back.
+   const exporting = useRef(false);
    const trigger = useRef<HTMLButtonElement>(null);
    // A press on the button is under way (pointerdown until just after its pointerup). Seen on the
    // window first: the board focuses itself on pointerdown before the button's own handlers run.
@@ -197,6 +200,11 @@ export function BoardOptionsMenu() {
             // A press on the button is its own toggle. The board takes focus on that press (a focus
             // outside, often after it): no reason to close either. Presses on the board close it
             // through that focus (React Flow keeps their pointerdown from the document).
+            onCloseAutoFocus={(e) => {
+               if (!exporting.current) return;
+               exporting.current = false;
+               e.preventDefault();
+            }}
             onInteractOutside={(e) => {
                if (pressing.current || trigger.current?.contains(e.target as Node))
                   e.preventDefault();
@@ -307,6 +315,22 @@ export function BoardOptionsMenu() {
                         ]}
                      />
                   </Section>
+                  {onExport && (
+                     <Section title="Export">
+                        <Button
+                           variant="outline"
+                           size="sm"
+                           className="h-7 w-full text-xs"
+                           onClick={() => {
+                              exporting.current = true;
+                              setOpen(false);
+                              onExport();
+                           }}
+                        >
+                           <ImageDown /> Export board as image…
+                        </Button>
+                     </Section>
+                  )}
                </div>
             </ScrollArea>
             <div className="flex shrink-0 items-center justify-between gap-2 border-t px-3 py-2">

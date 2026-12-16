@@ -17,11 +17,11 @@ export const ElementMenu = memo(function ElementMenu({ board }: { board: Board }
    return (
       <ContextMenuContent
          className="min-w-48"
-         // "Side chat here" opened a composer, "Edit text" a text field, "Edit link…" a popover: each
-         // took the focus, and the menu must not take it back.
+         // "Side chat here" opened a composer, "Edit text" a text field, "Edit link…" a popover,
+         // "Export…" a dialog: each took the focus, and the menu must not take it back.
          onCloseAutoFocus={(e) => {
             const s = board.ui.get();
-            if (!(s.side || s.editing || s.linkUrlOpen)) return;
+            if (!(s.side || s.editing || s.linkUrlOpen || board.exporter?.isOpen())) return;
             e.preventDefault();
             // "Comment" mounted its field while the menu trapped the focus: give it the focus now.
             if (s.side?.kind !== "commentDraft" && s.side?.kind !== "comment") return;
