@@ -15,7 +15,7 @@ import {
    ToggleGroupItem,
    Tooltip,
 } from "@harness/ui";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatBytes } from "../../doc/files";
 import {
    clampPadding,
@@ -91,6 +91,16 @@ export function ExportDialog({
    const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
    const [hex, setHex] = useState(o.color);
    useEffect(() => setHex(o.color), [o.color]);
+   // Typed text, set once it is a valid padding (on the grid, in range) or on blur / Enter.
+   const [pad, setPad] = useState(String(o.padding));
+   useEffect(() => setPad(String(o.padding)), [o.padding]);
+   const commitPad = () => {
+      const n = clampPadding(Number(pad.trim() || Number.NaN));
+      if (n !== null) setOptions({ padding: n });
+      setPad(String(n ?? o.padding));
+   };
+   const saving = useRef(false);
+   const [isSaving, setIsSaving] = useState(false);
 
    // The preview is the file itself, made again once the options rest.
    const key = JSON.stringify(o);
@@ -119,6 +129,9 @@ export function ExportDialog({
    const svg = o.format === "svg";
 
    const save = async () => {
+      if (saving.current) return;
+      saving.current = true;
+      setIsSaving(true);
       setStatus(null);
       try {
          const out = await render(job, o);
@@ -126,6 +139,9 @@ export function ExportDialog({
          if (where !== null) onClose();
       } catch (e) {
          setStatus({ text: errText(e), error: true });
+      } finally {
+         saving.current = false;
+         setIsSaving(false);
       }
    };
    const copy = () => {
@@ -330,11 +346,14 @@ export function ExportDialog({
                               min={0}
                               max={PADDING_MAX}
                               step={PADDING_STEP}
-                              value={o.padding}
+                              value={pad}
                               onChange={(e) => {
-                                 const n = clampPadding(e.target.valueAsNumber);
-                                 if (n !== null) setOptions({ padding: n });
+                                 setPad(e.target.value);
+                                 const v = e.target.valueAsNumber;
+                                 if (clampPadding(v) === v) setOptions({ padding: v });
                               }}
+                              onBlur={commitPad}
+                              onKeyDown={(e) => e.key === "Enter" && commitPad()}
                               className="h-7 min-w-0 px-2 text-xs tabular-nums"
                            />
                         </div>
@@ -376,7 +395,9 @@ export function ExportDialog({
                <Button variant="outline" onClick={copy}>
                   Copy
                </Button>
-               <Button onClick={() => void save()}>Save…</Button>
+               <Button onClick={() => void save()} disabled={isSaving}>
+                  Save…
+               </Button>
             </DialogFooter>
          </DialogContent>
       </Dialog>

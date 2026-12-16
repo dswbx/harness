@@ -61,7 +61,11 @@ export function startJob(
       svgBlocker: vectorBlocker(els),
       bounds,
       raster: () => {
-         raster ??= prepareRaster(wrap, doc, ids, edgeIds);
+         // A failed prepare (an HTML frame that did not answer) is tried again next time.
+         raster ??= prepareRaster(wrap, doc, ids, edgeIds).catch((e) => {
+            raster = null;
+            throw e;
+         });
          return raster;
       },
    };
@@ -149,9 +153,11 @@ export async function copyExport(job: ExportJob, opts: ExportOptions): Promise<"
    if (!clip) throw new Error("No clipboard here.");
    const items = typeof ClipboardItem !== "undefined" && !!clip.write;
    if (o.format === "svg") {
-      const text = render(job, o).then((r) => r.blob.text());
+      const text = render(job, o).then(
+         async (r) => new Blob([await r.blob.text()], { type: "text/plain" }),
+      );
       if (items) await clip.write([new ClipboardItem({ "text/plain": text })]);
-      else await clip.writeText(await text);
+      else await clip.writeText(await (await text).text());
       return "svg";
    }
    if (!items) throw new Error("This window cannot copy images.");

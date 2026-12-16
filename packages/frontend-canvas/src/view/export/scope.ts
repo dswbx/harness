@@ -43,7 +43,8 @@ export function exportBounds(
       const c = isArrow(e) ? null : clipBox(doc, e.id);
       return c ? intersect(b, c) : b;
    });
-   return wholePx(union(boxes));
+   // A member wholly outside its frame is cut to nothing: it must not stretch the box.
+   return wholePx(union(boxes.filter((b) => b.w > 0 && b.h > 0)));
 }
 
 /** The part two boxes share (0 wide or high when none). */

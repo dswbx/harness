@@ -198,14 +198,18 @@ function shapeOf(s: SVGElement): VectorShape {
    const cs = getComputedStyle(s);
    const fill = cssPaint(cs.fill);
    const stroke = cssPaint(cs.stroke);
-   const fo = fill.opacity * (Number.parseFloat(cs.fillOpacity) || 1);
-   const so = stroke.opacity * (Number.parseFloat(cs.strokeOpacity) || 1);
+   const num = (v: string, d: number) => {
+      const n = Number.parseFloat(v);
+      return Number.isFinite(n) ? n : d;
+   };
+   const fo = fill.opacity * num(cs.fillOpacity, 1);
+   const so = stroke.opacity * num(cs.strokeOpacity, 1);
    attrs.fill = fill.color;
    if (fill.color !== "none" && fo < 1) attrs["fill-opacity"] = String(fo);
    attrs.stroke = stroke.color;
    if (stroke.color !== "none") {
       if (so < 1) attrs["stroke-opacity"] = String(so);
-      attrs["stroke-width"] = String(Number.parseFloat(cs.strokeWidth) || 1);
+      attrs["stroke-width"] = String(num(cs.strokeWidth, 1));
       attrs["stroke-linecap"] = cs.strokeLinecap || "butt";
       attrs["stroke-linejoin"] = cs.strokeLinejoin || "miter";
    }
