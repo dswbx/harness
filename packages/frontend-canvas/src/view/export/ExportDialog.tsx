@@ -145,14 +145,14 @@ export function ExportDialog({
          <DialogContent className="max-w-[min(56rem,calc(100vw-2rem))] gap-5 select-none">
             <DialogHeader>
                <DialogTitle>{job.title}</DialogTitle>
-               <DialogDescription>
-                  As an image file or on the clipboard. Options apply to all boards.
+               <DialogDescription className="sr-only">
+                  Export as an image file or copy to the clipboard.
                </DialogDescription>
             </DialogHeader>
             <div className="grid grid-cols-[minmax(0,1fr)_16rem] gap-5">
                <div className="flex min-w-0 flex-col gap-2">
                   <div
-                     className="relative h-[22rem] overflow-hidden rounded-md border"
+                     className="relative min-h-[18rem] flex-1 overflow-hidden rounded-md border"
                      style={CHECKER}
                   >
                      <div className="absolute inset-4 flex items-center justify-center">
@@ -187,7 +187,7 @@ export function ExportDialog({
                      </span>
                   </div>
                </div>
-               <div className="flex flex-col gap-4">
+               <div className="flex flex-col gap-3.5">
                   <Field label="File name">
                      {(id) => (
                         <div className="flex items-center gap-1.5">
@@ -376,7 +376,7 @@ export function ExportDialog({
    );
 }
 
-/** A labeled option with one hint line below (kept, empty, when there is no hint). */
+/** A labeled option, with a hint line below when there is one. */
 function Field({
    label,
    hint,
@@ -393,9 +393,7 @@ function Field({
             {label}
          </label>
          {children(id)}
-         <span className={cn("min-h-4 text-[11px] text-muted-foreground", !hint && "invisible")}>
-            {hint || "–"}
-         </span>
+         {hint && <span className="text-[11px] leading-4 text-muted-foreground">{hint}</span>}
       </div>
    );
 }
