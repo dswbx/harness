@@ -1,7 +1,7 @@
 import type { PrCheck, PrDetails, PrInfo, SessionApi } from "@harness/api";
 import { TooltipProvider } from "@harness/ui";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import { checksSummary, PrPreview } from "./PrPreview";
 import { PrRefProvider, usePrRefs } from "./prRefs";
 
@@ -40,14 +40,14 @@ function Preview() {
    return refs ? <PrPreview refs={refs} prKey={key} url={pr.url} /> : null;
 }
 
-const view = (more: PrDetails | null) =>
+const view = (more: PrDetails | null, info: PrInfo = pr) =>
    render(
       <TooltipProvider>
          <PrRefProvider
             api={
                {
                   prContext: async () => ({ session_repo: null, known_repos: [], me: "kim" }),
-                  lookupPrs: async () => [pr],
+                  lookupPrs: async () => [info],
                   searchPrs: async () => [],
                   prDetails: async () => more,
                } as unknown as SessionApi
@@ -69,6 +69,15 @@ describe("checksSummary", () => {
       ).toBe("2 failing");
    });
 
+   it("required checks that have not reported: expected, never a bare skipped", () => {
+      const expected = { ...check("test", "expected"), required: true };
+      expect(checksSummary([expected, expected, check("docs", "skipped")]).text).toBe(
+         "2 expected · 1 skipped",
+      );
+      expect(checksSummary([check("a", "pending"), expected]).text).toBe("1 pending · 1 expected");
+      expect(checksSummary([check("a", "failed"), expected]).text).toBe("1 failing");
+   });
+
    it("no check ran (all skipped): a muted skipped, not 0 of 0 passed", () => {
       const s = checksSummary([check("a", "skipped"), check("b", "skipped")]);
       expect(s.text).toBe("skipped");
@@ -77,23 +86,80 @@ describe("checksSummary", () => {
 });
 
 describe("PrPreview", () => {
-   it("all checks passed: Checks stays closed, many passed checks fold into one row", async () => {
+   afterEach(cleanup);
+
+   const more = (c: HTMLElement) => c.querySelector("[data-pr-more]")?.getAttribute("data-state");
+
+   it("all checks passed: one More details, closed; many passed checks fold into one row", async () => {
       const names = ["a", "b", "c", "d", "e"];
-      const { container } = view(details(names.map((n) => check(n, "passed"))));
+      const { container } = view({
+         ...details(names.map((n) => check(n, "passed"))),
+         reviews: [{ author: "lee", state: "approved" }],
+         labels: ["paint"],
+      });
       await waitFor(() =>
-         expect(container.querySelector("[data-checks-summary]")?.textContent).toBe(
-            "5 of 5 passed",
+         expect(container.querySelector("[data-more-summary]")?.textContent).toBe(
+            "5 of 5 passed · 1 reviewer · 1 label",
          ),
       );
-      expect(screen.getByText("Checks").closest("[data-state]")?.getAttribute("data-state")).toBe(
-         "closed",
-      );
+      expect(more(container)).toBe("closed");
+      expect(screen.getAllByText("More details")).toHaveLength(1);
       expect(container.textContent).toContain("No description");
       // No review decision: no review text.
       expect(container.textContent).not.toContain("Review");
-      fireEvent.click(screen.getByText("Checks"));
+      fireEvent.click(screen.getByText("More details"));
       await waitFor(() => expect(container.textContent).toContain("5 checks passed"));
+      expect(container.querySelector("[data-checks-summary]")?.textContent).toBe("5 of 5 passed");
+      expect(screen.getByText("Checks")).toBeTruthy();
       expect(container.querySelectorAll("[data-check]")).toHaveLength(0);
+   });
+
+   it("a failed check opens More details by itself", async () => {
+      const { container } = view(details([check("a", "failed"), check("b", "passed")]));
+      await waitFor(() => expect(more(container)).toBe("open"));
+      expect(container.querySelector("[data-checks-summary]")?.textContent).toBe("1 failing");
+   });
+
+   it("conflicts: Has conflicts in the meta line, More details open", async () => {
+      const { container } = view(details([check("a", "passed")]), {
+         ...pr,
+         mergeable: "conflicting",
+         merge_state: "behind",
+      });
+      await waitFor(() => expect(more(container)).toBe("open"));
+      expect(container.querySelector("[data-pr-conflicts]")?.textContent).toBe("Has conflicts");
+      expect(container.textContent).toContain("Behind base");
+   });
+
+   it("a merged PR shows no conflicts", async () => {
+      const { container } = view(details([check("a", "passed")]), {
+         ...pr,
+         state: "merged",
+         mergeable: "conflicting",
+      });
+      await waitFor(() => expect(more(container)).toBe("closed"));
+      expect(container.querySelector("[data-pr-conflicts]")).toBeNull();
+   });
+
+   it("expected required checks show before the skipped ones, marked Required", async () => {
+      const expected = (name: string): PrCheck => ({ ...check(name, "expected"), required: true });
+      const { container } = view(
+         details([check("docs", "skipped"), expected("test"), expected("lint")]),
+      );
+      await waitFor(() =>
+         expect(container.querySelector("[data-more-summary]")?.textContent).toBe(
+            "2 expected · 1 skipped",
+         ),
+      );
+      expect(more(container)).toBe("closed");
+      fireEvent.click(screen.getByText("More details"));
+      await waitFor(() => expect(container.querySelectorAll("[data-check]")).toHaveLength(3));
+      const rows = [...container.querySelectorAll("[data-check]")].map(
+         (e) => `${e.getAttribute("data-check")}:${e.textContent}`,
+      );
+      expect(rows).toEqual(["expected:test", "expected:lint", "skipped:docs"]);
+      expect(container.querySelectorAll("[data-check-required]")).toHaveLength(2);
+      expect(screen.getAllByText("Expected")).toHaveLength(2);
    });
 
    it("shows a skeleton for the details while they load, the PR at once", async () => {

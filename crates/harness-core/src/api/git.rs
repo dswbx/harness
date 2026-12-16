@@ -104,16 +104,45 @@ pub struct PrInfo {
     pub title: String,
     pub author: String,
     pub state: PrState,
+    /// Required checks that have not reported yet count as pending.
     pub checks: PrChecks,
-    /// Checks that passed (success, neutral, skipped) of all checks.
+    /// Checks that passed (success, neutral) of all checks; skipped checks do not count, required checks that have
+    /// not reported yet do (as not passed).
     pub checks_passed: u32,
     pub checks_total: u32,
+    /// Whether the PR merges into its base without conflicts; `None` while GitHub computes it (or from older data).
+    #[serde(default)]
+    pub mergeable: Option<PrMergeable>,
+    /// GitHub's merge state (`mergeStateStatus`); `None` when unknown (or from older data).
+    #[serde(default)]
+    pub merge_state: Option<PrMergeState>,
     pub additions: u32,
     pub deletions: u32,
     pub changed_files: u32,
     /// RFC 3339.
     pub updated_at: String,
     pub url: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum PrMergeable {
+    Mergeable,
+    Conflicting,
+}
+
+/// GitHub's `mergeStateStatus`: `Dirty` has conflicts, `Behind` is behind its base, `Blocked` waits for required
+/// reviews or checks, `Unstable` has failing checks that are not required.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum PrMergeState {
+    Clean,
+    Dirty,
+    Behind,
+    Blocked,
+    Unstable,
+    HasHooks,
+    Draft,
 }
 
 /// What the reviews of a PR decided (`reviewDecision`).
@@ -149,6 +178,8 @@ pub enum PrCheckState {
     Failed,
     Pending,
     Skipped,
+    /// A required check of the base branch that has not reported yet (waiting for its status).
+    Expected,
 }
 
 /// One check of a PR (a check run or a commit status), its newest run only. `url`: its details page.
@@ -157,6 +188,9 @@ pub struct PrCheck {
     pub name: String,
     pub state: PrCheckState,
     pub url: Option<String>,
+    /// The base branch requires it to pass before the PR can merge.
+    #[serde(default)]
+    pub required: bool,
 }
 
 /// An issue the PR closes when it merges (`closingIssuesReferences`). `repo`: when GitHub names it.

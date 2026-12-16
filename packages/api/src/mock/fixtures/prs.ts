@@ -15,6 +15,7 @@ export const prInfo = (
    checks: [PrInfo["checks"], number, number],
    stats: [number, number, number],
    hoursAgo: number,
+   more?: Partial<PrInfo>,
 ): PrInfo => ({
    repo: repo(full),
    number,
@@ -29,6 +30,7 @@ export const prInfo = (
    changed_files: stats[2],
    updated_at: new Date(Date.now() - hoursAgo * 3600e3).toISOString(),
    url: `https://github.com/${full}/pull/${number}`,
+   ...more,
 });
 export const MOCK_PR_INFOS: PrInfo[] = [
    prInfo(
@@ -101,6 +103,18 @@ export const MOCK_PR_INFOS: PrInfo[] = [
       [96, 20, 3],
       3,
    ),
+   // Conflicts with its base, and its required checks have not reported yet (0 of 5).
+   prInfo(
+      "supabase/spark",
+      19,
+      "Queue: retry failed jobs with backoff",
+      "contributor",
+      "open",
+      ["pending", 0, 5],
+      [210, 35, 7],
+      8,
+      { mergeable: "conflicting", merge_state: "dirty" },
+   ),
    prInfo(
       "supabase/spark",
       12,
@@ -146,19 +160,29 @@ export const folderRepo = (folder: string): RepoId | null =>
 
 const CHECK_NAMES = ["build", "test", "lint", "typecheck", "e2e", "docs"];
 
-/** Made-up details of a mock PR, matching its check counts: failed checks first for a failing PR, pending for a pending one. */
+/** Made-up details of a mock PR, matching its check counts: failed checks first for a failing PR, pending for a
+ * pending one. A pending PR with none passed: every check is required and expected (not reported yet), plus one
+ * skipped check. */
 export function mockPrDetails(pr: PrInfo): PrDetails {
    const open = pr.checks_total - pr.checks_passed;
-   const checks: PrCheck[] = CHECK_NAMES.slice(0, pr.checks_total).map((name, i) => ({
-      name,
-      state:
-         i >= pr.checks_passed
-            ? pr.checks === "failing" && i === pr.checks_passed
-               ? "failed"
-               : "pending"
-            : "passed",
-      url: `https://github.com/${pr.repo.owner}/${pr.repo.name}/actions/runs/${1000 + i}`,
-   }));
+   const waiting = pr.checks === "pending" && pr.checks_passed === 0;
+   const checks: PrCheck[] = waiting
+      ? [
+           ...CHECK_NAMES.slice(0, pr.checks_total).map(
+              (name): PrCheck => ({ name, state: "expected", url: null, required: true }),
+           ),
+           { name: "preview", state: "skipped", url: null },
+        ]
+      : CHECK_NAMES.slice(0, pr.checks_total).map((name, i) => ({
+           name,
+           state:
+              i >= pr.checks_passed
+                 ? pr.checks === "failing" && i === pr.checks_passed
+                    ? "failed"
+                    : "pending"
+                 : "passed",
+           url: `https://github.com/${pr.repo.owner}/${pr.repo.name}/actions/runs/${1000 + i}`,
+        }));
    if (pr.checks === "failing" && open > 1)
       for (const c of checks.slice(pr.checks_passed)) c.state = "failed";
    const done = pr.state === "merged" || pr.state === "closed";

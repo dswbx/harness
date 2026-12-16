@@ -127,11 +127,27 @@ describe("a PR link", () => {
       expect(text).toContain("acme/widgets");
       expect(text).toContain("Make the widget spin");
       expect(text).toContain("kim");
-      expect(text).toContain("✓ 3/4");
+      expect(text).toContain("✗ 3/4");
       expect(text).toContain("+120");
       expect(text).toContain("5 files");
       expect(text).toContain("github.com/acme/widgets/pull/42");
+      expect(container.querySelector("[data-pr-conflicts]")).toBeNull();
       expect(read).not.toHaveBeenCalled();
+   });
+
+   it("a card shows Conflicts, and required checks that have not reported as pending", async () => {
+      const waiting: PrInfo = {
+         ...pr,
+         checks: "pending",
+         checks_passed: 0,
+         checks_total: 5,
+         mergeable: "conflicting",
+         merge_state: "dirty",
+      };
+      const { container } = render(tree(addLink(), prApi(waiting)));
+      await waitFor(() => expect(container.querySelector("[data-pr-card]")).not.toBeNull());
+      expect(container.querySelector("[data-pr-conflicts]")?.textContent).toBe("Conflicts");
+      expect(container.textContent).toContain("○ 0/5");
    });
 
    it("shows the ref and a skeleton while the PR loads", async () => {
@@ -214,8 +230,9 @@ describe("the PR preview", () => {
       expect(board.ui.get().issuePreview).toBeNull();
    });
 
-   it("Checks: the summary, open at first with a failed check, failed first", async () => {
+   it("More details: open at first with a failed check, the checks summary, failed first", async () => {
       const { dialog } = await open();
+      expect(dialog.querySelector("[data-pr-more]")?.getAttribute("data-state")).toBe("open");
       expect(dialog.querySelector("[data-checks-summary]")?.textContent).toBe("1 failing");
       const rows = [...dialog.querySelectorAll("[data-check]")].map((r) => r.textContent);
       expect(rows).toEqual(["lint", "build", "test"]);

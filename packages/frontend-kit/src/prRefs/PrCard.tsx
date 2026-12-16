@@ -8,15 +8,18 @@ import { prStateVisual } from "./prState";
 
 const Dot = () => <span aria-hidden>·</span>;
 
-/** Checks as a short text: "Draft", "Merged", "Closed" for a PR that is not open, else "✓ 3/4" (null without checks). */
+/** Checks as a short text: "Draft", "Merged", "Closed" for a PR that is not open, else "✓ 4/4", "✗ 3/4" or, while
+ * checks run or required checks have not reported yet, "○ 0/5" (null without checks). */
 export function prChecksText(pr: PrInfo): string | null {
    if (pr.state !== "open") return prStateVisual(pr.state).label;
-   return pr.checks_total > 0 ? `✓ ${pr.checks_passed}/${pr.checks_total}` : null;
+   if (pr.checks_total === 0) return null;
+   const mark = pr.checks === "failing" ? "✗" : pr.checks === "pending" ? "○" : "✓";
+   return `${mark} ${pr.checks_passed}/${pr.checks_total}`;
 }
 
 /**
- * A PR in four rows: state icon · #N · repo · age / the title (2 lines) / author · checks · +add −del · files / the
- * short URL. A closed PR's title is dimmed. `headerClassName`: e.g. room for a button over the corner.
+ * A PR in four rows: state icon · #N · repo · age / the title (2 lines) / author · checks · Conflicts · +add −del ·
+ * files / the short URL. A closed PR's title is dimmed. `headerClassName`: e.g. room for a button over the corner.
  */
 export function PrCardBody({
    pr,
@@ -30,6 +33,8 @@ export function PrCardBody({
    const now = useNow();
    const v = prStateVisual(pr.state, pr.checks);
    const checks = prChecksText(pr);
+   const conflicts =
+      (pr.state === "open" || pr.state === "draft") && pr.mergeable === "conflicting";
    return (
       <div
          className={cn("flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground", className)}
@@ -60,7 +65,8 @@ export function PrCardBody({
             {pr.title}
          </div>
          <div className="flex min-w-0 shrink-0 items-center gap-x-1.5 overflow-hidden whitespace-nowrap">
-            <span className="min-w-0 truncate">{pr.author}</span>
+            {/* The author keeps its name (up to 8rem); the file count is cut first. */}
+            <span className="max-w-32 shrink-0 truncate">{pr.author}</span>
             {checks && (
                <>
                   <Dot />
@@ -70,10 +76,21 @@ export function PrCardBody({
                         pr.state === "open" &&
                            pr.checks === "failing" &&
                            "text-red-600 dark:text-red-400",
+                        pr.state === "open" &&
+                           pr.checks === "pending" &&
+                           "text-amber-600 dark:text-amber-400",
                         pr.state === "merged" && v.fg,
                      )}
                   >
                      {checks}
+                  </span>
+               </>
+            )}
+            {conflicts && (
+               <>
+                  <Dot />
+                  <span className="shrink-0 text-red-600 dark:text-red-400" data-pr-conflicts>
+                     Conflicts
                   </span>
                </>
             )}
@@ -83,7 +100,7 @@ export function PrCardBody({
                <span className="text-red-600 dark:text-red-400">−{pr.deletions}</span>
             </span>
             <Dot />
-            <span className="shrink-0">{plural(pr.changed_files, "file")}</span>
+            <span className="min-w-0 truncate">{plural(pr.changed_files, "file")}</span>
          </div>
          <div className="mt-auto shrink-0 truncate font-mono text-[11px] text-muted-foreground/80 select-text">
             {shortUrl(pr.url)}

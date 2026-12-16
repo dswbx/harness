@@ -5,33 +5,117 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::client::{gh, graphql};
-use crate::api::{PrChecks, PrFilter, PrInfo, PrState, PullRequest, RepoId};
+use crate::api::{PrChecks, PrFilter, PrInfo, PrMergeState, PrMergeable, PrState, PullRequest, RepoId};
+
+/// The PR fields beyond the PR itself that `PrInfo` and `PrDetails` read: whether it merges, and the required checks of
+/// its base branch (classic branch protection and rulesets). Every part of `baseRef` is nullable: a part the token may
+/// not read comes back `null` with an error, and the rest of the data still counts (`graphql_data`).
+macro_rules! merge_and_required {
+    () => {
+        "mergeable mergeStateStatus baseRef { branchProtectionRule { requiredStatusCheckContexts } rules(first: 25) { nodes { type \
+         parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } }"
+    };
+}
+pub(super) use merge_and_required;
+
+/// The page size of `statusCheckRollup.contexts`. With a full page, some checks may not be listed: no check counts as
+/// expected then (it may have reported on a later page).
+pub(super) const CONTEXTS_PAGE: usize = 100;
 
 /// The PR fields both `PullRequest` and `PrInfo` read.
-pub(crate) const PR_FRAGMENT: &str = "fragment pr on PullRequest { number title url state isDraft isCrossRepository headRefName \
-baseRefName additions deletions changedFiles updatedAt author { login } commits(last: 1) { nodes { commit { statusCheckRollup { \
-contexts(first: 100) { nodes { ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } } \
-... on StatusContext { context state createdAt } } } } } } } }";
+pub(crate) const PR_FRAGMENT: &str = concat!(
+    "fragment pr on PullRequest { number title url state isDraft isCrossRepository headRefName \
+     baseRefName additions deletions changedFiles updatedAt author { login } ",
+    merge_and_required!(),
+    " commits(last: 1) { nodes { commit { statusCheckRollup { \
+     contexts(first: 100) { nodes { ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } } \
+     ... on StatusContext { context state createdAt } } } } } } } }"
+);
 
 /// `PR_FRAGMENT` without the check runs: GitHub's own summary state only. A list of 50 PRs with every check run
 /// fails with a 502 on busy repositories (many checks per PR).
 const PR_LIST_FRAGMENT: &str = "fragment pr on PullRequest { number title isDraft isCrossRepository headRefName baseRefName updatedAt \
 author { login } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }";
 
-/// `PR_FRAGMENT` with GitHub's summary check state instead of the check runs: cheap for lists. `PrInfo`s from it
-/// have no check counts (0 of 0).
-pub(crate) const PR_SUMMARY_FRAGMENT: &str = "fragment pr on PullRequest { number title url state isDraft isCrossRepository \
-headRefName baseRefName additions deletions changedFiles updatedAt author { login } commits(last: 1) { nodes { commit { \
-statusCheckRollup { state } } } } }";
+/// `PR_FRAGMENT` with GitHub's summary check state, the check counts by state and the check names (no workflow, no
+/// times) instead of the check runs: cheap for lists. The counts include runs a re-run replaced.
+pub(crate) const PR_SUMMARY_FRAGMENT: &str = concat!(
+    "fragment pr on PullRequest { number title url state isDraft isCrossRepository \
+     headRefName baseRefName additions deletions changedFiles updatedAt author { login } ",
+    merge_and_required!(),
+    " commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { checkRunCount statusContextCount \
+     checkRunCountsByState { state count } statusContextCountsByState { state count } \
+     nodes { ... on CheckRun { name } ... on StatusContext { context } } } } } } } }"
+);
 
 /// GitHub's summary check state, from `PR_LIST_FRAGMENT` or `PR_SUMMARY_FRAGMENT`.
 fn summary(pr: &Value) -> Option<&str> {
     pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str()
 }
 
-/// The check runs and statuses of a PR from `PR_FRAGMENT`.
+/// The check runs and statuses of a PR from `PR_FRAGMENT` (names only from `PR_SUMMARY_FRAGMENT`).
 fn rollup(pr: &Value) -> &[Value] {
     pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"].as_array().map_or(&[][..], Vec::as_slice)
+}
+
+/// The required check contexts of the PR's base branch (`merge_and_required!`): classic branch protection, then
+/// rulesets, each once. Parts GitHub did not give (no access) are left out.
+pub(super) fn required_contexts(pr: &Value) -> Vec<String> {
+    let base = &pr["baseRef"];
+    let list = |v: &Value| v.as_array().map_or(&[][..], Vec::as_slice).to_vec();
+    let classic = list(&base["branchProtectionRule"]["requiredStatusCheckContexts"]);
+    let rules = list(&base["rules"]["nodes"])
+        .into_iter()
+        .filter(|r| r["type"] == "REQUIRED_STATUS_CHECKS")
+        .flat_map(|r| list(&r["parameters"]["requiredStatusChecks"]))
+        .map(|c| c["context"].clone());
+    let mut out: Vec<String> = vec![];
+    for c in classic.into_iter().chain(rules) {
+        if let Some(c) = c.as_str().filter(|c| !c.is_empty())
+            && !out.iter().any(|o| o == c)
+        {
+            out.push(c.to_owned());
+        }
+    }
+    out
+}
+
+/// The name of a check run (`name`) or a commit status (`context`).
+pub(super) fn check_name(c: &Value) -> Option<&str> {
+    c["name"].as_str().filter(|s| !s.is_empty()).or_else(|| c["context"].as_str().filter(|s| !s.is_empty()))
+}
+
+/// The required contexts no check of `rollup` reported, in order. None when `rollup` may be cut off (a full page).
+pub(super) fn expected<'a>(required: &'a [String], rollup: &[Value]) -> Vec<&'a str> {
+    if rollup.len() >= CONTEXTS_PAGE {
+        return vec![];
+    }
+    required.iter().map(String::as_str).filter(|r| !rollup.iter().any(|c| check_name(c) == Some(r))).collect()
+}
+
+/// A check run that was skipped: it neither passed nor failed, and does not count.
+pub(super) fn skipped(c: &Value) -> bool {
+    c["conclusion"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("SKIPPED"))
+}
+
+/// Whether the PR merges, and GitHub's merge state. `UNKNOWN` (GitHub still computes it) is `None`.
+fn merge(pr: &Value) -> (Option<PrMergeable>, Option<PrMergeState>) {
+    let mergeable = match pr["mergeable"].as_str() {
+        Some("MERGEABLE") => Some(PrMergeable::Mergeable),
+        Some("CONFLICTING") => Some(PrMergeable::Conflicting),
+        _ => None,
+    };
+    let state = match pr["mergeStateStatus"].as_str() {
+        Some("CLEAN") => Some(PrMergeState::Clean),
+        Some("DIRTY") => Some(PrMergeState::Dirty),
+        Some("BEHIND") => Some(PrMergeState::Behind),
+        Some("BLOCKED") => Some(PrMergeState::Blocked),
+        Some("UNSTABLE") => Some(PrMergeState::Unstable),
+        Some("HAS_HOOKS") => Some(PrMergeState::HasHooks),
+        Some("DRAFT") => Some(PrMergeState::Draft),
+        _ => None,
+    };
+    (mergeable, state)
 }
 
 /// A deleted account shows as null.
@@ -69,7 +153,7 @@ pub(crate) async fn search_prs(query: &str, first: u32, fragment: &str) -> anyho
 fn pull_request(v: &Value) -> Option<PullRequest> {
     let text = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
     Some(PullRequest {
-        checks: summary(v).map_or_else(|| checks(rollup(v)), summary_checks),
+        checks: summary(v).map_or_else(|| checks(rollup(v), expected(&required_contexts(v), rollup(v)).len()), summary_checks),
         number: v["number"].as_u64()? as u32,
         title: text("title"),
         author: author(v),
@@ -90,13 +174,14 @@ fn summary_checks(state: &str) -> PrChecks {
     }
 }
 
-/// Rolls check runs (`conclusion`/`status`) and commit statuses (`state`) up into one state.
-pub(crate) fn checks(rollup: &[serde_json::Value]) -> PrChecks {
+/// Rolls check runs (`conclusion`/`status`) and commit statuses (`state`) up into one state. `expected`: required
+/// checks that have not reported yet; they are pending.
+pub(crate) fn checks(rollup: &[serde_json::Value], expected: usize) -> PrChecks {
     let rollup = latest_runs(rollup);
-    if rollup.is_empty() {
+    if rollup.is_empty() && expected == 0 {
         return PrChecks::None;
     }
-    let mut pending = false;
+    let mut pending = expected > 0;
     for c in rollup {
         match check_passed(c) {
             Some(false) => return PrChecks::Failing,
@@ -107,10 +192,37 @@ pub(crate) fn checks(rollup: &[serde_json::Value]) -> PrChecks {
     if pending { PrChecks::Pending } else { PrChecks::Passing }
 }
 
-/// Checks that passed, and all checks.
-fn check_counts(rollup: &[serde_json::Value]) -> (u32, u32) {
-    let rollup = latest_runs(rollup);
-    (rollup.iter().filter(|c| check_passed(c) == Some(true)).count() as u32, rollup.len() as u32)
+/// Checks that passed, and all checks: skipped checks do not count, `expected` ones (not reported yet) do.
+fn check_counts(rollup: &[serde_json::Value], expected: usize) -> (u32, u32) {
+    let rollup: Vec<_> = latest_runs(rollup).into_iter().filter(|c| !skipped(c)).collect();
+    (rollup.iter().filter(|c| check_passed(c) == Some(true)).count() as u32, (rollup.len() + expected) as u32)
+}
+
+/// `PR_SUMMARY_FRAGMENT`'s checks: GitHub's state (`state`) and the counts by state of `rollup` (the
+/// `statusCheckRollup`), plus `expected` required checks as pending. The counts include runs a re-run replaced: while
+/// GitHub's state has no failure, the failed ones are such runs and do not count.
+fn summary_counts(rollup: &Value, state: &str, expected: usize) -> (PrChecks, u32, u32) {
+    let mut checks = summary_checks(state);
+    if expected > 0 && checks == PrChecks::Passing {
+        checks = PrChecks::Pending;
+    }
+    let (mut passed, mut failed, mut pending) = (0, 0, expected as u64);
+    let c = &rollup["contexts"];
+    for by in [&c["checkRunCountsByState"], &c["statusContextCountsByState"]] {
+        for s in by.as_array().map_or(&[][..], Vec::as_slice) {
+            let (state, n) = (s["state"].as_str().unwrap_or(""), s["count"].as_u64().unwrap_or(0));
+            match state_passed(state) {
+                _ if state.eq_ignore_ascii_case("SKIPPED") => {}
+                Some(true) => passed += n,
+                Some(false) => failed += n,
+                None => pending += n,
+            }
+        }
+    }
+    if checks != PrChecks::Failing {
+        failed = 0;
+    }
+    (checks, passed as u32, (passed + failed + pending) as u32)
 }
 
 /// The newest run of each check, as GitHub shows them. A commit keeps the runs a re-run or a newer
@@ -148,7 +260,11 @@ pub(super) fn latest_runs(rollup: &[serde_json::Value]) -> Vec<&serde_json::Valu
 
 /// One check: passed, failed, or `None` while it runs.
 pub(super) fn check_passed(c: &serde_json::Value) -> Option<bool> {
-    let s = c["conclusion"].as_str().filter(|s| !s.is_empty()).or(c["state"].as_str()).unwrap_or("");
+    state_passed(c["conclusion"].as_str().filter(|s| !s.is_empty()).or(c["state"].as_str()).unwrap_or(""))
+}
+
+/// A check run conclusion or status, or a commit status state: passed, failed, or `None` while it runs.
+fn state_passed(s: &str) -> Option<bool> {
     match s.to_ascii_uppercase().as_str() {
         "FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => Some(false),
         "SUCCESS" | "NEUTRAL" | "SKIPPED" => Some(true),
@@ -207,13 +323,18 @@ pub(super) fn branch_prs(repo: &RepoId, list: &[Value]) -> Vec<PrInfo> {
     list.iter().filter(|v| v["isCrossRepository"] != true).filter_map(|v| pr_info(repo, v)).collect()
 }
 
-/// A PR from `PR_FRAGMENT`, or `PR_SUMMARY_FRAGMENT` (no check counts).
+/// A PR from `PR_FRAGMENT`, or `PR_SUMMARY_FRAGMENT` (check counts from GitHub's counts by state).
 pub(super) fn pr_info(repo: &RepoId, v: &Value) -> Option<PrInfo> {
     let rollup = rollup(v);
-    let (checks, (checks_passed, checks_total)) = match summary(v) {
-        Some(s) => (summary_checks(s), (0, 0)),
-        None => (checks(rollup), check_counts(rollup)),
+    let expected = expected(&required_contexts(v), rollup).len();
+    let (checks, checks_passed, checks_total) = match summary(v) {
+        Some(s) => summary_counts(&v["commits"]["nodes"][0]["commit"]["statusCheckRollup"], s, expected),
+        None => {
+            let (passed, total) = check_counts(rollup, expected);
+            (checks(rollup, expected), passed, total)
+        }
     };
+    let (mergeable, merge_state) = merge(v);
     let num = |k: &str| v[k].as_u64().unwrap_or(0) as u32;
     let text = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
     let state = match (v["state"].as_str()?, v["isDraft"].as_bool().unwrap_or(false)) {
@@ -231,6 +352,8 @@ pub(super) fn pr_info(repo: &RepoId, v: &Value) -> Option<PrInfo> {
         checks,
         checks_passed,
         checks_total,
+        mergeable,
+        merge_state,
         additions: num("additions"),
         deletions: num("deletions"),
         changed_files: num("changedFiles"),
@@ -260,16 +383,19 @@ mod tests {
 
     #[test]
     fn rolls_up_checks() {
-        assert_eq!(checks(&[]), PrChecks::None);
-        assert_eq!(checks(&[json!({"conclusion": "SUCCESS"}), json!({"state": "SUCCESS"})]), PrChecks::Passing);
-        assert_eq!(checks(&[json!({"conclusion": "SUCCESS"}), json!({"status": "IN_PROGRESS", "conclusion": ""})]), PrChecks::Pending);
-        assert_eq!(checks(&[json!({"status": "IN_PROGRESS"}), json!({"conclusion": "FAILURE"})]), PrChecks::Failing);
-        assert_eq!(checks(&[json!({"state": "PENDING"})]), PrChecks::Pending);
+        assert_eq!(checks(&[], 0), PrChecks::None);
+        assert_eq!(checks(&[], 2), PrChecks::Pending);
+        assert_eq!(checks(&[json!({"conclusion": "SUCCESS"}), json!({"state": "SUCCESS"})], 0), PrChecks::Passing);
+        assert_eq!(checks(&[json!({"conclusion": "SUCCESS"}), json!({"state": "SUCCESS"})], 1), PrChecks::Pending);
+        assert_eq!(checks(&[json!({"conclusion": "SUCCESS"}), json!({"status": "IN_PROGRESS", "conclusion": ""})], 0), PrChecks::Pending);
+        assert_eq!(checks(&[json!({"status": "IN_PROGRESS"}), json!({"conclusion": "FAILURE"})], 1), PrChecks::Failing);
+        assert_eq!(checks(&[json!({"state": "PENDING"})], 0), PrChecks::Pending);
     }
 
     #[test]
     fn counts_checks() {
-        assert_eq!(check_counts(&[]), (0, 0));
+        assert_eq!(check_counts(&[], 0), (0, 0));
+        assert_eq!(check_counts(&[json!({"conclusion": "SKIPPED"})], 3), (0, 3));
         let rollup = [
             json!({"conclusion": "SUCCESS"}),
             json!({"conclusion": "SKIPPED"}),
@@ -277,7 +403,7 @@ mod tests {
             json!({"status": "IN_PROGRESS", "conclusion": null}),
             json!({"conclusion": "FAILURE"}),
         ];
-        assert_eq!(check_counts(&rollup), (3, 5));
+        assert_eq!(check_counts(&rollup, 0), (2, 4));
     }
 
     #[test]
@@ -290,8 +416,8 @@ mod tests {
             json!({"name": "lint", "workflowName": "CI", "status": "QUEUED", "conclusion": ""}),
             json!({"name": "test", "workflowName": "Other", "conclusion": "SUCCESS", "startedAt": "2026-11-13T08:40:00Z"}),
         ];
-        assert_eq!(checks(&rollup), PrChecks::Pending);
-        assert_eq!(check_counts(&rollup), (2, 3));
+        assert_eq!(checks(&rollup, 0), PrChecks::Pending);
+        assert_eq!(check_counts(&rollup, 0), (2, 3));
         // GraphQL shape: the workflow name sits under checkSuite. Order does not matter.
         let wf = json!({"workflowRun": {"workflow": {"name": "CI"}}});
         let rollup = [
@@ -300,8 +426,8 @@ mod tests {
             json!({"context": "ci/x", "state": "FAILURE", "createdAt": "2026-11-13T08:00:00Z"}),
             json!({"context": "ci/x", "state": "SUCCESS", "createdAt": "2026-11-13T09:00:00Z"}),
         ];
-        assert_eq!(checks(&rollup), PrChecks::Passing);
-        assert_eq!(check_counts(&rollup), (2, 2));
+        assert_eq!(checks(&rollup, 0), PrChecks::Passing);
+        assert_eq!(check_counts(&rollup, 0), (2, 2));
     }
 
     #[test]
@@ -320,6 +446,98 @@ mod tests {
         .unwrap();
         assert_eq!((p.author.as_str(), p.checks, p.checks_passed, p.checks_total), ("ghost", PrChecks::Pending, 1, 2));
         assert_eq!(pr_info(&r, &Value::Null), None);
+    }
+
+    /// Base branch rules as `merge_and_required!` reads them: a classic rule and a ruleset that both name `test`.
+    fn base_ref(classic: &[&str], ruleset: &[&str]) -> Value {
+        let checks: Vec<Value> = ruleset.iter().map(|c| json!({"context": c})).collect();
+        json!({
+            "branchProtectionRule": {"requiredStatusCheckContexts": classic},
+            "rules": {"nodes": [
+                {"type": "PULL_REQUEST", "parameters": {}},
+                {"type": "REQUIRED_STATUS_CHECKS", "parameters": {"requiredStatusChecks": checks}}
+            ]}
+        })
+    }
+
+    #[test]
+    fn reads_required_contexts() {
+        let pr = json!({"baseRef": base_ref(&["test", "lint"], &["test", "build"])});
+        assert_eq!(required_contexts(&pr), ["test", "lint", "build"]);
+        // No access to the classic rule (null, with an error) and no rules: what is left.
+        let pr = json!({"baseRef": {"branchProtectionRule": null, "rules": {"nodes": [{"type": "REQUIRED_STATUS_CHECKS",
+            "parameters": {"requiredStatusChecks": [{"context": "build"}]}}]}}});
+        assert_eq!(required_contexts(&pr), ["build"]);
+        assert!(required_contexts(&json!({"baseRef": null})).is_empty());
+        let required = ["test".to_owned(), "build".to_owned()];
+        assert_eq!(expected(&required, &[json!({"name": "test"}), json!({"context": "deploy"})]), ["build"]);
+        let full = vec![json!({"name": "other"}); CONTEXTS_PAGE];
+        assert!(expected(&required, &full).is_empty(), "a full page may hide the required checks");
+    }
+
+    #[test]
+    fn counts_expected_required_checks() {
+        let r = repo("acme", "soup");
+        // Summary (the card): one skipped check reported, three required checks waiting. GitHub still says SUCCESS.
+        let pr = json!({"number": 5, "state": "OPEN", "baseRef": base_ref(&["test"], &["lint", "build", "docs"]),
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS", "contexts": {
+            "checkRunCount": 1, "statusContextCount": 0,
+            "checkRunCountsByState": [{"state": "SKIPPED", "count": 1}, {"state": "SUCCESS", "count": 0}],
+            "statusContextCountsByState": [],
+            "nodes": [{"name": "docs"}]
+        }}}}]}});
+        let p = pr_info(&r, &pr).unwrap();
+        assert_eq!((p.checks, p.checks_passed, p.checks_total), (PrChecks::Pending, 0, 3));
+        // No check reported at all (no rollup): every required check waits.
+        let pr =
+            json!({"number": 6, "state": "OPEN", "baseRef": base_ref(&["test"], &["lint"]), "commits": {"nodes": [{"commit": {"statusCheckRollup": null}}]}});
+        let p = pr_info(&r, &pr).unwrap();
+        assert_eq!((p.checks, p.checks_passed, p.checks_total), (PrChecks::Pending, 0, 2));
+        // Full (the header): `test` passed, `lint` waits.
+        let pr = json!({"number": 7, "state": "OPEN", "baseRef": base_ref(&["test", "lint"], &[]),
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+            {"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
+        ]}}}}]}});
+        let p = pr_info(&r, &pr).unwrap();
+        assert_eq!((p.checks, p.checks_passed, p.checks_total), (PrChecks::Pending, 1, 2));
+    }
+
+    #[test]
+    fn summary_counts_drop_replaced_failures() {
+        let rollup = |state: &str| {
+            json!({"state": state, "contexts": {
+                "checkRunCountsByState": [{"state": "SUCCESS", "count": 4}, {"state": "CANCELLED", "count": 1}, {"state": "IN_PROGRESS", "count": 1}],
+                "statusContextCountsByState": [{"state": "SUCCESS", "count": 1}, {"state": "ERROR", "count": 0}]
+            }})
+        };
+        // GitHub reports no failure: the cancelled run was replaced by a re-run.
+        assert_eq!(summary_counts(&rollup("PENDING"), "PENDING", 0), (PrChecks::Pending, 5, 6));
+        assert_eq!(summary_counts(&rollup("FAILURE"), "FAILURE", 2), (PrChecks::Failing, 5, 9));
+    }
+
+    #[test]
+    fn reads_mergeable() {
+        let r = repo("acme", "soup");
+        let p = |m: Value, s: Value| {
+            let p = pr_info(&r, &json!({"number": 1, "state": "OPEN", "mergeable": m, "mergeStateStatus": s})).unwrap();
+            (p.mergeable, p.merge_state)
+        };
+        assert_eq!(p(json!("CONFLICTING"), json!("DIRTY")), (Some(PrMergeable::Conflicting), Some(PrMergeState::Dirty)));
+        assert_eq!(p(json!("MERGEABLE"), json!("BEHIND")), (Some(PrMergeable::Mergeable), Some(PrMergeState::Behind)));
+        assert_eq!(p(json!("UNKNOWN"), json!("UNKNOWN")), (None, None));
+        assert_eq!(p(Value::Null, Value::Null), (None, None));
+    }
+
+    #[test]
+    fn reads_pr_info_without_merge_fields() {
+        // A `PrInfo` an older build sent or cached has no `mergeable`/`merge_state`.
+        let old = json!({"repo": {"owner": "acme", "name": "soup"}, "number": 3, "title": "Lids", "author": "ada", "state": "open",
+            "checks": "passing", "checks_passed": 2, "checks_total": 2, "additions": 1, "deletions": 0, "changed_files": 1,
+            "updated_at": "2026-11-01T10:00:00Z", "url": "https://github.com/acme/soup/pull/3"});
+        let p: PrInfo = serde_json::from_value(old).unwrap();
+        assert_eq!((p.mergeable, p.merge_state), (None, None));
+        let old = json!({"name": "test", "state": "passed", "url": null});
+        assert!(!serde_json::from_value::<crate::api::PrCheck>(old).unwrap().required);
     }
 
     #[test]

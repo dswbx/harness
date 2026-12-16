@@ -1,18 +1,25 @@
-//! PR details for a PR preview (one GraphQL query): description, branches, reviews, every check, labels and linked issues.
+//! PR details for a PR preview (one GraphQL query): description, branches, reviews, every check (required checks
+//! that have not reported yet too), labels and linked issues.
 
 use serde_json::{Value, json};
 
 use super::client::{graphql_data, graphql_raw};
-use super::pr::{check_passed, latest_runs};
+use super::pr::{check_name, check_passed, expected, latest_runs, merge_and_required, required_contexts, skipped};
 use crate::api::{PrCheck, PrCheckState, PrDetails, PrLinkedIssue, PrRefKey, PrReview, PrReviewDecision, PrReviewState, RepoId};
 
-const QUERY: &str = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { \
-pullRequest(number: $number) { body baseRefName headRefName reviewDecision \
-latestReviews(first: 50) { nodes { author { login } state } } labels(first: 50) { nodes { name } } \
-closingIssuesReferences(first: 50) { nodes { number title url repository { name owner { login } } } } \
-commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { \
-... on CheckRun { name status conclusion detailsUrl startedAt checkSuite { workflowRun { workflow { name } } } } \
-... on StatusContext { context state targetUrl createdAt } } } } } } } } } }";
+/// `isRequired` marks the checks the base branch requires, also ones `required_contexts` cannot see (classic branch
+/// protection is hidden from users who do not administer the repo).
+const QUERY: &str = concat!(
+    "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { \
+     pullRequest(number: $number) { body baseRefName headRefName reviewDecision ",
+    merge_and_required!(),
+    " latestReviews(first: 50) { nodes { author { login } state } } labels(first: 50) { nodes { name } } \
+     closingIssuesReferences(first: 50) { nodes { number title url repository { name owner { login } } } } \
+     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { \
+     ... on CheckRun { name status conclusion detailsUrl startedAt isRequired(pullRequestNumber: $number) \
+     checkSuite { workflowRun { workflow { name } } } } \
+     ... on StatusContext { context state targetUrl createdAt isRequired(pullRequestNumber: $number) } } } } } } } } } }"
+);
 
 /// The details of one PR; `None` when the repo or PR does not exist (or the user may not see it).
 pub(super) async fn fetch_details(key: &PrRefKey) -> anyhow::Result<Option<PrDetails>> {
@@ -58,7 +65,15 @@ pub(super) fn parse_details(v: &Value) -> PrDetails {
             Some(PrReview { author: text(&r["author"], "login")?, state })
         })
         .collect();
-    let checks = latest_runs(nodes(&v["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"])).into_iter().filter_map(check).collect();
+    let rollup = nodes(&v["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]);
+    let required = required_contexts(v);
+    let mut checks: Vec<PrCheck> = latest_runs(rollup).into_iter().filter_map(|c| check(c, &required)).collect();
+    checks.extend(expected(&required, rollup).into_iter().map(|name| PrCheck {
+        name: name.to_owned(),
+        state: PrCheckState::Expected,
+        url: None,
+        required: true,
+    }));
     let labels = nodes(&v["labels"]).iter().filter_map(|l| text(l, "name")).collect();
     let linked_issues = nodes(&v["closingIssuesReferences"])
         .iter()
@@ -84,16 +99,17 @@ pub(super) fn parse_details(v: &Value) -> PrDetails {
 }
 
 /// A check run (`name`, `status`, `conclusion`, `detailsUrl`) or a commit status (`context`, `state`, `targetUrl`).
-fn check(c: &Value) -> Option<PrCheck> {
-    let name = text(c, "name").or_else(|| text(c, "context"))?;
-    let skipped = text(c, "conclusion").is_some_and(|s| s.eq_ignore_ascii_case("SKIPPED"));
+/// Required: GitHub says so (`isRequired`), or its name is one of `required`.
+fn check(c: &Value, required: &[String]) -> Option<PrCheck> {
+    let name = check_name(c)?.to_owned();
     let state = match check_passed(c) {
-        _ if skipped => PrCheckState::Skipped,
+        _ if skipped(c) => PrCheckState::Skipped,
         Some(true) => PrCheckState::Passed,
         Some(false) => PrCheckState::Failed,
         None => PrCheckState::Pending,
     };
-    Some(PrCheck { name, state, url: text(c, "detailsUrl").or_else(|| text(c, "targetUrl")) })
+    let required = c["isRequired"] == true || required.contains(&name);
+    Some(PrCheck { url: text(c, "detailsUrl").or_else(|| text(c, "targetUrl")), name, state, required })
 }
 
 #[cfg(test)]
@@ -142,10 +158,10 @@ mod tests {
         assert_eq!(
             d.checks,
             vec![
-                PrCheck { name: "test".into(), state: PrCheckState::Failed, url: Some("https://example.test/run/1".into()) },
-                PrCheck { name: "lint".into(), state: PrCheckState::Pending, url: None },
-                PrCheck { name: "docs".into(), state: PrCheckState::Skipped, url: None },
-                PrCheck { name: "deploy/preview".into(), state: PrCheckState::Passed, url: Some("https://example.test/deploy".into()) },
+                PrCheck { name: "test".into(), state: PrCheckState::Failed, url: Some("https://example.test/run/1".into()), required: false },
+                PrCheck { name: "lint".into(), state: PrCheckState::Pending, url: None, required: false },
+                PrCheck { name: "docs".into(), state: PrCheckState::Skipped, url: None, required: false },
+                PrCheck { name: "deploy/preview".into(), state: PrCheckState::Passed, url: Some("https://example.test/deploy".into()), required: false },
             ]
         );
         assert_eq!(d.labels, vec!["kitchen", "timer"]);
@@ -176,6 +192,55 @@ mod tests {
         assert_eq!(d.body, "");
         assert_eq!(d.review_decision, None);
         assert!(d.checks.is_empty() && d.reviews.is_empty() && d.labels.is_empty() && d.linked_issues.is_empty());
+    }
+
+    #[test]
+    fn adds_required_checks_that_have_not_reported() {
+        // GitHub lists only reported checks: `docs` was skipped, `test`, `lint` and `build` are required and waiting.
+        let pr = json!({
+            "body": "", "latestReviews": {"nodes": []}, "labels": {"nodes": []}, "closingIssuesReferences": {"nodes": []},
+            "baseRef": {
+                "branchProtectionRule": {"requiredStatusCheckContexts": ["test"]},
+                "rules": {"nodes": [{"type": "REQUIRED_STATUS_CHECKS", "parameters": {"requiredStatusChecks": [
+                    {"context": "lint"}, {"context": "build"}, {"context": "test"}
+                ]}}]}
+            },
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+                {"name": "docs", "status": "COMPLETED", "conclusion": "SKIPPED", "isRequired": false},
+                {"name": "spell", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": true}
+            ]}}}}]}
+        });
+        let d = parse_response(&response(pr)).unwrap().unwrap();
+        let expected = |name: &str| PrCheck { name: name.into(), state: PrCheckState::Expected, url: None, required: true };
+        assert_eq!(
+            d.checks,
+            vec![
+                PrCheck { name: "docs".into(), state: PrCheckState::Skipped, url: None, required: false },
+                PrCheck { name: "spell".into(), state: PrCheckState::Passed, url: None, required: true },
+                expected("test"),
+                expected("lint"),
+                expected("build"),
+            ]
+        );
+    }
+
+    #[test]
+    fn uses_partial_data_when_a_part_fails() {
+        // The token may not read the classic rule: GitHub nulls it, adds an error, and the rest still comes.
+        let body = json!({
+            "data": {"repository": {"pullRequest": {
+                "body": "Lids.", "baseRefName": "main", "headRefName": "lids", "latestReviews": {"nodes": []}, "labels": {"nodes": []},
+                "closingIssuesReferences": {"nodes": []},
+                "baseRef": {"branchProtectionRule": null, "rules": {"nodes": [{"type": "REQUIRED_STATUS_CHECKS",
+                    "parameters": {"requiredStatusChecks": [{"context": "test"}]}}]}},
+                "commits": {"nodes": [{"commit": {"statusCheckRollup": null}}]}
+            }}},
+            "errors": [{"type": "FORBIDDEN", "path": ["repository", "pullRequest", "baseRef", "branchProtectionRule"],
+                "message": "Resource not accessible by integration"}]
+        });
+        let d = parse_response(&body.to_string()).unwrap().unwrap();
+        assert_eq!(d.body, "Lids.");
+        assert_eq!(d.checks, vec![PrCheck { name: "test".into(), state: PrCheckState::Expected, url: None, required: true }]);
     }
 
     #[test]

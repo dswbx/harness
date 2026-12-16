@@ -1929,9 +1929,13 @@ export type PrCheck = {
 	name: string,
 	state: PrCheckState,
 	url: string | null,
+	/**  The base branch requires it to pass before the PR can merge. */
+	required?: boolean,
 };
 
-export type PrCheckState = "passed" | "failed" | "pending" | "skipped";
+export type PrCheckState = "passed" | "failed" | "pending" | "skipped" | 
+/**  A required check of the base branch that has not reported yet (waiting for its status). */
+"expected";
 
 export type PrChecks = "passing" | "failing" | "pending" | "none";
 
@@ -1957,10 +1961,18 @@ export type PrInfo = {
 	title: string,
 	author: string,
 	state: PrState,
+	/**  Required checks that have not reported yet count as pending. */
 	checks: PrChecks,
-	/**  Checks that passed (success, neutral, skipped) of all checks. */
+	/**
+	 *  Checks that passed (success, neutral) of all checks; skipped checks do not count, required checks that have
+	 *  not reported yet do (as not passed).
+	 */
 	checks_passed: number,
 	checks_total: number,
+	/**  Whether the PR merges into its base without conflicts; `None` while GitHub computes it (or from older data). */
+	mergeable?: PrMergeable | null,
+	/**  GitHub's merge state (`mergeStateStatus`); `None` when unknown (or from older data). */
+	merge_state?: PrMergeState | null,
 	additions: number,
 	deletions: number,
 	changed_files: number,
@@ -1976,6 +1988,14 @@ export type PrLinkedIssue = {
 	url: string,
 	repo: RepoId | null,
 };
+
+/**
+ *  GitHub's `mergeStateStatus`: `Dirty` has conflicts, `Behind` is behind its base, `Blocked` waits for required
+ *  reviews or checks, `Unstable` has failing checks that are not required.
+ */
+export type PrMergeState = "clean" | "dirty" | "behind" | "blocked" | "unstable" | "has_hooks" | "draft";
+
+export type PrMergeable = "mergeable" | "conflicting";
 
 export type PrRefKey = {
 	repo: RepoId,
