@@ -575,7 +575,7 @@ pub enum Command {
         session_id: SessionId,
         refs: Vec<PrRefKey>,
     },
-    /// What a PR preview shows beyond `PrInfo` (`gh pr view`): `None` when the PR does not exist. Cached a minute.
+    /// What a PR preview shows beyond `PrInfo` (GitHub GraphQL): `None` when the PR does not exist. Cached a minute.
     PrDetails {
         session_id: SessionId,
         key: PrRefKey,

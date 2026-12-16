@@ -68,6 +68,12 @@ describe("checksSummary", () => {
          checksSummary([check("a", "failed"), check("b", "failed"), check("c", "pending")]).text,
       ).toBe("2 failing");
    });
+
+   it("no check ran (all skipped): a muted skipped, not 0 of 0 passed", () => {
+      const s = checksSummary([check("a", "skipped"), check("b", "skipped")]);
+      expect(s.text).toBe("skipped");
+      expect(s.cls).toBe("text-muted-foreground");
+   });
 });
 
 describe("PrPreview", () => {
@@ -109,6 +115,27 @@ describe("PrPreview", () => {
       );
       await waitFor(() => expect(container.textContent).toContain("Paint the fence"));
       expect(container.querySelector('[data-pr-details="loading"]')).not.toBeNull();
+   });
+
+   it("a linked issue in another repo names its repo; one in the PR's repo does not", async () => {
+      const issue = (owner: string, name: string, number: number, title: string) => ({
+         number,
+         title,
+         url: `https://github.com/${owner}/${name}/issues/${number}`,
+         repo: { owner, name },
+      });
+      const { container } = view({
+         ...details([]),
+         linked_issues: [
+            issue("acme", "widgets", 3, "Fence is loose"),
+            issue("acme", "paint", 9, "Paint runs out"),
+         ],
+      });
+      await waitFor(() => expect(container.textContent).toContain("2 linked issues"));
+      fireEvent.click(screen.getByText("More details"));
+      await waitFor(() => expect(container.textContent).toContain("acme/paint#9Paint runs out"));
+      expect(container.textContent).toContain("#3Fence is loose");
+      expect(container.textContent).not.toContain("acme/widgets#3");
    });
 
    it("a missing PR's details say so", async () => {

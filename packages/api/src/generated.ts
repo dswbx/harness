@@ -820,7 +820,7 @@ account_id?: string | null } | { type: "ListMcpServers" } |
 { type: "PrContext"; session_id: string } | 
 /**  PRs by reference via `gh`, in the same order; `None` for one that does not exist. Cached. */
 { type: "LookupPrs"; session_id: string; refs: PrRefKey[] } | 
-/**  What a PR preview shows beyond `PrInfo` (`gh pr view`): `None` when the PR does not exist. Cached a minute. */
+/**  What a PR preview shows beyond `PrInfo` (GitHub GraphQL): `None` when the PR does not exist. Cached a minute. */
 { type: "PrDetails"; session_id: string; key: PrRefKey } | 
 /**  Up to 30 PRs of `repo` in any state, the user's own first; `query` matches titles. */
 { type: "SearchPrs"; session_id: string; repo: RepoId; query: string | null } | 

@@ -6,7 +6,9 @@ import {
    type PrDetails,
    type PrInfo,
    type PrRefKey,
+   type RepoId,
    repoName,
+   sameRepo,
    usePr,
    usePrDetails,
 } from "@harness/api";
@@ -206,7 +208,7 @@ function Found({
             <span>{plural(pr.changed_files, "file")}</span>
          </div>
          {details ? (
-            <DetailsPart details={details} />
+            <DetailsPart details={details} repo={prKey.repo} />
          ) : entry.status === "loading" ? (
             <div className="flex animate-pulse flex-col gap-2" data-pr-details="loading">
                <div className="h-4 w-1/2 rounded bg-muted" />
@@ -222,7 +224,7 @@ function Found({
    );
 }
 
-function DetailsPart({ details }: { details: PrDetails }) {
+function DetailsPart({ details, repo }: { details: PrDetails; repo: RepoId }) {
    return (
       <>
          {(details.base_ref || details.head_ref) && (
@@ -244,14 +246,15 @@ function DetailsPart({ details }: { details: PrDetails }) {
             <p className="text-muted-foreground/80">No description</p>
          )}
          <Checks checks={details.checks} />
-         <MoreDetails details={details} />
+         <MoreDetails details={details} repo={repo} />
       </>
    );
 }
 
 const ORDER: Record<PrCheck["state"], number> = { failed: 0, pending: 1, passed: 2, skipped: 3 };
 
-/** "12 of 12 passed", "2 failing", "3 pending": the worst part first; skipped checks do not count. */
+/** "12 of 12 passed", "2 failing", "3 pending": the worst part first; skipped checks do not count. No check ran
+ * (all skipped): a muted "skipped". */
 export function checksSummary(checks: readonly PrCheck[]): { text: string; cls: string } {
    const n = (s: PrCheck["state"]) => checks.filter((c) => c.state === s).length;
    const failed = n("failed");
@@ -259,6 +262,7 @@ export function checksSummary(checks: readonly PrCheck[]): { text: string; cls: 
    const counted = checks.length - n("skipped");
    if (failed) return { text: `${failed} failing`, cls: "text-red-600 dark:text-red-400" };
    if (pending) return { text: `${pending} pending`, cls: "text-amber-600 dark:text-amber-400" };
+   if (!counted) return { text: "skipped", cls: "text-muted-foreground" };
    return {
       text: `${n("passed")} of ${counted} passed`,
       cls: "text-emerald-600 dark:text-emerald-400",
@@ -295,7 +299,8 @@ function Checks({ checks }: { checks: readonly PrCheck[] }) {
             ))}
             {fold ? (
                <Row icon={<Check className={cn(CHECK_ICON, PASSED)} aria-hidden />}>
-                  {plural(done.length, "check")} passed
+                  {plural(done.length, "check")}{" "}
+                  {done.some((c) => c.state === "passed") ? "passed" : "skipped"}
                </Row>
             ) : (
                done.map((c) => <CheckRow key={checkKey(c)} check={c} />)
@@ -371,8 +376,9 @@ const REVIEW_STATE = {
    pending: "pending",
 } as const;
 
-/** "More details", closed at first: reviewers, linked issues and labels. None of them: no row. */
-function MoreDetails({ details }: { details: PrDetails }) {
+/** "More details", closed at first: reviewers, linked issues and labels. None of them: no row. An issue in
+ * another repo than the PR's (`repo`) shows as `owner/name#N`. */
+function MoreDetails({ details, repo }: { details: PrDetails; repo: RepoId }) {
    const { reviews, linked_issues: issues, labels } = details;
    const parts = [
       reviews.length && plural(reviews.length, "reviewer"),
@@ -419,7 +425,9 @@ function MoreDetails({ details }: { details: PrDetails }) {
                <Section label="Linked issues">
                   {issues.map((i) => (
                      <Row key={i.url} icon={null} url={i.url}>
-                        <span className="font-mono">#{i.number}</span>
+                        <span className="font-mono">
+                           {i.repo && !sameRepo(i.repo, repo) ? repoName(i.repo) : ""}#{i.number}
+                        </span>
                         {i.title && <span className="ml-1">{i.title}</span>}
                      </Row>
                   ))}

@@ -80,9 +80,11 @@ impl PrRefs {
         Self { cache: Default::default(), fetch, me: Default::default(), repos: Default::default(), scanned: Default::default(), details: Default::default() }
     }
 
-    /// Drops a cached PR so the next lookup fetches it again.
+    /// Drops a cached PR (and its details) so the next lookup fetches it again.
     pub fn forget(&self, repo: &RepoId, number: u32) {
-        self.cache.lock().entries.remove(&(repo_key(repo), number));
+        let k = (repo_key(repo), number);
+        self.cache.lock().entries.remove(&k);
+        self.details.lock().remove(&k);
     }
 
     /// PRs in the order of `refs` with the summary check state (no check counts), from the cache or one GraphQL call
@@ -209,7 +211,7 @@ impl PrRefs {
         Ok(prs.into_iter().next())
     }
 
-    /// What a PR preview shows beyond `PrInfo` (`gh pr view`); None when the PR does not exist. Cached `DETAILS_TTL`.
+    /// What a PR preview shows beyond `PrInfo` (one GraphQL query); None when the PR does not exist. Cached `DETAILS_TTL`.
     pub async fn details(&self, r: &PrRefKey) -> anyhow::Result<Option<PrDetails>> {
         let k = key(r);
         if let Some((at, d)) = self.details.lock().get(&k)
@@ -456,7 +458,9 @@ mod tests {
         refs.lookup(vec![r.clone()]).await.unwrap();
         refs.lookup(vec![r.clone()]).await.unwrap();
         assert_eq!(n.load(Ordering::SeqCst), 1);
+        refs.details.lock().insert(key(&r), (Instant::now(), None));
         refs.forget(&r.repo, 1);
+        assert!(refs.details.lock().is_empty());
         refs.lookup(vec![r]).await.unwrap();
         assert_eq!(n.load(Ordering::SeqCst), 2);
     }

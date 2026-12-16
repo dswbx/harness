@@ -165,7 +165,7 @@ export interface SessionApi {
    lookupPrs(refs: PrRefKey[]): Promise<(PrInfo | null)[]>;
    /** Up to 30 PRs of `repo` in any state, the user's own first; `query` matches titles. */
    searchPrs(repo: RepoId, query?: string | null): Promise<PrInfo[]>;
-   /** What a PR preview shows beyond `PrInfo` (`gh pr view`); null when the PR does not exist. Cached a minute in the core. */
+   /** What a PR preview shows beyond `PrInfo` (GitHub GraphQL); null when the PR does not exist. Cached a minute in the core. */
    prDetails(key: PrRefKey): Promise<PrDetails | null>;
    /** The Linear connection and settings. `refresh` asks Linear again instead of the 10 minute cache. */
    linearStatus(refresh?: boolean): Promise<LinearStatus>;
