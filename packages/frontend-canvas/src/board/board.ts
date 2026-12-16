@@ -957,7 +957,7 @@ export class Board {
    /** Link elements for `urls` around `at` (canvas px), as one undo step, selected; then their previews. Returns them. */
    addLinks(urls: readonly string[], at: Point): LinkElement[] {
       if (!urls.length) return [];
-      const sizes = urls.map((url) => linkSize("card", undefined, this.store.isIssueUrl(url)));
+      const sizes = urls.map((url) => linkSize("card", undefined, this.store.liveLink(url)));
       const corners = layoutAround(sizes, at);
       const els = urls.map((url, i) =>
          makeLink(
@@ -965,7 +965,7 @@ export class Board {
             { x: corners[i]!.x + sizes[i]!.w / 2, y: corners[i]!.y + sizes[i]!.h / 2 },
             "card",
             "user",
-            this.store.isIssueUrl(url),
+            this.store.liveLink(url),
          ),
       );
       if (!this.apply(els.map((element) => ({ op: "create", element })))) return [];
@@ -996,7 +996,7 @@ export class Board {
    setLinkDisplay = (id: string, display: LinkDisplay) => {
       const el = this.find(id);
       if (el?.type !== "link" || el.display === display) return;
-      const { w, h } = linkSize(display, el.preview, this.store.isIssueUrl(el.url));
+      const { w, h } = linkSize(display, el.preview, this.store.liveLink(el.url));
       this.apply([
          {
             op: "update",
@@ -1044,12 +1044,13 @@ export class Board {
    };
 
    /**
-    * Opens the issue preview of link `id` when it is a Linear issue's and Linear is connected (ADR
-    * 0045); closes any other. False when it is not one (the caller does what it does otherwise).
+    * Opens the preview of link `id` when it shows live (`CanvasStore.liveLink`): a Linear issue's while Linear is
+    * connected (ADR 0045), or a PR's while `gh` is signed in; closes any other. False when it is not one (the caller
+    * does what it does otherwise).
     */
    openIssuePreview = (id: string, keyboard = false): boolean => {
       const el = this.find(id);
-      if (el?.type !== "link" || !this.store.isIssueUrl(el.url)) return false;
+      if (el?.type !== "link" || !this.store.liveLink(el.url)) return false;
       this.stopEditing();
       const ui = this.ui.get();
       if (ui.issuePreview !== id || ui.issuePreviewFocus !== keyboard)
@@ -1057,7 +1058,7 @@ export class Board {
       return true;
    };
 
-   /** Closes the issue preview (of link `id` only, when given). */
+   /** Closes the issue or PR preview (of link `id` only, when given). */
    closeIssuePreview = (id?: string) => {
       const open = this.ui.get().issuePreview;
       if (open && (!id || open === id))
@@ -1147,10 +1148,10 @@ export class Board {
       left: readonly { url: string }[],
       right: readonly { url: string }[],
    ) => {
-      const size = linkSize("card", undefined, true);
+      const size = linkSize("card", undefined, "issue");
       const column = (refs: readonly { url: string }[], side: "left" | "right") =>
          placeColumn(this.doc(), linkId, refs.length, size, this.sizes, side).map((p, i) => ({
-            ...makeLink(refs[i]!.url, { x: 0, y: 0 }, "card", "user", true),
+            ...makeLink(refs[i]!.url, { x: 0, y: 0 }, "card", "user", "issue"),
             x: Math.round(p.x),
             y: Math.round(p.y),
          }));
@@ -1668,11 +1669,11 @@ export class Board {
    dropGone() {
       const ids = this.selected();
       if (ids.length !== this.ui.get().selection.length) this.select(ids);
-      // The previewed link was deleted, or is no Linear issue's any more: its preview closes.
+      // The previewed link was deleted, or shows no issue or PR any more: its preview closes.
       const preview = this.ui.get().issuePreview;
       if (!preview) return;
       const el = this.find(preview);
-      if (el?.type !== "link" || !this.store.isIssueUrl(el.url)) this.closeIssuePreview();
+      if (el?.type !== "link" || !this.store.liveLink(el.url)) this.closeIssuePreview();
    }
 
    // Arrange

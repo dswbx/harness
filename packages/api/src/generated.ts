@@ -820,6 +820,8 @@ account_id?: string | null } | { type: "ListMcpServers" } |
 { type: "PrContext"; session_id: string } | 
 /**  PRs by reference via `gh`, in the same order; `None` for one that does not exist. Cached. */
 { type: "LookupPrs"; session_id: string; refs: PrRefKey[] } | 
+/**  What a PR preview shows beyond `PrInfo` (GitHub GraphQL): `None` when the PR does not exist. Cached a minute. */
+{ type: "PrDetails"; session_id: string; key: PrRefKey } | 
 /**  Up to 30 PRs of `repo` in any state, the user's own first; `query` matches titles. */
 { type: "SearchPrs"; session_id: string; repo: RepoId; query: string | null } | 
 /**
@@ -1070,7 +1072,7 @@ export type CommandResult = { type: "Ok" } |
  */
 { type: "ThreadStarted"; thread_id: string; forked: boolean } | { type: "Branches"; branches: Branches } | { type: "PullRequests"; prs: PullRequest[] } | 
 /**  `me`: the `gh` user, None when `gh` is not signed in. */
-{ type: "PrContext"; session_repo: RepoId | null; known_repos: KnownRepo[]; me: string | null } | { type: "PrLookup"; prs: (PrInfo | null)[] } | { type: "PrSearch"; prs: PrInfo[] } | { type: "LinearStatus"; status: LinearStatus } | 
+{ type: "PrContext"; session_repo: RepoId | null; known_repos: KnownRepo[]; me: string | null } | { type: "PrLookup"; prs: (PrInfo | null)[] } | { type: "PrSearch"; prs: PrInfo[] } | { type: "PrDetails"; details: PrDetails | null } | { type: "LinearStatus"; status: LinearStatus } | 
 /**  `LookupIssues`, in the order of `keys`. */
 { type: "LinearIssues"; issues: LinearIssueEntry[] } | { type: "LinearSearch"; issues: LinearIssue[] } | 
 /**  `login`: None when `gh` is not signed in. */
@@ -1922,7 +1924,33 @@ export type PermissionRule = {
 	decision: Decision,
 };
 
+/**  One check of a PR (a check run or a commit status), its newest run only. `url`: its details page. */
+export type PrCheck = {
+	name: string,
+	state: PrCheckState,
+	url: string | null,
+	/**  The base branch requires it to pass before the PR can merge. */
+	required?: boolean,
+};
+
+export type PrCheckState = "passed" | "failed" | "pending" | "skipped" | 
+/**  A required check of the base branch that has not reported yet (waiting for its status). */
+"expected";
+
 export type PrChecks = "passing" | "failing" | "pending" | "none";
+
+/**  What a PR preview shows beyond `PrInfo`: the description, branches, reviews, every check, labels and linked issues. */
+export type PrDetails = {
+	/**  Markdown; empty when the PR has no description. */
+	body: string,
+	base_ref: string,
+	head_ref: string,
+	review_decision: PrReviewDecision | null,
+	reviews: PrReview[],
+	checks: PrCheck[],
+	labels: string[],
+	linked_issues: PrLinkedIssue[],
+};
 
 export type PrFilter = "open" | "mine" | "review_requested";
 
@@ -1933,10 +1961,18 @@ export type PrInfo = {
 	title: string,
 	author: string,
 	state: PrState,
+	/**  Required checks that have not reported yet count as pending. */
 	checks: PrChecks,
-	/**  Checks that passed (success, neutral, skipped) of all checks. */
+	/**
+	 *  Checks that passed (success, neutral) of all checks; skipped checks do not count, required checks that have
+	 *  not reported yet do (as not passed).
+	 */
 	checks_passed: number,
 	checks_total: number,
+	/**  Whether the PR merges into its base without conflicts; `None` while GitHub computes it (or from older data). */
+	mergeable?: PrMergeable | null,
+	/**  GitHub's merge state (`mergeStateStatus`); `None` when unknown (or from older data). */
+	merge_state?: PrMergeState | null,
 	additions: number,
 	deletions: number,
 	changed_files: number,
@@ -1945,10 +1981,37 @@ export type PrInfo = {
 	url: string,
 };
 
+/**  An issue the PR closes when it merges (`closingIssuesReferences`). `repo`: when GitHub names it. */
+export type PrLinkedIssue = {
+	number: number,
+	title: string,
+	url: string,
+	repo: RepoId | null,
+};
+
+/**
+ *  GitHub's `mergeStateStatus`: `Dirty` has conflicts, `Behind` is behind its base, `Blocked` waits for required
+ *  reviews or checks, `Unstable` has failing checks that are not required.
+ */
+export type PrMergeState = "clean" | "dirty" | "behind" | "blocked" | "unstable" | "has_hooks" | "draft";
+
+export type PrMergeable = "mergeable" | "conflicting";
+
 export type PrRefKey = {
 	repo: RepoId,
 	number: number,
 };
+
+/**  The latest review of one reviewer. */
+export type PrReview = {
+	author: string,
+	state: PrReviewState,
+};
+
+/**  What the reviews of a PR decided (`reviewDecision`). */
+export type PrReviewDecision = "approved" | "changes_requested" | "review_required";
+
+export type PrReviewState = "approved" | "changes_requested" | "commented" | "dismissed" | "pending";
 
 export type PrState = "open" | "draft" | "merged" | "closed";
 

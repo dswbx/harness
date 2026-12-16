@@ -1,6 +1,5 @@
 import type { AgentSwitch, SessionApi } from "@harness/api";
 import { FileRefProvider } from "@harness/frontend-kit/files";
-import { PrRefProvider } from "@harness/frontend-kit/prRefs";
 import { SelectionComment } from "@harness/frontend-kit/review";
 import { useSessionLog } from "@harness/frontend-kit/state";
 import { useEffect } from "react";
@@ -12,7 +11,7 @@ import { SideChats } from "../side/SideChats";
 
 /**
  * The chats over the board: the side chats' pins and popover, the comments, and the Master Chat. One fold of the
- * Session Log feeds both. Must render inside `BoardView`.
+ * Session Log feeds both. Must render inside `BoardView` (and the View's `PrRefProvider`, for PR chips).
  */
 type ChatsProps = {
    api: SessionApi;
@@ -22,11 +21,10 @@ type ChatsProps = {
 
 export function Chats(props: ChatsProps) {
    return (
-      <PrRefProvider api={props.api}>
-         <FileRefProvider api={props.api}>
-            <ChatsBody {...props} />
-         </FileRefProvider>
-      </PrRefProvider>
+      // PR refs come from the View's `PrRefProvider` (link cards use them too).
+      <FileRefProvider api={props.api}>
+         <ChatsBody {...props} />
+      </FileRefProvider>
    );
 }
 

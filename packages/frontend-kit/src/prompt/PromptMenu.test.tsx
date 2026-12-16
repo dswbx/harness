@@ -1,4 +1,10 @@
-import type { PrInfo, PrSearch, PrStore, RepoId } from "@harness/api";
+import {
+   createPrDetailsStore,
+   type PrInfo,
+   type PrSearch,
+   type PrStore,
+   type RepoId,
+} from "@harness/api";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { PrRefs } from "../prRefs/prRefs";
@@ -53,6 +59,7 @@ function fakeRefs() {
       ctx: { sessionRepo: harness, knownRepos: [] },
       store,
       search,
+      details: createPrDetailsStore({ prDetails: async () => null }),
       me: null,
    };
    return { refs, search, calls };

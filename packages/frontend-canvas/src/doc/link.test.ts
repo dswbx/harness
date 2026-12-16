@@ -7,6 +7,7 @@ import {
    LINK_CARD,
    LINK_CARD_ISSUE,
    LINK_CARD_PLAIN,
+   LINK_CARD_PR,
    LINK_CHIP,
    labelOp,
    linkLabel,
@@ -102,8 +103,10 @@ describe("link elements", () => {
       expect(linkSize("card", { fetchedAt: 1, title: "t" })).toEqual(LINK_CARD_PLAIN);
       expect(linkSize("card", failedPreview("HTTP 404", 1))).toEqual(LINK_CARD_PLAIN);
       expect(linkSize("link", { fetchedAt: 1, image: "x" })).toEqual(LINK_CHIP);
-      expect(linkSize("card", undefined, true)).toEqual(LINK_CARD_ISSUE);
-      expect(linkSize("link", undefined, true)).toEqual(LINK_CHIP);
+      expect(linkSize("card", undefined, "issue")).toEqual(LINK_CARD_ISSUE);
+      expect(linkSize("card", undefined, "pr")).toEqual(LINK_CARD_PR);
+      expect(linkSize("link", undefined, "issue")).toEqual(LINK_CHIP);
+      expect(linkSize("link", undefined, "pr")).toEqual(LINK_CHIP);
    });
 });
 

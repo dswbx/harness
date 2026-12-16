@@ -98,6 +98,11 @@ impl Harness {
         Ok(CommandResult::PrSearch { prs: self.shared.pr_refs.search(&repo, query.as_deref()).await? })
     }
 
+    pub(in crate::host) async fn cmd_pr_details(&self, session_id: SessionId, key: PrRefKey) -> anyhow::Result<CommandResult> {
+        self.session(&session_id)?;
+        Ok(CommandResult::PrDetails { details: self.shared.pr_refs.details(&key).await? })
+    }
+
     pub(in crate::host) async fn cmd_git_diff(&self, session_id: SessionId, from: Option<String>, to: Option<String>) -> anyhow::Result<CommandResult> {
         Ok(CommandResult::Diff { diff: self.session(&session_id)?.git_diff(from, to).await? })
     }

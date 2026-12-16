@@ -5,6 +5,7 @@ import {
    type IssueEntry,
    isCommandError,
    isLinearUrl,
+   isPrUrl,
    type LinkPreview,
    type SessionApi,
    type TaskDep,
@@ -18,6 +19,8 @@ import {
    LINK_CARD_ISSUE,
    LINK_CARD_ISSUE_OLD,
    LINK_CARD_PLAIN,
+   LINK_CARD_PR,
+   type LiveLink,
    linkSize,
    previewOf,
 } from "./doc/link";
@@ -523,19 +526,33 @@ export class CanvasStore {
    /** Whether `url` shows as a Linear issue: Linear is connected and the URL is an issue's. */
    isIssueUrl = (url: string): boolean => !!this.issues?.connected && isLinearUrl(url);
 
+   private prs = false;
+
+   /** Set by the View: whether PR links show the PR (`gh` signed in). */
+   setPrLookup(on: boolean) {
+      this.prs = on;
+   }
+
+   /** How `url` shows: a Linear issue (Linear connected), a PR (`gh` signed in), else a page (null). */
+   liveLink = (url: string): LiveLink | null =>
+      this.isIssueUrl(url) ? "issue" : this.prs && isPrUrl(url) ? "pr" : null;
+
    /**
-    * A Linear link card still at a default page-card size (with or without an image: a Linear page
-    * read without a login has none) shrinks once to the issue card's (not an undo step; the same
-    * write as the page card's fit in `readLinkPreview`). A resized card stays.
+    * A live link card (`liveLink`: a Linear issue or a PR) still at a default page-card size (with or without an
+    * image: a Linear page read without a login has none) shrinks once to the issue or PR card's (not an undo step;
+    * the same write as the page card's fit in `readLinkPreview`). A resized card stays.
     */
-   fitIssueCard(id: string): void {
+   fitLiveCard(id: string): void {
       const el = this.snap.doc.elements.find((e) => e.id === id);
-      if (el?.type !== "link" || !this.isIssueUrl(el.url) || this.snap.status !== "ready") return;
-      const atDefault = [LINK_CARD, LINK_CARD_PLAIN, ...LINK_CARD_ISSUE_OLD].some(
+      const live = el?.type === "link" ? this.liveLink(el.url) : null;
+      if (el?.type !== "link" || !live || this.snap.status !== "ready") return;
+      const old = live === "issue" ? LINK_CARD_ISSUE_OLD : [];
+      const atDefault = [LINK_CARD, LINK_CARD_PLAIN, ...old].some(
          (d) => el.w === d.w && el.h === d.h,
       );
       if (el.display !== "card" || !atDefault) return;
-      this.apply([{ op: "update", id, patch: { ...LINK_CARD_ISSUE } }], { undoable: false });
+      const size = live === "issue" ? LINK_CARD_ISSUE : LINK_CARD_PR;
+      this.apply([{ op: "update", id, patch: { ...size } }], { undoable: false });
    }
 
    setSessionState(state: unknown) {
@@ -580,8 +597,8 @@ export class CanvasStore {
       const find = () => this.snap.doc.elements.find((e) => e.id === id);
       const el = find();
       if (el?.type !== "link" || this.reading.has(id)) return;
-      // A Linear page needs a login: while Linear is connected the card shows the issue instead.
-      if (this.isIssueUrl(el.url)) return this.fitIssueCard(id);
+      // A Linear page needs a login: while Linear is connected the card shows the issue instead; a PR shows the PR.
+      if (this.liveLink(el.url)) return this.fitLiveCard(id);
       this.reading.add(id);
       let preview: LinkPreviewData;
       try {

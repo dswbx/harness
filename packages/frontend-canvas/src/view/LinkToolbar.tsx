@@ -1,5 +1,3 @@
-import { isLinearUrl } from "@harness/api";
-import { useIssueRefs } from "@harness/frontend-kit/issueRefs";
 import {
    Button,
    Checkbox,
@@ -34,6 +32,7 @@ import { useDocSelect } from "../board/useDocSelect";
 import { iconChoice, showsAsChip } from "../doc/link";
 import { type CanvasDoc, LINK_ICON_FAVICON, LINK_ICON_NONE, type LinkElement } from "../doc/schema";
 import { ChipIconView } from "../elements/LinkCard";
+import { useLiveLink } from "../elements/liveLink";
 import { IconPicker } from "./IconPicker";
 
 const BUTTON = "h-8 rounded-lg px-2 text-muted-foreground [&_svg]:size-4";
@@ -262,7 +261,6 @@ export const LinkToolbar = memo(function LinkToolbar({
    const gesture = useUi(board.ui, (s) => s.gesture);
    const editing = useUi(board.ui, (s) => s.editing);
    const id = selection.length === 1 ? selection[0]! : null;
-   const refs = useIssueRefs();
    // Only the selected link (null for anything else): other changes do not render the toolbar.
    const link = useDocSelect(
       board,
@@ -278,9 +276,10 @@ export const LinkToolbar = memo(function LinkToolbar({
    // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the selected link changes
    useEffect(() => () => board.ui.set({ linkUrlOpen: false }), [board, id]);
    const at = useTopMiddle(link?.id ?? null, layer);
+   // A Linear issue or a PR shows from its service: no icon, text or page preview to refresh.
+   const live = !!useLiveLink(link?.url ?? "").live;
    if (!link || gesture || editing || !at || !layer) return null;
-   const linear = !!refs?.connected && isLinearUrl(link.url);
-   const chip = linear ? link.display === "link" : showsAsChip(link);
+   const chip = live ? link.display === "link" : showsAsChip(link);
    const open = () => board.openLink(link.id);
    return (
       <Portal container={layer}>
@@ -299,13 +298,13 @@ export const LinkToolbar = memo(function LinkToolbar({
                   "nodrag nopan nowheel flex items-center gap-0.5 p-1 select-none",
                )}
             >
-               {chip && !linear && <IconMenu board={board} el={link} />}
-               {chip && !linear && (
+               {chip && !live && <IconMenu board={board} el={link} />}
+               {chip && !live && (
                   <Action label="Text" icon={Type} onClick={() => board.startEditing(link.id)} />
                )}
                <EditLink board={board} el={link} />
                {/* A card whose page could not be read shows as a chip: it can try again. */}
-               {!linear && (!chip || link.preview?.error) && (
+               {!live && (!chip || link.preview?.error) && (
                   <Action
                      label="Refresh preview"
                      icon={RefreshCw}

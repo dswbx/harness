@@ -1,8 +1,10 @@
 import {
+   createPrDetailsStore,
    createPrSearch,
    createPrStore,
    displayRef,
    openExternalUrl,
+   type PrDetailsStore,
    type PrInfo,
    type PrRefContext,
    type PrRefKey,
@@ -31,12 +33,23 @@ import { LinkChip } from "../links/LinkChip";
 import { chipClick, chipIcon, chipLook, chipOpen, chipPopover, closedChip } from "./prChip";
 import { prStateVisual } from "./prState";
 
-/** `me`: the `gh` user (their PRs come first in the `#` menu). */
-export type PrRefs = { ctx: PrRefContext; store: PrStore; search: PrSearch; me: string | null };
+/** `me`: the `gh` user (their PRs come first in the `#` menu); null when `gh` is not signed in. `details`: PR
+ * previews' details (fetched when one opens). */
+export type PrRefs = {
+   ctx: PrRefContext;
+   store: PrStore;
+   search: PrSearch;
+   details: PrDetailsStore;
+   me: string | null;
+};
 const PrRefsContext = createContext<PrRefs | null>(null);
+const PendingContext = createContext(false);
 
 /** The Session's PR ref context and store; null outside a provider or before the context loaded. */
 export const usePrRefs = () => useContext(PrRefsContext);
+
+/** Inside a provider whose context has not loaded yet (`usePrRefs` is null for now, but may not stay null). */
+export const usePrRefsPending = () => useContext(PendingContext);
 
 /** PR chips for one Session: asks the core for its repo and the known repos once, and shares one lookup store. Without
  * them (no repo, `gh` missing) refs stay text. */
@@ -44,25 +57,35 @@ export function PrRefProvider({
    api,
    children,
 }: {
-   api: Pick<SessionApi, "prContext" | "lookupPrs" | "searchPrs">;
+   api: Pick<SessionApi, "prContext" | "lookupPrs" | "searchPrs" | "prDetails">;
    children: ReactNode;
 }) {
    const store = useMemo(() => createPrStore(api), [api]);
    const search = useMemo(() => createPrSearch(api, store), [api, store]);
+   const details = useMemo(() => createPrDetailsStore(api), [api]);
    const [ctx, setCtx] = useState<{ ctx: PrRefContext; me: string | null } | null>(null);
+   const [failed, setFailed] = useState(false);
    useEffect(() => {
       let off = false;
       setCtx(null);
+      setFailed(false);
       api.prContext().then(
          (c) =>
             !off &&
             setCtx({ ctx: { sessionRepo: c.session_repo, knownRepos: c.known_repos }, me: c.me }),
-         () => {},
+         () => !off && setFailed(true),
       );
       return () => void (off = true);
    }, [api]);
-   const value = useMemo(() => (ctx ? { ...ctx, store, search } : null), [ctx, store, search]);
-   return <PrRefsContext.Provider value={value}>{children}</PrRefsContext.Provider>;
+   const value = useMemo(
+      () => (ctx ? { ...ctx, store, search, details } : null),
+      [ctx, store, search, details],
+   );
+   return (
+      <PendingContext.Provider value={!ctx && !failed}>
+         <PrRefsContext.Provider value={value}>{children}</PrRefsContext.Provider>
+      </PendingContext.Provider>
+   );
 }
 
 const OPEN_DELAY = 300;

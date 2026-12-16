@@ -130,7 +130,8 @@ export type UiState = {
    marquee: boolean;
    /** The selected link's "Edit link" popover is open (its toolbar, or the menu's Edit link…). */
    linkUrlOpen: boolean;
-   /** The Linear link element whose issue preview is open (double-click or Enter), or none. One at a time. */
+   /** The live link element (a Linear issue or a PR, `CanvasStore.liveLink`) whose preview is open (double-click or
+    * Enter), or none. One at a time. */
    issuePreview: string | null;
    /** The preview was opened from the keyboard (Enter): the focus moves into it. */
    issuePreviewFocus: boolean;

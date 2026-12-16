@@ -1,7 +1,7 @@
 import { createSessionApi, HarnessClient } from "@harness/api";
 import { MockTransport } from "@harness/api/mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LINK_CARD, LINK_CARD_ISSUE, LINK_CARD_PLAIN, LINK_CHIP } from "../doc/link";
+import { LINK_CARD, LINK_CARD_ISSUE, LINK_CARD_PLAIN, LINK_CARD_PR, LINK_CHIP } from "../doc/link";
 import type { LinkElement } from "../doc/schema";
 import { CanvasStore } from "../store";
 import { Board } from "./board";
@@ -272,8 +272,8 @@ describe("Linear issue links", () => {
       const [a, b] = links();
       store.apply([{ op: "update", id: b!.id, patch: { w: 400, h: 280 } }]);
       connect(true);
-      store.fitIssueCard(a!.id);
-      store.fitIssueCard(b!.id);
+      store.fitLiveCard(a!.id);
+      store.fitLiveCard(b!.id);
       expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
       expect(links()[1]).toMatchObject({ w: 400, h: 280 });
       // Not an undo step.
@@ -286,7 +286,7 @@ describe("Linear issue links", () => {
       board.pasteFrom(ISSUE, [], center);
       const [a] = links();
       store.apply([{ op: "update", id: a!.id, patch: { ...LINK_CARD_PLAIN } }]);
-      store.fitIssueCard(a!.id);
+      store.fitLiveCard(a!.id);
       expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
    });
 
@@ -295,7 +295,7 @@ describe("Linear issue links", () => {
       board.pasteFrom(ISSUE, [], center);
       const [a] = links();
       store.apply([{ op: "update", id: a!.id, patch: { display: "link", ...LINK_CARD_PLAIN } }]);
-      store.fitIssueCard(a!.id);
+      store.fitLiveCard(a!.id);
       expect(links()[0]).toMatchObject(LINK_CARD_PLAIN);
    });
 
@@ -304,7 +304,7 @@ describe("Linear issue links", () => {
       board.pasteFrom(ISSUE, [], center);
       const [a] = links();
       store.apply([{ op: "update", id: a!.id, patch: { w: 360, h: 200 } }]);
-      store.fitIssueCard(a!.id);
+      store.fitLiveCard(a!.id);
       expect(links()[0]).toMatchObject(LINK_CARD_ISSUE);
    });
 
@@ -328,5 +328,40 @@ describe("Linear issue links", () => {
       await settled();
       board.undo();
       expect(links().map((e) => e.id)).toEqual([a!.id]);
+   });
+});
+
+describe("GitHub PR links", () => {
+   const PR = "https://github.com/acme/widgets/pull/42";
+
+   it("a pasted PR URL gets the PR card size while gh is signed in, and no page preview", async () => {
+      store.setPrLookup(true);
+      board.pasteFrom(PR, [], center);
+      expect(links()[0]).toMatchObject(LINK_CARD_PR);
+      await settled();
+      expect(links()[0]!.preview).toBeUndefined();
+      expect(board.openIssuePreview(links()[0]!.id)).toBe(true);
+   });
+
+   it("stays a page link without gh", async () => {
+      board.pasteFrom(PR, [], center);
+      expect(links()[0]).toMatchObject(LINK_CARD);
+      expect(board.openIssuePreview(links()[0]!.id)).toBe(false);
+      await settled();
+   });
+
+   it("an old card at the page card size shrinks once; a resized one stays", () => {
+      board.pasteFrom(PR, [], center);
+      board.pasteFrom(PR, [], { x: 5000, y: 5000 });
+      const [a, b] = links();
+      store.apply([{ op: "update", id: b!.id, patch: { w: 400, h: 280 } }]);
+      store.setPrLookup(true);
+      store.fitLiveCard(a!.id);
+      store.fitLiveCard(b!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_PR);
+      expect(links()[1]).toMatchObject({ w: 400, h: 280 });
+      store.apply([{ op: "update", id: a!.id, patch: { ...LINK_CARD_PLAIN } }]);
+      store.fitLiveCard(a!.id);
+      expect(links()[0]).toMatchObject(LINK_CARD_PR);
    });
 });

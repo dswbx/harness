@@ -1,6 +1,13 @@
 import { CommandError } from "../../errors";
 import { MOCK_PRS } from "../fixtures/branches";
-import { folderRepo, MOCK_KNOWN_REPOS, MOCK_ME, MOCK_PR_INFOS, sameRepo } from "../fixtures/prs";
+import {
+   folderRepo,
+   MOCK_KNOWN_REPOS,
+   MOCK_ME,
+   MOCK_PR_INFOS,
+   mockPrDetails,
+   sameRepo,
+} from "../fixtures/prs";
 import type { Handlers } from "./types";
 
 export const prsHandlers = {
@@ -33,6 +40,13 @@ export const prsHandlers = {
                MOCK_PR_INFOS.find((p) => p.number === r.number && sameRepo(p.repo, r.repo)) ?? null,
          ),
       };
+   },
+   PrDetails: (mock, cmd) => {
+      mock.session(cmd.session_id);
+      const pr = MOCK_PR_INFOS.find(
+         (p) => p.number === cmd.key.number && sameRepo(p.repo, cmd.key.repo),
+      );
+      return { type: "PrDetails", details: pr ? mockPrDetails(pr) : null };
    },
    SearchPrs: (mock, cmd) => {
       mock.session(cmd.session_id);
