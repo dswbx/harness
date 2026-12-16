@@ -1,7 +1,6 @@
 import { isLinearUrl, isPrUrl, type PrRefKey, qualify } from "@harness/api";
 import { type IssueRefs, useIssueRefs } from "@harness/frontend-kit/issueRefs";
 import { type PrRefs, usePrRefs, usePrRefsPending } from "@harness/frontend-kit/prRefs";
-import type { LiveLink } from "../doc/link";
 
 /** PR links show the PR while `gh` is signed in (`me`); the View tells the store the same (`CanvasStore.setPrLookup`). */
 export const prsOn = (refs: PrRefs | null): refs is PrRefs => !!refs?.me;
@@ -26,5 +25,3 @@ export function useLiveLink(url: string): LiveLinkView {
    const waiting = (!!issues && !issues.ready && isLinearUrl(url)) || (prsPending && isPrUrl(url));
    return { live: null, waiting };
 }
-
-export type { LiveLink };
