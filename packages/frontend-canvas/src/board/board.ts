@@ -1420,6 +1420,31 @@ export class Board {
          .catch((e) => this.notify(`Could not open ${el.path}: ${errText(e)}`));
    };
 
+   /** Puts a note's Markdown on the clipboard (the text as the board shows it, unsaved edits too). */
+   copyNoteMarkdown = (id: string) => {
+      const el = this.find(id);
+      if (el?.type !== "note") return;
+      const f = this.store.notes.get(el.path);
+      if (f.status !== "ready") return this.notify("The note is not loaded.");
+      this.copyText(f.content);
+   };
+
+   /** Puts a note's or html element's absolute file path on the clipboard. */
+   copySourcePath = (id: string) => {
+      const el = this.find(id);
+      if (el?.type !== "note" && el?.type !== "html") return;
+      const abs = this.store.notes.get(el.path).abs;
+      if (!abs) return this.notify("The file path is not known yet.");
+      this.copyText(abs);
+   };
+
+   private copyText(text: string) {
+      if (!navigator.clipboard) return this.notify("The clipboard is not available.");
+      navigator.clipboard
+         .writeText(text)
+         .catch((e) => this.notify(`Could not copy: ${errText(e)}`));
+   }
+
    /** Loads an html element's frame again (its scripts start over). */
    reloadFrame = (id: string) => {
       const reloads = this.ui.get().reloads;
