@@ -7,6 +7,7 @@ import {
    Copy,
    ExternalLink,
    EyeOff,
+   FileCode,
    FolderSearch,
    Frame,
    Group,
@@ -140,13 +141,35 @@ export const ELEMENT_MENU: MenuEntry[] = [
    },
    {
       id: "open-source",
-      group: "embed",
-      label: "Open source",
+      group: "source",
+      label: "Open in editor",
       icon: Code,
       when: (b) => !!b.selectedEmbed(),
       run: (b) => {
          const el = b.selectedEmbed();
          if (el) b.openSource(el.id);
+      },
+   },
+   {
+      id: "copy-markdown",
+      group: "source",
+      label: "Copy as Markdown",
+      icon: ClipboardCopy,
+      when: (b) => b.selectedEmbed()?.type === "note",
+      run: (b) => {
+         const el = b.selectedEmbed();
+         if (el) b.copyNoteMarkdown(el.id);
+      },
+   },
+   {
+      id: "copy-path",
+      group: "source",
+      label: "Copy file path",
+      icon: FileCode,
+      when: (b) => !!b.selectedEmbed(),
+      run: (b) => {
+         const el = b.selectedEmbed();
+         if (el) b.copySourcePath(el.id);
       },
    },
    {

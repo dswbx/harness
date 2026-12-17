@@ -461,6 +461,31 @@ describe("Board", () => {
       expect((els()[1] as typeof copy).path).not.toBe(path);
    });
 
+   it("the menu copies a note's Markdown and file path", async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      vi.stubGlobal("navigator", { clipboard: { writeText } });
+      const path = await store.notes.create("# Tents");
+      const html = await store.notes.create("<p>Lantern</p>", undefined, "html");
+      await store.notes.load([path, html]);
+      const note = makeNote(path, { x: 0, y: 0 });
+      add(note);
+      const entry = (id: string) => ELEMENT_MENU.find((e) => e.id === id)!;
+      board.select([note.id]);
+      expect(entry("copy-markdown").when!(board)).toBe(true);
+      entry("copy-markdown").run(board);
+      expect(writeText).toHaveBeenLastCalledWith("# Tents");
+      entry("copy-path").run(board);
+      expect(writeText).toHaveBeenLastCalledWith(store.notes.get(path).abs);
+      expect(store.notes.get(path).abs).toMatch(new RegExp(`panels/${path}$`));
+      // An html element has its path, not Copy as Markdown.
+      const h = { ...note, id: "h1", type: "html", path: html } as CanvasElement;
+      add(h);
+      board.select([h.id]);
+      expect(entry("copy-markdown").when!(board)).toBe(false);
+      expect(entry("copy-path").when!(board)).toBe(true);
+      vi.unstubAllGlobals();
+   });
+
    it("a duplicated html element gets its own .html file; frame and fit height change it", async () => {
       const path = await store.notes.create("<p>Lantern</p>", undefined, "html");
       const html: CanvasElement = {

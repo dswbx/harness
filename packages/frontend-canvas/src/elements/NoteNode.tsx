@@ -52,7 +52,7 @@ export function NoteNode({ id, data, selected }: NodeProps<FlowNode>) {
          minWidth={160}
          minHeight={100}
          footer={
-            // Only problems show under the text; the file is under "Open source" in the menu.
+            // Only problems show under the text; the file is under "Open in editor" in the menu.
             ((note.conflict && editing) || (note.error && note.status === "ready")) && (
                <div className="flex items-center gap-1 pt-1 text-xs">
                   {note.conflict && editing && (
