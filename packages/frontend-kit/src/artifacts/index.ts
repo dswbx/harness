@@ -12,4 +12,13 @@ export {
    textFile,
 } from "./exportFormats";
 export { markdownArtifacts, plain } from "./markdownArtifacts";
-export { dataUrl, svgToPng } from "./toPng";
+export {
+   dataUrl,
+   fitScale,
+   htmlSvg,
+   inlineContent,
+   type PngOptions,
+   pageCss,
+   type Svg,
+   svgToPng,
+} from "./toPng";

@@ -149,6 +149,13 @@ export function useBoardKeys(
                if (board.openTaskCard(sel[0]!) || board.openIssuePreview(sel[0]!, true)) return;
                return board.startEditing(sel[0]!);
             }
+            case "exportImage":
+               prevent();
+               return board.exporter?.open();
+            case "copyImage":
+               if (hasTextSelection(window.getSelection())) return;
+               prevent();
+               return board.exporter?.copy();
             case "zoomFit":
                prevent();
                return board.camera()?.fit();

@@ -80,7 +80,11 @@ export function View({
                   <IssueLookup store={store} />
                   <PrLookup store={store} />
                   <BoardTasksContext.Provider value={tasks}>
-                     <BoardView sessionId={api.sessionId} store={store}>
+                     <BoardView
+                        sessionId={api.sessionId}
+                        store={store}
+                        name={sessions?.find((x) => x.id === api.sessionId)?.title}
+                     >
                         <Chats api={api} onRightInset={setChatRight} agentSwitch={agentSwitch} />
                         <TaskSide api={api} host={host} />
                      </BoardView>

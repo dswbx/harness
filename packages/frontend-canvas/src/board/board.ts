@@ -159,6 +159,15 @@ function opened(doc: CanvasDoc, ops: Op[]): Op[] {
    return out;
 }
 
+/** Exports the selection (nothing selected: the whole board) as an image. */
+export type ImageExporter = {
+   /** `whole`: the whole board, whatever is selected. */
+   open(opts?: { whole?: boolean }): void;
+   copy(): void;
+   /** The export dialog is open (a closing menu must not take the focus back). */
+   isOpen(): boolean;
+};
+
 export class Board {
    readonly ui = new UiStore();
    /** Sizes React Flow measured, by element id (a text's real height). */
@@ -521,6 +530,15 @@ export class Board {
       if (!el) return;
       const { patch, unset } = richPatch(el, runs);
       this.updateEdited(id, { [field]: text, ...patch }, unset);
+   }
+
+   /** The image export of the board on screen (`view/export`): its dialog, and a copy as PNG. */
+   exporter: ImageExporter | null = null;
+   registerExporter(x: ImageExporter): () => void {
+      this.exporter = x;
+      return () => {
+         if (this.exporter === x) this.exporter = null;
+      };
    }
 
    /** The rich editor of the element in edit mode (set while it is shown; the format bar drives it). */
