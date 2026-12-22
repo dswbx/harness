@@ -30,15 +30,15 @@ Facts from the code (2026-11-18):
 - **First-prompt context:** `meta.seeds[thread]` is sent as a `<context>` block before the user's text (`acp/mod.rs:77-108`). `harness_context::facts` lists Session facts (`harness_context.rs:92`). `summary::summarize` makes a fixed-format transcript, capped at 24k chars (`summary.rs:185`).
 - **Chat cards for Harness tools** have three parts:
   - a pure parser in `packages/api/src/derive/subSessionTool.ts`,
-  - a step kind in `packages/frontend-chat/src/features/toolDisplay/stepView.ts:72`,
+  - a step kind in `packages/frontend-kit/src/toolDisplay/stepView.ts`,
   - a body in `toolDisplay/bodies/`.
 - **Panels:** each feature has one `definePanel` (`packages/frontend-chat/src/features/artifacts/panel.tsx`). Panels are listed in `shell/panels.ts`, and `shell/panels.test.ts` pins their ids. Host callbacks reach panels through `PanelCtx.host` (`panels/contract.ts:30`). `shell/View.tsx:135` builds it from View props (`app/src/platform/ViewHost.tsx`).
 - **Main pane without a Session:**
   - `Selection = {session} | {shared}` in `app/src/shell/Shell.tsx:31`.
   - The Frontend provides `SharedView` (`packages/api/src/contract/frontend.ts:63,145`), found by `sharedView()` in `app/src/platform/frontends.ts`.
   - The sidebar section is `app/src/shared-artifacts/SharedArtifactsSection.tsx`. Its list comes from `useSharedArtifacts` (`packages/api/src/react/hooks.ts:82`).
-- **Editor:** `PromptEditor` (`packages/frontend-chat/src/features/prompt/PromptEditor.tsx`) is already used outside the prompt box (`features/review/SelectionComment.tsx`). It exports Markdown (`promptMarkdown.ts:80`). It has no Markdown import and no image node. The PR refs context is optional (`prRefs.tsx:37`).
-- **Attachments:** `AttachmentInput` is Data or Path. Files are stored in `<session dir>/attachments/` and read back with `ReadAttachment` (`attachments.rs:110`). UI: `features/prompt/useAttachments.ts` and `chips/AttachmentChips.tsx`.
+- **Editor:** `PromptEditor` (`packages/frontend-kit/src/prompt/PromptEditor.tsx`) is already used outside the prompt box (`packages/frontend-kit/src/review/SelectionComment.tsx`). It exports Markdown (`promptMarkdown.ts:80`). It has no Markdown import and no image node. The PR refs context is optional (`prRefs.tsx:37`).
+- **Attachments:** `AttachmentInput` is Data or Path. Files are stored in `<session dir>/attachments/` and read back with `ReadAttachment` (`attachments.rs:110`). UI: `packages/frontend-kit/src/prompt/useAttachments.ts` and `chips/AttachmentChips.tsx`.
 - **Mock:** every Command needs one handler, or the mock does not compile (`packages/api/src/mock/handlers/types.ts`). Each also needs a row in `mock/commands.test.ts`.
 - **UI building blocks:** `@harness/ui` has no Checkbox, Calendar or context menu (`packages/ui/src/primitives`). Pointer drag pattern: `app/src/sessions/useFolderDrag.ts`. List/Tree switch: `lib/Segmented.tsx`. Docked resizable column: `useResizableWidth` + `ResizeHandle`, as in `SharedArtifactView.tsx`.
 

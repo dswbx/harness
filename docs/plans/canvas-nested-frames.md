@@ -45,7 +45,7 @@ Each step lands with its tests. Steps 1 and 2 are pure document code; the UI doe
 - Clipboard `reframe`: works once `withMembers` is deep. Test that a copied outer frame keeps the inner chain.
 - Tests: move outer moves inner members; Delete outer removes all; Remove frame keeps content in the grandparent; copy outer; cycle refused; capture of a frame; collapse and expand with inner frames; v1 fixture unchanged. New fixture `v1-nested-frames.json`.
 
-### 3. Board view (`board/flow.ts`, `agent/StaticBoard.tsx`, `board/board.ts`, `board/uiState.ts`, `view/Toolbar.tsx`, `board/menu.ts`)
+### 3. Board view (`board/flow.ts`, `agent/StaticBoard.tsx`, `board/board.ts`, `board/uiState.ts`, `view/Toolbar.tsx`, `view/menu.ts`)
 
 - z-index: open frames ordered by depth below content: `z - n * (maxDepth + 1 - depth)`. Fix the cache key at `flow.ts:219`.
 - Clip: intersection of all open ancestor boxes, frames included.
