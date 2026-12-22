@@ -37,7 +37,7 @@ Work happens in: `crates/harness-core/src/{linear/, api/, host/, mcp/, session/s
 
 ### B. `@harness/api`
 
-- `linear/issueGrammar.ts`, `issueRefs.ts` (`findIssueRefs`, `issueKeyOfUrl`, `isLinearUrl`; `upstreamId` calls `issueKeyOfUrl`), `issueStore.ts` (copy of `prStore.ts`), `importTask.ts` (`issueToNewTask`, `taskForIssue`), `issueContext.ts`.
+- `linear/issueGrammar.ts`, `issueRefs.ts` (`findIssueRefs`, `issueKeyOfUrl`, `isLinearUrl`; `upstreamId` calls `issueKeyOfUrl`), `issueStore.ts` (copy of `prStore.ts`), `importTask.ts` (`issueToNewTask`, `taskForIssue`; removed since), `issueContext.ts`.
 - Client methods on `SessionApi` (`linearStatus`, `lookupIssues`, `searchIssues`, `linearChanged`) and `HarnessClient` (also `linearSetKey`, `linearClearKey`, `githubStatus`, `setLinearSettings`). `NewTask.props`.
 - Mock handlers and made-up fixtures (workspace `harness`, teams `HAR`, `OPS`).
 
@@ -45,7 +45,7 @@ Status map: triage and backlog → backlog; unstarted → todo; started → in_p
 
 ### C1. Kit `issueRefs` plus chat
 
-- `IssueRefNode`, `promptIssueRefs.ts` (URL transformer, auto-chip), `issueRefs.tsx` (`IssueRefProvider`, `IssueChip`, `IssuePopover`), `issueState.ts`, `rehypeIssueRefs.ts`, issue menu on a typed `PREFIX-` (`issueMenu.tsx`; the `#` menu stays PRs only), issue context attachment in `PromptBox`.
+- `IssueRefNode`, `promptIssueRefs.ts` (URL transformer, auto-chip), `issueRefs.tsx` (`IssueRefProvider`, `IssueChip`, `IssuePopover`), `issueState.tsx`, `rehypeIssueRefs.ts`, issue menu on a typed `PREFIX-` (`issueMenu.tsx`; the `#` menu stays PRs only), issue context attachment in `PromptBox`.
 - Chat: provider in `shell/View.tsx`, issue references in `features/references/references.ts`, `IssueChip` for Linear upstreams in task views.
 
 ### C2. Canvas
