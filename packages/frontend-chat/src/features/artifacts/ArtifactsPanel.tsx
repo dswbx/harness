@@ -1,7 +1,7 @@
 import type { SharedArtifactEntry, SharedArtifactMeta } from "@harness/api";
 import { errText, formatAge, formatDateTime } from "@harness/api";
 import { ExportSubmenu, fileName, useCapture, useExport } from "@harness/frontend-kit/artifacts";
-import { fullMessageTime, useNow } from "@harness/frontend-kit/lib";
+import { fullMessageTime, plural, useNow } from "@harness/frontend-kit/lib";
 import {
    CopyButton,
    Frame,
@@ -665,7 +665,7 @@ function sharedArtifact(r: SharedRow, meta: SharedArtifactMeta | undefined): Art
 /** "Attached in 2 Sessions"-style count. */
 export const sessionCount = (meta: SharedArtifactMeta | undefined) => {
    const n = meta?.attached?.length ?? 0;
-   return `${n} ${n === 1 ? "session" : "sessions"}`;
+   return plural(n, "session");
 };
 
 function SharedRowView({

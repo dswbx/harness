@@ -6,6 +6,7 @@ import {
    type TaskSummary,
    topicProgress,
 } from "@harness/api";
+import { plural } from "@harness/frontend-kit/lib";
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import {
    dayDate,
@@ -467,7 +468,7 @@ function TaskLine({
                   title="Sessions started from it"
                >
                   <Link2 className="size-2.5" />
-                  {task.sessions.length} {task.sessions.length === 1 ? "session" : "sessions"}
+                  {plural(task.sessions.length, "session")}
                </span>
             )}
          </div>
