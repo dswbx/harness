@@ -9,7 +9,7 @@ import {
    useStoredValue,
    useTasks,
 } from "@harness/api";
-import { OpenSession, useNow } from "@harness/frontend-kit/lib";
+import { OpenSession, plural, useNow } from "@harness/frontend-kit/lib";
 import { InlineMarkdown } from "@harness/frontend-kit/markdown";
 import { PRIORITY_LABEL } from "@harness/frontend-kit/tasks";
 import {
@@ -208,7 +208,7 @@ export function TasksView({
                <h1 className="text-sm font-medium">Tasks</h1>
                {tasks && (
                   <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-                     {open} open · {fromSessions} {fromSessions === 1 ? "session" : "sessions"}
+                     {open} open · {plural(fromSessions, "session")}
                   </span>
                )}
                <div className="ml-auto flex shrink-0 items-center gap-1.5">

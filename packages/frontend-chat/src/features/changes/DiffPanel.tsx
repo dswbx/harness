@@ -11,6 +11,7 @@ import {
    useDiff,
    viewedStore,
 } from "@harness/frontend-kit/changes";
+import { plural } from "@harness/frontend-kit/lib";
 import { shortText, useHotwords } from "@harness/frontend-kit/voice";
 import { Button, DropdownMenuItem, ScrollArea, Tooltip } from "@harness/ui";
 import { AppWindow, RefreshCw } from "lucide-react";
@@ -88,7 +89,7 @@ export function DiffPanel({
          >
             {diff && (
                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                  {files.length} {files.length === 1 ? "file" : "files"}
+                  {plural(files.length, "file")}
                   <LineCounts additions={sum("additions")} deletions={sum("deletions")} />
                </span>
             )}

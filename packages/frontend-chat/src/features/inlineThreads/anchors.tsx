@@ -1,4 +1,4 @@
-import { findQuote, type TextQuote } from "@harness/frontend-kit/lib";
+import { findQuote, plural, type TextQuote } from "@harness/frontend-kit/lib";
 import { cn, Tooltip } from "@harness/ui";
 import { Pencil } from "lucide-react";
 import {
@@ -313,8 +313,7 @@ function InlineMarker({
    const running = threads.some((id) => statusOf(id) === "running");
    const unread = threads.some((id) => statusOf(id) === "unread");
    const label = [
-      threads.length > 0 &&
-         `${threads.length} inline ${threads.length === 1 ? "thread" : "threads"}`,
+      threads.length > 0 && plural(threads.length, "inline thread"),
       hasDraft && (draft ? "Draft question" : "draft question"),
    ]
       .filter(Boolean)

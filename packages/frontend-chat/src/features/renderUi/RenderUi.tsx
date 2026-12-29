@@ -255,7 +255,6 @@ export function RenderUi({ root, env }: { root: RawNode; env: UiEnv }) {
          onError: (m) => setError(m),
       }),
       // A new object per state, so components re-render; reads go through `latest`.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       [env, shown],
    );
    return (

@@ -20,7 +20,7 @@ import {
    issueStateVisual,
    useIssueRefs,
 } from "@harness/frontend-kit/issueRefs";
-import { localPref, useNow } from "@harness/frontend-kit/lib";
+import { localPref, plural, useNow } from "@harness/frontend-kit/lib";
 import { prStateVisual, usePrRefs } from "@harness/frontend-kit/prRefs";
 import type { Item } from "@harness/frontend-kit/state";
 import { Button, cn, DropdownMenuItem, noAutocorrect, ScrollArea, Tooltip } from "@harness/ui";
@@ -834,7 +834,7 @@ function Inspect({
                   </>
                )}
                <div className="mt-2.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                  {r.mentions.length === 1 ? "1 mention" : `${r.mentions.length} mentions`}
+                  {plural(r.mentions.length, "mention")}
                </div>
                <div className="-mx-1.5 flex flex-col">
                   {r.mentions.map((m, i) => (

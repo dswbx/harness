@@ -137,7 +137,6 @@ export function usePrMenu(token: string | null, refs: PrRefs | null): PrMenu | n
          clearTimeout(t);
       };
       // `repo`/`query` are covered by `want`, `number` by itself.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [refs, want, number]);
 
    const store = refs?.store;

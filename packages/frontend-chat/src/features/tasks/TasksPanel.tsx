@@ -10,7 +10,7 @@ import {
    topicProgress,
    useStoredValue,
 } from "@harness/api";
-import { useNow } from "@harness/frontend-kit/lib";
+import { plural, useNow } from "@harness/frontend-kit/lib";
 import { Button, ScrollArea, Tooltip } from "@harness/ui";
 import {
    ChevronDown,
@@ -233,7 +233,7 @@ export function TasksPanel({
       const key = groupProp(g);
       if (key === null) return null;
       const n = propValueCount(mine, key);
-      return `${n} ${n === 1 ? "value" : "values"}`;
+      return plural(n, "value");
    };
    // Open counts this Session's open tasks (Started from included) in both views, so switching views keeps it.
    const count = `${shown.length} open${

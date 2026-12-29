@@ -1,6 +1,6 @@
 import { type Commit, storedNumber } from "@harness/api";
 import { ALL, toggleSelection, WIP } from "@harness/frontend-kit/changes";
-import { formatRelativeTime, fullMessageTime } from "@harness/frontend-kit/lib";
+import { formatRelativeTime, fullMessageTime, plural } from "@harness/frontend-kit/lib";
 import { cn, ScrollArea, Tooltip } from "@harness/ui";
 import { type KeyboardEvent, useRef, useState } from "react";
 
@@ -79,16 +79,13 @@ export function CommitsPane({
          id: ALL,
          commit: undefined,
          title: "All changes",
-         sub: `${commits.length} ${commits.length === 1 ? "commit" : "commits"} + uncommitted`,
+         sub: `${plural(commits.length, "commit")} + uncommitted`,
       },
       {
          id: WIP,
          commit: undefined,
          title: "Uncommitted changes",
-         sub:
-            uncommitted == null
-               ? "Working tree"
-               : `${uncommitted} ${uncommitted === 1 ? "file" : "files"}`,
+         sub: uncommitted == null ? "Working tree" : plural(uncommitted, "file"),
       },
       ...commits.map((c) => ({
          id: c.sha,
